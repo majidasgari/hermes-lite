@@ -368,7 +368,16 @@
     scrollIfActive(v);
   }
 
+  // Optional: fold a Thinking block away as soon as the thought ends (assistant text,
+  // tool call or turn end), so long reasoning doesn't stay in the way. Off by default.
+  function closeThought(v) {
+    if (config.autoCollapseThinking && v.cur && v.cur.kind === 'thought' && v.cur.box) {
+      v.cur.box.open = false;
+    }
+  }
+
   function appendAssistant(v, text) {
+    if (v.cur && v.cur.kind === 'thought') closeThought(v);
     if (!v.cur || v.cur.kind !== 'assistant') {
       const wrap = el('div', 'msg assistant');
       const md = el('div', 'md');
@@ -403,7 +412,7 @@
       const body = el('div', 'body md');
       box.appendChild(body);
       v.root.appendChild(box);
-      v.cur = { kind: 'thought', el: body, text: '', timer: 0 };
+      v.cur = { kind: 'thought', el: body, box, text: '', timer: 0 };
     }
     v.cur.text += text;
     scheduleRender(v);
@@ -796,6 +805,7 @@
       if (u.sessionUpdate === 'session_info_update' && u.title) setTitle(sid, u.title);
       return;
     }
+    if (u.sessionUpdate !== 'agent_thought_chunk') closeThought(v);
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
         pushUserChunk(v, (u.content && u.content.text) || '');
@@ -1283,6 +1293,7 @@
     } finally {
       v.busyCount -= 1;
       v.busy = v.busyCount > 0;
+      closeThought(v);
       if (v.sid === activeId) updateComposer();
       const s = sessionsList.find((x) => x.id === v.sid);
       if (s) s.at = Math.floor(Date.now() / 1000);
@@ -1380,6 +1391,7 @@
     $('#set-size-val').textContent = config.size + 'px';
     $('#set-size').value = config.size;
     $('#set-theme').value = config.theme || 'light';
+    $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     closeModelMenu();
   }
 
@@ -1427,7 +1439,7 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     sessionsList = data.sessions || [];
     home = data.home || '';
@@ -1513,6 +1525,10 @@
   $('#set-theme').onchange = (e) => {
     config.theme = e.target.value;
     applyConfig();
+    saveConfig();
+  };
+  $('#set-autocollapse').onchange = (e) => {
+    config.autoCollapseThinking = e.target.checked;
     saveConfig();
   };
 

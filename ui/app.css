@@ -701,3 +701,4 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 .ctx-item:hover { background: var(--hover); }
 .ctx-item.danger { color: #cf3d3d; }
 .modal-actions button.danger-btn { background: #cf3d3d; color: #fff; border-color: transparent; }
+.set-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--text); cursor: pointer; }
