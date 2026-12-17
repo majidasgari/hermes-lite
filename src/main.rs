@@ -119,6 +119,29 @@ fn set_session_archived(sid: &str, archived: bool) -> bool {
     .unwrap_or(false)
 }
 
+fn drafts_path() -> PathBuf {
+    home().join(".cache/hermes-lite/drafts.json")
+}
+
+fn load_drafts() -> Value {
+    std::fs::read_to_string(drafts_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({}))
+}
+
+fn save_drafts(drafts: &Value) {
+    if !drafts.is_object() {
+        return;
+    }
+    let path = drafts_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, drafts.to_string());
+}
+
 fn save_config(cfg: &Value) {
     let path = config_path();
     if let Some(dir) = path.parent() {
@@ -380,6 +403,7 @@ fn main() {
                             let _ = std::fs::write(p, msg["models"].to_string());
                         }
                     }
+                    "drafts_save" => save_drafts(&msg["drafts"]),
                     "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
                     "session_archive" => {
                         let sid = msg["session"].as_str().unwrap_or("").to_string();
@@ -478,6 +502,7 @@ fn main() {
                             "fonts": font_families(),
                             "monofonts": mono_font_families(),
                             "models": load_models_cache(),
+                            "drafts": load_drafts(),
                             "sessions": sessions(),
                             "home": home(),
                             "error": boot_error.clone(),

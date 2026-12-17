@@ -26,6 +26,8 @@
   // ---------- state ----------
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
   let cachedModels = null;
+  let drafts = {};
+  let draftTimer = 0;
   let sessionsList = [];
   let home = '';
   let activeId = null;
@@ -982,6 +984,7 @@
     for (const s of sessionsList) {
       if (s.archived && !config.showArchived) continue;
       const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : '') + (s.archived ? ' archived' : ''));
+      row.dataset.sid = s.id || '';
       const t = el('span', 't', s.title || 'New chat');
       t.setAttribute('dir', 'auto');
       row.append(el('span', dotClass(s)), t, el('span', 'age', ageLabel(s.at)));
@@ -1067,12 +1070,17 @@
       return;
     }
     sessionsList = sessionsList.filter((x) => x.id !== sid);
+    if (drafts[sid]) {
+      delete drafts[sid];
+      send({ cmd: 'drafts_save', drafts });
+    }
     if (activeId === sid) {
       activeId = null;
       views.delete(sid);
       for (const child of [...msgsHost.children]) child.remove();
       hero.hidden = false;
       closeModelMenu();
+      restoreDraftFor('');
     }
     renderSessions();
     updateComposer();
@@ -1179,10 +1187,45 @@
         renderAttachments();
         autosize();
         updateComposer();
+        scheduleDraftSave();
       };
       chip.appendChild(x);
       attachBox.appendChild(chip);
     });
+  }
+
+  function currentDraftKey() {
+    return activeId || '';
+  }
+
+  function saveDraftNow() {
+    clearTimeout(draftTimer);
+    const k = currentDraftKey();
+    const text = input.value;
+    if (text || attachments.length) {
+      drafts[k] = { text, attachments: attachments.map((a) => ({ name: a.name, path: a.path })) };
+    } else {
+      delete drafts[k];
+    }
+    send({ cmd: 'drafts_save', drafts });
+  }
+
+  function scheduleDraftSave() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraftNow, 150);
+  }
+
+  // Restore the persisted draft (text + attached image chips) of the opened chat, or ''.
+  function restoreDraftFor(k) {
+    clearTimeout(draftTimer);
+    const d = drafts[k];
+    input.value = (d && d.text) || '';
+    attachments = ((d && d.attachments) || [])
+      .filter((a) => a && a.path)
+      .map((a) => ({ name: a.name || a.path.split('/').pop(), path: a.path }));
+    renderAttachments();
+    autosize();
+    updateComposer();
   }
 
   function addAttachment(path, name) {
@@ -1192,6 +1235,7 @@
     renderAttachments();
     autosize();
     updateComposer();
+    scheduleDraftSave();
     input.focus();
   }
 
@@ -1211,6 +1255,7 @@
   $("#backdrop").onclick = closeSidebar;
 
   async function openSession(sid) {
+    saveDraftNow();
     const meta = sessionsList.find((s) => s.id === sid) || {};
     const v = ensureView(sid, meta.cwd);
     hideSettings();
@@ -1220,6 +1265,7 @@
     renderSessions();
     showView(v);
     renderQueue(v);
+    restoreDraftFor(sid);
     updateComposer();
     if (v.busy) return;
     if (v.attached || v.itemsLoaded) {
@@ -1241,6 +1287,7 @@
   }
 
   async function newChat() {
+    saveDraftNow();
     hideSettings();
     closeModelMenu();
     closeSidebar();
@@ -1258,6 +1305,7 @@
       renderSessions();
       showView(v);
       renderQueue(v);
+      restoreDraftFor(sid);
       updateComposer();
       input.focus();
     } catch (e) {
@@ -1310,6 +1358,7 @@
     renderAttachments();
     input.value = '';
     autosize();
+    saveDraftNow();
     if (v.busy && !config.steerWhileBusy) {
       v.queued.push({ text, files });
       renderQueue(v);
@@ -1537,11 +1586,13 @@
   window.__boot = (data) => {
     config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
+    drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     sessionsList = data.sessions || [];
     home = data.home || '';
     applyConfig();
     fillFonts(data.fonts || []);
     fillMonoFonts(data.monofonts || data.fonts || []);
+    restoreDraftFor('');
     renderSessions();
     updateArchivedToggle();
     updateComposer();
@@ -1628,6 +1679,14 @@
       closeConvMenu();
     }
   });
+  // Persist drafts when the app closes or is hidden; input changes save after 150ms.
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(draftTimer);
+    saveDraftNow();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveDraftNow();
+  });
 
   $('#set-font').onchange = (e) => {
     config.font = e.target.value;
@@ -1662,6 +1721,7 @@
   input.addEventListener('input', () => {
     autosize();
     updateComposer();
+    scheduleDraftSave();
   });
   // Ctrl+V: an image on the clipboard becomes an attachment, text is pasted normally.
   input.addEventListener('paste', (e) => {
