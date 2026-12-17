@@ -111,6 +111,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   border-radius: 7px;
 }
 #tb-menu:hover { background: var(--hover); color: var(--text); }
+#tb-logo { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; flex: 0 0 auto; pointer-events: none; }
 #tb-title { flex: 1; pointer-events: none; }
 #win-controls { display: flex; height: 100%; }
 .wc {
