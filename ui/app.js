@@ -211,13 +211,20 @@
     if (v.sid === activeId && v.stick) scrollBottom();
   }
 
+  // Direction is strictly per block (p / li / td / th ...): containers stay neutral so one
+  // Persian sentence never flips the English paragraphs around it.
   function applyDir(root) {
-    // Per paragraph / list item / heading only: a mixed block must not flip its neighbours.
-    const blocks = [...root.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, summary, .user-bubble, .what')];
-    if (root.matches && root.matches('.user-bubble, .what')) blocks.push(root);
-    for (const b of blocks) {
-      if (b.closest('pre')) continue;
-      b.setAttribute('dir', RTL.test(b.textContent || '') ? 'rtl' : 'ltr');
+    const sel = 'p, li, td, th, h1, h2, h3, h4, blockquote, .user-bubble, .what';
+    root.querySelectorAll(sel).forEach(setDir);
+    if (root.matches && root.matches(sel)) setDir(root);
+    function setDir(b) {
+      if (b.closest('pre')) return;
+      let own = '';
+      for (const n of b.childNodes) {
+        if (n.nodeType === 3) own += n.nodeValue;
+        else if (n.nodeType === 1 && !n.matches('pre, ul, ol, p, div, table, blockquote')) own += n.textContent;
+      }
+      b.setAttribute('dir', RTL.test(own || b.textContent || '') ? 'rtl' : 'ltr');
     }
   }
 
@@ -630,20 +637,33 @@
     }
   }
 
-  // A cached DB-only view may have gained turns elsewhere (other app/surface): pull rows
-  // newer than what the DOM holds. Attached views already receive live updates.
+  // Cache invalidation on tab switch: fetch rows written since this view was rendered.
+  // A DB-only view appends them; an attached view (its live messages have no stable DOM cursor)
+  // is rebuilt from the latest tail page once it is no longer busy.
   async function refreshFromDb(v) {
+    if (v.busy) return;
     try {
-      const payload = await ipcTail(v.sid, null, 200, v.lastRowId || 0);
-      const rows = (payload.rows || []).filter((r) => r.id > (v.lastRowId || 0));
-      if (!rows.length) return;
-      const frag = document.createDocumentFragment();
-      for (const it of rowsToItems(rows)) frag.appendChild(historyEl(it));
-      v.root.appendChild(frag);
-      v.lastRowId = rows[rows.length - 1].id;
-      if (v.sid === activeId) {
+      if (v.attached) {
+        const probe = await ipcTail(v.sid, null, 1, v.lastRowId || 0);
+        const fresh = (probe.rows || []).filter((r) => r.id > (v.lastRowId || 0));
+        if (!fresh.length || v.sid !== activeId || v.busy) return;
+        await loadTailPage(v, null, true);
+        return;
+      }
+      let after = v.lastRowId || 0;
+      for (;;) {
+        const payload = await ipcTail(v.sid, null, 200, after);
+        const rows = (payload.rows || []).filter((r) => r.id > after);
+        if (!rows.length) return;
+        const frag = document.createDocumentFragment();
+        for (const it of rowsToItems(rows)) frag.appendChild(historyEl(it));
+        if (v.sid !== activeId || v.busy) return;
+        v.root.appendChild(frag);
+        after = rows[rows.length - 1].id;
+        v.lastRowId = after;
         hero.hidden = true;
         if (v.stick) scrollBottom();
+        if (rows.length < 200) return;
       }
     } catch (e) {
       /* cursor unchanged; next open retries */
@@ -970,9 +990,10 @@
     renderSessions();
     showView(v);
     updateComposer();
-    if (v.attached) return;
-    if (v.itemsLoaded) {
+    if (v.busy) return;
+    if (v.attached || v.itemsLoaded) {
       v.stick = true;
+      scrollBottom();
       refreshFromDb(v);
       return;
     }

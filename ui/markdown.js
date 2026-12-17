@@ -137,7 +137,9 @@
       }
     };
 
-    for (const raw of String(src).replace(/\r/g, '').split('\n')) {
+    const lines = String(src).replace(/\r/g, '').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
       const fence = raw.match(/^\s*```(\S*)/);
       if (fence) {
         if (inCode) {
@@ -155,6 +157,20 @@
       }
       if (inCode) {
         code.push(raw);
+        continue;
+      }
+      // GFM pipe table: header row followed by a |---| separator; cells get their own dir.
+      if (raw.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+        closeList();
+        const cells = (row) =>
+          row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        out.push('<table><thead><tr>' + cells(raw).map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>');
+        i++;
+        while (i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|')) {
+          i++;
+          out.push('<tr>' + cells(lines[i]).map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>');
+        }
+        out.push('</tbody></table>');
         continue;
       }
       const h = raw.match(/^(#{1,4})\s+(.*)$/);

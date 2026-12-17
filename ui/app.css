@@ -630,3 +630,8 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 .rv-ic { flex: 0 0 auto; margin-top: 3px; color: var(--review); }
 .rv-title { font-weight: 600; margin-bottom: 2px; }
 .rv-sep { opacity: 0.6; }
+
+/* markdown tables: direction/align comes from each cell's own dir */
+.md table { border-collapse: collapse; margin: 8px 0; font-size: 13.5px; max-width: 100%; }
+.md th, .md td { border: 1px solid var(--border); padding: 4px 9px; vertical-align: top; text-align: start; }
+.md th { background: var(--code); font-weight: 600; }
