@@ -1561,11 +1561,36 @@
   // ---------- wiring ----------
   $('#new-chat').onclick = newChat;
   $('#new-chat-plus').onclick = newChat;
-  $('#archived-toggle').onclick = () => {
+  function closeConvMenu() {
+    const menu = $('#conv-menu');
+    if (menu) menu.hidden = true;
+    const chev = document.querySelector('#conv-head .chev');
+    if (chev) chev.classList.remove('open');
+  }
+  function toggleConvMenu() {
+    const menu = $('#conv-menu');
+    const chev = document.querySelector('#conv-head .chev');
+    if (!menu.hidden) {
+      closeConvMenu();
+      return;
+    }
+    const r = chev.getBoundingClientRect();
+    menu.hidden = false;
+    menu.style.left = r.left + 'px';
+    menu.style.top = r.bottom + 4 + 'px';
+    chev.classList.add('open');
+  }
+  document.querySelector('#conv-head .chev').onclick = (e) => {
+    e.stopPropagation();
+    toggleConvMenu();
+  };
+  $('#archived-toggle').onclick = (e) => {
+    e.stopPropagation();
     config.showArchived = !config.showArchived;
     saveConfig();
     renderSessions();
     updateArchivedToggle();
+    closeConvMenu();
   };
   $('#settings-btn').onclick = showSettings;
   $('#settings-close').onclick = hideSettings;
@@ -1594,11 +1619,13 @@
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#model-wrap')) closeModelMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
+    if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeModelMenu();
       closeCtxMenu();
+      closeConvMenu();
     }
   });
 
