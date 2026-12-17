@@ -706,8 +706,15 @@
     const frag = document.createDocumentFragment();
     for (const it of items) frag.appendChild(historyEl(it));
     if (initial) {
+      // A rebuild from state.db must not fold Thinking blocks the reader had open.
+      const openThoughts = [...v.root.querySelectorAll('details.thought')].map((d) => d.open);
       v.root.textContent = '';
       v.root.appendChild(frag);
+      if (openThoughts.length) {
+        [...v.root.querySelectorAll('details.thought')].forEach((d, i) => {
+          if (i < openThoughts.length) d.open = openThoughts[i];
+        });
+      }
       v.dbBefore = payload.before;
       v.itemsLoaded = true;
       v.lastRowId = payload.rows.length ? payload.rows[payload.rows.length - 1].id : 0;
@@ -1356,13 +1363,32 @@
       if (s) s.at = Math.floor(Date.now() / 1000);
       renderSessions();
       if (!v.busy) {
-        setTimeout(() => refreshFromDb(v), 300);
+        // Our own turn was rendered live; just advance the DB cursor (a full rebuild here
+        // would collapse Thinking blocks and drop ephemeral rows like the review note).
+        setTimeout(() => syncCursor(v), 300);
         if (v.queued.length) {
           const next = v.queued.shift();
           renderQueue(v);
           setTimeout(() => dispatchPrompt(v, next.text, next.files), 0);
         }
       }
+    }
+  }
+
+  // Advance lastRowId over rows state.db already holds for this view, without touching DOM.
+  async function syncCursor(v) {
+    try {
+      let after = v.lastRowId || 0;
+      for (;;) {
+        const payload = await ipcTail(v.sid, null, 200, after);
+        const rows = (payload.rows || []).filter((r) => r.id > after);
+        if (!rows.length) return;
+        after = rows[rows.length - 1].id;
+        v.lastRowId = after;
+        if (rows.length < 200) return;
+      }
+    } catch (e) {
+      /* cursor stays; next open's refreshFromDb catches up */
     }
   }
 
