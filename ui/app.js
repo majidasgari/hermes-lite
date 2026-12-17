@@ -446,11 +446,13 @@
     svg.innerHTML = '<path d="M8 1.2l1.5 4.1 4.1 1.5-4.1 1.5L8 12.4 6.5 8.3 2.4 6.8l4.1-1.5L8 1.2z" fill="currentColor"/><path d="M12.9 10.7l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z" fill="currentColor"/>';
     row.appendChild(svg);
     const content = el('div', 'rv-body');
-    content.appendChild(el('div', 'rv-title', m ? t('reviewTitle') : t('note')));
+    const rvT = el('div', 'rv-title', m ? t('reviewTitle') : t('note'));
+    rvT.setAttribute('dir', 'auto');
+    content.appendChild(rvT);
     const items = el('div', 'rv-items');
     body.split(/\s*·\s*/).filter(Boolean).forEach((part, i, arr) => {
       const span = el('span', 'rv-item', part);
-      applyDir(span);
+      span.setAttribute('dir', 'auto');
       items.appendChild(span);
       if (i < arr.length - 1) items.appendChild(el('span', 'rv-sep', ' · '));
     });
@@ -977,7 +979,7 @@
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
     const title = el('div', 'modal-title', unescapeU(p.message) || t('question'));
-    applyDir(title);
+    title.setAttribute('dir', 'auto');
     card.appendChild(title);
     const body = el('div', 'modal-body');
     card.appendChild(body);
@@ -991,7 +993,7 @@
       const row = el('div', 'opt-row');
       for (const opt of schema.enum) {
         const b = el('button', 'opt', unescapeU(opt));
-        applyDir(b);
+        b.setAttribute('dir', 'auto');
         b.onclick = () => {
           row.querySelectorAll('button').forEach((x) => x.classList.remove('picked'));
           b.classList.add('picked');
@@ -1012,6 +1014,7 @@
       const list = el('div', 'opt-col');
       for (const opt of schema.items.enum) {
         const lab = el('label', 'opt-check');
+        lab.setAttribute('dir', 'auto');
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.value = opt;
@@ -1467,6 +1470,7 @@
       const item = el('div', 'model-item');
       const info = el('div', 'info');
       const mn = el('div', 'mn');
+      mn.setAttribute('dir', 'auto');
       const raw = m.name || m.modelId;
       const sep = raw.indexOf(' · ');
       if (sep > 0) {
@@ -1484,7 +1488,11 @@
       // Hermes inventory descriptions often start with "Provider: X", which just repeats
       // the already-shown provider prefix; drop that part and keep any real description.
       const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
-      if (desc) info.appendChild(el('div', 'md2', desc));
+      if (desc) {
+        const d2 = el('div', 'md2', desc);
+        d2.setAttribute('dir', 'auto');
+        info.appendChild(d2);
+      }
       item.appendChild(info);
       if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
       item.onclick = () => pickModel(m.modelId, m);
@@ -1814,6 +1822,7 @@
     let providerName = '';
     const mm = (v && v.models) || cachedModels;
     const nm = $('#model-name');
+    nm.setAttribute('dir', 'auto');
     nm.textContent = t('model');
     if (mm && mm.availableModels) {
       const cur = mm.availableModels.find((x) => x.modelId === mm.currentModelId);
@@ -1841,6 +1850,7 @@
         pid = pendingProject || '';
       }
       const proj = projectsList.find((x) => x.id === pid);
+      pn.setAttribute('dir', 'auto');
       pn.textContent = proj ? proj.name : t('noProject');
       pbtn.classList.toggle('set', !!proj);
       pbtn.title = proj && proj.path ? proj.path : t('project');
