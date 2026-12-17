@@ -119,11 +119,11 @@
   // DB-backed history paging + clipboard + notifications.
   let nextIpc = 1;
   const ipcWait = new Map();
-  function ipcTail(sid, before, limit) {
+  function ipcTail(sid, before, limit, after) {
     return new Promise((res) => {
       const id = nextIpc++;
       ipcWait.set(id, res);
-      send({ cmd: 'session_tail', id, sid, before, limit });
+      send({ cmd: 'session_tail', id, sid, before, limit, after });
     });
   }
   window.__tail = (id, payload) => {
@@ -188,7 +188,7 @@
     v = {
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
-      loading: false, dbBefore: null, itemsLoaded: false, stick: true,
+      loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
     };
     views.set(sid, v);
     return v;
@@ -212,8 +212,9 @@
   }
 
   function applyDir(root) {
-    const blocks = [...root.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, summary, .user-bubble, .what, .thought .body')];
-    if (root.matches && root.matches('.user-bubble, .what, .body')) blocks.push(root);
+    // Per paragraph / list item / heading only: a mixed block must not flip its neighbours.
+    const blocks = [...root.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, summary, .user-bubble, .what')];
+    if (root.matches && root.matches('.user-bubble, .what')) blocks.push(root);
     for (const b of blocks) {
       if (b.closest('pre')) continue;
       b.setAttribute('dir', RTL.test(b.textContent || '') ? 'rtl' : 'ltr');
@@ -613,6 +614,7 @@
       v.root.appendChild(frag);
       v.dbBefore = payload.before;
       v.itemsLoaded = true;
+      v.lastRowId = payload.rows.length ? payload.rows[payload.rows.length - 1].id : 0;
       if (v.sid === activeId) {
         hero.hidden = v.root.childNodes.length > 0;
         v.stick = true;
@@ -625,6 +627,26 @@
       if (v.sid === activeId) scrollBox.scrollTop += scrollBox.scrollHeight - prev;
     } else {
       v.dbBefore = null;
+    }
+  }
+
+  // A cached DB-only view may have gained turns elsewhere (other app/surface): pull rows
+  // newer than what the DOM holds. Attached views already receive live updates.
+  async function refreshFromDb(v) {
+    try {
+      const payload = await ipcTail(v.sid, null, 200, v.lastRowId || 0);
+      const rows = (payload.rows || []).filter((r) => r.id > (v.lastRowId || 0));
+      if (!rows.length) return;
+      const frag = document.createDocumentFragment();
+      for (const it of rowsToItems(rows)) frag.appendChild(historyEl(it));
+      v.root.appendChild(frag);
+      v.lastRowId = rows[rows.length - 1].id;
+      if (v.sid === activeId) {
+        hero.hidden = true;
+        if (v.stick) scrollBottom();
+      }
+    } catch (e) {
+      /* cursor unchanged; next open retries */
     }
   }
 
@@ -948,7 +970,12 @@
     renderSessions();
     showView(v);
     updateComposer();
-    if (v.itemsLoaded || v.attached) return;
+    if (v.attached) return;
+    if (v.itemsLoaded) {
+      v.stick = true;
+      refreshFromDb(v);
+      return;
+    }
     v.itemsLoaded = true;
     try {
       await loadTailPage(v, null, true);

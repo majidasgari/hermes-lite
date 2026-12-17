@@ -107,23 +107,30 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 /// Last `limit` message rows (ascending) for the fast DB-backed history view.
-fn tail_rows(sid: &str, before: Option<i64>, limit: i64) -> Value {
+fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> Value {
     let conn = match rusqlite::Connection::open(home().join(".hermes/state.db")) {
         Ok(c) => c,
         Err(_) => return json!({ "rows": [], "before": null }),
     };
-    let mut stmt = match conn.prepare(
+    let limit = if (1..=200).contains(&limit) { limit } else { 24 };
+    let sql = if after.is_some() {
+        "SELECT id, role, COALESCE(content, ''), COALESCE(tool_calls, ''), COALESCE(tool_name, ''),
+                COALESCE(tool_call_id, ''), COALESCE(reasoning, ''), COALESCE(reasoning_content, '')
+         FROM messages WHERE session_id = ?1 AND id > ?2
+         ORDER BY id ASC LIMIT ?3"
+    } else {
         "SELECT id, role, COALESCE(content, ''), COALESCE(tool_calls, ''), COALESCE(tool_name, ''),
                 COALESCE(tool_call_id, ''), COALESCE(reasoning, ''), COALESCE(reasoning_content, '')
          FROM messages WHERE session_id = ?1 AND (?2 IS NULL OR id < ?2)
-         ORDER BY id DESC LIMIT ?3",
-    ) {
+         ORDER BY id DESC LIMIT ?3"
+    };
+    let mut stmt = match conn.prepare(sql) {
         Ok(s) => s,
         Err(_) => return json!({ "rows": [], "before": null }),
     };
-    let limit = if (1..=200).contains(&limit) { limit } else { 24 };
+    let key = if after.is_some() { after } else { before };
     let mut rows: Vec<Value> = stmt
-        .query_map(rusqlite::params![sid, before, limit], |r| {
+        .query_map(rusqlite::params![sid, key, limit], |r| {
             let reasoning: String = r.get(6)?;
             let reasoning_content: String = r.get(7)?;
             Ok(json!({
@@ -139,7 +146,9 @@ fn tail_rows(sid: &str, before: Option<i64>, limit: i64) -> Value {
         .map(|it| it.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
     let before = rows.iter().filter_map(|r| r["id"].as_i64()).min();
-    rows.reverse();
+    if after.is_none() {
+        rows.reverse();
+    }
     json!({ "rows": rows, "before": before })
 }
 
@@ -317,8 +326,9 @@ fn main() {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let sid = msg["sid"].as_str().unwrap_or("");
                         let before = msg["before"].as_i64();
+                        let after = msg["after"].as_i64();
                         let limit = msg["limit"].as_i64().unwrap_or(24);
-                        let payload = tail_rows(sid, before, limit);
+                        let payload = tail_rows(sid, before, after, limit);
                         eval(&format!("window.__tail && window.__tail({}, {})", id, payload));
                     }
                     "copy" => {
