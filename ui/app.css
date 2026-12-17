@@ -635,3 +635,6 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 .md table { border-collapse: collapse; margin: 8px 0; font-size: 13.5px; max-width: 100%; }
 .md th, .md td { border: 1px solid var(--border); padding: 4px 9px; vertical-align: top; text-align: start; }
 .md th { background: var(--code); font-weight: 600; }
+
+/* provider name in the composer's model button: muted, model name stays full-strength */
+#model-name .prov { color: var(--muted); font-weight: 500; }

@@ -1,0 +1,83 @@
+diff --git a/acp_adapter/gateway_server.py b/acp_adapter/gateway_server.py
+index a1fdfb7155..4bedd0e40b 100644
+--- a/acp_adapter/gateway_server.py
++++ b/acp_adapter/gateway_server.py
+@@ -122,6 +122,8 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+         # Session -> the owner's latest usage dict (``session.usage`` / ``session.stats``).
+         self._usage = {}
+         self._background = set()
++        self._skip_replay: set[str] = set()  # hermes-lite: session/load with _meta.hermesLite.skipReplay
++        self._lite_sessions: set[str] = set()  # hermes-lite caches the model list itself: skip discovery
+ 
+     def on_connect(self, conn):
+         self._conn = conn
+@@ -132,10 +134,16 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+     def _observe_client_message(self, event):
+         """``initialize``'s raw capabilities (the SDK's typed model drops ``elicitation``)."""
+         message = getattr(event, "message", None)
+-        if getattr(event, "direction", None) == "incoming" and isinstance(message, dict) \
+-                and message.get("method") == "initialize":
+-            from acp_adapter.elicitation import client_supports_form_elicitation
+-            self._form_elicitation = client_supports_form_elicitation(message.get("params"))
++        if getattr(event, "direction", None) == "incoming" and isinstance(message, dict):
++            if message.get("method") == "initialize":
++                from acp_adapter.elicitation import client_supports_form_elicitation
++                self._form_elicitation = client_supports_form_elicitation(message.get("params"))
++            elif message.get("method") in {"session/load", "session/resume"}:
++                # hermes-lite renders history straight from state.db and only wants the live feed.
++                params = message.get("params") or {}
++                meta = ((params.get("_meta") or {}).get("hermesLite") or {}) if isinstance(params.get("_meta"), dict) else {}
++                if isinstance(meta, dict) and meta.get("skipReplay") and params.get("sessionId"):
++                    self._skip_replay.add(params["sessionId"])
+ 
+     async def initialize(self, **kwargs):
+         from hermes_cli import __version__
+@@ -304,7 +312,10 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+         title = info.get("title")
+         if isinstance(title, str) and title.strip():
+             self._titles[session_id] = title
+-        models = await asyncio.to_thread(model_state, info)
++        if editor_id in self._lite_sessions:
++            models = None  # hermes-lite brings its own cached picker (~4.7s discovery skipped)
++        else:
++            models = await asyncio.to_thread(model_state, info)
+         meta = await asyncio.to_thread(provenance_meta, self._home, editor_id, session_id)
+         mode = self._modes.setdefault(session_id, session_modes(info).current_mode_id)
+         options = await session_config_options(self._gateway, session_id, models, info, mode)
+@@ -382,7 +393,11 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+         if 'editor' in resume_params:
+             self._editor_mcp[session_id] = resume_params['editor']
+         from acp_adapter.server import _history_replay_updates
+-        if self._conn:
++        skip_replay = held_id in self._skip_replay
++        if skip_replay:
++            self._lite_sessions.add(held_id)
++        self._skip_replay.discard(held_id)
++        if self._conn and not skip_replay:
+             # The editor replays the live transcript in stored order, as main's ACP did; archived rows
+             # (summarized away by a compression) are display-only.
+             live = sorted((m for m in snapshot["messages"] if not m.get("archived")), key=lambda m: m.get("row_id") or 0)
+@@ -973,6 +988,23 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+         kind, payload = event.get("type"), event.get("payload", {})
+         sid, editor_id = event["session_id"], self._editor_id(event["session_id"])
+         aid = event.get("admission_id")
++        if kind == "review.summary":
++            # hermes-lite: forward the background self-improvement summary to the client as a
++            # message chunk tagged _meta.hermes=review so it can render its own row.
++            text = str(payload.get("text") or "").strip()
++            if text and self._conn:
++                from acp import text_block
++                from acp.schema import AgentMessageChunk
++
++                await self._conn.session_update(
++                    session_id=editor_id,
++                    update=AgentMessageChunk(
++                        session_update="agent_message_chunk",
++                        content=text_block(text),
++                        field_meta={"hermes": "review"},
++                    ),
++                )
++            return
+         if kind in {"session.info", "session.updated", "session.usage", "session.tools_changed"}:
+             await self._project_session_state(kind, sid, editor_id, payload, event)
+             return

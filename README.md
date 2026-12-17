@@ -32,9 +32,15 @@ written in Rust. Linux only.
 - Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
   the window is unfocused.
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
-- Background "Self-improvement review" summaries from Hermes show as a purple sparkle row
-  (needs `patches/hermes-review-summary.patch` applied to `~/.hermes/hermes-agent`, which
-  forwards the gateway's `review.summary` event as a `_meta.hermes=review` chunk).
+- Background "Self-improvement review" summaries from Hermes show as a purple sparkle row.
+- Model list is cached in `~/.cache/hermes-lite/models.json` (primed in the background from
+  Hermes' local inventory when missing/stale) so the picker opens instantly; the provider
+  name is muted in both the composer label and the picker.
+- Chats open instantly from `state.db` and attach in the background (no transcript replay);
+  a turn streaming in another surface shows live in the DB-rendered view.
+- Needs `patches/hermes-acp-bridge.patch` applied to `~/.hermes/hermes-agent` (forwards
+  `review.summary` as `_meta.hermes=review`, honours `session/load` `_meta.hermesLite.skipReplay`,
+  skips the ~4.7 s model discovery for hermes-lite sessions).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the
   clipboard; both insert `@name` at the cursor and send ACP image blocks.

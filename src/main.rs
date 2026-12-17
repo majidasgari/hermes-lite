@@ -55,6 +55,48 @@ fn models_cache_path() -> PathBuf {
     home().join(".cache/hermes-lite/models.json")
 }
 
+const PRIME_PY: &str = include_str!("../scripts/prime_models.py");
+
+fn models_cache_stale() -> bool {
+    models_cache_path()
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map(|d| d.as_secs() > 6 * 3600)
+        .unwrap_or(true)
+}
+
+/// Fill the model cache in the background when missing/stale (cold discovery takes ~20s).
+fn start_model_primer(js_tx: mpsc::Sender<String>) {
+    if !models_cache_stale() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let dir = home().join(".cache/hermes-lite");
+        let _ = std::fs::create_dir_all(&dir);
+        let script = dir.join("prime_models.py");
+        if std::fs::read_to_string(&script).ok().as_deref() != Some(PRIME_PY) {
+            let _ = std::fs::write(&script, PRIME_PY);
+        }
+        let py = home().join(".hermes/hermes-agent/venv/bin/python");
+        let ok = Command::new(py)
+            .arg(&script)
+            .current_dir(&dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            let models = load_models_cache();
+            if models.is_object() {
+                let _ = js_tx.send(format!("window.__models && window.__models({})", models));
+            }
+        }
+    });
+}
+
 fn load_models_cache() -> Value {
     std::fs::read_to_string(models_cache_path())
         .ok()
@@ -268,6 +310,7 @@ fn main() {
         .replace("/*__MD__*/", MD_JS)
         .replace("/*__APP__*/", APP_JS);
 
+    let js_tx_ui = js_tx.clone();
     let app = gtk::Application::builder().application_id("ac.najm.hermes-lite").build();
     app.connect_activate(move |app| {
         let window = gtk::ApplicationWindow::builder()
@@ -291,6 +334,7 @@ fn main() {
         let child_in = child_in.clone();
         let boot_error = boot_error.clone();
         let win = window.clone();
+        let js_tx_ui = js_tx_ui.clone();
 
         let view = WebViewBuilder::new()
             .with_html(html.clone())
@@ -383,6 +427,7 @@ fn main() {
                             "error": boot_error.clone(),
                         });
                         eval(&format!("window.__boot && window.__boot({})", data));
+                        start_model_primer(js_tx_ui.clone());
                     }
                     "win" => match msg["action"].as_str().unwrap_or("") {
                         "min" => win.iconify(),

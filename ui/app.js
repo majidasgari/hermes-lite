@@ -672,20 +672,42 @@
 
   // An old chat is shown from the DB; the ACP session is only attached when we actually
   // prompt (session/load replays the whole transcript and takes seconds on long chats).
-  async function attachSession(v) {
-    if (v.attached) return;
+  function attachSession(v) {
+    if (v.attachPromise) return v.attachPromise;
     v.attached = true;
     v.loading = true;
-    try {
-      const r = await rpc('session/load', { sessionId: v.sid, cwd: v.cwd || home || '/', mcpServers: [] });
-      setModels(v, r.models);
-    } catch (e) {
-      v.attached = false;
-      v.loading = false;
-      throw e;
-    }
-    v.loading = false;
-    v.cur = null;
+    // skipReplay: hermes-lite already paints state.db; replaying the whole transcript over
+    // session/update took seconds on long chats. The live feed still flows after attach.
+    v.attachPromise = rpc('session/load', {
+      sessionId: v.sid,
+      cwd: v.cwd || home || '/',
+      mcpServers: [],
+      _meta: { hermesLite: { skipReplay: true } },
+    }).then(
+      (r) => {
+        setModels(v, r.models);
+        v.loading = false;
+        v.cur = null;
+      },
+      (e) => {
+        v.attached = false;
+        v.loading = false;
+        v.attachPromise = null;
+        throw e;
+      }
+    );
+    return v.attachPromise;
+  }
+
+  // Open chats also attach in the background (cheap now, no replay) so a turn running in
+  // another surface streams into the DB-rendered view instead of freezing on old rows.
+  function ensureAttached(v) {
+    if (v.attached || v.attachPromise) return;
+    attachSession(v)
+      .then(() => {
+        if (v.sid === activeId) updateComposer();
+      })
+      .catch(() => {});
   }
 
   // ---------- session updates ----------
@@ -720,6 +742,13 @@
         break;
       default:
         break; // plan, usage_update, available_commands_update: not shown
+    }
+    // Remote turn (not ours) in an attached view: once it settles, the committed rows land in
+    // state.db; re-sync so the final message is complete even if early deltas were missed.
+    if (v.attached && !v.busy) {
+      clearTimeout(v.syncTimer);
+      v.syncTimer = setTimeout(() => refreshFromDb(v), 1200);
+      setTimeout(() => refreshFromDb(v), 3500);
     }
   }
 
@@ -995,6 +1024,7 @@
       v.stick = true;
       scrollBottom();
       refreshFromDb(v);
+      ensureAttached(v);
       return;
     }
     v.itemsLoaded = true;
@@ -1004,6 +1034,7 @@
       v.itemsLoaded = false;
       addError(v, 'Could not open this conversation: ' + (e.message || ''));
     }
+    ensureAttached(v);
     if (v.sid === activeId) updateComposer();
   }
 
@@ -1073,6 +1104,7 @@
       const s = sessionsList.find((x) => x.id === v.sid);
       if (s) s.at = Math.floor(Date.now() / 1000);
       renderSessions();
+      if (!v.busy) setTimeout(() => refreshFromDb(v), 300);
     }
   }
 
@@ -1089,13 +1121,21 @@
     input.disabled = acpDead;
     let name = 'Model';
     const mm = (v && v.models) || cachedModels;
+    const nm = $('#model-name');
+    nm.textContent = 'Model';
     if (mm && mm.availableModels) {
       const cur = mm.availableModels.find((x) => x.modelId === mm.currentModelId);
       name = cur ? cur.name || cur.modelId : mm.currentModelId || 'Model';
-      name = name.replace(/^[^·]{1,28}·\s*/, '');
+      const sep = name.indexOf(' · ');
+      nm.textContent = '';
+      if (sep > 0) {
+        nm.appendChild(el('span', 'prov', name.slice(0, sep)));
+        nm.appendChild(document.createTextNode(' · ' + name.slice(sep + 3)));
+      } else {
+        nm.textContent = name;
+      }
     }
-    $('#model-name').textContent = name;
-    $('#model-btn').style.opacity = v && v.models ? '1' : '0.7';
+    $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
   function autosize() {
@@ -1188,6 +1228,17 @@
     document.body.classList.toggle('maximized', !!max);
     $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
     $('#wc-max').title = max ? 'Restore' : 'Maximize';
+  };
+
+  // Background primer (Rust thread) pushed the discovered model list once it was ready.
+  window.__models = (models) => {
+    if (!models || !models.availableModels) return;
+    cachedModels = models;
+    if (activeId) {
+      const v = views.get(activeId);
+      if (v && !v.models) v.models = models;
+    }
+    updateComposer();
   };
 
   // ---------- boot ----------
