@@ -26,6 +26,7 @@
   // ---------- state ----------
   const I18N = {
     en: {
+      appTitle: 'Hermes Lite by Max.',
       toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
       newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings',
@@ -50,6 +51,7 @@
       promptFailed: 'prompt failed', unknownError: 'unknown error', tool: 'tool',
     },
     fa: {
+      appTitle: 'هرمس لایت ساخته شده توسط مکس.',
       toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
       newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات',
@@ -88,6 +90,9 @@
     document.documentElement.dir = rtl ? 'rtl' : 'ltr';
     document.body.dir = rtl ? 'rtl' : 'ltr';
     document.querySelectorAll('[data-i18n]').forEach((e) => { e.textContent = t(e.dataset.i18n); });
+    const tbTitle = document.getElementById('tb-title');
+    if (tbTitle) tbTitle.textContent = t('appTitle');
+    document.title = t('appTitle');
     document.querySelectorAll('[data-i18n-title]').forEach((e) => { e.title = t(e.dataset.i18nTitle); });
     document.querySelectorAll('[data-i18n-ph]').forEach((e) => { e.placeholder = t(e.dataset.i18nPh); });
     document.querySelectorAll('details.thought > summary').forEach((sm) => { sm.textContent = t('thinking'); });
