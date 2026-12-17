@@ -77,6 +77,14 @@
     },
   };
   let lang = 'en';
+  // Hermes' clarify payload sometimes carries literal "\u200c" escapes; show the real ZWNJ.
+  function unescapeU(text) {
+    let out = String(text == null ? '' : text);
+    for (let i = 0; i < 2 && /\\u[0-9a-fA-F]{4}/.test(out); i++) {
+      out = out.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    }
+    return out;
+  }
   function t(key, vars) {
     const d = I18N[lang] || I18N.en;
     let str = d[key] != null ? d[key] : I18N.en[key] != null ? I18N.en[key] : key;
@@ -968,7 +976,7 @@
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    const title = el('div', 'modal-title', p.message || t('question'));
+    const title = el('div', 'modal-title', unescapeU(p.message) || t('question'));
     applyDir(title);
     card.appendChild(title);
     const body = el('div', 'modal-body');
@@ -982,7 +990,7 @@
       let selected = null;
       const row = el('div', 'opt-row');
       for (const opt of schema.enum) {
-        const b = el('button', 'opt', opt);
+        const b = el('button', 'opt', unescapeU(opt));
         applyDir(b);
         b.onclick = () => {
           row.querySelectorAll('button').forEach((x) => x.classList.remove('picked'));
@@ -1008,7 +1016,7 @@
         cb.type = 'checkbox';
         cb.value = opt;
         boxes.push(cb);
-        lab.append(cb, document.createTextNode(' ' + opt));
+        lab.append(cb, document.createTextNode(' ' + unescapeU(opt)));
         list.appendChild(lab);
       }
       body.appendChild(list);
