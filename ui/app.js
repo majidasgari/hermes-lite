@@ -935,7 +935,10 @@
         mn.textContent = raw;
       }
       info.appendChild(mn);
-      if (m.description) info.appendChild(el('div', 'md2', m.description));
+      // Hermes inventory descriptions often start with "Provider: X", which just repeats
+      // the already-shown provider prefix; drop that part and keep any real description.
+      const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
+      if (desc) info.appendChild(el('div', 'md2', desc));
       item.appendChild(info);
       if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
       item.onclick = () => pickModel(m.modelId, m);
