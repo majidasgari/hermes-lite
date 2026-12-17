@@ -1,0 +1,384 @@
+// hermes-lite: a tiny Antigravity-style shell around `hermes acp`.
+// Rust only does the plumbing: spawn ACP, pipe JSON-RPC lines to/from the web UI,
+// serve config, fonts, images, file snapshots and the sidebar's session list.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::sync::{mpsc, Arc, Mutex};
+
+use base64::Engine;
+use gtk::gdk;
+use gtk::prelude::*;
+use serde_json::{json, Value};
+use wry::{WebViewBuilder, WebViewBuilderExtUnix};
+
+const ICON: &[u8] = include_bytes!("../assets/icon.png");
+const HTML: &str = include_str!("../ui/index.html");
+const CSS: &str = include_str!("../ui/app.css");
+const APP_JS: &str = include_str!("../ui/app.js");
+const MD_JS: &str = include_str!("../ui/markdown.js");
+
+const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
+const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+/// Window icon: the embedded PNG, dropped under ~/.local/share/hermes-lite for GTK.
+fn icon_path() -> Option<PathBuf> {
+    let dir = home().join(".local/share/hermes-lite");
+    let path = dir.join("icon.png");
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != ICON.len() as u64 {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&path, ICON).ok()?;
+    }
+    Some(path)
+}
+
+fn config_path() -> PathBuf {
+    home().join(".config/hermes-lite/config.json")
+}
+
+fn load_config() -> Value {
+    std::fs::read_to_string(config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({ "font": "Inter", "size": 15, "theme": "light" }))
+}
+
+fn save_config(cfg: &Value) {
+    let path = config_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(cfg) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+fn font_families() -> Vec<String> {
+    let out = match Command::new("fc-list").args([":", "family"]).output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Err(_) => return vec![],
+    };
+    let mut set = BTreeSet::new();
+    for line in out.lines() {
+        for name in line.split(',') {
+            let name = name.trim();
+            if !name.is_empty() {
+                set.insert(name.to_string());
+            }
+        }
+    }
+    set.into_iter().collect()
+}
+
+/// Sessions currently running a turn, as tracked by `hermes gateway`.
+fn busy_sessions() -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let path = home().join(".hermes/runtime/active_sessions.json");
+    if let Ok(text) = std::fs::read_to_string(path) {
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            for e in v["entries"].as_array().into_iter().flatten() {
+                for key in ["session_id", "sessionId", "id"] {
+                    if let Some(s) = e[key].as_str() {
+                        out.insert(s.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Sidebar chats: every real, non-archived session of the active Hermes profile.
+fn sessions() -> Value {
+    let db = home().join(".hermes/state.db");
+    let conn = match rusqlite::Connection::open(&db) {
+        Ok(c) => c,
+        Err(_) => return json!([]),
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT id, COALESCE(NULLIF(title, ''), 'New chat'), COALESCE(cwd, ''),
+                CAST(COALESCE(last_activity_at, started_at) AS INTEGER)
+         FROM sessions
+         WHERE message_count > 0 AND archived = 0 AND hidden = 0 AND source NOT LIKE 'cron%'
+         ORDER BY COALESCE(last_activity_at, started_at) DESC LIMIT 300",
+    ) {
+        Ok(s) => s,
+        Err(_) => return json!([]),
+    };
+    let busy = busy_sessions();
+    let rows: Vec<Value> = stmt
+        .query_map([], |r| {
+            let id: String = r.get(0)?;
+            Ok(json!({
+                "busy": busy.contains(&id),
+                "id": id,
+                "title": r.get::<_, String>(1)?,
+                "cwd": r.get::<_, String>(2)?,
+                "at": r.get::<_, i64>(3)?,
+            }))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    Value::Array(rows)
+}
+
+fn mime_for(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
+}
+
+fn pointer_xy() -> Option<(i32, i32)> {
+    let seat = gdk::Display::default()?.default_seat()?;
+    let (_screen, x, y) = seat.pointer()?.position();
+    Some((x, y))
+}
+
+fn main() {
+    // WebKitGTK's DMA-BUF path renders blank on several Wayland/NVIDIA stacks.
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+
+    let spawned = Command::new("hermes")
+        .args(["acp", "--accept-hooks"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let boot_error = match &spawned {
+        Ok(_) => None,
+        Err(e) => Some(format!("could not start hermes acp: {e}")),
+    };
+    let mut child = spawned.ok();
+    let child_in = child.as_mut().and_then(|c| c.stdin.take()).map(|s| Arc::new(Mutex::new(s)));
+
+    let (js_tx, js_rx) = mpsc::channel::<String>();
+    let js_rx = Rc::new(RefCell::new(js_rx));
+
+    // ACP stdout -> JS, one line at a time.
+    if let Some(child_out) = child.as_mut().and_then(|c| c.stdout.take()) {
+        let js_tx = js_tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(child_out).lines() {
+                let Ok(line) = line else { break };
+                let js = format!("window.__acpLine({})", serde_json::to_string(&line).unwrap());
+                if js_tx.send(js).is_err() {
+                    break;
+                }
+            }
+            let _ = js_tx.send("window.__acpExit && window.__acpExit()".into());
+        });
+    }
+
+    let html = HTML
+        .replace("/*__CSS__*/", CSS)
+        .replace("/*__MD__*/", MD_JS)
+        .replace("/*__APP__*/", APP_JS);
+
+    let app = gtk::Application::builder().application_id("ac.najm.hermes-lite").build();
+    app.connect_activate(move |app| {
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("Hermes")
+            .default_width(1180)
+            .default_height(780)
+            .build();
+        window.set_decorated(false);
+        if let Some(icon) = icon_path() {
+            let _ = window.set_icon_from_file(icon);
+        }
+
+        let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
+        let ipc_view = webview.clone();
+        let child_in = child_in.clone();
+        let boot_error = boot_error.clone();
+        let win = window.clone();
+
+        let view = WebViewBuilder::new()
+            .with_html(html.clone())
+            .with_ipc_handler(move |req: wry::http::Request<String>| {
+                let Ok(msg) = serde_json::from_str::<Value>(req.body()) else { return };
+                let eval = |js: &str| {
+                    if let Some(view) = &*ipc_view.borrow() {
+                        let _ = view.evaluate_script(js);
+                    }
+                };
+                match msg["cmd"].as_str().unwrap_or("") {
+                    "acp" => {
+                        if let Some(child_in) = &child_in {
+                            let line = msg["line"].as_str().unwrap_or("");
+                            let mut stdin = child_in.lock().unwrap();
+                            let _ = writeln!(stdin, "{}", line);
+                            let _ = stdin.flush();
+                        }
+                    }
+                    "config" => save_config(&msg["config"]),
+                    "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
+                    "open_url" => {
+                        if let Some(url) = msg["url"].as_str() {
+                            if url.starts_with("http://") || url.starts_with("https://") {
+                                let _ = Command::new("xdg-open").arg(url).spawn();
+                            }
+                        }
+                    }
+                    "boot" => {
+                        let data = json!({
+                            "config": load_config(),
+                            "fonts": font_families(),
+                            "sessions": sessions(),
+                            "home": home(),
+                            "error": boot_error.clone(),
+                        });
+                        eval(&format!("window.__boot && window.__boot({})", data));
+                    }
+                    "win" => match msg["action"].as_str().unwrap_or("") {
+                        "min" => win.iconify(),
+                        "max" => {
+                            if win.is_maximized() {
+                                win.unmaximize();
+                            } else {
+                                win.maximize();
+                            }
+                        }
+                        "close" => win.close(),
+                        _ => {}
+                    },
+                    "drag" => {
+                        if let Some((x, y)) = pointer_xy() {
+                            win.begin_move_drag(1, x, y, gtk::current_event_time());
+                        }
+                    }
+                    "resize" => {
+                        let edge = match msg["edge"].as_str().unwrap_or("") {
+                            "n" => gdk::WindowEdge::North,
+                            "s" => gdk::WindowEdge::South,
+                            "e" => gdk::WindowEdge::East,
+                            "w" => gdk::WindowEdge::West,
+                            "ne" => gdk::WindowEdge::NorthEast,
+                            "nw" => gdk::WindowEdge::NorthWest,
+                            "se" => gdk::WindowEdge::SouthEast,
+                            "sw" => gdk::WindowEdge::SouthWest,
+                            _ => return,
+                        };
+                        if let Some((x, y)) = pointer_xy() {
+                            win.begin_resize_drag(edge, 1, x, y, gtk::current_event_time());
+                        }
+                    }
+                    "pick_images" => {
+                        let dlg = gtk::FileChooserNative::new(
+                            Some("Attach images"),
+                            Some(&win),
+                            gtk::FileChooserAction::Open,
+                            Some("Attach"),
+                            Some("Cancel"),
+                        );
+                        dlg.set_select_multiple(true);
+                        let filter = gtk::FileFilter::new();
+                        filter.set_name(Some("Images"));
+                        filter.add_mime_type("image/*");
+                        for pat in ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg"] {
+                            filter.add_pattern(pat);
+                        }
+                        dlg.add_filter(filter);
+                        let view2 = ipc_view.clone();
+                        dlg.connect_response(move |d, resp| {
+                            if resp == gtk::ResponseType::Accept {
+                                let paths: Vec<String> =
+                                    d.filenames().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                                if let Some(view) = &*view2.borrow() {
+                                    let _ = view.evaluate_script(&format!(
+                                        "window.__picked && window.__picked({})",
+                                        serde_json::to_string(&paths).unwrap()
+                                    ));
+                                }
+                            }
+                            d.destroy();
+                        });
+                        dlg.show();
+                    }
+                    "read_text" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("");
+                        let text: Option<String> = match std::fs::metadata(path) {
+                            Ok(m) if m.len() <= MAX_TEXT_READ => std::fs::read_to_string(path).ok(),
+                            _ => None,
+                        };
+                        let payload = match text {
+                            Some(t) => serde_json::to_string(&t).unwrap(),
+                            None => "null".into(),
+                        };
+                        eval(&format!("window.__readText && window.__readText({}, {})", id, payload));
+                    }
+                    "read_image" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("");
+                        let data: Option<String> = match std::fs::metadata(path) {
+                            Ok(m) if m.len() <= MAX_IMAGE_READ => std::fs::read(path)
+                                .ok()
+                                .map(|b| base64::engine::general_purpose::STANDARD.encode(b)),
+                            _ => None,
+                        };
+                        let js = match data {
+                            Some(b64) => {
+                                let payload = json!({ "mime": mime_for(path), "data": b64 });
+                                format!("window.__readImage && window.__readImage({}, {})", id, payload)
+                            }
+                            None => format!("window.__readImage && window.__readImage({}, null)", id),
+                        };
+                        eval(&js);
+                    }
+                    _ => {}
+                }
+            })
+            .build_gtk(&window)
+            .expect("failed to create webview");
+        *webview.borrow_mut() = Some(view);
+
+        // Channel -> main loop -> JS.
+        let pump_view = webview.clone();
+        let pump_rx = js_rx.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            while let Ok(js) = pump_rx.borrow().try_recv() {
+                if let Some(view) = &*pump_view.borrow() {
+                    let _ = view.evaluate_script(&js);
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+
+        // Keep the custom titlebar's maximize button in sync with the window.
+        let state_view = webview.clone();
+        window.connect_window_state_event(move |w, _| {
+            if let Some(view) = &*state_view.borrow() {
+                let _ = view.evaluate_script(&format!(
+                    "window.__winState && window.__winState({})",
+                    w.is_maximized()
+                ));
+            }
+            gtk::glib::Propagation::Proceed
+        });
+
+        window.show_all();
+        window.present();
+    });
+
+    let _ = app.run();
+    if let Some(c) = child.as_mut() {
+        let _ = c.kill();
+    }
+}

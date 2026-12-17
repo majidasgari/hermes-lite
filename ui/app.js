@@ -1,0 +1,795 @@
+// hermes-lite UI: speaks ACP JSON-RPC to the Rust shell, renders chat Antigravity-style.
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const sendRaw = (obj) => send({ cmd: 'acp', line: JSON.stringify(obj) });
+  const RTL = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const ARROW = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const STOP = '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>';
+  const KIND_ICON = { execute: '>_', read: '▤', edit: '✎', delete: '⌫', search: '⌕', think: '✻', fetch: '⇣' };
+  const MAX_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+  const RESTORE_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="3.6" width="6.4" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M4.2 3.4V2.6a1.2 1.2 0 0 1 1.2-1.2h4a1.2 1.2 0 0 1 1.2 1.2v4a1.2 1.2 0 0 1-1.2 1.2h-.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+
+  const input = $('#input');
+  const sendBtn = $('#send');
+  const scrollBox = $('#scroll');
+  const msgsHost = $('#msgs');
+  const hero = $('#hero');
+  const attachBox = $('#attachments');
+
+  // ---------- state ----------
+  let config = { font: 'Inter', size: 15, theme: 'light' };
+  let sessionsList = [];
+  let home = '';
+  let activeId = null;
+  let acpDead = false;
+  let attachments = [];
+  const views = new Map(); // sessionId -> view
+
+  // ---------- ACP client ----------
+  let nextId = 1;
+  const pending = new Map();
+
+  function rpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      sendRaw({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  window.__acpLine = (line) => {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (msg.id !== undefined && !msg.method) {
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else p.resolve(msg.result || {});
+    } else if (msg.method === 'session/update') {
+      onUpdate(msg.params.sessionId, msg.params.update || {});
+    } else if (msg.method === 'session/request_permission') {
+      onPermission(msg);
+    } else if (msg.method && msg.id !== undefined) {
+      // Unknown agent->client request: answer so the agent never hangs.
+      sendRaw({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'method not supported' } });
+    }
+  };
+
+  window.__acpExit = () => {
+    acpDead = true;
+    input.placeholder = 'Hermes process exited';
+    updateComposer();
+  };
+
+  // ---------- file helpers (Rust IPC) ----------
+  let nextRead = 1;
+  const reads = new Map();
+  function readTextFile(path) {
+    return new Promise((res) => {
+      const id = nextRead++;
+      reads.set('t' + id, res);
+      send({ cmd: 'read_text', id, path });
+    });
+  }
+  function readImageFile(path) {
+    return new Promise((res) => {
+      const id = nextRead++;
+      reads.set('i' + id, res);
+      send({ cmd: 'read_image', id, path });
+    });
+  }
+  window.__readText = (id, value) => {
+    const r = reads.get('t' + id);
+    reads.delete('t' + id);
+    if (r) r(value);
+  };
+  window.__readImage = (id, value) => {
+    const r = reads.get('i' + id);
+    reads.delete('i' + id);
+    if (r) r(value);
+  };
+
+  // ---------- line diff ----------
+  function lineDiff(before, after) {
+    const A = before == null ? [] : String(before).split('\n');
+    const B = after == null ? [] : String(after).split('\n');
+    let s = 0;
+    while (s < A.length && s < B.length && A[s] === B[s]) s++;
+    let e = 0;
+    while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
+    const x = A.slice(s, A.length - e);
+    const y = B.slice(s, B.length - e);
+    if (!x.length) return { added: y.length, removed: 0 };
+    if (!y.length) return { added: 0, removed: x.length };
+    // shortcut: very large rewrites report the gross change instead of a full LCS table
+    if (x.length * y.length > 400000) return { added: y.length, removed: x.length };
+    const dp = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+    for (let i = 1; i <= x.length; i++) {
+      for (let j = 1; j <= y.length; j++) {
+        dp[i][j] = x[i - 1] === y[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+    const lcs = dp[x.length][y.length];
+    return { added: y.length - lcs, removed: x.length - lcs };
+  }
+
+  // ---------- views ----------
+  function ensureView(sid, cwd) {
+    let v = views.get(sid);
+    if (v) return v;
+    const root = el('div', 'msgs-root');
+    v = {
+      sid, cwd: cwd || '', root, cur: null, tools: new Map(),
+      busy: false, error: false, attached: false, models: null,
+    };
+    views.set(sid, v);
+    return v;
+  }
+
+  function showView(v) {
+    for (const child of [...msgsHost.children]) {
+      if (child !== v.root) child.remove();
+    }
+    if (v.root.parentNode !== msgsHost) msgsHost.appendChild(v.root);
+    hero.hidden = v.root.childNodes.length > 0;
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    scrollBox.scrollTop = scrollBox.scrollHeight;
+  }
+
+  function scrollIfActive(v) {
+    if (v.sid === activeId) scrollBottom();
+  }
+
+  function applyDir(root) {
+    const blocks = [...root.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, summary, .user-bubble, .what, .thought .body')];
+    if (root.matches && root.matches('.user-bubble, .what, .thought .body')) blocks.push(root);
+    for (const b of blocks) {
+      if (b.closest('pre')) continue;
+      b.setAttribute('dir', RTL.test(b.textContent || '') ? 'rtl' : 'ltr');
+    }
+  }
+
+  // ---------- rendering ----------
+  function addUser(v, text, files) {
+    const wrap = el('div', 'msg user');
+    const bubble = el('div', 'user-bubble');
+    bubble.textContent = text;
+    if (files && files.length) {
+      bubble.appendChild(document.createElement('br'));
+      const pillRow = el('span', 'user-files');
+      for (const name of files) pillRow.appendChild(el('span', 'file-pill', '🖼 ' + name));
+      bubble.appendChild(pillRow);
+    }
+    wrap.appendChild(bubble);
+    v.root.appendChild(wrap);
+    applyDir(bubble);
+    v.cur = null;
+    hero.hidden = true;
+    scrollIfActive(v);
+    return bubble;
+  }
+
+  function pushUserChunk(v, text) {
+    if (v.cur && v.cur.kind === 'user') {
+      v.cur.el.textContent += text;
+      applyDir(v.cur.el);
+    } else {
+      const bubble = addUser(v, text);
+      v.cur = { kind: 'user', el: bubble };
+    }
+    scrollIfActive(v);
+  }
+
+  function appendAssistant(v, text) {
+    if (!v.cur || v.cur.kind !== 'assistant') {
+      const wrap = el('div', 'msg assistant');
+      const md = el('div', 'md');
+      wrap.appendChild(md);
+      v.root.appendChild(wrap);
+      v.cur = { kind: 'assistant', el: md, text: '', timer: 0 };
+    }
+    v.cur.text += text;
+    scheduleRender(v);
+  }
+
+  function scheduleRender(v) {
+    const cur = v.cur;
+    if (!cur || cur.timer) return;
+    cur.timer = setTimeout(() => {
+      cur.timer = 0;
+      cur.el.innerHTML = window.renderMarkdown(cur.text);
+      applyDir(cur.el);
+      scrollIfActive(v);
+    }, 60);
+  }
+
+  function appendThought(v, text) {
+    if (!v.cur || v.cur.kind !== 'thought') {
+      const box = el('details', 'thought');
+      box.open = true;
+      box.appendChild(el('summary', '', 'Thinking'));
+      const body = el('div', 'body');
+      box.appendChild(body);
+      v.root.appendChild(box);
+      v.cur = { kind: 'thought', el: body };
+    }
+    v.cur.el.textContent += text;
+    applyDir(v.cur.el);
+    scrollIfActive(v);
+  }
+
+  function toolText(u) {
+    const parts = [];
+    for (const item of u.content || []) {
+      const block = item && item.type === 'content' ? item.content : item;
+      if (block && block.type === 'text' && block.text) parts.push(block.text);
+    }
+    return parts.join('\n').slice(0, 4000);
+  }
+
+  function diffBlocks(u) {
+    const out = [];
+    for (const item of u.content || []) {
+      if (item && item.type === 'diff' && item.path) out.push(item);
+    }
+    return out;
+  }
+
+  function paintTool(v, row, status) {
+    row.glyph.textContent =
+      status === 'completed' ? '✓' : status === 'failed' ? '✗' : (KIND_ICON[row.kind] || '●');
+    const title = row.title || 'tool';
+    row.body.textContent = '';
+    if (row.text) {
+      const det = el('details');
+      det.appendChild(el('summary', '', title));
+      det.appendChild(el('pre', '', row.text));
+      row.body.appendChild(det);
+    } else {
+      row.body.textContent = title;
+      row.body.setAttribute('dir', RTL.test(title) ? 'rtl' : 'ltr');
+    }
+    if (v.sid === activeId) scrollBottom();
+  }
+
+  function toolUpdate(v, u, isStart) {
+    let row = v.tools.get(u.toolCallId);
+    if (!row) {
+      row = {
+        glyph: el('span', 'glyph'), body: el('span', 'name'), root: el('div', 'tool'),
+        chips: new Map(), chipsWrap: el('div', 'chips'), snapState: 'none',
+      };
+      row.root.append(row.glyph, row.body, row.chipsWrap);
+      v.root.appendChild(row.root);
+      v.tools.set(u.toolCallId, row);
+    }
+    if (u.kind) row.kind = u.kind;
+    if (u.title) row.title = u.title;
+    if (u.status) row.status = u.status;
+    const text = toolText(u);
+    if (text) row.text = text;
+    const status = u.status || row.status || (isStart ? 'pending' : 'in_progress');
+    row.status = status;
+
+    // File-change chips: prefer the structured diff ACP sends; otherwise diff our
+    // own before/after snapshot of the file.
+    // shortcut: replayed history carries neither, so old sessions show no file chips.
+    for (const d of diffBlocks(u)) {
+      const st = lineDiff(d.oldText ?? null, d.newText ?? null);
+      addFileChip(row, d.path, st.added, st.removed);
+    }
+    if (!row.path && u.locations && u.locations[0] && u.locations[0].path) {
+      row.path = u.locations[0].path;
+    }
+    if (row.kind === 'edit' && row.path && !diffBlocks(u).length) {
+      if (isStart && row.snapState === 'none') {
+        row.snapState = 'pending';
+        readTextFile(row.path).then((before) => {
+          row.before = before;
+          row.snapState = 'ready';
+          maybeFileDiff(row);
+        });
+      }
+      if (status === 'completed' && row.snapState !== 'done') {
+        readTextFile(row.path).then((after) => {
+          row.after = after;
+          maybeFileDiff(row);
+        });
+      }
+    }
+
+    paintTool(v, row, status);
+    v.cur = null;
+    hero.hidden = true;
+  }
+
+  function maybeFileDiff(row) {
+    if (row.snapState === 'done' || row.before === undefined || row.after === undefined) return;
+    row.snapState = 'done';
+    const st = lineDiff(row.before, row.after);
+    if (st.added || st.removed) addFileChip(row, row.path, st.added, st.removed);
+  }
+
+  function addFileChip(row, path, added, removed) {
+    let chip = row.chips.get(path);
+    if (!chip) {
+      chip = el('span', 'chip');
+      chip.title = path;
+      chip.appendChild(el('span', 'fname', path.split('/').pop()));
+      chip.appendChild(el('span', 'add'));
+      chip.appendChild(el('span', 'del'));
+      row.chips.set(path, chip);
+      row.chipsWrap.appendChild(chip);
+    }
+    chip.add = (chip.add || 0) + added;
+    chip.del = (chip.del || 0) + removed;
+    chip.children[1].textContent = chip.add ? '+' + chip.add : '';
+    chip.children[2].textContent = chip.del ? '−' + chip.del : '';
+  }
+
+  function addError(v, text) {
+    v.root.appendChild(el('div', 'err', text));
+    v.cur = null;
+    scrollIfActive(v);
+  }
+
+  // ---------- session updates ----------
+  function onUpdate(sid, u) {
+    const v = ensureView(sid);
+    switch (u.sessionUpdate) {
+      case 'user_message_chunk':
+        pushUserChunk(v, (u.content && u.content.text) || '');
+        break;
+      case 'agent_message_chunk': {
+        const t = (u.content && u.content.text) || '';
+        if (t) appendAssistant(v, t);
+        break;
+      }
+      case 'agent_thought_chunk':
+        appendThought(v, (u.content && u.content.text) || '');
+        break;
+      case 'tool_call':
+        toolUpdate(v, u, true);
+        break;
+      case 'tool_call_update':
+        toolUpdate(v, u, false);
+        break;
+      case 'session_info_update':
+        if (u.title) setTitle(sid, u.title);
+        break;
+      default:
+        break; // plan, usage_update, available_commands_update: not shown
+    }
+  }
+
+  function onPermission(msg) {
+    const p = msg.params || {};
+    const v = ensureView(p.sessionId || activeId);
+    const card = el('div', 'approval');
+    const what = el('div', 'what', [(p.toolCall && p.toolCall.title) || '', toolText(p.toolCall || {})].filter(Boolean).join('\n'));
+    applyDir(what);
+    const opts = el('div', 'opts');
+    (p.options || []).forEach((o, i) => {
+      const b = el('button', i === 0 ? 'primary' : '', o.name || o.optionId);
+      b.onclick = () => {
+        sendRaw({ jsonrpc: '2.0', id: msg.id, result: { outcome: { outcome: 'selected', optionId: o.optionId } } });
+        card.remove();
+      };
+      opts.appendChild(b);
+    });
+    card.append(what, opts);
+    v.root.appendChild(card);
+    hero.hidden = true;
+    scrollIfActive(v);
+  }
+
+  function setTitle(sid, title) {
+    const s = sessionsList.find((x) => x.id === sid);
+    if (s) s.title = title;
+    else sessionsList.unshift({ id: sid, title, cwd: '', at: Math.floor(Date.now() / 1000) });
+    renderSessions();
+  }
+
+  // ---------- sidebar ----------
+  function ageLabel(ts) {
+    const d = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts || 0));
+    if (d < 60) return 'now';
+    if (d < 3600) return Math.floor(d / 60) + 'm';
+    if (d < 86400) return Math.floor(d / 3600) + 'h';
+    if (d < 30 * 86400) return Math.floor(d / 86400) + 'd';
+    return Math.floor(d / (30 * 86400)) + 'mo';
+  }
+
+  function dotClass(s) {
+    const v = views.get(s.id);
+    if ((v && v.busy) || s.busy) return 'dot busy';
+    if (v && v.error) return 'dot err';
+    return Date.now() / 1000 - (s.at || 0) < 3600 ? 'dot on' : 'dot idle';
+  }
+
+  function renderSessions() {
+    const box = $('#sessions');
+    box.textContent = '';
+    for (const s of sessionsList) {
+      const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : ''));
+      const t = el('span', 't', s.title || 'New chat');
+      t.setAttribute('dir', 'auto');
+      row.append(el('span', dotClass(s)), t, el('span', 'age', ageLabel(s.at)));
+      if (s.id) row.onclick = () => openSession(s.id);
+      box.appendChild(row);
+    }
+  }
+
+  // ---------- model picker ----------
+  function setModels(v, models) {
+    if (models && models.availableModels) v.models = models;
+  }
+
+  function closeModelMenu() {
+    $('#model-menu').hidden = true;
+  }
+
+  function openModelMenu() {
+    const v = activeId ? views.get(activeId) : null;
+    const menu = $('#model-menu');
+    menu.textContent = '';
+    const models = (v && v.models && v.models.availableModels) || [];
+    if (!models.length) {
+      menu.appendChild(el('div', 'model-item', 'No models available'));
+    }
+    for (const m of models) {
+      const item = el('div', 'model-item');
+      const info = el('div', 'info');
+      info.appendChild(el('div', 'mn', m.name || m.modelId));
+      if (m.description) info.appendChild(el('div', 'md2', m.description));
+      item.appendChild(info);
+      if (v.models.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
+      item.onclick = () => pickModel(m.modelId);
+      menu.appendChild(item);
+    }
+    menu.hidden = false;
+  }
+
+  async function pickModel(modelId) {
+    const v = activeId ? views.get(activeId) : null;
+    closeModelMenu();
+    if (!v || !v.models || v.models.currentModelId === modelId) return;
+    try {
+      await rpc('session/set_model', { sessionId: v.sid, modelId });
+      if (v.models) v.models.currentModelId = modelId;
+      updateComposer();
+    } catch (e) {
+      setStatus('Model switch failed: ' + (e.message || ''));
+    }
+  }
+
+  // ---------- attachments ----------
+  function insertAtCursor(text) {
+    const s = input.selectionStart ?? input.value.length;
+    const e = input.selectionEnd ?? s;
+    input.value = input.value.slice(0, s) + text + input.value.slice(e);
+    input.selectionStart = input.selectionEnd = s + text.length;
+  }
+
+  function renderAttachments() {
+    attachBox.textContent = '';
+    attachBox.hidden = attachments.length === 0;
+    attachments.forEach((a, i) => {
+      const chip = el('span', 'att');
+      chip.appendChild(el('span', '', '🖼 ' + a.name));
+      const x = el('button', '', '×');
+      x.title = 'Remove';
+      x.onclick = () => {
+        attachments.splice(i, 1);
+        input.value = input.value.replace('@' + a.name + ' ', '');
+        renderAttachments();
+        autosize();
+        updateComposer();
+      };
+      chip.appendChild(x);
+      attachBox.appendChild(chip);
+    });
+  }
+
+  window.__picked = (paths) => {
+    for (const p of paths || []) {
+      if (attachments.some((a) => a.path === p)) continue;
+      const name = p.split('/').pop();
+      attachments.push({ name, path: p });
+      insertAtCursor('@' + name + ' ');
+    }
+    renderAttachments();
+    autosize();
+    updateComposer();
+    input.focus();
+  };
+
+  // ---------- actions ----------
+  function closeSidebar() {
+    document.body.classList.remove('sidebar-open');
+  }
+
+  $("#tb-menu").onclick = (e) => {
+    e.stopPropagation();
+    document.body.classList.toggle("sidebar-open");
+  };
+  $("#backdrop").onclick = closeSidebar;
+
+  async function openSession(sid) {
+    const meta = sessionsList.find((s) => s.id === sid) || {};
+    const v = ensureView(sid, meta.cwd);
+    hideSettings();
+    closeModelMenu();
+    closeSidebar();
+    activeId = sid;
+    renderSessions();
+    showView(v);
+    if (v.attached) {
+      updateComposer();
+      return;
+    }
+    v.attached = true;
+    try {
+      const r = await rpc('session/load', { sessionId: sid, cwd: v.cwd || home || '/', mcpServers: [] });
+      setModels(v, r.models);
+    } catch (e) {
+      v.error = true;
+      addError(v, 'Could not open this conversation: ' + (e.message || ''));
+    }
+    if (v.sid === activeId) updateComposer();
+    renderSessions();
+  }
+
+  async function newChat() {
+    hideSettings();
+    closeModelMenu();
+    closeSidebar();
+    const placeholder = { id: '', title: 'New chat', cwd: home, at: Math.floor(Date.now() / 1000) };
+    sessionsList.unshift(placeholder);
+    renderSessions();
+    try {
+      const r = await rpc('session/new', { cwd: home || '/', mcpServers: [] });
+      const sid = r.sessionId;
+      placeholder.id = sid;
+      const v = ensureView(sid, home);
+      v.attached = true;
+      setModels(v, r.models);
+      activeId = sid;
+      renderSessions();
+      showView(v);
+      updateComposer();
+      input.focus();
+    } catch (e) {
+      sessionsList = sessionsList.filter((s) => s !== placeholder);
+      renderSessions();
+      setStatus('Could not start a new conversation: ' + (e.message || ''));
+    }
+  }
+
+  async function submit() {
+    const text = input.value.trim();
+    if (!text || acpDead) return;
+    if (!activeId) await newChat();
+    const v = views.get(activeId);
+    if (!v || v.busy) return;
+    const files = attachments.slice();
+    attachments = [];
+    renderAttachments();
+    input.value = '';
+    autosize();
+    addUser(v, text, files.map((f) => f.name));
+    v.cur = null;
+    v.busy = true;
+    v.error = false;
+    updateComposer();
+    renderSessions();
+    const blocks = [{ type: 'text', text }];
+    for (const f of files) {
+      const img = await readImageFile(f.path);
+      if (img && img.data) blocks.push({ type: 'image', data: img.data, mimeType: img.mime });
+    }
+    try {
+      await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
+    } catch (e) {
+      v.error = true;
+      addError(v, e.message || 'prompt failed');
+    } finally {
+      v.busy = false;
+      if (v.sid === activeId) updateComposer();
+      const s = sessionsList.find((x) => x.id === v.sid);
+      if (s) s.at = Math.floor(Date.now() / 1000);
+      renderSessions();
+    }
+  }
+
+  function updateComposer() {
+    const v = activeId ? views.get(activeId) : null;
+    const busy = !!(v && v.busy);
+    sendBtn.innerHTML = busy ? STOP : ARROW;
+    sendBtn.classList.toggle('stop', busy);
+    sendBtn.classList.toggle('ready', busy || input.value.trim().length > 0);
+    input.disabled = acpDead;
+    let name = 'Model';
+    if (v && v.models && v.models.availableModels) {
+      const cur = v.models.availableModels.find((x) => x.modelId === v.models.currentModelId);
+      name = cur ? cur.name || cur.modelId : v.models.currentModelId || 'Model';
+      name = name.replace(/^[^·]{1,28}·\s*/, '');
+    }
+    $('#model-name').textContent = name;
+    $('#model-btn').style.opacity = v && v.models ? '1' : '0.7';
+  }
+
+  function autosize() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+  }
+
+  function setStatus(text) {
+    let box = $('#status');
+    if (!box) {
+      box = el('div', 'err');
+      box.id = 'status';
+      msgsHost.appendChild(box);
+    }
+    box.textContent = text;
+  }
+
+  // ---------- settings ----------
+  function applyConfig() {
+    document.documentElement.style.setProperty(
+      '--font',
+      `"${String(config.font).replace(/["\\]/g, '')}", "Noto Sans Arabic", "Google Sans Flex", Inter, sans-serif`
+    );
+    document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
+    document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
+  }
+
+  function saveConfig() {
+    send({ cmd: 'config', config });
+  }
+
+  function fillFonts(fonts) {
+    const popular = ['Inter', 'Google Sans Flex', 'Vazirmatn', 'Noto Sans Arabic', 'Sahel', 'Ubuntu', 'DejaVu Sans'];
+    const rest = [...new Set([...popular.filter((f) => fonts.includes(f)), ...fonts])];
+    const sel = $('#set-font');
+    sel.textContent = '';
+    for (const f of rest) sel.appendChild(el('option', '', f));
+    if (!rest.includes(config.font)) sel.appendChild(el('option', '', config.font));
+    sel.value = config.font;
+  }
+
+  function showSettings() {
+    $('#chat').hidden = true;
+    $('#settings').hidden = false;
+    $('#set-size-val').textContent = config.size + 'px';
+    $('#set-size').value = config.size;
+    $('#set-theme').value = config.theme || 'light';
+    closeModelMenu();
+  }
+
+  function hideSettings() {
+    $('#settings').hidden = true;
+    $('#chat').hidden = false;
+  }
+
+  // ---------- window chrome ----------
+  const tb = $('#titlebar');
+  tb.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('button')) send({ cmd: 'drag' });
+  });
+  tb.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('button')) send({ cmd: 'win', action: 'max' });
+  });
+  $('#wc-min').onclick = () => send({ cmd: 'win', action: 'min' });
+  $('#wc-max').onclick = () => send({ cmd: 'win', action: 'max' });
+  $('#wc-close').onclick = () => send({ cmd: 'win', action: 'close' });
+  document.querySelectorAll('.rz').forEach((h) => {
+    h.addEventListener('mousedown', (e) => {
+      if (e.button === 0) {
+        e.preventDefault();
+        send({ cmd: 'resize', edge: h.dataset.edge });
+      }
+    });
+  });
+  window.__winState = (max) => {
+    $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
+    $('#wc-max').title = max ? 'Restore' : 'Maximize';
+  };
+
+  // ---------- boot ----------
+  window.__boot = (data) => {
+    config = Object.assign({ font: 'Inter', size: 15, theme: 'light' }, data.config || {});
+    sessionsList = data.sessions || [];
+    home = data.home || '';
+    applyConfig();
+    fillFonts(data.fonts || []);
+    renderSessions();
+    updateComposer();
+    if (data.error) {
+      acpDead = true;
+      input.placeholder = data.error;
+      updateComposer();
+    }
+  };
+
+  // ---------- wiring ----------
+  $('#new-chat').onclick = newChat;
+  $('#new-chat-plus').onclick = newChat;
+  $('#settings-btn').onclick = showSettings;
+  $('#settings-close').onclick = hideSettings;
+  $('#attach').onclick = () => {
+    if (!acpDead) send({ cmd: 'pick_images' });
+  };
+  $('#model-btn').onclick = (e) => {
+    e.stopPropagation();
+    const menu = $('#model-menu');
+    if (menu.hidden) openModelMenu();
+    else closeModelMenu();
+  };
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#model-wrap')) closeModelMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModelMenu();
+  });
+
+  $('#set-font').onchange = (e) => {
+    config.font = e.target.value;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-size').oninput = (e) => {
+    config.size = Number(e.target.value);
+    $('#set-size-val').textContent = config.size + 'px';
+    applyConfig();
+  };
+  $('#set-size').onchange = saveConfig;
+  $('#set-theme').onchange = (e) => {
+    config.theme = e.target.value;
+    applyConfig();
+    saveConfig();
+  };
+
+  input.addEventListener('input', () => {
+    autosize();
+    updateComposer();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  sendBtn.onclick = () => {
+    const v = activeId ? views.get(activeId) : null;
+    if (v && v.busy) {
+      sendRaw({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: activeId } });
+    } else {
+      submit();
+    }
+  };
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a) {
+      e.preventDefault();
+      send({ cmd: 'open_url', url: a.href });
+    }
+  });
+  input.focus();
+  send({ cmd: 'boot' });
+})();

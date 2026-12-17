@@ -1,0 +1,139 @@
+// Tiny markdown -> HTML renderer with code syntax colouring.
+// Fences, headings, lists, bold/italic, inline code, links.
+// Every line becomes its own block so the per-line direction rule stays simple.
+(() => {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const KW = {
+    py: 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False self',
+    rust: 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while Some None Ok Err',
+    js: 'async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while yield',
+    sh: 'if then else elif fi for while do done case esac in function return local export readonly echo cd rm mv cp cat grep sed awk sudo apt curl git',
+    json: 'true false null',
+    sql: 'select from where insert into values update set delete create table drop alter join left right inner outer on group by order limit as and or not is null in like',
+    go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var nil true false',
+    c: 'auto break case char const continue default do double else enum extern float for goto if inline int long register return short signed sizeof static struct switch typedef union unsigned void volatile while class public private protected virtual override bool nullptr true false fn let mut impl trait use pub new delete try catch namespace template typename using',
+  };
+  KW.all = [KW.py, KW.rust, KW.js, KW.go, KW.c].join(' ');
+
+  const FAMILY = {
+    python: 'py', py: 'py', rust: 'rust', rs: 'rust', javascript: 'js', js: 'js', jsx: 'js', ts: 'js',
+    tsx: 'js', typescript: 'js', json: 'json', bash: 'sh', sh: 'sh', zsh: 'sh', shell: 'sh', console: 'sh',
+    sql: 'sql', go: 'go', java: 'c', kotlin: 'c', c: 'c', cpp: 'c', 'c++': 'c', h: 'c', cs: 'c',
+    css: 'css', scss: 'css', html: 'markup', xml: 'markup',
+  };
+
+  function commentRx(family) {
+    if (family === 'py' || family === 'sh') return '#[^\\n]*';
+    if (family === 'json') return '\\x00';
+    if (family === 'sql') return '--[^\\n]*';
+    if (family === 'markup') return '<!--[\\s\\S]*?-->';
+    if (family === 'css' || family === 'rust' || family === 'js' || family === 'go' || family === 'c')
+      return '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
+    return '#[^\\n]*|\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
+  }
+
+  // Colour a code string into HTML spans. `family` may be null/undefined (inline or unknown language).
+  function highlight(code, family) {
+    const fam = family || 'all';
+    const kw = new Set((KW[fam] || KW.all).split(' ').filter(Boolean));
+    const rx = new RegExp(
+      '(' + commentRx(fam === 'all' ? 'unknown' : fam) + ')' +
+      '|("(?:[^"\\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\\n]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`)' +
+      '|\\b(\\d[\\d_]*(?:\\.\\d+)?)\\b' +
+      '|([A-Za-z_$][A-Za-z0-9_$]*)',
+      'g'
+    );
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = rx.exec(code))) {
+      if (!m[0]) { rx.lastIndex++; continue; }
+      if (m.index > last) out += esc(code.slice(last, m.index));
+      const tok = m[0];
+      if (m[1] !== undefined) out += '<span class="t-c">' + esc(tok) + '</span>';
+      else if (m[2] !== undefined) out += '<span class="t-s">' + esc(tok) + '</span>';
+      else if (m[3] !== undefined) out += '<span class="t-n">' + esc(tok) + '</span>';
+      else if (kw.has(tok)) out += '<span class="t-k">' + esc(tok) + '</span>';
+      else if (code[rx.lastIndex] === '(') out += '<span class="t-f">' + esc(tok) + '</span>';
+      else out += esc(tok);
+      last = rx.lastIndex;
+    }
+    out += esc(code.slice(last));
+    return out;
+  }
+
+  window.highlightCode = highlight;
+
+  function inline(raw) {
+    return raw
+      .split(/(`[^`]+`)/g)
+      .map((part) => {
+        if (part.length > 1 && part[0] === '`' && part[part.length - 1] === '`') {
+          return '<code class="ic">' + highlight(part.slice(1, -1), null) + '</code>';
+        }
+        return esc(part)
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+      })
+      .join('');
+  }
+
+  window.renderMarkdown = (src) => {
+    const out = [];
+    let inCode = false;
+    let code = [];
+    let family = null;
+    let inList = false;
+    const closeList = () => {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+    };
+
+    for (const raw of String(src).replace(/\r/g, '').split('\n')) {
+      const fence = raw.match(/^\s*```(\S*)/);
+      if (fence) {
+        if (inCode) {
+          out.push('<pre><code>' + highlight(code.join('\n'), family) + '</code></pre>');
+          inCode = false;
+          code = [];
+          family = null;
+        } else {
+          closeList();
+          inCode = true;
+          code = [];
+          family = FAMILY[(fence[1] || '').toLowerCase()] || null;
+        }
+        continue;
+      }
+      if (inCode) {
+        code.push(raw);
+        continue;
+      }
+      const h = raw.match(/^(#{1,4})\s+(.*)$/);
+      if (h) {
+        closeList();
+        out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+        continue;
+      }
+      const li = raw.match(/^\s*[-*]\s+(.*)$/);
+      if (li) {
+        if (!inList) {
+          out.push('<ul>');
+          inList = true;
+        }
+        out.push('<li>' + inline(li[1]) + '</li>');
+        continue;
+      }
+      closeList();
+      if (!raw.trim()) continue;
+      out.push('<p>' + inline(raw) + '</p>');
+    }
+    closeList();
+    if (inCode) out.push('<pre><code>' + highlight(code.join('\n'), family) + '</code></pre>');
+    return out.join('\n');
+  };
+})();

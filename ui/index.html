@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes</title>
+<style>/*__CSS__*/</style>
+</head>
+<body data-theme="light">
+  <div id="titlebar">
+    <button id="tb-menu" title="Toggle sidebar">
+      <svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+    <span id="tb-title">Hermes</span>
+    <div id="win-controls">
+      <button class="wc" id="wc-min" title="Minimize">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="wc" id="wc-max" title="Maximize">
+        <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+      </button>
+      <button class="wc close" id="wc-close" title="Close">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div id="app">
+    <aside id="sidebar">
+      <button id="new-chat">
+        <svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span>New Conversation</span>
+      </button>
+
+      <div id="conv-head">
+        <span class="chev">
+          Conversations
+          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <button id="new-chat-plus" title="New Conversation">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <div id="sessions"></div>
+
+      <button id="settings-btn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
+    </aside>
+
+    <main id="main">
+      <div id="card">
+        <div id="chat">
+          <div id="scroll">
+            <div id="hero">
+              <svg width="104" height="74" viewBox="0 0 88 64">
+                <path d="M4 60 C13 24 26 5 44 5 C62 5 75 24 84 60 L69 60 C63 34 54 21 44 21 C34 21 25 34 19 60 Z" fill="var(--logo)"/>
+              </svg>
+              <div id="greeting">Hey Max, what should we build today?</div>
+            </div>
+            <div id="msgs"></div>
+          </div>
+
+          <div id="composer-wrap">
+            <div id="composer">
+              <textarea id="input" rows="1" dir="auto" placeholder="Ask anything…"></textarea>
+              <div id="attachments" hidden></div>
+              <div id="composer-row">
+                <button id="attach" title="Attach images">
+                  <svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                </button>
+                <div id="model-wrap">
+                  <button id="model-btn" title="Model">
+                    <span id="model-dot"></span>
+                    <span id="model-name">Model</span>
+                    <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                  <div id="model-menu" hidden></div>
+                </div>
+                <div class="grow"></div>
+                <button id="send" title="Send">
+                  <svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="settings" hidden>
+          <div class="set-head">
+            <h2>Settings</h2>
+            <button id="settings-close">Done</button>
+          </div>
+          <label class="set-row">
+            <span>Font</span>
+            <select id="set-font"></select>
+          </label>
+          <label class="set-row">
+            <span>Font size <em id="set-size-val"></em></span>
+            <input id="set-size" type="range" min="12" max="22" step="1">
+          </label>
+          <label class="set-row">
+            <span>Theme</span>
+            <select id="set-theme">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="backdrop"></div>
+  <div class="rz n" data-edge="n"></div>
+  <div class="rz s" data-edge="s"></div>
+  <div class="rz e" data-edge="e"></div>
+  <div class="rz w" data-edge="w"></div>
+  <div class="rz ne" data-edge="ne"></div>
+  <div class="rz nw" data-edge="nw"></div>
+  <div class="rz se" data-edge="se"></div>
+  <div class="rz sw" data-edge="sw"></div>
+
+  <script>/*__MD__*/</script>
+  <script>/*__APP__*/</script>
+</body>
+</html>
