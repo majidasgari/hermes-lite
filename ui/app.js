@@ -132,7 +132,8 @@
     const root = el('div', 'msgs-root');
     v = {
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
-      busy: false, error: false, attached: false, models: null,
+      busy: false, busyCount: 0, error: false, attached: false, models: null,
+      loading: false, buf: null, toolIndex: null, items: null, renderedFrom: 0,
     };
     views.set(sid, v);
     return v;
@@ -157,7 +158,7 @@
 
   function applyDir(root) {
     const blocks = [...root.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, summary, .user-bubble, .what, .thought .body')];
-    if (root.matches && root.matches('.user-bubble, .what, .thought .body')) blocks.push(root);
+    if (root.matches && root.matches('.user-bubble, .what, .body')) blocks.push(root);
     for (const b of blocks) {
       if (b.closest('pre')) continue;
       b.setAttribute('dir', RTL.test(b.textContent || '') ? 'rtl' : 'ltr');
@@ -348,9 +349,166 @@
     scrollIfActive(v);
   }
 
+  // ---------- history: fold the replay into items, render only the tail ----------
+  const PAGE = 16;
+
+  function toolGlyph(status, kind) {
+    return status === 'completed' ? '✓' : status === 'failed' ? '✗' : (KIND_ICON[kind] || '●');
+  }
+
+  function makeChipEl(path, added, removed) {
+    const chip = el('span', 'chip');
+    chip.title = path;
+    chip.appendChild(el('span', 'fname', path.split('/').pop()));
+    chip.appendChild(el('span', 'add', added ? '+' + added : ''));
+    chip.appendChild(el('span', 'del', removed ? '−' + removed : ''));
+    return chip;
+  }
+
+  function addPlainChip(map, path, added, removed) {
+    const c = map.get(path) || { add: 0, del: 0 };
+    c.add += added;
+    c.del += removed;
+    map.set(path, c);
+  }
+
+  function foldTool(u, item) {
+    if (!item) {
+      item = { type: 'tool', kind: '', title: '', text: '', status: 'pending', path: '', chips: new Map() };
+    }
+    if (u.kind) item.kind = u.kind;
+    if (u.title) item.title = u.title;
+    if (u.status) item.status = u.status;
+    const t = toolText(u);
+    if (t) item.text = t;
+    for (const d of diffBlocks(u)) {
+      const st = lineDiff(d.oldText ?? null, d.newText ?? null);
+      addPlainChip(item.chips, d.path, st.added, st.removed);
+    }
+    if (!item.path && u.locations && u.locations[0] && u.locations[0].path) item.path = u.locations[0].path;
+    return item;
+  }
+
+  function foldHistory(v, u) {
+    const items = v.buf;
+    const last = items[items.length - 1];
+    const text = (u.content && u.content.text) || '';
+    switch (u.sessionUpdate) {
+      case 'user_message_chunk':
+        if (last && last.type === 'user') last.text += text;
+        else items.push({ type: 'user', text });
+        break;
+      case 'agent_message_chunk':
+        if (text) {
+          if (last && last.type === 'assistant') last.text += text;
+          else items.push({ type: 'assistant', text });
+        }
+        break;
+      case 'agent_thought_chunk':
+        if (last && last.type === 'thought') last.text += text;
+        else items.push({ type: 'thought', text });
+        break;
+      case 'tool_call': {
+        const item = foldTool(u, null);
+        items.push(item);
+        v.toolIndex.set(u.toolCallId, item);
+        break;
+      }
+      case 'tool_call_update': {
+        let item = v.toolIndex.get(u.toolCallId);
+        if (item) foldTool(u, item);
+        else {
+          item = foldTool(u, null);
+          items.push(item);
+          v.toolIndex.set(u.toolCallId, item);
+        }
+        break;
+      }
+      case 'session_info_update':
+        if (u.title) setTitle(v.sid, u.title);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function historyEl(item) {
+    if (item.type === 'user') {
+      const wrap = el('div', 'msg user');
+      const bubble = el('div', 'user-bubble', item.text);
+      wrap.appendChild(bubble);
+      applyDir(bubble);
+      return wrap;
+    }
+    if (item.type === 'assistant') {
+      const wrap = el('div', 'msg assistant');
+      const md = el('div', 'md');
+      md.innerHTML = window.renderMarkdown(item.text);
+      applyDir(md);
+      wrap.appendChild(md);
+      return wrap;
+    }
+    if (item.type === 'thought') {
+      const box = el('details', 'thought');
+      box.appendChild(el('summary', '', 'Thinking'));
+      const body = el('div', 'body md');
+      body.innerHTML = window.renderMarkdown(item.text);
+      applyDir(body);
+      box.appendChild(body);
+      return box;
+    }
+    const row = el('div', 'tool');
+    const glyph = el('span', 'glyph', toolGlyph(item.status, item.kind));
+    const body = el('span', 'name');
+    if (item.text) {
+      const det = el('details');
+      det.appendChild(el('summary', '', item.title || 'tool'));
+      det.appendChild(el('pre', '', item.text));
+      body.appendChild(det);
+    } else {
+      body.textContent = item.title || 'tool';
+      body.setAttribute('dir', RTL.test(body.textContent) ? 'rtl' : 'ltr');
+    }
+    const chips = el('div', 'chips');
+    for (const [path, c] of item.chips) chips.appendChild(makeChipEl(path, c.add, c.del));
+    row.append(glyph, body, chips);
+    return row;
+  }
+
+  function finishLoad(v) {
+    v.loading = false;
+    v.items = v.buf || [];
+    v.buf = null;
+    v.toolIndex = null;
+    v.cur = null;
+    const from = Math.max(0, v.items.length - PAGE);
+    v.renderedFrom = from;
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < v.items.length; i++) frag.appendChild(historyEl(v.items[i]));
+    v.root.textContent = '';
+    v.root.appendChild(frag);
+    hero.hidden = v.root.childNodes.length > 0;
+    if (v.sid === activeId) scrollBottom();
+  }
+
+  function loadOlder(v) {
+    if (!v.items || v.renderedFrom <= 0) return;
+    const from = Math.max(0, v.renderedFrom - PAGE);
+    const before = scrollBox.scrollHeight;
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < v.renderedFrom; i++) frag.appendChild(historyEl(v.items[i]));
+    v.root.insertBefore(frag, v.root.firstChild);
+    v.renderedFrom = from;
+    if (v.sid === activeId) scrollBox.scrollTop += scrollBox.scrollHeight - before;
+  }
+
   // ---------- session updates ----------
   function onUpdate(sid, u) {
     const v = ensureView(sid);
+    if (v.loading) {
+      foldHistory(v, u);
+      return;
+    }
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
         pushUserChunk(v, (u.content && u.content.text) || '');
@@ -544,10 +702,16 @@
       return;
     }
     v.attached = true;
+    v.loading = true;
+    v.buf = [];
+    v.toolIndex = new Map();
     try {
       const r = await rpc('session/load', { sessionId: sid, cwd: v.cwd || home || '/', mcpServers: [] });
       setModels(v, r.models);
+      finishLoad(v);
     } catch (e) {
+      v.loading = false;
+      v.buf = null;
       v.error = true;
       addError(v, 'Could not open this conversation: ' + (e.message || ''));
     }
@@ -586,7 +750,7 @@
     if (!text || acpDead) return;
     if (!activeId) await newChat();
     const v = views.get(activeId);
-    if (!v || v.busy) return;
+    if (!v) return;
     const files = attachments.slice();
     attachments = [];
     renderAttachments();
@@ -594,22 +758,27 @@
     autosize();
     addUser(v, text, files.map((f) => f.name));
     v.cur = null;
+    v.busyCount += 1;
     v.busy = true;
     v.error = false;
     updateComposer();
     renderSessions();
     const blocks = [{ type: 'text', text }];
+    const unread = [];
     for (const f of files) {
       const img = await readImageFile(f.path);
       if (img && img.data) blocks.push({ type: 'image', data: img.data, mimeType: img.mime });
+      else unread.push(f.name);
     }
+    if (unread.length) setStatus('Could not read image: ' + unread.join(', '));
     try {
       await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
     } catch (e) {
       v.error = true;
       addError(v, e.message || 'prompt failed');
     } finally {
-      v.busy = false;
+      v.busyCount -= 1;
+      v.busy = v.busyCount > 0;
       if (v.sid === activeId) updateComposer();
       const s = sessionsList.find((x) => x.id === v.sid);
       if (s) s.at = Math.floor(Date.now() / 1000);
@@ -620,9 +789,13 @@
   function updateComposer() {
     const v = activeId ? views.get(activeId) : null;
     const busy = !!(v && v.busy);
-    sendBtn.innerHTML = busy ? STOP : ARROW;
-    sendBtn.classList.toggle('stop', busy);
-    sendBtn.classList.toggle('ready', busy || input.value.trim().length > 0);
+    const hasText = input.value.trim().length > 0;
+    // While a turn is running, a typed message is still sendable (Hermes queues it);
+    // an empty composer turns the button into stop.
+    const showStop = busy && !hasText;
+    sendBtn.innerHTML = showStop ? STOP : ARROW;
+    sendBtn.classList.toggle('stop', showStop);
+    sendBtn.classList.toggle('ready', showStop || hasText);
     input.disabled = acpDead;
     let name = 'Model';
     if (v && v.models && v.models.availableModels) {
@@ -721,6 +894,7 @@
     });
   });
   window.__winState = (max) => {
+    document.body.classList.toggle('maximized', !!max);
     $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
     $('#wc-max').title = max ? 'Restore' : 'Maximize';
   };
@@ -797,12 +971,16 @@
   });
   sendBtn.onclick = () => {
     const v = activeId ? views.get(activeId) : null;
-    if (v && v.busy) {
+    if (v && v.busy && !input.value.trim()) {
       sendRaw({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: activeId } });
     } else {
       submit();
     }
   };
+  scrollBox.addEventListener('scroll', () => {
+    const v = activeId ? views.get(activeId) : null;
+    if (v && v.renderedFrom > 0 && scrollBox.scrollTop < 160) loadOlder(v);
+  });
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (a) {

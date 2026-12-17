@@ -20,7 +20,7 @@
     python: 'py', py: 'py', rust: 'rust', rs: 'rust', javascript: 'js', js: 'js', jsx: 'js', ts: 'js',
     tsx: 'js', typescript: 'js', json: 'json', bash: 'sh', sh: 'sh', zsh: 'sh', shell: 'sh', console: 'sh',
     sql: 'sql', go: 'go', java: 'c', kotlin: 'c', c: 'c', cpp: 'c', 'c++': 'c', h: 'c', cs: 'c',
-    css: 'css', scss: 'css', html: 'markup', xml: 'markup',
+    css: 'css', scss: 'css', html: 'markup', htm: 'markup', xml: 'markup', svg: 'markup',
   };
 
   function commentRx(family) {
@@ -33,8 +33,52 @@
     return '#[^\\n]*|\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
   }
 
+  function highlightMarkup(code) {
+    const rx = /(<!--[\s\S]*?-->)|(<\/?)([A-Za-z][\w:.-]*)|([A-Za-z_:@][\w:.-]*)(\s*=)(\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s>]+)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = rx.exec(code))) {
+      if (m[0] === '') {
+        rx.lastIndex++;
+        continue;
+      }
+      if (m.index > last) out += esc(code.slice(last, m.index));
+      if (m[1] !== undefined) out += '<span class="t-c">' + esc(m[1]) + '</span>';
+      else if (m[2] !== undefined) out += esc(m[2]) + '<span class="t-k">' + esc(m[3]) + '</span>';
+      else if (m[4] !== undefined)
+        out += '<span class="t-f">' + esc(m[4]) + '</span>' + esc(m[5] + m[6]) + '<span class="t-s">' + esc(m[7]) + '</span>';
+      else if (m[8] !== undefined) out += '<span class="t-s">' + esc(m[8]) + '</span>';
+      last = rx.lastIndex;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  function highlightCss(code) {
+    const rx = /(\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(@[A-Za-z-]+)|([A-Za-z-]+)(?=\s*:)|(#[0-9a-fA-F]{3,8}|\b\d+(?:\.\d+)?(?:px|em|rem|%|s|ms|vh|vw|fr|deg)?\b)/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = rx.exec(code))) {
+      if (m[0] === '') {
+        rx.lastIndex++;
+        continue;
+      }
+      if (m.index > last) out += esc(code.slice(last, m.index));
+      if (m[1] !== undefined) out += '<span class="t-c">' + esc(m[1]) + '</span>';
+      else if (m[2] !== undefined) out += '<span class="t-s">' + esc(m[2]) + '</span>';
+      else if (m[3] !== undefined) out += '<span class="t-k">' + esc(m[3]) + '</span>';
+      else if (m[4] !== undefined) out += '<span class="t-f">' + esc(m[4]) + '</span>';
+      else if (m[5] !== undefined) out += '<span class="t-n">' + esc(m[5]) + '</span>';
+      last = rx.lastIndex;
+    }
+    return out + esc(code.slice(last));
+  }
+
   // Colour a code string into HTML spans. `family` may be null/undefined (inline or unknown language).
   function highlight(code, family) {
+    if (family === 'markup') return highlightMarkup(code);
+    if (family === 'css') return highlightCss(code);
     const fam = family || 'all';
     const kw = new Set((KW[fam] || KW.all).split(' ').filter(Boolean));
     const rx = new RegExp(

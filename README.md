@@ -20,12 +20,19 @@ written in Rust. Linux only.
 - Adjustable UI font, code (monospace) font and font size, light/dark theme — stored in
   `~/.config/hermes-lite/config.json`.
 - Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
-  monospace font, for python, rust, js/ts, sh, json, sql, go, c-like.
+  monospace font, for python, rust, js/ts, sh, json, sql, go, c-like, html/xml and css.
+- Long chats load lazily: the replay is folded to plain items and only the last 16 are
+  rendered; scrolling to the top prepends older items without rebuilding the list.
+- Prompts can be sent while a turn is running — Hermes queues them (the button is stop
+  only while the input is empty).
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, inserts `@name` at the cursor,
   and sends the images to the model as ACP image blocks.
-- Frameless window with its own title bar; below 760px the sidebar floats over the chat.
+- Frameless window with its own title bar and rounded corners. On Wayland GTK3 has no
+  xdg-decoration, so KWin always drew a server titlebar; the app forces GDK_BACKEND=x11
+  (XWayland) where `set_decorated(false)` is honoured and an ARGB visual gives rounded corners.
+- Below 760px the sidebar floats over the chat.
 - Approvals (`session/request_permission`) render as inline Allow/Deny cards; stop button
   cancels the running turn (`session/cancel`).
 

@@ -157,6 +157,9 @@ fn pointer_xy() -> Option<(i32, i32)> {
 }
 
 fn main() {
+    // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
+    // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
+    std::env::set_var("GDK_BACKEND", "x11");
     // WebKitGTK's DMA-BUF path renders blank on several Wayland/NVIDIA stacks.
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
@@ -207,10 +210,11 @@ fn main() {
             .default_height(780)
             .build();
         window.set_decorated(false);
-        // KDE/KWin draws its own titlebar for GTK windows unless the client announces CSD;
-        // an empty titlebar widget is how GTK says "client-decorated" (0-height, invisible).
-        let empty_titlebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        window.set_titlebar(Some(&empty_titlebar));
+        // Transparent ARGB surface so the HTML shell can draw its own rounded corners.
+        window.set_app_paintable(true);
+        if let Some(visual) = WidgetExt::screen(&window).and_then(|s| s.rgba_visual()) {
+            window.set_visual(Some(&visual));
+        }
         if let Some(icon) = icon_path() {
             let _ = window.set_icon_from_file(icon);
         }
@@ -223,6 +227,7 @@ fn main() {
 
         let view = WebViewBuilder::new()
             .with_html(html.clone())
+            .with_transparent(true)
             .with_ipc_handler(move |req: wry::http::Request<String>| {
                 let Ok(msg) = serde_json::from_str::<Value>(req.body()) else { return };
                 let eval = |js: &str| {
@@ -293,14 +298,14 @@ fn main() {
                         }
                     }
                     "pick_images" => {
-                        let dlg = gtk::FileChooserNative::new(
+                        let dlg = gtk::FileChooserDialog::with_buttons(
                             Some("Attach images"),
                             Some(&win),
                             gtk::FileChooserAction::Open,
-                            Some("Attach"),
-                            Some("Cancel"),
+                            &[("Cancel", gtk::ResponseType::Cancel), ("Attach", gtk::ResponseType::Accept)],
                         );
                         dlg.set_select_multiple(true);
+                        dlg.set_modal(true);
                         let filter = gtk::FileFilter::new();
                         filter.set_name(Some("Images"));
                         filter.add_mime_type("image/*");
@@ -320,9 +325,9 @@ fn main() {
                                     ));
                                 }
                             }
-                            d.destroy();
+                            d.close();
                         });
-                        dlg.show();
+                        dlg.show_all();
                     }
                     "read_text" => {
                         let id = msg["id"].as_u64().unwrap_or(0);

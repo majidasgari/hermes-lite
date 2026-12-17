@@ -25,6 +25,16 @@ assert(misc.includes('<ul>') && misc.includes('<li>'), 'list rendered');
 assert(misc.includes('<strong>bold</strong>'), 'bold rendered');
 assert(misc.includes('<a href="https://example.com">link</a>'), 'link rendered');
 
+const html = md('```html\n<label class="set-row">\n  <span>Code font</span>\n  <select id="set-mono"></select>\n</label>\n```\n');
+assert(html.includes('<span class="t-k">label</span>'), 'html tag coloured');
+assert(html.includes('<span class="t-f">class</span>'), 'html attribute coloured');
+assert(html.includes('<span class="t-s">"set-row"</span>'), 'html attribute value coloured');
+assert(html.includes('<span class="t-f">id</span>'), 'second attribute coloured');
+
+const css = md('```css\n.btn:hover { color: #3a3d44; margin: 4px; }\n```\n');
+assert(css.includes('<span class="t-f">color</span>'), 'css property coloured');
+assert(css.includes('<span class="t-n">#3a3d44</span>'), 'css hex value coloured');
+
 // HTML must be escaped, never injected
 const evil = md('<script>alert(1)</script> & "x"');
 assert(!evil.includes('<script>'), 'raw html escaped');
