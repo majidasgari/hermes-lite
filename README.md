@@ -32,6 +32,9 @@ written in Rust. Linux only.
 - Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
   the window is unfocused.
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
+- Background "Self-improvement review" summaries from Hermes show as a purple sparkle row
+  (needs `patches/hermes-review-summary.patch` applied to `~/.hermes/hermes-agent`, which
+  forwards the gateway's `review.summary` event as a `_meta.hermes=review` chunk).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the
   clipboard; both insert `@name` at the cursor and send ACP image blocks.

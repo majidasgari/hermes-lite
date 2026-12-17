@@ -253,6 +253,37 @@
     scrollIfActive(v);
   }
 
+  // Background self-improvement review: one sparkle row per summary instead of a chat bubble.
+  function appendReview(v, raw) {
+    const text = String(raw || '').trim().replace(/^[^\p{L}\p{N}]+/u, '');
+    if (!text) return;
+    const m = text.match(/^Self-improvement review:?\s*/i);
+    const body = m ? text.slice(m[0].length).trim() : text;
+    const row = el('div', 'review');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'rv-ic');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.innerHTML = '<path d="M8 1.2l1.5 4.1 4.1 1.5-4.1 1.5L8 12.4 6.5 8.3 2.4 6.8l4.1-1.5L8 1.2z" fill="currentColor"/><path d="M12.9 10.7l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z" fill="currentColor"/>';
+    row.appendChild(svg);
+    const content = el('div', 'rv-body');
+    content.appendChild(el('div', 'rv-title', m ? 'Self-improvement review' : 'Note'));
+    const items = el('div', 'rv-items');
+    body.split(/\s*·\s*/).filter(Boolean).forEach((part, i, arr) => {
+      const span = el('span', 'rv-item', part);
+      applyDir(span);
+      items.appendChild(span);
+      if (i < arr.length - 1) items.appendChild(el('span', 'rv-sep', ' · '));
+    });
+    content.appendChild(items);
+    row.appendChild(content);
+    v.cur = null;
+    v.root.appendChild(row);
+    hero.hidden = true;
+    scrollIfActive(v);
+  }
+
   function appendAssistant(v, text) {
     if (!v.cur || v.cur.kind !== 'assistant') {
       const wrap = el('div', 'msg assistant');
@@ -627,7 +658,9 @@
         break;
       case 'agent_message_chunk': {
         const t = (u.content && u.content.text) || '';
-        if (t) appendAssistant(v, t);
+        if (u._meta && u._meta.hermes === 'review') {
+          if (t) appendReview(v, t);
+        } else if (t) appendAssistant(v, t);
         break;
       }
       case 'agent_thought_chunk':
