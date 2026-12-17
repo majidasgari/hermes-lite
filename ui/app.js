@@ -24,6 +24,78 @@
   const attachBox = $('#attachments');
 
   // ---------- state ----------
+  const I18N = {
+    en: {
+      toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
+      newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
+      showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings',
+      greeting: 'Hey Max, what should we build today?', hideSnow: 'Hide snow ×',
+      askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done',
+      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
+      autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
+      showProjects: 'Show projects above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
+      reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
+      remove: 'Remove', removeFromQueue: 'Remove from queue', noProjectLower: 'No project', archive: 'Archive', unarchive: 'Unarchive',
+      moveToProject: 'Move to project…', deleteChat: 'Delete chat…', deleteTitle: 'Delete this conversation?',
+      deleteBody: 'This permanently removes the chat and its messages on this machine.', cancel: 'Cancel', delete: 'Delete',
+      searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
+      question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
+      notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
+      exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
+      couldNotUpdateProject: 'Could not update project', couldNotCreateProject: 'Could not create project',
+      couldNotStartChat: 'Could not start a new conversation: ', deleteFailed: 'Delete failed: ',
+      steerFailed: 'Steer failed: ', couldNotReadImage: 'Could not read image: ', modelSwitchFailed: 'Model switch failed: ',
+      couldNotOpenChat: 'Could not open this conversation: ', attachFailed: 'Could not attach session: ',
+      promptFailed: 'prompt failed', unknownError: 'unknown error', tool: 'tool',
+    },
+    fa: {
+      toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
+      newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
+      showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات',
+      greeting: 'سلام مکس، امروز چی بسازیم؟', hideSnow: 'پنهان‌کردن برف ×',
+      askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام',
+      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
+      autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
+      showProjects: 'نمایش پروژه‌ها بالای گفتگوها', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
+      reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
+      remove: 'حذف', removeFromQueue: 'حذف از صف', noProjectLower: 'بدون پروژه', archive: 'آرشیو', unarchive: 'خروج از آرشیو',
+      moveToProject: 'انتقال به پروژه…', deleteChat: 'حذف گفتگو…', deleteTitle: 'این گفتگو حذف شود؟',
+      deleteBody: 'این گفتگو و پیام‌هایش برای همیشه از این رایانه پاک می‌شود.', cancel: 'انصراف', delete: 'حذف',
+      searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
+      question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
+      notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
+      exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
+      couldNotUpdateProject: 'به‌روزرسانی پروژه ناموفق بود', couldNotCreateProject: 'ساخت پروژه ناموفق بود',
+      couldNotStartChat: 'گفتگوی جدید شروع نشد: ', deleteFailed: 'حذف ناموفق بود: ',
+      steerFailed: 'ارسال راهنمایی ناموفق بود: ', couldNotReadImage: 'خواندن تصویر ناموفق بود: ', modelSwitchFailed: 'تغییر مدل ناموفق بود: ',
+      couldNotOpenChat: 'بازکردن گفتگو ناموفق بود: ', attachFailed: 'اتصال نشست ناموفق بود: ',
+      promptFailed: 'ارسال پیام ناموفق بود', unknownError: 'خطای ناشناخته', tool: 'ابزار',
+    },
+  };
+  let lang = 'en';
+  function t(key, vars) {
+    const d = I18N[lang] || I18N.en;
+    let str = d[key] != null ? d[key] : I18N.en[key] != null ? I18N.en[key] : key;
+    if (vars) for (const k of Object.keys(vars)) str = str.replace('{' + k + '}', vars[k]);
+    return str;
+  }
+  function applyLang() {
+    lang = config.lang === 'fa' ? 'fa' : 'en';
+    const rtl = lang === 'fa';
+    document.documentElement.lang = lang;
+    document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+    document.body.dir = rtl ? 'rtl' : 'ltr';
+    document.querySelectorAll('[data-i18n]').forEach((e) => { e.textContent = t(e.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-title]').forEach((e) => { e.title = t(e.dataset.i18nTitle); });
+    document.querySelectorAll('[data-i18n-ph]').forEach((e) => { e.placeholder = t(e.dataset.i18nPh); });
+    document.querySelectorAll('details.thought > summary').forEach((sm) => { sm.textContent = t('thinking'); });
+    renderProjects();
+    renderSessions();
+    renderQueue(activeId ? views.get(activeId) : null);
+    updateComposer();
+  }
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
   let cachedModels = null;
   let drafts = {};
@@ -80,7 +152,7 @@
 
   window.__acpExit = () => {
     acpDead = true;
-    input.placeholder = 'Hermes process exited';
+    input.placeholder = t('exited');
     updateComposer();
   };
 
@@ -142,16 +214,16 @@
   const rawText = new WeakMap();
   function copyBtn(wrap) {
     const b = el('button', 'msg-copy');
-    b.title = 'Copy';
+    b.title = t('copy');
     b.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
     b.onclick = (e) => {
       e.stopPropagation();
       send({ cmd: 'copy', text: rawText.get(wrap) || '' });
       b.classList.add('done');
-      b.title = 'Copied';
+      b.title = t('copied');
       setTimeout(() => {
         b.classList.remove('done');
-        b.title = 'Copy';
+        b.title = t('copy');
       }, 1200);
     };
     wrap.appendChild(b);
@@ -361,7 +433,7 @@
     svg.innerHTML = '<path d="M8 1.2l1.5 4.1 4.1 1.5-4.1 1.5L8 12.4 6.5 8.3 2.4 6.8l4.1-1.5L8 1.2z" fill="currentColor"/><path d="M12.9 10.7l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z" fill="currentColor"/>';
     row.appendChild(svg);
     const content = el('div', 'rv-body');
-    content.appendChild(el('div', 'rv-title', m ? 'Self-improvement review' : 'Note'));
+    content.appendChild(el('div', 'rv-title', m ? t('reviewTitle') : t('note')));
     const items = el('div', 'rv-items');
     body.split(/\s*·\s*/).filter(Boolean).forEach((part, i, arr) => {
       const span = el('span', 'rv-item', part);
@@ -417,7 +489,7 @@
     if (!v.cur || v.cur.kind !== 'thought') {
       const box = el('details', 'thought');
       box.open = true;
-      box.appendChild(el('summary', '', 'Thinking'));
+      box.appendChild(el('summary', '', t('thinking')));
       const body = el('div', 'body md');
       box.appendChild(body);
       v.root.appendChild(box);
@@ -681,7 +753,7 @@
     }
     if (item.type === 'thought') {
       const box = el('details', 'thought');
-      box.appendChild(el('summary', '', 'Thinking'));
+      box.appendChild(el('summary', '', t('thinking')));
       const body = el('div', 'body md');
       body.innerHTML = window.renderMarkdown(item.text);
       applyDir(body);
@@ -876,7 +948,7 @@
     v.root.appendChild(card);
     hero.hidden = true;
     scrollIfActive(v);
-    if (v.sid !== activeId || !windowFocused()) notify('Hermes', 'تأیید اجرا لازم است');
+    if (v.sid !== activeId || !windowFocused()) notify('Hermes', t('notifyApproval'));
   }
 
   function onElicit(msg) {
@@ -885,7 +957,7 @@
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    const title = el('div', 'modal-title', p.message || 'Question');
+    const title = el('div', 'modal-title', p.message || t('question'));
     applyDir(title);
     card.appendChild(title);
     const body = el('div', 'modal-body');
@@ -909,9 +981,9 @@
         row.appendChild(b);
       }
       body.appendChild(row);
-      const skip = el('button', '', 'Skip');
+      const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
-      const ok = el('button', 'primary', 'Send');
+      const ok = el('button', 'primary', t('send'));
       ok.onclick = () => {
         if (selected !== null) finish({ action: 'accept', content: { answer: selected } });
       };
@@ -929,9 +1001,9 @@
         list.appendChild(lab);
       }
       body.appendChild(list);
-      const skip = el('button', '', 'Skip');
+      const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
-      const ok = el('button', 'primary', 'Send');
+      const ok = el('button', 'primary', t('send'));
       ok.onclick = () => finish({ action: 'accept', content: { answer: boxes.filter((b) => b.checked).map((b) => b.value) } });
       footer.append(skip, ok);
     } else {
@@ -939,11 +1011,11 @@
       field.className = 'modal-input';
       field.type = 'text';
       field.setAttribute('dir', 'auto');
-      field.placeholder = 'Type your answer…';
+      field.placeholder = t('typeAnswer');
       body.appendChild(field);
-      const skip = el('button', '', 'Skip');
+      const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
-      const ok = el('button', 'primary', 'Send');
+      const ok = el('button', 'primary', t('send'));
       ok.onclick = () => finish({ action: 'accept', content: { answer: field.value } });
       field.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -957,7 +1029,7 @@
     card.appendChild(footer);
     overlay.appendChild(card);
     document.body.appendChild(overlay);
-    if (v.sid !== activeId || !windowFocused()) notify('Hermes', 'سؤالی از شما پرسیده شد');
+    if (v.sid !== activeId || !windowFocused()) notify('Hermes', t('notifyQuestion'));
   }
 
   function setTitle(sid, title) {
@@ -986,7 +1058,14 @@
 
   function renderProjects() {
     const box = $('#projects');
+    const head = $('#projects-head');
+    const show = config.showProjects !== false;
+    if (head) head.hidden = !show;
     if (!box) return;
+    if (!show) {
+      box.hidden = true;
+      return;
+    }
     box.textContent = '';
     box.hidden = projectsList.length === 0;
     for (const p of projectsList) {
@@ -1015,9 +1094,10 @@
     const addRow = (s) => {
       const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : '') + (s.archived ? ' archived' : ''));
       row.dataset.sid = s.id || '';
-      const t = el('span', 't', s.title || 'New chat');
-      t.setAttribute('dir', 'auto');
-      row.append(el('span', dotClass(s)), t, el('span', 'age', ageLabel(s.at)));
+      const st = s.title && s.title !== 'New chat' && s.title !== 'New Conversation' ? s.title : t('newChatTitle');
+      const ttl = el('span', 't', st);
+      ttl.setAttribute('dir', 'auto');
+      row.append(el('span', dotClass(s)), ttl, el('span', 'age', ageLabel(s.at)));
       if (s.id) {
         row.onclick = () => openSession(s.id);
         row.oncontextmenu = (e) => {
@@ -1031,7 +1111,7 @@
       visible.forEach(addRow);
       return;
     }
-    const projName = (id) => (projectsList.find((p) => p.id === id) || {}).name || 'Project';
+    const projName = (id) => (projectsList.find((p) => p.id === id) || {}).name || t('project');
     const groups = new Map();
     for (const s of visible) {
       const k = s.project || '';
@@ -1043,7 +1123,7 @@
     for (const k of order) {
       const list = groups.get(k);
       if (!list || !list.length) continue;
-      const head = el('div', 'session-group', k ? projName(k) : 'No project');
+      const head = el('div', 'session-group', k ? projName(k) : t('noProjectLower'));
       box.appendChild(head);
       list.forEach(addRow);
     }
@@ -1069,9 +1149,9 @@
       };
       menu.appendChild(b);
     };
-    mk(s.archived ? 'Unarchive' : 'Archive', '', () => archiveSession(s, !s.archived));
-    mk('Move to project…', '', () => openProjectPicker(s.id));
-    mk('Delete chat…', 'danger', () => confirmDeleteSession(s));
+    mk(s.archived ? t('unarchive') : t('archive'), '', () => archiveSession(s, !s.archived));
+    mk(t('moveToProject'), '', () => openProjectPicker(s.id));
+    mk(t('deleteChat'), 'danger', () => confirmDeleteSession(s));
     document.body.appendChild(menu);
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
@@ -1090,19 +1170,19 @@
       s.archived = !s.archived;
       renderSessions();
     }
-    setStatus('Could not update archive state');
+    setStatus(t('couldNotUpdateArchive'));
   };
   function confirmDeleteSession(s) {
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    card.appendChild(el('div', 'modal-title', 'Delete this conversation?'));
+    card.appendChild(el('div', 'modal-title', t('deleteTitle')));
     const body = el('div', 'modal-body');
-    body.appendChild(el('div', '', 'This permanently removes the chat and its messages on this machine.'));
+    body.appendChild(el('div', '', t('deleteBody')));
     card.appendChild(body);
     const footer = el('div', 'modal-actions');
-    const cancel = el('button', '', 'Cancel');
+    const cancel = el('button', '', t('cancel'));
     cancel.onclick = () => overlay.remove();
-    const del = el('button', 'primary danger-btn', 'Delete');
+    const del = el('button', 'primary danger-btn', t('delete'));
     del.onclick = () => {
       overlay.remove();
       send({ cmd: 'session_delete', session: s.id });
@@ -1117,7 +1197,7 @@
   }
   window.__deleteResult = (sid, res) => {
     if (!res || !res.ok) {
-      setStatus('Delete failed: ' + ((res && res.error) || 'unknown error'));
+      setStatus(t('deleteFailed') + ((res && res.error) || t('unknownError')));
       return;
     }
     sessionsList = sessionsList.filter((x) => x.id !== sid);
@@ -1160,11 +1240,26 @@
     const s = sessionsList.find((x) => x.id === sid);
     if (s) s.project = project || '';
     renderSessions();
-    setStatus('Could not update project');
+    setStatus(t('couldNotUpdateProject'));
   };
+  function refreshProjects() {
+    send({ cmd: 'projects_list' });
+  }
+  window.__projectsLoaded = (list) => {
+    if (!Array.isArray(list)) return;
+    projectsList = list;
+    if (projectFilter && !projectsList.some((p) => p.id === projectFilter)) projectFilter = null;
+    renderProjects();
+    renderSessions();
+    updateComposer();
+  };
+  window.addEventListener('focus', refreshProjects);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshProjects();
+  });
   window.__projectCreated = (proj) => {
     if (!proj || !proj.id) {
-      setStatus('Could not create project');
+      setStatus(t('couldNotCreateProject'));
       return;
     }
     projectsList.push(proj);
@@ -1177,6 +1272,7 @@
       renderSessions();
       updateComposer();
     }
+    refreshProjects();
   };
   function closeProjectPicker() {
     const ov = $('#proj-picker');
@@ -1195,7 +1291,7 @@
     const search = document.createElement('input');
     search.className = 'modal-input';
     search.id = 'proj-search';
-    search.placeholder = 'Search projects';
+    search.placeholder = t('searchProjects');
     search.setAttribute('dir', 'auto');
     card.appendChild(search);
     const list = el('div', '');
@@ -1217,7 +1313,7 @@
         };
         list.appendChild(b);
       };
-      if (!q) mkRow('', 'No Project', noneSvg);
+      if (!q) mkRow('', t('noProject'), noneSvg);
       for (const p of projectsList) {
         if (q && !(p.name || '').toLowerCase().includes(q)) continue;
         mkRow(p.id, p.name || p.id, folderSvg);
@@ -1228,25 +1324,28 @@
     card.appendChild(el('div', 'proj-divider'));
     const newBtn = el('button', 'proj-item proj-new');
     newBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    newBtn.appendChild(el('span', 'pn', 'New Project'));
+    newBtn.appendChild(el('span', 'pn', t('newProject')));
     card.appendChild(newBtn);
     const form = el('div', 'proj-newform');
+    form.id = 'proj-newform';
     form.hidden = true;
     const nameIn = document.createElement('input');
     nameIn.className = 'modal-input';
     nameIn.id = 'proj-new-name';
-    nameIn.placeholder = 'Project name';
+    nameIn.placeholder = t('projectName');
     nameIn.setAttribute('dir', 'auto');
     const pathIn = document.createElement('input');
     pathIn.className = 'modal-input';
     pathIn.id = 'proj-new-path';
-    pathIn.placeholder = 'Folder path';
-    pathIn.value = home || '';
+    pathIn.placeholder = t('chooseFolder');
+    pathIn.readOnly = true;
     pathIn.setAttribute('dir', 'ltr');
+    const pickFolder = () => send({ cmd: 'pick_folder' });
+    pathIn.onclick = pickFolder;
     const row = el('div', 'row');
-    const cancel = el('button', '', 'Cancel');
+    const cancel = el('button', '', t('cancel'));
     cancel.onclick = () => { form.hidden = true; };
-    const create = el('button', 'primary', 'Create');
+    const create = el('button', 'primary', t('create'));
     create.onclick = () => {
       const nm = nameIn.value.trim();
       if (!nm) return;
@@ -1257,18 +1356,23 @@
     row.append(cancel, create);
     form.append(nameIn, pathIn, row);
     card.appendChild(form);
-    newBtn.onclick = () => {
-      form.hidden = !form.hidden;
-      if (!form.hidden) setTimeout(() => nameIn.focus(), 0);
-    };
-    if (openNew) {
-      form.hidden = false;
-      setTimeout(() => nameIn.focus(), 0);
-    }
+    newBtn.onclick = pickFolder;
     overlay.appendChild(card);
     overlay.onclick = (e) => { if (e.target === overlay) closeProjectPicker(); };
     document.body.appendChild(overlay);
+    if (openNew) setTimeout(pickFolder, 0);
   }
+  window.__pickedFolder = (path) => {
+    if (!path) return;
+    const form = document.getElementById('proj-newform');
+    const nameIn = document.getElementById('proj-new-name');
+    const pathIn = document.getElementById('proj-new-path');
+    if (!form || !nameIn || !pathIn) return;
+    pathIn.value = path;
+    nameIn.value = String(path).replace(/\/+$/, '').split('/').pop() || t('project');
+    form.hidden = false;
+    setTimeout(() => { nameIn.focus(); nameIn.select(); }, 0);
+  };
 
   // Small inline provider marks (no external assets); unknown providers get a coloured initial.
   function escH(x) {
@@ -1336,7 +1440,7 @@
     const mm = (v && v.models) || cachedModels;
     const models = (mm && mm.availableModels) || [];
     if (!models.length) {
-      menu.appendChild(el('div', 'model-item loading', 'Loading models…'));
+      menu.appendChild(el('div', 'model-item loading', t('loadingModels')));
       // Models arrive from session/new, a session/load reply, or the background primer in Rust.
       if (v) ensureAttached(v);
     }
@@ -1386,7 +1490,7 @@
       send({ cmd: 'save_models', models: cur });
       updateComposer();
     } catch (e) {
-      setStatus('Model switch failed: ' + (e.message || ''));
+      setStatus(t('modelSwitchFailed') + (e.message || ''));
     }
   }
 
@@ -1405,7 +1509,7 @@
       const chip = el('span', 'att');
       chip.appendChild(el('span', '', '🖼 ' + a.name));
       const x = el('button', '', '×');
-      x.title = 'Remove';
+      x.title = t('remove');
       x.onclick = () => {
         attachments.splice(i, 1);
         input.value = input.value.replace('@' + a.name + ' ', '');
@@ -1505,7 +1609,7 @@
       await loadTailPage(v, null, true);
     } catch (e) {
       v.itemsLoaded = false;
-      addError(v, 'Could not open this conversation: ' + (e.message || ''));
+      addError(v, t('couldNotOpenChat') + (e.message || ''));
     }
     ensureAttached(v);
     if (v.sid === activeId) updateComposer();
@@ -1516,7 +1620,7 @@
     hideSettings();
     closeModelMenu();
     closeSidebar();
-    const placeholder = { id: '', title: 'New chat', cwd: home, at: Math.floor(Date.now() / 1000) };
+    const placeholder = { id: '', title: t('newChatTitle'), cwd: home, at: Math.floor(Date.now() / 1000) };
     sessionsList.unshift(placeholder);
     renderSessions();
     try {
@@ -1541,7 +1645,7 @@
     } catch (e) {
       sessionsList = sessionsList.filter((s) => s !== placeholder);
       renderSessions();
-      setStatus('Could not start a new conversation: ' + (e.message || ''));
+      setStatus(t('couldNotStartChat') + (e.message || ''));
     }
   }
 
@@ -1561,18 +1665,18 @@
     }
     box.hidden = false;
     box.textContent = '';
-    box.appendChild(el('div', 'queue-head', 'Queued · ' + vv.queued.length));
+    box.appendChild(el('div', 'queue-head', t('queued', { n: vv.queued.length })));
     vv.queued.forEach((q, i) => {
       const row = el('div', 'queue-item');
-      const t = el('span', 'qt', q.text + (q.files && q.files.length ? ' ' + queueLabels(q.files) : ''));
-      applyDir(t);
+      const qtxt = el('span', 'qt', q.text + (q.files && q.files.length ? ' ' + queueLabels(q.files) : ''));
+      applyDir(qtxt);
       const x = el('button', 'qx', '×');
-      x.title = 'Remove from queue';
+      x.title = t('removeFromQueue');
       x.onclick = () => {
         vv.queued.splice(i, 1);
         renderQueue(vv);
       };
-      row.append(t, x);
+      row.append(qtxt, x);
       box.appendChild(row);
     });
   }
@@ -1602,7 +1706,7 @@
       v.cur = null;
       updateComposer();
       rpc('session/prompt', { sessionId: v.sid, prompt: [{ type: 'text', text: '/steer ' + text }] }).catch((e) => {
-        setStatus('Steer failed: ' + (e.message || ''));
+        setStatus(t('steerFailed') + (e.message || ''));
       });
       return;
     }
@@ -1624,14 +1728,14 @@
       if (img && img.data) blocks.push({ type: 'image', data: img.data, mimeType: img.mime });
       else unread.push(f.name);
     }
-    if (unread.length) setStatus('Could not read image: ' + unread.join(', '));
+    if (unread.length) setStatus(t('couldNotReadImage') + unread.join(', '));
     try {
       await attachSession(v);
       await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
-      if (!windowFocused() || v.sid !== activeId) notify('Hermes', 'پاسخ آماده است');
+      if (!windowFocused() || v.sid !== activeId) notify('Hermes', t('notifyReady'));
     } catch (e) {
       v.error = true;
-      addError(v, e.message || 'prompt failed');
+      addError(v, e.message || t('promptFailed'));
     } finally {
       v.busyCount -= 1;
       v.busy = v.busyCount > 0;
@@ -1684,17 +1788,17 @@
     input.disabled = acpDead;
     if (!acpDead) {
       input.placeholder = busy
-        ? (config.steerWhileBusy ? 'Steer the current reply…' : 'Queue a message…')
-        : 'Ask anything…';
+        ? (config.steerWhileBusy ? t('steerReply') : t('queueMessage'))
+        : t('askAnything');
     }
-    let name = 'Model';
+    let name = t('model');
     let providerName = '';
     const mm = (v && v.models) || cachedModels;
     const nm = $('#model-name');
-    nm.textContent = 'Model';
+    nm.textContent = t('model');
     if (mm && mm.availableModels) {
       const cur = mm.availableModels.find((x) => x.modelId === mm.currentModelId);
-      name = cur ? cur.name || cur.modelId : mm.currentModelId || 'Model';
+      name = cur ? cur.name || cur.modelId : mm.currentModelId || t('model');
       const sep = name.indexOf(' · ');
       nm.textContent = '';
       if (sep > 0) {
@@ -1718,9 +1822,9 @@
         pid = pendingProject || '';
       }
       const proj = projectsList.find((x) => x.id === pid);
-      pn.textContent = proj ? proj.name : 'No Project';
+      pn.textContent = proj ? proj.name : t('noProject');
       pbtn.classList.toggle('set', !!proj);
-      pbtn.title = proj && proj.path ? proj.path : 'Project';
+      pbtn.title = proj && proj.path ? proj.path : t('project');
     }
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
@@ -1787,6 +1891,8 @@
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
     $('#set-snow').checked = config.snow !== false;
+    $('#set-showprojects').checked = config.showProjects !== false;
+    $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
     closeModelMenu();
   }
 
@@ -1817,7 +1923,7 @@
   window.__winState = (max) => {
     document.body.classList.toggle('maximized', !!max);
     $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
-    $('#wc-max').title = max ? 'Restore' : 'Maximize';
+    $('#wc-max').title = max ? t('restore') : t('maximize');
   };
 
   // Background primer (Rust thread) pushed the discovered model list once it was ready.
@@ -1915,7 +2021,7 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, groupByProject: false, snow: true }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, groupByProject: false, snow: true, showProjects: true, lang: 'en' }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
@@ -1924,6 +2030,7 @@
     applyConfig();
     fillFonts(data.fonts || []);
     fillMonoFonts(data.monofonts || data.fonts || []);
+    applyLang();
     restoreDraftFor('');
     renderProjects();
     renderSessions();
@@ -1995,7 +2102,7 @@
         await attachSession(v);
         updateComposer();
       } catch (err) {
-        setStatus('Could not attach session: ' + (err.message || ''));
+        setStatus(t('attachFailed') + (err.message || ''));
         return;
       }
     }
@@ -2061,6 +2168,20 @@
     config.snow = false;
     saveConfig();
     startSnow();
+  };
+  $('#set-showprojects').onchange = (e) => {
+    config.showProjects = e.target.checked;
+    saveConfig();
+    if (!config.showProjects) {
+      projectFilter = null;
+      renderSessions();
+    }
+    renderProjects();
+  };
+  $('#set-lang').onchange = (e) => {
+    config.lang = e.target.value === 'fa' ? 'fa' : 'en';
+    saveConfig();
+    applyLang();
   };
   $('#group-projects-toggle').onclick = (e) => {
     e.stopPropagation();

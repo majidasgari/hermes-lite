@@ -541,6 +541,13 @@ fn main() {
                             ok
                         ));
                     }
+                    "projects_list" => {
+                        let list = projects();
+                        eval(&format!(
+                            "window.__projectsLoaded && window.__projectsLoaded({})",
+                            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                        ));
+                    }
                     "project_create" => {
                         let name = msg["name"].as_str().unwrap_or("");
                         let path = msg["path"].as_str().unwrap_or("");
@@ -701,6 +708,32 @@ fn main() {
                                         "window.__picked && window.__picked({})",
                                         serde_json::to_string(&paths).unwrap()
                                     ));
+                                }
+                            }
+                            d.close();
+                        });
+                        dlg.show_all();
+                    }
+                    "pick_folder" => {
+                        let dlg = gtk::FileChooserDialog::with_buttons(
+                            Some("Choose project folder"),
+                            Some(&win),
+                            gtk::FileChooserAction::SelectFolder,
+                            &[("Cancel", gtk::ResponseType::Cancel), ("Select", gtk::ResponseType::Accept)],
+                        );
+                        dlg.set_modal(true);
+                        dlg.set_current_folder(home());
+                        let view2 = ipc_view.clone();
+                        dlg.connect_response(move |d, resp| {
+                            if resp == gtk::ResponseType::Accept {
+                                if let Some(p) = d.filename() {
+                                    let p = p.to_string_lossy().into_owned();
+                                    if let Some(view) = &*view2.borrow() {
+                                        let _ = view.evaluate_script(&format!(
+                                            "window.__pickedFolder && window.__pickedFolder({})",
+                                            serde_json::to_string(&p).unwrap()
+                                        ));
+                                    }
                                 }
                             }
                             d.close();

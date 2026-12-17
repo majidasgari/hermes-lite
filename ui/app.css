@@ -881,3 +881,18 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   #model-btn { max-width: 200px; min-width: 0; }
   #model-name { max-width: 150px; }
 }
+
+/* ---------- RTL (Persian) ---------- */
+html[dir="rtl"] body { font-family: var(--font), "Vazirmatn", "Noto Sans Arabic", "Noto Naskh Arabic", Tahoma, sans-serif; }
+html[dir="rtl"] #titlebar { padding-left: 0; padding-right: 16px; }
+html[dir="rtl"] #main { padding: 10px 4px 10px 10px; }
+html[dir="rtl"] #model-menu { left: auto; right: 0; }
+html[dir="rtl"] #snow-toggle { right: auto; left: 24px; }
+html[dir="rtl"] pre, html[dir="rtl"] code { direction: ltr; text-align: left; unicode-bidi: isolate; }
+html[dir="rtl"] .msg.assistant .msg-copy { right: auto; left: 2px; }
+html[dir="rtl"] .msg.user .msg-copy { left: auto; right: 2px; }
+@media (max-width: 760px) {
+  html[dir="rtl"] #sidebar { left: auto; right: 0; transform: translateX(112%); }
+  html[dir="rtl"] body.sidebar-open #sidebar { transform: none; }
+  html[dir="rtl"] #main { padding-left: 10px; padding-right: 4px; }
+}

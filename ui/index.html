@@ -9,19 +9,19 @@
 <body data-theme="light">
   <div id="shell">
   <div id="titlebar">
-    <button id="tb-menu" title="Toggle sidebar">
+    <button id="tb-menu" title="Toggle sidebar" data-i18n-title="toggleSidebar">
       <svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
     </button>
     <img id="tb-logo" alt="" src="data:image/png;base64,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">
     <span id="tb-title">Hermes Lite by Max.</span>
     <div id="win-controls">
-      <button class="wc" id="wc-min" title="Minimize">
+      <button class="wc" id="wc-min" title="Minimize" data-i18n-title="minimize">
         <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
       </button>
-      <button class="wc" id="wc-max" title="Maximize">
+      <button class="wc" id="wc-max" title="Maximize" data-i18n-title="maximize">
         <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
       </button>
-      <button class="wc close" id="wc-close" title="Close">
+      <button class="wc close" id="wc-close" title="Close" data-i18n-title="close">
         <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
       </button>
     </div>
@@ -31,12 +31,12 @@
     <aside id="sidebar">
       <button id="new-chat">
         <svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-        <span>New Conversation</span>
+        <span data-i18n="newConversation">New Conversation</span>
       </button>
 
       <div id="projects-head">
-        <span>Projects</span>
-        <button id="project-new-plus" title="New Project">
+        <span data-i18n="projects">Projects</span>
+        <button id="project-new-plus" title="New Project" data-i18n-title="newProject">
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1v10M1 6h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
         </button>
       </div>
@@ -44,21 +44,21 @@
 
       <div id="conv-head">
         <span class="chev">
-          Conversations
+          <span data-i18n="conversations">Conversations</span>
           <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
-        <button id="new-chat-plus" title="New Conversation">
+        <button id="new-chat-plus" title="New Conversation" data-i18n-title="newConversation">
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1v10M1 6h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
         </button>
       </div>
       <div id="conv-menu" hidden>
         <button id="archived-toggle" class="menu-check">
           <span class="mk"></span>
-          <span>Show archived</span>
+          <span data-i18n="showArchived">Show archived</span>
         </button>
         <button id="group-projects-toggle" class="menu-check">
           <span class="mk"></span>
-          <span>Group by project</span>
+          <span data-i18n="groupByProject">Group by project</span>
         </button>
       </div>
 
@@ -66,7 +66,7 @@
 
       <button id="settings-btn">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
-        <span>Settings</span>
+        <span data-i18n="settings">Settings</span>
       </button>
     </aside>
 
@@ -78,28 +78,28 @@
               <svg width="104" height="74" viewBox="0 0 88 64">
                 <path d="M4 60 C13 24 26 5 44 5 C62 5 75 24 84 60 L69 60 C63 34 54 21 44 21 C34 21 25 34 19 60 Z" fill="var(--logo)"/>
               </svg>
-              <div id="greeting">Hey Max, what should we build today?</div>
+              <div id="greeting" data-i18n="greeting">Hey Max, what should we build today?</div>
             </div>
             <div id="msgs"></div>
           </div>
 
           <div id="composer-wrap">
-            <button id="snow-toggle" hidden>Hide snow ×</button>
+            <button id="snow-toggle" hidden data-i18n="hideSnow">Hide snow ×</button>
             <div id="queue" hidden></div>
             <div id="composer">
-              <textarea id="input" rows="1" dir="auto" placeholder="Ask anything…"></textarea>
+              <textarea id="input" rows="1" dir="auto" placeholder="Ask anything…" data-i18n-ph="askAnything"></textarea>
               <div id="attachments" hidden></div>
               <div id="composer-row">
-                <button id="attach" title="Attach images">
+                <button id="attach" title="Attach images" data-i18n-title="attachImages">
                   <svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
                 </button>
-                <button id="project-btn" title="Project">
+                <button id="project-btn" title="Project" data-i18n-title="project">
                   <svg width="13" height="13" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
                   <span id="project-name">No Project</span>
                   <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
                 <div id="model-wrap">
-                  <button id="model-btn" title="Model">
+                  <button id="model-btn" title="Model" data-i18n-title="model">
                     <span id="model-dot"></span>
                     <span id="model-name">Model</span>
                     <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -107,7 +107,7 @@
                   <div id="model-menu" hidden></div>
                 </div>
                 <div class="grow"></div>
-                <button id="send" title="Send">
+                <button id="send" title="Send" data-i18n-title="send">
                   <svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
               </div>
@@ -117,39 +117,50 @@
 
         <div id="settings" hidden>
           <div class="set-head">
-            <h2>Settings</h2>
-            <button id="settings-close">Done</button>
+            <h2 data-i18n="settings">Settings</h2>
+            <button id="settings-close" data-i18n="done">Done</button>
           </div>
           <label class="set-row">
-            <span>Font</span>
+            <span data-i18n="font">Font</span>
             <select id="set-font"></select>
           </label>
           <label class="set-row">
-            <span>Code font</span>
+            <span data-i18n="codeFont">Code font</span>
             <select id="set-mono"></select>
           </label>
           <label class="set-row">
-            <span>Font size <em id="set-size-val"></em></span>
+            <span><span data-i18n="fontSize">Font size</span> <em id="set-size-val"></em></span>
             <input id="set-size" type="range" min="12" max="22" step="1">
           </label>
           <label class="set-row">
-            <span>Theme</span>
+            <span data-i18n="theme">Theme</span>
             <select id="set-theme">
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
+              <option value="light" data-i18n="light">Light</option>
+              <option value="dark" data-i18n="dark">Dark</option>
             </select>
           </label>
           <label class="set-row">
-            <span>Auto-collapse thinking</span>
+            <span data-i18n="language">Language</span>
+            <select id="set-lang">
+              <option value="en">English</option>
+              <option value="fa">فارسی</option>
+            </select>
+          </label>
+          <label class="set-row">
+            <span data-i18n="autoCollapse">Auto-collapse thinking</span>
             <input id="set-autocollapse" type="checkbox">
           </label>
           <label class="set-row">
-            <span>Send immediately while replying (steer)</span>
+            <span data-i18n="steerSetting">Send immediately while replying (steer)</span>
             <input id="set-steer" type="checkbox">
           </label>
           <label class="set-row">
-            <span>Snow</span>
+            <span data-i18n="snow">Snow</span>
             <input id="set-snow" type="checkbox">
+          </label>
+          <label class="set-row">
+            <span data-i18n="showProjects">Show projects above Conversations</span>
+            <input id="set-showprojects" type="checkbox">
           </label>
         </div>
       </div>
