@@ -105,6 +105,20 @@ fn load_models_cache() -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// Soft-hide / restore a conversation (state.db `sessions.archived`).
+fn set_session_archived(sid: &str, archived: bool) -> bool {
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return false;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    conn.execute(
+        "UPDATE sessions SET archived = ?1 WHERE id = ?2",
+        rusqlite::params![if archived { 1i64 } else { 0i64 }, sid],
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
 fn save_config(cfg: &Value) {
     let path = config_path();
     if let Some(dir) = path.parent() {
@@ -367,6 +381,47 @@ fn main() {
                         }
                     }
                     "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
+                    "session_archive" => {
+                        let sid = msg["session"].as_str().unwrap_or("").to_string();
+                        let archived = msg["archived"].as_bool().unwrap_or(false);
+                        let ok = !sid.is_empty() && set_session_archived(&sid, archived);
+                        eval(&format!(
+                            "window.__archived && window.__archived({}, {}, {})",
+                            serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+                            archived,
+                            ok
+                        ));
+                    }
+                    "session_delete" => {
+                        let sid = msg["session"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        if !sid.is_empty() {
+                            std::thread::spawn(move || {
+                                // Hermes' own delete path cleans messages, FTS, lineage and media.
+                                let out = Command::new("hermes")
+                                    .args(["sessions", "delete", &sid, "--yes"])
+                                    .output();
+                                let (ok, error) = match out {
+                                    Ok(o) if o.status.success() => (true, String::new()),
+                                    Ok(o) => (
+                                        false,
+                                        String::from_utf8_lossy(&o.stderr)
+                                            .trim()
+                                            .chars()
+                                            .take(200)
+                                            .collect::<String>(),
+                                    ),
+                                    Err(e) => (false, e.to_string()),
+                                };
+                                let payload = json!({ "ok": ok, "error": error }).to_string();
+                                let _ = tx.send(format!(
+                                    "window.__deleteResult && window.__deleteResult({}, {})",
+                                    serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+                                    payload
+                                ));
+                            });
+                        }
+                    }
                     "session_tail" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let sid = msg["sid"].as_str().unwrap_or("");

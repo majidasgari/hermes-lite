@@ -967,10 +967,98 @@
       const t = el('span', 't', s.title || 'New chat');
       t.setAttribute('dir', 'auto');
       row.append(el('span', dotClass(s)), t, el('span', 'age', ageLabel(s.at)));
-      if (s.id) row.onclick = () => openSession(s.id);
+      if (s.id) {
+        row.onclick = () => openSession(s.id);
+        row.oncontextmenu = (e) => {
+          e.preventDefault();
+          openSessionMenu(s, e.clientX, e.clientY);
+        };
+      }
       box.appendChild(row);
     }
   }
+
+  // Right-click menu on a chat row: archive/unarchive or delete.
+  let ctxMenu = null;
+  function closeCtxMenu() {
+    if (ctxMenu) {
+      ctxMenu.remove();
+      ctxMenu = null;
+    }
+  }
+  function openSessionMenu(s, x, y) {
+    closeCtxMenu();
+    const menu = el('div', 'ctx-menu');
+    const mk = (label, cls, fn) => {
+      const b = el('button', 'ctx-item' + (cls ? ' ' + cls : ''), label);
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        closeCtxMenu();
+        fn();
+      };
+      menu.appendChild(b);
+    };
+    mk(s.archived ? 'Unarchive' : 'Archive', '', () => archiveSession(s, !s.archived));
+    mk('Delete chat…', 'danger', () => confirmDeleteSession(s));
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+    menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+    ctxMenu = menu;
+  }
+  function archiveSession(s, archived) {
+    send({ cmd: 'session_archive', session: s.id, archived });
+    s.archived = archived;
+    renderSessions();
+  }
+  window.__archived = (sid, ok) => {
+    if (ok) return;
+    const s = sessionsList.find((x) => x.id === sid);
+    if (s) {
+      s.archived = !s.archived;
+      renderSessions();
+    }
+    setStatus('Could not update archive state');
+  };
+  function confirmDeleteSession(s) {
+    const overlay = el('div', 'modal-backdrop');
+    const card = el('div', 'modal');
+    card.appendChild(el('div', 'modal-title', 'Delete this conversation?'));
+    const body = el('div', 'modal-body');
+    body.appendChild(el('div', '', 'This permanently removes the chat and its messages on this machine.'));
+    card.appendChild(body);
+    const footer = el('div', 'modal-actions');
+    const cancel = el('button', '', 'Cancel');
+    cancel.onclick = () => overlay.remove();
+    const del = el('button', 'primary danger-btn', 'Delete');
+    del.onclick = () => {
+      overlay.remove();
+      send({ cmd: 'session_delete', session: s.id });
+    };
+    footer.append(cancel, del);
+    card.appendChild(footer);
+    overlay.appendChild(card);
+    overlay.onclick = (e) => {
+      if (e.target === overlay) overlay.remove();
+    };
+    document.body.appendChild(overlay);
+  }
+  window.__deleteResult = (sid, res) => {
+    if (!res || !res.ok) {
+      setStatus('Delete failed: ' + ((res && res.error) || 'unknown error'));
+      return;
+    }
+    sessionsList = sessionsList.filter((x) => x.id !== sid);
+    if (activeId === sid) {
+      activeId = null;
+      views.delete(sid);
+      for (const child of [...msgsHost.children]) child.remove();
+      hero.hidden = false;
+      closeModelMenu();
+    }
+    renderSessions();
+    updateComposer();
+  };
 
   function updateArchivedToggle() {
     $('#archived-toggle').classList.toggle('on', !!config.showArchived);
@@ -1397,9 +1485,13 @@
   };
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#model-wrap')) closeModelMenu();
+    if (!e.target.closest('.ctx-menu')) closeCtxMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeModelMenu();
+    if (e.key === 'Escape') {
+      closeModelMenu();
+      closeCtxMenu();
+    }
   });
 
   $('#set-font').onchange = (e) => {
