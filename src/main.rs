@@ -48,7 +48,7 @@ fn load_config() -> Value {
     std::fs::read_to_string(config_path())
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({ "font": "Inter", "size": 15, "theme": "light" }))
+        .unwrap_or_else(|| json!({ "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light" }))
 }
 
 fn save_config(cfg: &Value) {
@@ -62,7 +62,15 @@ fn save_config(cfg: &Value) {
 }
 
 fn font_families() -> Vec<String> {
-    let out = match Command::new("fc-list").args([":", "family"]).output() {
+    fc_families(&[":", "family"])
+}
+
+fn mono_font_families() -> Vec<String> {
+    fc_families(&[":spacing=mono", "family"])
+}
+
+fn fc_families(args: &[&str]) -> Vec<String> {
+    let out = match Command::new("fc-list").args(args).output() {
         Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
         Err(_) => return vec![],
     };
@@ -199,6 +207,10 @@ fn main() {
             .default_height(780)
             .build();
         window.set_decorated(false);
+        // KDE/KWin draws its own titlebar for GTK windows unless the client announces CSD;
+        // an empty titlebar widget is how GTK says "client-decorated" (0-height, invisible).
+        let empty_titlebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        window.set_titlebar(Some(&empty_titlebar));
         if let Some(icon) = icon_path() {
             let _ = window.set_icon_from_file(icon);
         }
@@ -240,6 +252,7 @@ fn main() {
                         let data = json!({
                             "config": load_config(),
                             "fonts": font_families(),
+                            "monofonts": mono_font_families(),
                             "sessions": sessions(),
                             "home": home(),
                             "error": boot_error.clone(),

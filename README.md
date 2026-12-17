@@ -17,8 +17,10 @@ written in Rust. Linux only.
   blue pulsing = working, green = active in the last hour, grey = older, red = last turn failed.
 - Per-line automatic RTL/LTR: any line containing Persian/Arabic letters is laid out RTL and
   right-aligned; everything else (and all code) stays LTR.
-- Adjustable font family and size, light/dark theme — stored in `~/.config/hermes-lite/config.json`.
-- Syntax-coloured code (fences and inline) for python, rust, js/ts, sh, json, sql, go, c-like.
+- Adjustable UI font, code (monospace) font and font size, light/dark theme — stored in
+  `~/.config/hermes-lite/config.json`.
+- Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
+  monospace font, for python, rust, js/ts, sh, json, sql, go, c-like.
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, inserts `@name` at the cursor,

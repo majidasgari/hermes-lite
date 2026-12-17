@@ -24,7 +24,7 @@
   const attachBox = $('#attachments');
 
   // ---------- state ----------
-  let config = { font: 'Inter', size: 15, theme: 'light' };
+  let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
   let sessionsList = [];
   let home = '';
   let activeId = null;
@@ -223,13 +223,13 @@
       const box = el('details', 'thought');
       box.open = true;
       box.appendChild(el('summary', '', 'Thinking'));
-      const body = el('div', 'body');
+      const body = el('div', 'body md');
       box.appendChild(body);
       v.root.appendChild(box);
-      v.cur = { kind: 'thought', el: body };
+      v.cur = { kind: 'thought', el: body, text: '', timer: 0 };
     }
-    v.cur.el.textContent += text;
-    applyDir(v.cur.el);
+    v.cur.text += text;
+    scheduleRender(v);
     scrollIfActive(v);
   }
 
@@ -655,6 +655,10 @@
       '--font',
       `"${String(config.font).replace(/["\\]/g, '')}", "Noto Sans Arabic", "Google Sans Flex", Inter, sans-serif`
     );
+    document.documentElement.style.setProperty(
+      '--mono',
+      `"${String(config.mono || 'JetBrains Mono').replace(/["\\]/g, '')}", "DejaVu Sans Mono", ui-monospace, monospace`
+    );
     document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
     document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
   }
@@ -671,6 +675,16 @@
     for (const f of rest) sel.appendChild(el('option', '', f));
     if (!rest.includes(config.font)) sel.appendChild(el('option', '', config.font));
     sel.value = config.font;
+  }
+
+  function fillMonoFonts(fonts) {
+    const popular = ['JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Source Code Pro', 'Ubuntu Mono', 'DejaVu Sans Mono', 'Liberation Mono'];
+    const rest = [...new Set([...popular.filter((f) => fonts.includes(f)), ...fonts])];
+    const sel = $('#set-mono');
+    sel.textContent = '';
+    for (const f of rest) sel.appendChild(el('option', '', f));
+    if (!rest.includes(config.mono)) sel.appendChild(el('option', '', config.mono));
+    sel.value = config.mono;
   }
 
   function showSettings() {
@@ -713,11 +727,12 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', size: 15, theme: 'light' }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' }, data.config || {});
     sessionsList = data.sessions || [];
     home = data.home || '';
     applyConfig();
     fillFonts(data.fonts || []);
+    fillMonoFonts(data.monofonts || data.fonts || []);
     renderSessions();
     updateComposer();
     if (data.error) {
@@ -750,6 +765,11 @@
 
   $('#set-font').onchange = (e) => {
     config.font = e.target.value;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-mono').onchange = (e) => {
+    config.mono = e.target.value;
     applyConfig();
     saveConfig();
   };
