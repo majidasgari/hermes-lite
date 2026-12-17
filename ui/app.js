@@ -25,6 +25,7 @@
 
   // ---------- state ----------
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
+  let cachedModels = null;
   let sessionsList = [];
   let home = '';
   let activeId = null;
@@ -822,7 +823,11 @@
 
   // ---------- model picker ----------
   function setModels(v, models) {
-    if (models && models.availableModels) v.models = models;
+    if (models && models.availableModels) {
+      v.models = models;
+      cachedModels = models;
+      send({ cmd: 'save_models', models });
+    }
   }
 
   function closeModelMenu() {
@@ -833,30 +838,47 @@
     const v = activeId ? views.get(activeId) : null;
     const menu = $('#model-menu');
     menu.textContent = '';
-    const models = (v && v.models && v.models.availableModels) || [];
+    const mm = (v && v.models) || cachedModels;
+    const models = (mm && mm.availableModels) || [];
     if (!models.length) {
       menu.appendChild(el('div', 'model-item', 'No models available'));
     }
     for (const m of models) {
       const item = el('div', 'model-item');
       const info = el('div', 'info');
-      info.appendChild(el('div', 'mn', m.name || m.modelId));
+      const mn = el('div', 'mn');
+      const raw = m.name || m.modelId;
+      const sep = raw.indexOf(' · ');
+      if (sep > 0) {
+        mn.appendChild(el('span', 'prov', raw.slice(0, sep)));
+        mn.appendChild(document.createTextNode(' · ' + raw.slice(sep + 3)));
+      } else {
+        mn.textContent = raw;
+      }
+      info.appendChild(mn);
       if (m.description) info.appendChild(el('div', 'md2', m.description));
       item.appendChild(info);
-      if (v.models.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
-      item.onclick = () => pickModel(m.modelId);
+      if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
+      item.onclick = () => pickModel(m.modelId, m);
       menu.appendChild(item);
     }
     menu.hidden = false;
   }
 
-  async function pickModel(modelId) {
+  async function pickModel(modelId, pickedModel) {
     const v = activeId ? views.get(activeId) : null;
     closeModelMenu();
-    if (!v || !v.models || v.models.currentModelId === modelId) return;
+    if (!v) return;
+    const mm = v.models || cachedModels;
+    if (mm && mm.currentModelId === modelId) return;
     try {
+      await attachSession(v); // needed before session/set_model on a DB-only view
       await rpc('session/set_model', { sessionId: v.sid, modelId });
-      if (v.models) v.models.currentModelId = modelId;
+      const cur = v.models || cachedModels || { availableModels: [] };
+      cur.currentModelId = modelId;
+      if (!cur.availableModels.length && pickedModel) cur.availableModels = [pickedModel];
+      cachedModels = cur;
+      send({ cmd: 'save_models', models: cur });
       updateComposer();
     } catch (e) {
       setStatus('Model switch failed: ' + (e.message || ''));
@@ -1018,9 +1040,10 @@
     sendBtn.classList.toggle('ready', showStop || hasText);
     input.disabled = acpDead;
     let name = 'Model';
-    if (v && v.models && v.models.availableModels) {
-      const cur = v.models.availableModels.find((x) => x.modelId === v.models.currentModelId);
-      name = cur ? cur.name || cur.modelId : v.models.currentModelId || 'Model';
+    const mm = (v && v.models) || cachedModels;
+    if (mm && mm.availableModels) {
+      const cur = mm.availableModels.find((x) => x.modelId === mm.currentModelId);
+      name = cur ? cur.name || cur.modelId : mm.currentModelId || 'Model';
       name = name.replace(/^[^·]{1,28}·\s*/, '');
     }
     $('#model-name').textContent = name;
@@ -1122,6 +1145,7 @@
   // ---------- boot ----------
   window.__boot = (data) => {
     config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' }, data.config || {});
+    cachedModels = data.models && data.models.availableModels ? data.models : null;
     sessionsList = data.sessions || [];
     home = data.home || '';
     applyConfig();
@@ -1158,7 +1182,7 @@
       return;
     }
     const v = activeId ? views.get(activeId) : null;
-    if (v && !v.models) {
+    if (v && !v.models && !cachedModels) {
       try {
         await attachSession(v);
         updateComposer();

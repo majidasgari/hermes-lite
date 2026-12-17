@@ -51,6 +51,18 @@ fn load_config() -> Value {
         .unwrap_or_else(|| json!({ "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light" }))
 }
 
+fn models_cache_path() -> PathBuf {
+    home().join(".cache/hermes-lite/models.json")
+}
+
+fn load_models_cache() -> Value {
+    std::fs::read_to_string(models_cache_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or(Value::Null)
+}
+
 fn save_config(cfg: &Value) {
     let path = config_path();
     if let Some(dir) = path.parent() {
@@ -291,6 +303,15 @@ fn main() {
                         }
                     }
                     "config" => save_config(&msg["config"]),
+                    "save_models" => {
+                        if msg["models"].is_object() {
+                            let p = models_cache_path();
+                            if let Some(dir) = p.parent() {
+                                let _ = std::fs::create_dir_all(dir);
+                            }
+                            let _ = std::fs::write(p, msg["models"].to_string());
+                        }
+                    }
                     "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
                     "session_tail" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
@@ -346,6 +367,7 @@ fn main() {
                             "config": load_config(),
                             "fonts": font_families(),
                             "monofonts": mono_font_families(),
+                            "models": load_models_cache(),
                             "sessions": sessions(),
                             "home": home(),
                             "error": boot_error.clone(),
