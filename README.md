@@ -33,8 +33,10 @@ written in Rust. Linux only.
   the window is unfocused.
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
-- Image attachments: `+` opens a multi-select file picker, inserts `@name` at the cursor,
-  and sends the images to the model as ACP image blocks.
+- Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the
+  clipboard; both insert `@name` at the cursor and send ACP image blocks.
+- Auto-scroll follows a running answer only while you are at the bottom; scrolling up
+  stops it, scrolling back down resumes.
 - Frameless window with its own title bar and rounded corners. On Wayland GTK3 has no
   xdg-decoration, so KWin always drew a server titlebar; the app forces GDK_BACKEND=x11
   (XWayland) where `set_decorated(false)` is honoured and an ARGB visual gives rounded corners.

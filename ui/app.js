@@ -102,6 +102,18 @@
     reads.delete('i' + id);
     if (r) r(value);
   };
+  function ipcPaste() {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('p' + id, res);
+      send({ cmd: 'paste_image', id });
+    });
+  }
+  window.__paste = (id, payload) => {
+    const r = ipcWait.get('p' + id);
+    ipcWait.delete('p' + id);
+    if (r) r(payload);
+  };
 
   // DB-backed history paging + clipboard + notifications.
   let nextIpc = 1;
@@ -175,7 +187,7 @@
     v = {
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
-      loading: false, dbBefore: null, itemsLoaded: false,
+      loading: false, dbBefore: null, itemsLoaded: false, stick: true,
     };
     views.set(sid, v);
     return v;
@@ -195,7 +207,7 @@
   }
 
   function scrollIfActive(v) {
-    if (v.sid === activeId) scrollBottom();
+    if (v.sid === activeId && v.stick) scrollBottom();
   }
 
   function applyDir(root) {
@@ -224,6 +236,7 @@
     v.root.appendChild(wrap);
     applyDir(bubble);
     v.cur = null;
+    v.stick = true;
     hero.hidden = true;
     scrollIfActive(v);
     return bubble;
@@ -570,6 +583,7 @@
       v.itemsLoaded = true;
       if (v.sid === activeId) {
         hero.hidden = v.root.childNodes.length > 0;
+        v.stick = true;
         scrollBottom();
       }
     } else if (items.length) {
@@ -844,17 +858,18 @@
     });
   }
 
-  window.__picked = (paths) => {
-    for (const p of paths || []) {
-      if (attachments.some((a) => a.path === p)) continue;
-      const name = p.split('/').pop();
-      attachments.push({ name, path: p });
-      insertAtCursor('@' + name + ' ');
-    }
+  function addAttachment(path, name) {
+    if (attachments.some((a) => a.path === path)) return;
+    attachments.push({ name: name || path.split('/').pop(), path });
+    insertAtCursor('@' + (name || path.split('/').pop()) + ' ');
     renderAttachments();
     autosize();
     updateComposer();
     input.focus();
+  }
+
+  window.__picked = (paths) => {
+    for (const p of paths || []) addAttachment(p);
   };
 
   // ---------- actions ----------
@@ -1154,6 +1169,19 @@
     autosize();
     updateComposer();
   });
+  // Ctrl+V: an image on the clipboard becomes an attachment, text is pasted normally.
+  input.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+    ipcPaste().then((img) => {
+      if (img && img.path) addAttachment(img.path, img.name);
+      else if (text) {
+        insertAtCursor(text);
+        autosize();
+        updateComposer();
+      }
+    });
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -1170,7 +1198,12 @@
   };
   scrollBox.addEventListener('scroll', () => {
     const v = activeId ? views.get(activeId) : null;
-    if (v && v.dbBefore && scrollBox.scrollTop < 160) {
+    if (!v) return;
+    const distBottom = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight;
+    v.stick = distBottom < 40;
+    // Tiny viewports mistook "content shorter than the screen" for "scrolled to the top"
+    // and paged in the whole history; only page when there is real scrollback above.
+    if (v.dbBefore && scrollBox.scrollTop < 160 && distBottom > 160) {
       const before = v.dbBefore;
       v.dbBefore = null;
       loadTailPage(v, before, false).catch(() => {

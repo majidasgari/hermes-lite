@@ -304,6 +304,29 @@ fn main() {
                         let text = msg["text"].as_str().unwrap_or("");
                         gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(text);
                     }
+                    "paste_image" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let mut payload = "null".to_string();
+                        if let Some(pixbuf) = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_image() {
+                            let dir = home().join(".cache/hermes-lite");
+                            let _ = std::fs::create_dir_all(&dir);
+                            let stamp = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis())
+                                .unwrap_or(0);
+                            let path = dir.join(format!("pasted-{}.png", stamp));
+                            if pixbuf.savev(&path, "png", &[] as &[(&str, &str)]).is_ok() {
+                                if let Some(name) = path.file_name() {
+                                    payload = json!({
+                                        "path": path.to_string_lossy(),
+                                        "name": name.to_string_lossy(),
+                                    })
+                                    .to_string();
+                                }
+                            }
+                        }
+                        eval(&format!("window.__paste && window.__paste({}, {})", id, payload));
+                    }
                     "notify" => {
                         let title = msg["title"].as_str().unwrap_or("Hermes");
                         let body = msg["body"].as_str().unwrap_or("");
@@ -436,9 +459,14 @@ fn main() {
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            let mut batch = String::new();
             while let Ok(js) = pump_rx.borrow().try_recv() {
+                batch.push_str(&js);
+                batch.push('\n');
+            }
+            if !batch.is_empty() {
                 if let Some(view) = &*pump_view.borrow() {
-                    let _ = view.evaluate_script(&js);
+                    let _ = view.evaluate_script(&batch);
                 }
             }
             gtk::glib::ControlFlow::Continue
