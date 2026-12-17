@@ -114,7 +114,7 @@
       .split(/(`[^`]+`)/g)
       .map((part) => {
         if (part.length > 1 && part[0] === '`' && part[part.length - 1] === '`') {
-          return '<code class="ic">' + highlight(part.slice(1, -1), null) + '</code>';
+          return '<code class="ic" dir="ltr">' + highlight(part.slice(1, -1), null) + '</code>';
         }
         return esc(part)
           .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -155,7 +155,7 @@
       const fence = raw.match(/^\s*```(\S*)/);
       if (fence) {
         if (inCode) {
-          out.push('<pre><code>' + highlight(code.join('\n'), family) + '</code></pre>');
+          out.push('<pre dir="ltr"><code dir="ltr">' + highlight(code.join('\n'), family) + '</code></pre>');
           inCode = false;
           code = [];
           family = null;
@@ -205,7 +205,7 @@
       out.push('<p>' + inline(raw) + '</p>');
     }
     closeList();
-    if (inCode) out.push('<pre><code>' + highlight(code.join('\n'), family) + '</code></pre>');
+    if (inCode) out.push('<pre dir="ltr"><code dir="ltr">' + highlight(code.join('\n'), family) + '</code></pre>');
     return out.join('\n');
   };
 })();

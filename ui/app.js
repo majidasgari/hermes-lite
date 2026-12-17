@@ -529,12 +529,15 @@
     row.body.textContent = '';
     if (row.text) {
       const det = el('details');
-      det.appendChild(el('summary', '', title));
-      det.appendChild(el('pre', '', row.text));
+      const sm = el('summary', '', title);
+      sm.setAttribute('dir', 'ltr');
+      const pre = el('pre', '', row.text);
+      pre.setAttribute('dir', 'ltr');
+      det.append(sm, pre);
       row.body.appendChild(det);
     } else {
       row.body.textContent = title;
-      row.body.setAttribute('dir', RTL.test(title) ? 'rtl' : 'ltr');
+      row.body.setAttribute('dir', 'ltr');
     }
     if (v.sid === activeId) scrollBottom();
   }
@@ -771,12 +774,15 @@
     const body = el('span', 'name');
     if (item.text) {
       const det = el('details');
-      det.appendChild(el('summary', '', item.title || 'tool'));
-      det.appendChild(el('pre', '', item.text));
+      const sm = el('summary', '', item.title || 'tool');
+      sm.setAttribute('dir', 'ltr');
+      const pre = el('pre', '', item.text);
+      pre.setAttribute('dir', 'ltr');
+      det.append(sm, pre);
       body.appendChild(det);
     } else {
       body.textContent = item.title || 'tool';
-      body.setAttribute('dir', RTL.test(body.textContent) ? 'rtl' : 'ltr');
+      body.setAttribute('dir', 'ltr');
     }
     const chips = el('div', 'chips');
     for (const [path, c] of item.chips) chips.appendChild(makeChipEl(path, c.add, c.del));

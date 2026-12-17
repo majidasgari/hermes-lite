@@ -896,3 +896,14 @@ html[dir="rtl"] .msg.user .msg-copy { left: auto; right: 2px; }
   html[dir="rtl"] body.sidebar-open #sidebar { transform: none; }
   html[dir="rtl"] #main { padding-left: 10px; padding-right: 4px; }
 }
+
+/* code + terminal commands stay LTR and left-aligned in the Persian RTL UI */
+html[dir="rtl"] .tool { direction: ltr; }
+html[dir="rtl"] .tool summary { direction: ltr; text-align: left; unicode-bidi: isolate; }
+html[dir="rtl"] .tool .name { direction: ltr; text-align: left; unicode-bidi: isolate; }
+html[dir="rtl"] .tool pre { direction: ltr; text-align: left; unicode-bidi: isolate; }
+html[dir="rtl"] .tool .chips { direction: ltr; }
+html[dir="rtl"] .md pre { direction: ltr; text-align: left; unicode-bidi: isolate; }
+html[dir="rtl"] .md pre code { direction: ltr; unicode-bidi: normal; }
+html[dir="rtl"] .md :not(pre) > code.ic { direction: ltr; unicode-bidi: isolate; }
+html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi: isolate; }
