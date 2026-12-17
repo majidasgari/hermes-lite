@@ -898,7 +898,13 @@
       v.models = models;
       cachedModels = models;
       send({ cmd: 'save_models', models });
+      refreshModelMenuIfOpen();
     }
+  }
+
+  function refreshModelMenuIfOpen() {
+    const menu = $('#model-menu');
+    if (menu && !menu.hidden) openModelMenu();
   }
 
   function closeModelMenu() {
@@ -912,7 +918,9 @@
     const mm = (v && v.models) || cachedModels;
     const models = (mm && mm.availableModels) || [];
     if (!models.length) {
-      menu.appendChild(el('div', 'model-item', 'No models available'));
+      menu.appendChild(el('div', 'model-item loading', 'Loading models…'));
+      // Models arrive from session/new, a session/load reply, or the background primer in Rust.
+      if (v) ensureAttached(v);
     }
     for (const m of models) {
       const item = el('div', 'model-item');
@@ -1239,6 +1247,7 @@
       if (v && !v.models) v.models = models;
     }
     updateComposer();
+    refreshModelMenuIfOpen();
   };
 
   // ---------- boot ----------
