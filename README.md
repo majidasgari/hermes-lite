@@ -44,6 +44,9 @@ written in Rust. Linux only.
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the
   clipboard; both insert `@name` at the cursor and send ACP image blocks.
+- Sent and received images render inline: user bubbles show pasted/attached images as
+  thumbnails (and `[Image attached at: …]` / `@image:\`…\`` history markers become images),
+  assistant markdown `![alt](path|url)` images and `MEDIA:/path.png` lines load in place.
 - Auto-scroll follows a running answer only while you are at the bottom; scrolling up
   stops it, scrolling back down resumes.
 - Frameless window with its own title bar and rounded corners. On Wayland GTK3 has no

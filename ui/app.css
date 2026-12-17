@@ -639,3 +639,19 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 /* provider name in the composer's model button: muted, model name stays full-strength */
 #model-name .prov { color: var(--muted); font-weight: 500; }
 .model-item.loading { color: var(--muted); cursor: default; }
+
+/* images in user bubbles and assistant markdown */
+.msg-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.msg-img, .md-img {
+  display: block;
+  max-width: min(100%, 420px);
+  max-height: 300px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--code);
+  object-fit: contain;
+}
+.msg-img.loading { min-width: 96px; min-height: 64px; opacity: 0.55; }
+.md-img { margin: 8px 0; }
+.user-bubble[dir="rtl"] .msg-imgs { justify-content: flex-end; }
+.user-bubble[dir="ltr"] .msg-imgs { justify-content: flex-start; }

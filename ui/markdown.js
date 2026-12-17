@@ -119,6 +119,11 @@
         return esc(part)
           .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
           .replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+          .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => {
+            const a = alt.replace(/"/g, '&quot;');
+            if (/^(https?:\/\/|data:image\/)/i.test(src)) return `<img class="md-img" src="${src}" alt="${a}">`;
+            return `<img class="md-img" data-local="${src.replace(/^file:\/\//, '')}" alt="${a}">`;
+          })
           .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
       })
       .join('');
@@ -137,7 +142,14 @@
       }
     };
 
-    const lines = String(src).replace(/\r/g, '').split('\n');
+    const lines = String(src)
+      .replace(/\r/g, '')
+      .split('\n')
+      .map((line) => {
+        // Hermes media delivery: a standalone MEDIA:/abs/path.png line is an image.
+        const m = line.trim().match(/^MEDIA:(\S+\.(?:png|jpe?g|gif|webp|bmp|svg))\s*$/i);
+        return m ? '![](' + m[1] + ')' : line;
+      });
     for (let i = 0; i < lines.length; i++) {
       const raw = lines[i];
       const fence = raw.match(/^\s*```(\S*)/);

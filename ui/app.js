@@ -228,22 +228,97 @@
     }
   }
 
+  // Image references Hermes stores in user history: "[Image attached at: path]",
+  // "[Attached image: label]\nURI: path" and the native "@image:`path`" mention.
+  function extractUserImages(text) {
+    const imgs = [];
+    let t = String(text || '');
+    t = t.replace(/\[Image attached at:\s*([^\]\n]+)\]/g, (m, p) => {
+      imgs.push(p.trim());
+      return '';
+    });
+    t = t.replace(/\[Attached image:[^\]\n]*\](?:\s*\n?\s*URI:\s*([^\s]+))?/gi, (m, p) => {
+      if (p) imgs.push(p.trim());
+      return '';
+    });
+    t = t.replace(/@image:\s*`([^`]+)`/g, (m, p) => {
+      imgs.push(p.trim());
+      return '';
+    });
+    t = t.replace(/@image:(\/[^\s`]+)/g, (m, p) => {
+      imgs.push(p.trim());
+      return '';
+    });
+    t = t
+      .split('\n')
+      .filter((ln) => !/^\s*\[(screenshot|image|attached image)\]\s*$/i.test(ln))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return { text: t, imgs: [...new Set(imgs)] };
+  }
+
+  const imgCache = new Map();
+  async function loadLocalImage(img) {
+    const path = img.dataset.local;
+    if (!path) return;
+    if (imgCache.has(path)) {
+      img.src = imgCache.get(path);
+      return;
+    }
+    img.classList.add('loading');
+    try {
+      const r = await readImageFile(path);
+      if (r && r.data) {
+        const src = 'data:' + (r.mime || 'image/png') + ';base64,' + r.data;
+        imgCache.set(path, src);
+        img.src = src;
+      } else {
+        img.remove();
+      }
+    } catch (e) {
+      img.remove();
+    }
+    img.classList.remove('loading');
+  }
+
+  function hydrateImages(root) {
+    root.querySelectorAll('img[data-local]:not([data-loading])').forEach((img) => {
+      img.dataset.loading = '1';
+      loadLocalImage(img);
+    });
+  }
+
+  function renderUserBubble(bubble, text, imgs) {
+    bubble.textContent = text;
+    applyDir(bubble);
+    if (imgs && imgs.length) {
+      const row = el('div', 'msg-imgs');
+      for (const p of imgs) {
+        const img = el('img', 'msg-img');
+        img.alt = p.split('/').pop();
+        img.title = p;
+        img.dataset.local = p;
+        row.appendChild(img);
+        loadLocalImage(img);
+      }
+      bubble.appendChild(row);
+    }
+  }
+
   // ---------- rendering ----------
   function addUser(v, text, files) {
     const wrap = el('div', 'msg user');
     const bubble = el('div', 'user-bubble');
-    bubble.textContent = text;
-    if (files && files.length) {
-      bubble.appendChild(document.createElement('br'));
-      const pillRow = el('span', 'user-files');
-      for (const name of files) pillRow.appendChild(el('span', 'file-pill', '🖼 ' + name));
-      bubble.appendChild(pillRow);
-    }
     wrap.appendChild(bubble);
-    rawText.set(wrap, text);
+    const ex = extractUserImages(text);
+    const paths = (files || [])
+      .map((f) => (typeof f === 'string' ? '' : f && f.path))
+      .filter(Boolean);
+    renderUserBubble(bubble, ex.text, [...new Set([...ex.imgs, ...paths])]);
+    rawText.set(wrap, ex.text);
     copyBtn(wrap);
     v.root.appendChild(wrap);
-    applyDir(bubble);
     v.cur = null;
     v.stick = true;
     hero.hidden = true;
@@ -315,6 +390,7 @@
       cur.timer = 0;
       cur.el.innerHTML = window.renderMarkdown(cur.text);
       applyDir(cur.el);
+      hydrateImages(cur.el);
       scrollIfActive(v);
     }, 60);
   }
@@ -566,10 +642,11 @@
   function historyEl(item) {
     if (item.type === 'user') {
       const wrap = el('div', 'msg user');
-      const bubble = el('div', 'user-bubble', item.text);
+      const bubble = el('div', 'user-bubble');
       wrap.appendChild(bubble);
-      applyDir(bubble);
-      rawText.set(wrap, item.text);
+      const ex = extractUserImages(item.text);
+      renderUserBubble(bubble, ex.text, ex.imgs);
+      rawText.set(wrap, ex.text);
       copyBtn(wrap);
       return wrap;
     }
@@ -578,6 +655,7 @@
       const md = el('div', 'md');
       md.innerHTML = window.renderMarkdown(item.text);
       applyDir(md);
+      hydrateImages(md);
       wrap.appendChild(md);
       rawText.set(wrap, item.text);
       copyBtn(wrap);
@@ -589,6 +667,7 @@
       const body = el('div', 'body md');
       body.innerHTML = window.renderMarkdown(item.text);
       applyDir(body);
+      hydrateImages(body);
       box.appendChild(body);
       return box;
     }
@@ -1086,7 +1165,7 @@
     renderAttachments();
     input.value = '';
     autosize();
-    addUser(v, text, files.map((f) => f.name));
+    addUser(v, text, files);
     v.cur = null;
     v.busyCount += 1;
     v.busy = true;
