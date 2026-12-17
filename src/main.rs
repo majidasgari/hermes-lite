@@ -86,6 +86,51 @@ fn fc_families(args: &[&str]) -> Vec<String> {
     set.into_iter().collect()
 }
 
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars().take(max).collect::<String>() + "…"
+    }
+}
+
+/// Last `limit` message rows (ascending) for the fast DB-backed history view.
+fn tail_rows(sid: &str, before: Option<i64>, limit: i64) -> Value {
+    let conn = match rusqlite::Connection::open(home().join(".hermes/state.db")) {
+        Ok(c) => c,
+        Err(_) => return json!({ "rows": [], "before": null }),
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT id, role, COALESCE(content, ''), COALESCE(tool_calls, ''), COALESCE(tool_name, ''),
+                COALESCE(tool_call_id, ''), COALESCE(reasoning, ''), COALESCE(reasoning_content, '')
+         FROM messages WHERE session_id = ?1 AND (?2 IS NULL OR id < ?2)
+         ORDER BY id DESC LIMIT ?3",
+    ) {
+        Ok(s) => s,
+        Err(_) => return json!({ "rows": [], "before": null }),
+    };
+    let limit = if (1..=200).contains(&limit) { limit } else { 24 };
+    let mut rows: Vec<Value> = stmt
+        .query_map(rusqlite::params![sid, before, limit], |r| {
+            let reasoning: String = r.get(6)?;
+            let reasoning_content: String = r.get(7)?;
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "role": r.get::<_, String>(1)?,
+                "content": clip(&r.get::<_, String>(2)?, 8000),
+                "tool_calls": clip(&r.get::<_, String>(3)?, 20000),
+                "tool_name": r.get::<_, String>(4)?,
+                "tool_call_id": r.get::<_, String>(5)?,
+                "reasoning": clip(if reasoning.is_empty() { &reasoning_content } else { &reasoning }, 8000),
+            }))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    let before = rows.iter().filter_map(|r| r["id"].as_i64()).min();
+    rows.reverse();
+    json!({ "rows": rows, "before": before })
+}
+
 /// Sessions currently running a turn, as tracked by `hermes gateway`.
 fn busy_sessions() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -167,6 +212,7 @@ fn main() {
 
     let spawned = Command::new("hermes")
         .args(["acp", "--accept-hooks"])
+        .env("HERMES_LITE_DIALOGS", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -246,6 +292,25 @@ fn main() {
                     }
                     "config" => save_config(&msg["config"]),
                     "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
+                    "session_tail" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let sid = msg["sid"].as_str().unwrap_or("");
+                        let before = msg["before"].as_i64();
+                        let limit = msg["limit"].as_i64().unwrap_or(24);
+                        let payload = tail_rows(sid, before, limit);
+                        eval(&format!("window.__tail && window.__tail({}, {})", id, payload));
+                    }
+                    "copy" => {
+                        let text = msg["text"].as_str().unwrap_or("");
+                        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(text);
+                    }
+                    "notify" => {
+                        let title = msg["title"].as_str().unwrap_or("Hermes");
+                        let body = msg["body"].as_str().unwrap_or("");
+                        let _ = Command::new("notify-send")
+                            .args(["--app-name=Hermes", title, body])
+                            .spawn();
+                    }
                     "open_url" => {
                         if let Some(url) = msg["url"].as_str() {
                             if url.starts_with("http://") || url.starts_with("https://") {

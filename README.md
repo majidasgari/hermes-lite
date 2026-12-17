@@ -21,10 +21,16 @@ written in Rust. Linux only.
   `~/.config/hermes-lite/config.json`.
 - Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
   monospace font, for python, rust, js/ts, sh, json, sql, go, c-like, html/xml and css.
-- Long chats load lazily: the replay is folded to plain items and only the last 16 are
-  rendered; scrolling to the top prepends older items without rebuilding the list.
+- Long chats open instantly from `state.db`: only the last 24 messages are read and rendered,
+  scrolling to the top pulls older pages from SQLite. The ACP session is attached
+  (`session/load`) only when you send a message or open the model menu.
+- Copy button on every user and Hermes message (copies raw markdown for Hermes).
 - Prompts can be sent while a turn is running — Hermes queues them (the button is stop
   only while the input is empty).
+- Clarify questions (`elicitation/create`): modal with choice buttons, multi-select checkboxes
+  or a free-text field; approvals (`session/request_permission`) show inline Allow/Deny cards.
+- Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
+  the window is unfocused.
 - Tool-call rows with status, collapsible output, and file-change chips (`path +N −M`).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, inserts `@name` at the cursor,
@@ -67,6 +73,11 @@ tests/check.js    node tests/check.js
 
 - `shortcut: edit-tool diffs are computed from a before/after file snapshot; replayed history
   has no diff data, so old sessions only show tool rows without +/− chips.`
+- Attached chats keep their DOM in memory; a turn that ran in another surface while the app
+  was open is only picked up for not-yet-opened chats. Reopen the app to resync.
+- A sudo/root password dialog is not available: Hermes's ACP bridge only forwards approvals
+  and clarify questions (the sudo prompt is gateway-native), so sudo commands still need
+  `SUDO_PASSWORD` in Hermes's `.env`.
 - Opening a session uses `session/load`; the same session is not reloaded when switching
   back within the app (its view is kept in memory).
 - New files/dirs: config in `~/.config/hermes-lite/`, icon cache in `~/.local/share/hermes-lite/`.

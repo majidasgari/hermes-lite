@@ -61,6 +61,8 @@
       onUpdate(msg.params.sessionId, msg.params.update || {});
     } else if (msg.method === 'session/request_permission') {
       onPermission(msg);
+    } else if (msg.method === 'elicitation/create') {
+      onElicit(msg);
     } else if (msg.method && msg.id !== undefined) {
       // Unknown agent->client request: answer so the agent never hangs.
       sendRaw({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'method not supported' } });
@@ -101,6 +103,46 @@
     if (r) r(value);
   };
 
+  // DB-backed history paging + clipboard + notifications.
+  let nextIpc = 1;
+  const ipcWait = new Map();
+  function ipcTail(sid, before, limit) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set(id, res);
+      send({ cmd: 'session_tail', id, sid, before, limit });
+    });
+  }
+  window.__tail = (id, payload) => {
+    const r = ipcWait.get(id);
+    ipcWait.delete(id);
+    if (r) r(payload || { rows: [], before: null });
+  };
+  const rawText = new WeakMap();
+  function copyBtn(wrap) {
+    const b = el('button', 'msg-copy');
+    b.title = 'Copy';
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      send({ cmd: 'copy', text: rawText.get(wrap) || '' });
+      b.classList.add('done');
+      b.title = 'Copied';
+      setTimeout(() => {
+        b.classList.remove('done');
+        b.title = 'Copy';
+      }, 1200);
+    };
+    wrap.appendChild(b);
+    return b;
+  }
+  function notify(title, body) {
+    send({ cmd: 'notify', title, body });
+  }
+  function windowFocused() {
+    return !document.hidden && document.hasFocus();
+  }
+
   // ---------- line diff ----------
   function lineDiff(before, after) {
     const A = before == null ? [] : String(before).split('\n');
@@ -133,7 +175,7 @@
     v = {
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
-      loading: false, buf: null, toolIndex: null, items: null, renderedFrom: 0,
+      loading: false, dbBefore: null, itemsLoaded: false,
     };
     views.set(sid, v);
     return v;
@@ -177,6 +219,8 @@
       bubble.appendChild(pillRow);
     }
     wrap.appendChild(bubble);
+    rawText.set(wrap, text);
+    copyBtn(wrap);
     v.root.appendChild(wrap);
     applyDir(bubble);
     v.cur = null;
@@ -201,10 +245,13 @@
       const wrap = el('div', 'msg assistant');
       const md = el('div', 'md');
       wrap.appendChild(md);
+      rawText.set(wrap, '');
+      copyBtn(wrap);
       v.root.appendChild(wrap);
-      v.cur = { kind: 'assistant', el: md, text: '', timer: 0 };
+      v.cur = { kind: 'assistant', el: md, wrap, text: '', timer: 0 };
     }
     v.cur.text += text;
+    rawText.set(v.cur.wrap, v.cur.text);
     scheduleRender(v);
   }
 
@@ -349,8 +396,8 @@
     scrollIfActive(v);
   }
 
-  // ---------- history: fold the replay into items, render only the tail ----------
-  const PAGE = 16;
+  // ---------- history: DB rows -> items, paged from the tail ----------
+  const TAIL_LIMIT = 24;
 
   function toolGlyph(status, kind) {
     return status === 'completed' ? '✓' : status === 'failed' ? '✗' : (KIND_ICON[kind] || '●');
@@ -365,71 +412,102 @@
     return chip;
   }
 
-  function addPlainChip(map, path, added, removed) {
-    const c = map.get(path) || { add: 0, del: 0 };
-    c.add += added;
-    c.del += removed;
-    map.set(path, c);
+  const TOOL_KINDS = {
+    read_file: 'read', skill_view: 'read', skills_list: 'read',
+    write_file: 'edit', patch: 'edit', skill_manage: 'edit',
+    search_files: 'search',
+    terminal: 'execute', process: 'execute', execute_code: 'execute', delegate_task: 'execute',
+    web_search: 'fetch', web_extract: 'fetch', browser_navigate: 'fetch',
+  };
+
+  function parseJson(s) {
+    try {
+      return JSON.parse(s);
+    } catch {
+      return null;
+    }
   }
 
-  function foldTool(u, item) {
-    if (!item) {
-      item = { type: 'tool', kind: '', title: '', text: '', status: 'pending', path: '', chips: new Map() };
-    }
-    if (u.kind) item.kind = u.kind;
-    if (u.title) item.title = u.title;
-    if (u.status) item.status = u.status;
-    const t = toolText(u);
-    if (t) item.text = t;
-    for (const d of diffBlocks(u)) {
-      const st = lineDiff(d.oldText ?? null, d.newText ?? null);
-      addPlainChip(item.chips, d.path, st.added, st.removed);
-    }
-    if (!item.path && u.locations && u.locations[0] && u.locations[0].path) item.path = u.locations[0].path;
-    return item;
+  function dbToolTitle(name, args) {
+    const a = args && typeof args === 'object' ? args : {};
+    const hint = a.command || a.path || a.file_path || a.pattern || a.query || a.name || '';
+    const text = hint ? String(hint).split('\n')[0].slice(0, 90) : '';
+    return name + (text ? ': ' + text : '');
   }
 
-  function foldHistory(v, u) {
-    const items = v.buf;
-    const last = items[items.length - 1];
-    const text = (u.content && u.content.text) || '';
-    switch (u.sessionUpdate) {
-      case 'user_message_chunk':
-        if (last && last.type === 'user') last.text += text;
-        else items.push({ type: 'user', text });
-        break;
-      case 'agent_message_chunk':
-        if (text) {
-          if (last && last.type === 'assistant') last.text += text;
-          else items.push({ type: 'assistant', text });
+  function dbToolOutput(content) {
+    const data = parseJson(content);
+    if (data && typeof data === 'object' && typeof data.output === 'string') return data.output.slice(0, 2000);
+    if (data && typeof data === 'object' && typeof data.diff === 'string') return data.diff.slice(0, 2000);
+    return String(content || '').slice(0, 2000);
+  }
+
+  function dbToolStatus(content) {
+    const data = parseJson(content);
+    if (data && typeof data === 'object' && (data.success === false || data.error)) return 'failed';
+    return 'completed';
+  }
+
+  // Patch rows carry a unified diff: count +/- lines for the Hermes-style file chips.
+  function addDiffChips(item, content) {
+    const data = parseJson(content);
+    if (!data || typeof data.diff !== 'string') return;
+    const m = data.diff.match(/^(?:\+\+\+|---)\s+(?:a\/|b\/)?(\S+)/m);
+    const path = (data.path && String(data.path)) || (m && m[1]) || 'file';
+    let add = 0;
+    let del = 0;
+    for (const line of data.diff.split('\n')) {
+      if (line.startsWith('+++') || line.startsWith('---')) continue;
+      if (line.startsWith('+')) add++;
+      else if (line.startsWith('-')) del++;
+    }
+    if (add || del) item.chips.set(path, { add, del });
+  }
+
+  function rowsToItems(rows) {
+    const items = [];
+    const byCall = new Map();
+    const textOfBlock = (c) => {
+      if (typeof c !== 'string') return '';
+      if (c.startsWith('[')) {
+        const arr = parseJson(c);
+        if (Array.isArray(arr)) {
+          const joined = arr.map((b) => (b && b.type === 'text' && b.text) || '').filter(Boolean).join('\n');
+          if (joined) return joined;
         }
-        break;
-      case 'agent_thought_chunk':
-        if (last && last.type === 'thought') last.text += text;
-        else items.push({ type: 'thought', text });
-        break;
-      case 'tool_call': {
-        const item = foldTool(u, null);
-        items.push(item);
-        v.toolIndex.set(u.toolCallId, item);
-        break;
       }
-      case 'tool_call_update': {
-        let item = v.toolIndex.get(u.toolCallId);
-        if (item) foldTool(u, item);
-        else {
-          item = foldTool(u, null);
+      return c;
+    };
+    for (const r of rows || []) {
+      if (r.role === 'user') {
+        const text = textOfBlock(r.content);
+        if (text) items.push({ type: 'user', text });
+      } else if (r.role === 'assistant') {
+        if (r.reasoning) items.push({ type: 'thought', text: r.reasoning });
+        const text = textOfBlock(r.content);
+        if (text) items.push({ type: 'assistant', text });
+        const calls = parseJson(r.tool_calls);
+        for (const tc of Array.isArray(calls) ? calls : []) {
+          const fn = tc.function || {};
+          const name = fn.name || 'tool';
+          const args = typeof fn.arguments === 'string' ? parseJson(fn.arguments) : fn.arguments;
+          const item = {
+            type: 'tool', kind: TOOL_KINDS[name] || 'other', title: dbToolTitle(name, args),
+            text: '', status: 'completed', path: (args && args.path) || '', chips: new Map(),
+          };
           items.push(item);
-          v.toolIndex.set(u.toolCallId, item);
+          if (tc.id) byCall.set(tc.id, item);
         }
-        break;
+      } else if (r.role === 'tool') {
+        const item = byCall.get(r.tool_call_id);
+        if (item) {
+          item.text = dbToolOutput(r.content);
+          item.status = dbToolStatus(r.content);
+          addDiffChips(item, r.content);
+        }
       }
-      case 'session_info_update':
-        if (u.title) setTitle(v.sid, u.title);
-        break;
-      default:
-        break;
     }
+    return items;
   }
 
   function historyEl(item) {
@@ -438,6 +516,8 @@
       const bubble = el('div', 'user-bubble', item.text);
       wrap.appendChild(bubble);
       applyDir(bubble);
+      rawText.set(wrap, item.text);
+      copyBtn(wrap);
       return wrap;
     }
     if (item.type === 'assistant') {
@@ -446,6 +526,8 @@
       md.innerHTML = window.renderMarkdown(item.text);
       applyDir(md);
       wrap.appendChild(md);
+      rawText.set(wrap, item.text);
+      copyBtn(wrap);
       return wrap;
     }
     if (item.type === 'thought') {
@@ -475,38 +557,54 @@
     return row;
   }
 
-  function finishLoad(v) {
-    v.loading = false;
-    v.items = v.buf || [];
-    v.buf = null;
-    v.toolIndex = null;
-    v.cur = null;
-    const from = Math.max(0, v.items.length - PAGE);
-    v.renderedFrom = from;
+  // Fast view: pull one page of rows straight from state.db (no ACP replay).
+  async function loadTailPage(v, before, initial) {
+    const payload = await ipcTail(v.sid, before, TAIL_LIMIT);
+    const items = rowsToItems(payload.rows);
     const frag = document.createDocumentFragment();
-    for (let i = from; i < v.items.length; i++) frag.appendChild(historyEl(v.items[i]));
-    v.root.textContent = '';
-    v.root.appendChild(frag);
-    hero.hidden = v.root.childNodes.length > 0;
-    if (v.sid === activeId) scrollBottom();
+    for (const it of items) frag.appendChild(historyEl(it));
+    if (initial) {
+      v.root.textContent = '';
+      v.root.appendChild(frag);
+      v.dbBefore = payload.before;
+      v.itemsLoaded = true;
+      if (v.sid === activeId) {
+        hero.hidden = v.root.childNodes.length > 0;
+        scrollBottom();
+      }
+    } else if (items.length) {
+      const prev = scrollBox.scrollHeight;
+      v.root.insertBefore(frag, v.root.firstChild);
+      v.dbBefore = payload.before;
+      if (v.sid === activeId) scrollBox.scrollTop += scrollBox.scrollHeight - prev;
+    } else {
+      v.dbBefore = null;
+    }
   }
 
-  function loadOlder(v) {
-    if (!v.items || v.renderedFrom <= 0) return;
-    const from = Math.max(0, v.renderedFrom - PAGE);
-    const before = scrollBox.scrollHeight;
-    const frag = document.createDocumentFragment();
-    for (let i = from; i < v.renderedFrom; i++) frag.appendChild(historyEl(v.items[i]));
-    v.root.insertBefore(frag, v.root.firstChild);
-    v.renderedFrom = from;
-    if (v.sid === activeId) scrollBox.scrollTop += scrollBox.scrollHeight - before;
+  // An old chat is shown from the DB; the ACP session is only attached when we actually
+  // prompt (session/load replays the whole transcript and takes seconds on long chats).
+  async function attachSession(v) {
+    if (v.attached) return;
+    v.attached = true;
+    v.loading = true;
+    try {
+      const r = await rpc('session/load', { sessionId: v.sid, cwd: v.cwd || home || '/', mcpServers: [] });
+      setModels(v, r.models);
+    } catch (e) {
+      v.attached = false;
+      v.loading = false;
+      throw e;
+    }
+    v.loading = false;
+    v.cur = null;
   }
 
   // ---------- session updates ----------
   function onUpdate(sid, u) {
     const v = ensureView(sid);
     if (v.loading) {
-      foldHistory(v, u);
+      if (u.sessionUpdate === 'session_info_update' && u.title) setTitle(sid, u.title);
       return;
     }
     switch (u.sessionUpdate) {
@@ -554,6 +652,88 @@
     v.root.appendChild(card);
     hero.hidden = true;
     scrollIfActive(v);
+    if (v.sid !== activeId || !windowFocused()) notify('Hermes', 'تأیید اجرا لازم است');
+  }
+
+  function onElicit(msg) {
+    const p = msg.params || {};
+    const v = ensureView(p.sessionId || activeId);
+    const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
+    const overlay = el('div', 'modal-backdrop');
+    const card = el('div', 'modal');
+    const title = el('div', 'modal-title', p.message || 'Question');
+    applyDir(title);
+    card.appendChild(title);
+    const body = el('div', 'modal-body');
+    card.appendChild(body);
+    const footer = el('div', 'modal-actions');
+    const finish = (result) => {
+      sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+      overlay.remove();
+    };
+    if (Array.isArray(schema.enum)) {
+      let selected = null;
+      const row = el('div', 'opt-row');
+      for (const opt of schema.enum) {
+        const b = el('button', 'opt', opt);
+        applyDir(b);
+        b.onclick = () => {
+          row.querySelectorAll('button').forEach((x) => x.classList.remove('picked'));
+          b.classList.add('picked');
+          selected = opt;
+        };
+        row.appendChild(b);
+      }
+      body.appendChild(row);
+      const skip = el('button', '', 'Skip');
+      skip.onclick = () => finish({ action: 'decline' });
+      const ok = el('button', 'primary', 'Send');
+      ok.onclick = () => {
+        if (selected !== null) finish({ action: 'accept', content: { answer: selected } });
+      };
+      footer.append(skip, ok);
+    } else if (schema.type === 'array' && schema.items && Array.isArray(schema.items.enum)) {
+      const boxes = [];
+      const list = el('div', 'opt-col');
+      for (const opt of schema.items.enum) {
+        const lab = el('label', 'opt-check');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = opt;
+        boxes.push(cb);
+        lab.append(cb, document.createTextNode(' ' + opt));
+        list.appendChild(lab);
+      }
+      body.appendChild(list);
+      const skip = el('button', '', 'Skip');
+      skip.onclick = () => finish({ action: 'decline' });
+      const ok = el('button', 'primary', 'Send');
+      ok.onclick = () => finish({ action: 'accept', content: { answer: boxes.filter((b) => b.checked).map((b) => b.value) } });
+      footer.append(skip, ok);
+    } else {
+      const field = document.createElement('input');
+      field.className = 'modal-input';
+      field.type = 'text';
+      field.setAttribute('dir', 'auto');
+      field.placeholder = 'Type your answer…';
+      body.appendChild(field);
+      const skip = el('button', '', 'Skip');
+      skip.onclick = () => finish({ action: 'decline' });
+      const ok = el('button', 'primary', 'Send');
+      ok.onclick = () => finish({ action: 'accept', content: { answer: field.value } });
+      field.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          ok.click();
+        }
+      });
+      footer.append(skip, ok);
+      setTimeout(() => field.focus(), 0);
+    }
+    card.appendChild(footer);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    if (v.sid !== activeId || !windowFocused()) notify('Hermes', 'سؤالی از شما پرسیده شد');
   }
 
   function setTitle(sid, title) {
@@ -697,26 +877,16 @@
     activeId = sid;
     renderSessions();
     showView(v);
-    if (v.attached) {
-      updateComposer();
-      return;
-    }
-    v.attached = true;
-    v.loading = true;
-    v.buf = [];
-    v.toolIndex = new Map();
+    updateComposer();
+    if (v.itemsLoaded || v.attached) return;
+    v.itemsLoaded = true;
     try {
-      const r = await rpc('session/load', { sessionId: sid, cwd: v.cwd || home || '/', mcpServers: [] });
-      setModels(v, r.models);
-      finishLoad(v);
+      await loadTailPage(v, null, true);
     } catch (e) {
-      v.loading = false;
-      v.buf = null;
-      v.error = true;
+      v.itemsLoaded = false;
       addError(v, 'Could not open this conversation: ' + (e.message || ''));
     }
     if (v.sid === activeId) updateComposer();
-    renderSessions();
   }
 
   async function newChat() {
@@ -772,7 +942,9 @@
     }
     if (unread.length) setStatus('Could not read image: ' + unread.join(', '));
     try {
+      await attachSession(v);
       await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
+      if (!windowFocused() || v.sid !== activeId) notify('Hermes', 'پاسخ آماده است');
     } catch (e) {
       v.error = true;
       addError(v, e.message || 'prompt failed');
@@ -913,6 +1085,12 @@
       acpDead = true;
       input.placeholder = data.error;
       updateComposer();
+    } else {
+      rpc('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, elicitation: { form: {} } },
+        clientInfo: { name: 'hermes-lite', version: '0.1' },
+      }).catch(() => {});
     }
   };
 
@@ -924,11 +1102,24 @@
   $('#attach').onclick = () => {
     if (!acpDead) send({ cmd: 'pick_images' });
   };
-  $('#model-btn').onclick = (e) => {
+  $('#model-btn').onclick = async (e) => {
     e.stopPropagation();
     const menu = $('#model-menu');
-    if (menu.hidden) openModelMenu();
-    else closeModelMenu();
+    if (!menu.hidden) {
+      closeModelMenu();
+      return;
+    }
+    const v = activeId ? views.get(activeId) : null;
+    if (v && !v.models) {
+      try {
+        await attachSession(v);
+        updateComposer();
+      } catch (err) {
+        setStatus('Could not attach session: ' + (err.message || ''));
+        return;
+      }
+    }
+    openModelMenu();
   };
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#model-wrap')) closeModelMenu();
@@ -979,7 +1170,13 @@
   };
   scrollBox.addEventListener('scroll', () => {
     const v = activeId ? views.get(activeId) : null;
-    if (v && v.renderedFrom > 0 && scrollBox.scrollTop < 160) loadOlder(v);
+    if (v && v.dbBefore && scrollBox.scrollTop < 160) {
+      const before = v.dbBefore;
+      v.dbBefore = null;
+      loadTailPage(v, before, false).catch(() => {
+        v.dbBefore = before;
+      });
+    }
   });
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
