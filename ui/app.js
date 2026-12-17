@@ -28,6 +28,12 @@
   let cachedModels = null;
   let drafts = {};
   let draftTimer = 0;
+  let projectsList = [];
+  let projectFilter = null;
+  let pendingProject = null;
+  let projectPickerState = null;
+  let snowRAF = 0;
+  let snowResize = null;
   let sessionsList = [];
   let home = '';
   let activeId = null;
@@ -978,11 +984,35 @@
     return Date.now() / 1000 - (s.at || 0) < 3600 ? 'dot on' : 'dot idle';
   }
 
+  function renderProjects() {
+    const box = $('#projects');
+    if (!box) return;
+    box.textContent = '';
+    box.hidden = projectsList.length === 0;
+    for (const p of projectsList) {
+      const row = el('div', 'proj' + (projectFilter === p.id ? ' active' : ''));
+      row.dataset.pid = p.id;
+      row.title = p.path || '';
+      row.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+      row.appendChild(el('span', 'pname', p.name || p.id));
+      row.onclick = () => {
+        projectFilter = projectFilter === p.id ? null : p.id;
+        renderProjects();
+        renderSessions();
+      };
+      box.appendChild(row);
+    }
+  }
+
   function renderSessions() {
     const box = $('#sessions');
     box.textContent = '';
-    for (const s of sessionsList) {
-      if (s.archived && !config.showArchived) continue;
+    const visible = sessionsList.filter((s) => {
+      if (s.archived && !config.showArchived) return false;
+      if (projectFilter && (s.project || '') !== projectFilter) return false;
+      return true;
+    });
+    const addRow = (s) => {
       const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : '') + (s.archived ? ' archived' : ''));
       row.dataset.sid = s.id || '';
       const t = el('span', 't', s.title || 'New chat');
@@ -996,6 +1026,26 @@
         };
       }
       box.appendChild(row);
+    };
+    if (!config.groupByProject) {
+      visible.forEach(addRow);
+      return;
+    }
+    const projName = (id) => (projectsList.find((p) => p.id === id) || {}).name || 'Project';
+    const groups = new Map();
+    for (const s of visible) {
+      const k = s.project || '';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(s);
+    }
+    const order = projectFilter ? [projectFilter] : [...projectsList.map((p) => p.id), ''];
+    for (const k of groups.keys()) if (!order.includes(k)) order.push(k);
+    for (const k of order) {
+      const list = groups.get(k);
+      if (!list || !list.length) continue;
+      const head = el('div', 'session-group', k ? projName(k) : 'No project');
+      box.appendChild(head);
+      list.forEach(addRow);
     }
   }
 
@@ -1020,6 +1070,7 @@
       menu.appendChild(b);
     };
     mk(s.archived ? 'Unarchive' : 'Archive', '', () => archiveSession(s, !s.archived));
+    mk('Move to project…', '', () => openProjectPicker(s.id));
     mk('Delete chat…', 'danger', () => confirmDeleteSession(s));
     document.body.appendChild(menu);
     const r = menu.getBoundingClientRect();
@@ -1088,6 +1139,175 @@
 
   function updateArchivedToggle() {
     $('#archived-toggle').classList.toggle('on', !!config.showArchived);
+    const g = $('#group-projects-toggle');
+    if (g) g.classList.toggle('on', !!config.groupByProject);
+  }
+
+  // ---------- projects ----------
+  function applyProjectChoice(sid, pid) {
+    if (sid) {
+      const s = sessionsList.find((x) => x.id === sid);
+      send({ cmd: 'session_project', session: sid, project: pid || null });
+      if (s) s.project = pid || '';
+      renderSessions();
+    } else {
+      pendingProject = pid || null;
+    }
+    updateComposer();
+  }
+  window.__projectSet = (sid, project, ok) => {
+    if (ok) return;
+    const s = sessionsList.find((x) => x.id === sid);
+    if (s) s.project = project || '';
+    renderSessions();
+    setStatus('Could not update project');
+  };
+  window.__projectCreated = (proj) => {
+    if (!proj || !proj.id) {
+      setStatus('Could not create project');
+      return;
+    }
+    projectsList.push(proj);
+    projectsList.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    renderProjects();
+    const st = projectPickerState;
+    closeProjectPicker();
+    if (st) applyProjectChoice(st.sid, proj.id);
+    else {
+      renderSessions();
+      updateComposer();
+    }
+  };
+  function closeProjectPicker() {
+    const ov = $('#proj-picker');
+    if (ov) ov.remove();
+    projectPickerState = null;
+  }
+  function openProjectPicker(sid, openNew) {
+    closeCtxMenu();
+    const cur = sid ? ((sessionsList.find((x) => x.id === sid) || {}).project || '') : (pendingProject || '');
+    projectPickerState = { sid: sid || null, current: cur };
+    const old = $('#proj-picker');
+    if (old) old.remove();
+    const overlay = el('div', 'modal-backdrop');
+    overlay.id = 'proj-picker';
+    const card = el('div', 'modal proj-modal');
+    const search = document.createElement('input');
+    search.className = 'modal-input';
+    search.id = 'proj-search';
+    search.placeholder = 'Search projects';
+    search.setAttribute('dir', 'auto');
+    card.appendChild(search);
+    const list = el('div', '');
+    list.id = 'proj-list';
+    card.appendChild(list);
+    const folderSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+    const noneSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M2.5 4h11l-1 8.7c-.1.7-.6 1.3-1.3 1.3H4.8c-.7 0-1.2-.6-1.3-1.3L2.5 4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M1.5 4h13M6 2h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    const renderList = () => {
+      list.textContent = '';
+      const q = search.value.trim().toLowerCase();
+      const mkRow = (id, name, icon) => {
+        const b = el('button', 'proj-item');
+        b.innerHTML = icon;
+        b.appendChild(el('span', 'pn', name));
+        if (cur === id) b.appendChild(el('span', 'pc', '✓'));
+        b.onclick = () => {
+          closeProjectPicker();
+          applyProjectChoice(sid || null, id);
+        };
+        list.appendChild(b);
+      };
+      if (!q) mkRow('', 'No Project', noneSvg);
+      for (const p of projectsList) {
+        if (q && !(p.name || '').toLowerCase().includes(q)) continue;
+        mkRow(p.id, p.name || p.id, folderSvg);
+      }
+    };
+    search.addEventListener('input', renderList);
+    renderList();
+    card.appendChild(el('div', 'proj-divider'));
+    const newBtn = el('button', 'proj-item proj-new');
+    newBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    newBtn.appendChild(el('span', 'pn', 'New Project'));
+    card.appendChild(newBtn);
+    const form = el('div', 'proj-newform');
+    form.hidden = true;
+    const nameIn = document.createElement('input');
+    nameIn.className = 'modal-input';
+    nameIn.id = 'proj-new-name';
+    nameIn.placeholder = 'Project name';
+    nameIn.setAttribute('dir', 'auto');
+    const pathIn = document.createElement('input');
+    pathIn.className = 'modal-input';
+    pathIn.id = 'proj-new-path';
+    pathIn.placeholder = 'Folder path';
+    pathIn.value = home || '';
+    pathIn.setAttribute('dir', 'ltr');
+    const row = el('div', 'row');
+    const cancel = el('button', '', 'Cancel');
+    cancel.onclick = () => { form.hidden = true; };
+    const create = el('button', 'primary', 'Create');
+    create.onclick = () => {
+      const nm = nameIn.value.trim();
+      if (!nm) return;
+      create.disabled = true;
+      send({ cmd: 'project_create', name: nm, path: pathIn.value.trim() });
+    };
+    nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') create.click(); });
+    row.append(cancel, create);
+    form.append(nameIn, pathIn, row);
+    card.appendChild(form);
+    newBtn.onclick = () => {
+      form.hidden = !form.hidden;
+      if (!form.hidden) setTimeout(() => nameIn.focus(), 0);
+    };
+    if (openNew) {
+      form.hidden = false;
+      setTimeout(() => nameIn.focus(), 0);
+    }
+    overlay.appendChild(card);
+    overlay.onclick = (e) => { if (e.target === overlay) closeProjectPicker(); };
+    document.body.appendChild(overlay);
+  }
+
+  // Small inline provider marks (no external assets); unknown providers get a coloured initial.
+  function escH(x) {
+    return String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function providerIcon(provider) {
+    const p = String(provider || '').toLowerCase();
+    if (p.includes('google') || p.includes('gemini')) {
+      return '<svg viewBox="0 0 16 16"><path d="M8 1.2l1.55 4.35 4.35 1.55-4.35 1.55L8 13l-1.55-4.35L2.1 7.1l4.35-1.55z" fill="#8ab4f8"/><path d="M8 4.6l.8 1.7 1.7.8-1.7.8L8 11.4l-.8-1.7-1.7-.8 1.7-.8z" fill="#9b72cb"/></svg>';
+    }
+    if (p.includes('anthropic') || p.includes('claude')) {
+      return '<svg viewBox="0 0 16 16"><path d="M6.9 2h2.2l4.4 12h-2.2l-1-2.9H4.7l-1 2.9H1.5L6.9 2zm.2 3.6L6 9.3h2.4L7.1 5.6z" fill="#d97757"/></svg>';
+    }
+    if (p.includes('openai') || p.includes('gpt') || p.includes('codex')) {
+      return '<svg viewBox="0 0 16 16"><path d="M8 1.4a3 3 0 0 1 2.9 2.2 3 3 0 0 1 2.6 4.4 3 3 0 0 1-4 3.6A3 3 0 0 1 5 13.7a3 3 0 0 1-2.6-4.5 3 3 0 0 1 1.6-5.6A3 3 0 0 1 8 1.4zm0 4.1a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="#10a37f"/></svg>';
+    }
+    if (p.includes('deepseek')) {
+      return '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="#4d6bfe"/><path d="M4.7 9.2c1 .9 2.1 1.3 3.3 1.3s2.3-.4 3.3-1.3" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round"/><circle cx="6.1" cy="6.7" r=".8" fill="#fff"/></svg>';
+    }
+    if (p.includes('nous') || p.includes('hermes')) {
+      return '<svg viewBox="0 0 16 16"><path d="M1.2 14C2.8 6.8 5.4 2 8 2s5.2 4.8 6.8 12h-2.6C11 9.6 9.5 7.2 8 7.2S5 9.6 3.8 14H1.2z" fill="#8b5cf6"/></svg>';
+    }
+    if (p.includes('openrouter')) {
+      return '<svg viewBox="0 0 16 16"><path d="M2 4h4l2 4-2 4H2l2-4-2-4zm6 0h4l2 4-2 4h-2l2-4-2-4h-2z" fill="#6467f2"/></svg>';
+    }
+    if (p.includes('xai') || p.includes('grok')) {
+      return '<svg viewBox="0 0 16 16"><path d="M2 2h3l3 4 3-4h3l-4.6 6L14 14h-3l-3-4-3 4H2l4.6-6L2 2z" fill="currentColor"/></svg>';
+    }
+    if (p.includes('mistral')) {
+      return '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="#fa520f"/><path d="M4 11V6h2v2h1V6h2v2h1V6h2v5" stroke="#ffd800" stroke-width="1.3" fill="none"/></svg>';
+    }
+    if (p.includes('avalai')) {
+      return '<svg viewBox="0 0 16 16"><path d="M8 1.5l2 4.5 4.5 2-4.5 2L8 14.5 6 10 1.5 8 6 5.5z" fill="#12b5a6"/></svg>';
+    }
+    const colors = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#ef4444', '#6366f1'];
+    let h = 0;
+    for (const ch of p || '?') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const letter = ((provider || '?').trim().charAt(0) || '?').toUpperCase();
+    return `<span class="pl-letter" style="background:${colors[h % colors.length]}">${escH(letter)}</span>`;
   }
 
   // ---------- model picker ----------
@@ -1132,7 +1352,12 @@
       } else {
         mn.textContent = raw;
       }
-      info.appendChild(mn);
+      const prov = sep > 0 ? raw.slice(0, sep) : '';
+      const head = el('div', 'mhead');
+      const ico = el('span', 'mico');
+      ico.innerHTML = providerIcon(prov);
+      head.append(ico, mn);
+      info.appendChild(head);
       // Hermes inventory descriptions often start with "Provider: X", which just repeats
       // the already-shown provider prefix; drop that part and keep any real description.
       const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
@@ -1298,6 +1523,11 @@
       const r = await rpc('session/new', { cwd: home || '/', mcpServers: [] });
       const sid = r.sessionId;
       placeholder.id = sid;
+      if (pendingProject) {
+        placeholder.project = pendingProject;
+        send({ cmd: 'session_project', session: sid, project: pendingProject });
+        pendingProject = null;
+      }
       const v = ensureView(sid, home);
       v.attached = true;
       setModels(v, r.models);
@@ -1458,6 +1688,7 @@
         : 'Ask anything…';
     }
     let name = 'Model';
+    let providerName = '';
     const mm = (v && v.models) || cachedModels;
     const nm = $('#model-name');
     nm.textContent = 'Model';
@@ -1467,11 +1698,29 @@
       const sep = name.indexOf(' · ');
       nm.textContent = '';
       if (sep > 0) {
-        nm.appendChild(el('span', 'prov', name.slice(0, sep)));
+        providerName = name.slice(0, sep);
+        nm.appendChild(el('span', 'prov', providerName));
         nm.appendChild(document.createTextNode(' · ' + name.slice(sep + 3)));
       } else {
         nm.textContent = name;
       }
+    }
+    const dot = $('#model-dot');
+    if (dot) dot.innerHTML = mm && mm.availableModels ? providerIcon(providerName) : '<span class="dot-fallback"></span>';
+    const pn = $('#project-name');
+    const pbtn = $('#project-btn');
+    if (pn && pbtn) {
+      let pid = '';
+      if (activeId) {
+        const s = sessionsList.find((x) => x.id === activeId);
+        pid = (s && s.project) || '';
+      } else {
+        pid = pendingProject || '';
+      }
+      const proj = projectsList.find((x) => x.id === pid);
+      pn.textContent = proj ? proj.name : 'No Project';
+      pbtn.classList.toggle('set', !!proj);
+      pbtn.title = proj && proj.path ? proj.path : 'Project';
     }
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
@@ -1537,6 +1786,7 @@
     $('#set-theme').value = config.theme || 'light';
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
+    $('#set-snow').checked = config.snow !== false;
     closeModelMenu();
   }
 
@@ -1582,20 +1832,104 @@
     refreshModelMenuIfOpen();
   };
 
+  // ---------- snow overlay ----------
+  function stopSnow() {
+    cancelAnimationFrame(snowRAF);
+    snowRAF = 0;
+    const cv = $('#snow');
+    if (cv) cv.remove();
+    const t = $('#snow-toggle');
+    if (t) t.hidden = true;
+  }
+  function startSnow() {
+    const card = $('#card');
+    if (!card) return;
+    if (!config.snow) {
+      stopSnow();
+      return;
+    }
+    let cv = $('#snow');
+    if (!cv) {
+      cv = document.createElement('canvas');
+      cv.id = 'snow';
+      card.appendChild(cv);
+    }
+    const t = $('#snow-toggle');
+    if (t) t.hidden = false;
+    const ctx = cv.getContext('2d');
+    let w = 1;
+    let h = 1;
+    const resize = () => {
+      const r = card.getBoundingClientRect();
+      w = Math.max(1, Math.floor(r.width));
+      h = Math.max(1, Math.floor(r.height));
+      cv.width = w;
+      cv.height = h;
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+    };
+    resize();
+    if (snowResize) window.removeEventListener('resize', snowResize);
+    snowResize = resize;
+    window.addEventListener('resize', resize);
+    const N = Math.min(90, Math.max(30, Math.round(w / 12)));
+    const mk = (init) => ({
+      x: Math.random() * w,
+      y: init ? Math.random() * h : -8,
+      r: 0.9 + Math.random() * 2.1,
+      vy: 0.22 + Math.random() * 0.65,
+      vx: (Math.random() - 0.5) * 0.22,
+      ph: Math.random() * 6.28,
+      sp: 0.008 + Math.random() * 0.02,
+    });
+    const flakes = Array.from({ length: N }, () => mk(true));
+    const dark = () => document.body.dataset.theme === 'dark';
+    cancelAnimationFrame(snowRAF);
+    let last = 0;
+    const tick = (ts) => {
+      if (!config.snow || !document.body.contains(cv)) {
+        snowRAF = 0;
+        return;
+      }
+      snowRAF = requestAnimationFrame(tick);
+      if (ts - last < 30) return;
+      last = ts;
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.ph += f.sp;
+        f.x += f.vx + Math.sin(f.ph) * 0.28;
+        if (f.y > h + 8) Object.assign(f, mk(false));
+        if (f.x < -8) f.x = w + 6;
+        else if (f.x > w + 8) f.x = -6;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, 6.283);
+        ctx.fillStyle = dark()
+          ? `rgba(255,255,255,${0.32 + f.r * 0.14})`
+          : `rgba(145,180,232,${0.26 + f.r * 0.13})`;
+        ctx.fill();
+      }
+    };
+    snowRAF = requestAnimationFrame(tick);
+  }
+
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, groupByProject: false, snow: true }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
+    projectsList = data.projects || [];
     sessionsList = data.sessions || [];
     home = data.home || '';
     applyConfig();
     fillFonts(data.fonts || []);
     fillMonoFonts(data.monofonts || data.fonts || []);
     restoreDraftFor('');
+    renderProjects();
     renderSessions();
     updateArchivedToggle();
     updateComposer();
+    startSnow();
     if (data.error) {
       acpDead = true;
       input.placeholder = data.error;
@@ -1677,6 +2011,7 @@
       closeModelMenu();
       closeCtxMenu();
       closeConvMenu();
+      closeProjectPicker();
     }
   });
   // Persist drafts when the app closes or is hidden; input changes save after 150ms.
@@ -1716,6 +2051,32 @@
   $('#set-steer').onchange = (e) => {
     config.steerWhileBusy = e.target.checked;
     saveConfig();
+  };
+  $('#set-snow').onchange = (e) => {
+    config.snow = e.target.checked;
+    saveConfig();
+    startSnow();
+  };
+  $('#snow-toggle').onclick = () => {
+    config.snow = false;
+    saveConfig();
+    startSnow();
+  };
+  $('#group-projects-toggle').onclick = (e) => {
+    e.stopPropagation();
+    config.groupByProject = !config.groupByProject;
+    saveConfig();
+    updateArchivedToggle();
+    renderSessions();
+    closeConvMenu();
+  };
+  $('#project-btn').onclick = (e) => {
+    e.stopPropagation();
+    openProjectPicker(activeId, false);
+  };
+  $('#project-new-plus').onclick = (e) => {
+    e.stopPropagation();
+    openProjectPicker(activeId, true);
   };
 
   input.addEventListener('input', () => {

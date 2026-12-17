@@ -105,6 +105,118 @@ fn load_models_cache() -> Value {
         .unwrap_or(Value::Null)
 }
 
+fn projects_path() -> PathBuf {
+    home().join(".hermes/projects.db")
+}
+
+/// Active projects from Hermes' per-profile projects DB.
+fn projects() -> Value {
+    let conn = match rusqlite::Connection::open(projects_path()) {
+        Ok(c) => c,
+        Err(_) => return json!([]),
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT id, COALESCE(name, ''), COALESCE(primary_path, '') FROM projects
+         WHERE COALESCE(archived, 0) = 0 ORDER BY name COLLATE NOCASE",
+    ) {
+        Ok(s) => s,
+        Err(_) => return json!([]),
+    };
+    let rows: Vec<Value> = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "path": r.get::<_, String>(2)?,
+            }))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    Value::Array(rows)
+}
+
+fn slugify_project(name: &str) -> String {
+    let mut s: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect();
+    while s.contains("--") {
+        s = s.replace("--", "-");
+    }
+    let s: String = s.trim_matches('-').chars().take(64).collect();
+    if s.is_empty() { "project".into() } else { s }
+}
+
+fn create_project(name: &str, path: &str) -> Option<Value> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 120 {
+        return None;
+    }
+    let path = if path.trim().is_empty() {
+        home().to_string_lossy().into_owned()
+    } else {
+        path.trim().to_string()
+    };
+    let conn = rusqlite::Connection::open(projects_path()).ok()?;
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    let base = slugify_project(name);
+    let mut slug = base.clone();
+    let mut n = 1;
+    loop {
+        let used: i64 = conn
+            .query_row("SELECT COUNT(*) FROM projects WHERE slug = ?1", [&slug], |r| r.get(0))
+            .unwrap_or(0);
+        if used == 0 {
+            break;
+        }
+        n += 1;
+        slug = format!("{}-{}", base, n);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let now = (nanos / 1_000_000_000) as i64;
+    let mut id = format!("p_{:08x}", (nanos as u32) ^ 0x9e3779b9);
+    let mut salt = 0u32;
+    while conn
+        .query_row("SELECT COUNT(*) FROM projects WHERE id = ?1", [&id], |r| r.get::<_, i64>(0))
+        .unwrap_or(0) > 0
+    {
+        salt = salt.wrapping_add(1);
+        id = format!("p_{:08x}", (nanos as u32).wrapping_add(salt.wrapping_mul(2654435761)) ^ 0x9e3779b9);
+    }
+    let ok = conn
+        .execute(
+            "INSERT INTO projects (id, slug, name, primary_path, created_at, archived) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            rusqlite::params![&id, &slug, name, &path, now],
+        )
+        .and_then(|_| {
+            conn.execute(
+                "INSERT OR IGNORE INTO project_folders (project_id, path, label, is_primary, added_at) VALUES (?1, ?2, NULL, 1, ?3)",
+                rusqlite::params![&id, &path, now],
+            )
+        })
+        .is_ok();
+    if !ok {
+        return None;
+    }
+    Some(json!({ "id": id, "name": name, "path": path }))
+}
+
+fn set_session_project(sid: &str, project: Option<&str>) -> bool {
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return false;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    conn.execute(
+        "UPDATE sessions SET project_id = ?1 WHERE id = ?2",
+        rusqlite::params![project, sid],
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
 /// Soft-hide / restore a conversation (state.db `sessions.archived`).
 fn set_session_archived(sid: &str, archived: bool) -> bool {
     let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
@@ -258,7 +370,8 @@ fn sessions() -> Value {
     };
     let mut stmt = match conn.prepare(
         "SELECT id, COALESCE(NULLIF(title, ''), 'New chat'), COALESCE(cwd, ''),
-                CAST(COALESCE(last_activity_at, started_at) AS INTEGER), COALESCE(archived, 0)
+                CAST(COALESCE(last_activity_at, started_at) AS INTEGER), COALESCE(archived, 0),
+                COALESCE(project_id, '')
          FROM sessions
          WHERE message_count > 0 AND hidden = 0 AND source NOT LIKE 'cron%'
          ORDER BY COALESCE(archived, 0) ASC, COALESCE(last_activity_at, started_at) DESC LIMIT 300",
@@ -277,6 +390,7 @@ fn sessions() -> Value {
                 "cwd": r.get::<_, String>(2)?,
                 "at": r.get::<_, i64>(3)?,
                 "archived": r.get::<_, i64>(4)? != 0,
+                "project": r.get::<_, String>(5)?,
             }))
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
@@ -416,6 +530,23 @@ fn main() {
                             ok
                         ));
                     }
+                    "session_project" => {
+                        let sid = msg["session"].as_str().unwrap_or("").to_string();
+                        let project = msg["project"].as_str().filter(|s| !s.is_empty());
+                        let ok = !sid.is_empty() && set_session_project(&sid, project);
+                        eval(&format!(
+                            "window.__projectSet && window.__projectSet({}, {}, {})",
+                            serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+                            serde_json::to_string(&project).unwrap_or_else(|_| "null".into()),
+                            ok
+                        ));
+                    }
+                    "project_create" => {
+                        let name = msg["name"].as_str().unwrap_or("");
+                        let path = msg["path"].as_str().unwrap_or("");
+                        let proj = create_project(name, path).unwrap_or(Value::Null);
+                        eval(&format!("window.__projectCreated && window.__projectCreated({})", proj));
+                    }
                     "session_delete" => {
                         let sid = msg["session"].as_str().unwrap_or("").to_string();
                         let tx = js_tx_ui.clone();
@@ -503,6 +634,7 @@ fn main() {
                             "monofonts": mono_font_families(),
                             "models": load_models_cache(),
                             "drafts": load_drafts(),
+                            "projects": projects(),
                             "sessions": sessions(),
                             "home": home(),
                             "error": boot_error.clone(),
