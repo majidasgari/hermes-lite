@@ -962,13 +962,18 @@
     const box = $('#sessions');
     box.textContent = '';
     for (const s of sessionsList) {
-      const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : ''));
+      if (s.archived && !config.showArchived) continue;
+      const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : '') + (s.archived ? ' archived' : ''));
       const t = el('span', 't', s.title || 'New chat');
       t.setAttribute('dir', 'auto');
       row.append(el('span', dotClass(s)), t, el('span', 'age', ageLabel(s.at)));
       if (s.id) row.onclick = () => openSession(s.id);
       box.appendChild(row);
     }
+  }
+
+  function updateArchivedToggle() {
+    $('#archived-toggle').classList.toggle('on', !!config.showArchived);
   }
 
   // ---------- model picker ----------
@@ -1334,7 +1339,7 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     sessionsList = data.sessions || [];
     home = data.home || '';
@@ -1342,6 +1347,7 @@
     fillFonts(data.fonts || []);
     fillMonoFonts(data.monofonts || data.fonts || []);
     renderSessions();
+    updateArchivedToggle();
     updateComposer();
     if (data.error) {
       acpDead = true;
@@ -1359,6 +1365,12 @@
   // ---------- wiring ----------
   $('#new-chat').onclick = newChat;
   $('#new-chat-plus').onclick = newChat;
+  $('#archived-toggle').onclick = () => {
+    config.showArchived = !config.showArchived;
+    saveConfig();
+    renderSessions();
+    updateArchivedToggle();
+  };
   $('#settings-btn').onclick = showSettings;
   $('#settings-close').onclick = hideSettings;
   $('#attach').onclick = () => {

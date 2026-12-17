@@ -221,10 +221,10 @@ fn sessions() -> Value {
     };
     let mut stmt = match conn.prepare(
         "SELECT id, COALESCE(NULLIF(title, ''), 'New chat'), COALESCE(cwd, ''),
-                CAST(COALESCE(last_activity_at, started_at) AS INTEGER)
+                CAST(COALESCE(last_activity_at, started_at) AS INTEGER), COALESCE(archived, 0)
          FROM sessions
-         WHERE message_count > 0 AND archived = 0 AND hidden = 0 AND source NOT LIKE 'cron%'
-         ORDER BY COALESCE(last_activity_at, started_at) DESC LIMIT 300",
+         WHERE message_count > 0 AND hidden = 0 AND source NOT LIKE 'cron%'
+         ORDER BY COALESCE(archived, 0) ASC, COALESCE(last_activity_at, started_at) DESC LIMIT 300",
     ) {
         Ok(s) => s,
         Err(_) => return json!([]),
@@ -239,6 +239,7 @@ fn sessions() -> Value {
                 "title": r.get::<_, String>(1)?,
                 "cwd": r.get::<_, String>(2)?,
                 "at": r.get::<_, i64>(3)?,
+                "archived": r.get::<_, i64>(4)? != 0,
             }))
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
