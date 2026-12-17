@@ -189,6 +189,7 @@
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
       loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
+      queued: [],
     };
     views.set(sid, v);
     return v;
@@ -1211,6 +1212,7 @@
     activeId = sid;
     renderSessions();
     showView(v);
+    renderQueue(v);
     updateComposer();
     if (v.busy) return;
     if (v.attached || v.itemsLoaded) {
@@ -1248,6 +1250,7 @@
       activeId = sid;
       renderSessions();
       showView(v);
+      renderQueue(v);
       updateComposer();
       input.focus();
     } catch (e) {
@@ -1255,6 +1258,38 @@
       renderSessions();
       setStatus('Could not start a new conversation: ' + (e.message || ''));
     }
+  }
+
+  function queueLabels(files) {
+    return (files || []).map((f) => '🖼 ' + (f.name || (f.path || '').split('/').pop())).join(' ');
+  }
+
+  // Queued follow-ups shown above the composer (like Hermes' queue strip) while a turn runs.
+  function renderQueue(v) {
+    const box = $('#queue');
+    if (!box) return;
+    const vv = v || (activeId ? views.get(activeId) : null);
+    if (!vv || vv.sid !== activeId || !vv.queued || !vv.queued.length) {
+      box.hidden = true;
+      box.textContent = '';
+      return;
+    }
+    box.hidden = false;
+    box.textContent = '';
+    box.appendChild(el('div', 'queue-head', 'Queued · ' + vv.queued.length));
+    vv.queued.forEach((q, i) => {
+      const row = el('div', 'queue-item');
+      const t = el('span', 'qt', q.text + (q.files && q.files.length ? ' ' + queueLabels(q.files) : ''));
+      applyDir(t);
+      const x = el('button', 'qx', '×');
+      x.title = 'Remove from queue';
+      x.onclick = () => {
+        vv.queued.splice(i, 1);
+        renderQueue(vv);
+      };
+      row.append(t, x);
+      box.appendChild(row);
+    });
   }
 
   async function submit() {
@@ -1268,6 +1303,27 @@
     renderAttachments();
     input.value = '';
     autosize();
+    if (v.busy && !config.steerWhileBusy) {
+      v.queued.push({ text, files });
+      renderQueue(v);
+      updateComposer();
+      input.focus();
+      return;
+    }
+    if (v.busy && config.steerWhileBusy && files.length === 0) {
+      // /steer injects guidance into the running turn right now instead of queueing a turn.
+      addUser(v, text, []);
+      v.cur = null;
+      updateComposer();
+      rpc('session/prompt', { sessionId: v.sid, prompt: [{ type: 'text', text: '/steer ' + text }] }).catch((e) => {
+        setStatus('Steer failed: ' + (e.message || ''));
+      });
+      return;
+    }
+    await dispatchPrompt(v, text, files);
+  }
+
+  async function dispatchPrompt(v, text, files) {
     addUser(v, text, files);
     v.cur = null;
     v.busyCount += 1;
@@ -1277,7 +1333,7 @@
     renderSessions();
     const blocks = [{ type: 'text', text }];
     const unread = [];
-    for (const f of files) {
+    for (const f of files || []) {
       const img = await readImageFile(f.path);
       if (img && img.data) blocks.push({ type: 'image', data: img.data, mimeType: img.mime });
       else unread.push(f.name);
@@ -1295,10 +1351,18 @@
       v.busy = v.busyCount > 0;
       closeThought(v);
       if (v.sid === activeId) updateComposer();
+      renderQueue(v);
       const s = sessionsList.find((x) => x.id === v.sid);
       if (s) s.at = Math.floor(Date.now() / 1000);
       renderSessions();
-      if (!v.busy) setTimeout(() => refreshFromDb(v), 300);
+      if (!v.busy) {
+        setTimeout(() => refreshFromDb(v), 300);
+        if (v.queued.length) {
+          const next = v.queued.shift();
+          renderQueue(v);
+          setTimeout(() => dispatchPrompt(v, next.text, next.files), 0);
+        }
+      }
     }
   }
 
@@ -1313,6 +1377,11 @@
     sendBtn.classList.toggle('stop', showStop);
     sendBtn.classList.toggle('ready', showStop || hasText);
     input.disabled = acpDead;
+    if (!acpDead) {
+      input.placeholder = busy
+        ? (config.steerWhileBusy ? 'Steer the current reply…' : 'Queue a message…')
+        : 'Ask anything…';
+    }
     let name = 'Model';
     const mm = (v && v.models) || cachedModels;
     const nm = $('#model-name');
@@ -1392,6 +1461,7 @@
     $('#set-size').value = config.size;
     $('#set-theme').value = config.theme || 'light';
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
+    $('#set-steer').checked = !!config.steerWhileBusy;
     closeModelMenu();
   }
 
@@ -1439,7 +1509,7 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     sessionsList = data.sessions || [];
     home = data.home || '';
@@ -1529,6 +1599,10 @@
   };
   $('#set-autocollapse').onchange = (e) => {
     config.autoCollapseThinking = e.target.checked;
+    saveConfig();
+  };
+  $('#set-steer').onchange = (e) => {
+    config.steerWhileBusy = e.target.checked;
     saveConfig();
   };
 

@@ -25,8 +25,9 @@ written in Rust. Linux only.
   scrolling to the top pulls older pages from SQLite. The ACP session is attached
   (`session/load`) only when you send a message or open the model menu.
 - Copy button on every user and Hermes message (copies raw markdown for Hermes).
-- Prompts can be sent while a turn is running — Hermes queues them (the button is stop
-  only while the input is empty).
+- Prompts sent while a turn is running are queued client-side and shown in a queued strip
+  above the composer (with remove ×), then dispatched in order; Settings has a
+  "Send immediately while replying (steer)" option that sends `/steer` to the live turn instead.
 - Clarify questions (`elicitation/create`): modal with choice buttons, multi-select checkboxes
   or a free-text field; approvals (`session/request_permission`) show inline Allow/Deny cards.
 - Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
