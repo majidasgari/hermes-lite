@@ -36,6 +36,7 @@
   const rail = $('#msg-rail');
   const attachBox = $('#attachments');
   const voiceBtn = $('#voice');
+  const voiceWave = $('#voice-wave');
 
   // ---------- state ----------
   const I18N = {
@@ -59,11 +60,16 @@
       searchHint: 'Type to search every chat, archived included', searchEmpty: 'No matches',
       searchArchived: 'Archived', searchYou: 'You', searchAssistant: 'Assistant',
       voice: 'Voice command', voiceStop: 'Stop recording (click)', voiceBusy: 'Transcribing…',
+      voiceRecording: 'Recording… click or press Space to send, or say «دستور تمام» / «تمام هرمس»',
+      voiceRecordingShortcut: 'Recording… press the shortcut again (or click) to stop',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
       font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
       turboSetting: 'Turbo mode (auto-approve without asking)',
+      wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
+      wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
+      voiceWake: 'Voice command — «Hey Hermes» offline listening is on',
       showProjects: 'Show projects above Conversations', renameProject: 'Rename project', projectColor: 'Project color', projLimit: 'Projects shown above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
       generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
@@ -82,6 +88,17 @@
       steerFailed: 'Steer failed: ', couldNotReadImage: 'Could not read image: ', modelSwitchFailed: 'Model switch failed: ',
       couldNotOpenChat: 'Could not open this conversation: ', attachFailed: 'Could not attach session: ',
       promptFailed: 'prompt failed', unknownError: 'unknown error', tool: 'tool',
+      launcherTab: 'Launcher', launcherPlaceholder: 'Search apps, files, chats…',
+      launcherFoldersHint: 'Add several folders if you like; files inside them are indexed by name for the launcher.',
+      launcherAddFolder: 'Add folder…',
+      launcherShortcutsHint: 'Global shortcuts: \u2066Meta+H\u2069 show · \u2066Ctrl+Alt+Space\u2069 launcher · \u2066Meta+Shift+H\u2069 voice (change them in System Settings → Shortcuts).',
+      launcherSendHermes: 'Ask Hermes: {q}', launcherIndexing: 'Indexing files… ({n})',
+      launcherIndexed: '{n} files indexed', launcherNoResults: 'No results',
+      launcherOpen: 'Open', launcherFirefox: 'Firefox', launcherChrome: 'Chrome', launcherFolder: 'Folder',
+      launcherEmptyHint: 'Apps, files, chats. Prefixes: = math · > command · ? web',
+      launcherOpenUrl: 'Open URL', launcherSearchWeb: 'Search the web: {q}', launcherRunCmd: 'Run command',
+      launcherPower: 'System action', powerLock: 'Lock screen', powerSuspend: 'Suspend', powerLogout: 'Log out', powerReboot: 'Restart', powerShutdown: 'Shut down',
+      launcherFile: 'File', launcherNoIndex: 'No folders configured for file search',
     },
     fa: {
       appTitle: 'هرمس لایت ساخته شده توسط مکس.',
@@ -103,11 +120,16 @@
       searchHint: 'بنویسید تا در همهٔ گفتگوها، حتی آرشیوشده‌ها، بگردد', searchEmpty: 'موردی پیدا نشد',
       searchArchived: 'آرشیو', searchYou: 'شما', searchAssistant: 'دستیار',
       voice: 'دستور صوتی', voiceStop: 'توقف ضبط (کلیک)', voiceBusy: 'در حال تبدیل صدا به متن…',
+      voiceRecording: 'در حال ضبط صدا… کلیک/Space برای ارسال، یا بگو «دستور تمام» یا «تمام هرمس»',
+      voiceRecordingShortcut: 'در حال ضبط صدا… برای توقف دوباره میان‌بر را بزن یا کلیک کن',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
       font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
+      wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
+      wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
+      voiceWake: 'دستور صوتی — شنیدن آفلاین «هی هرمس» روشن است',
       showProjects: 'نمایش پروژه‌ها بالای گفتگوها', renameProject: 'تغییر نام پروژه', projectColor: 'رنگ پروژه', projLimit: 'تعداد پروژه‌های نمایش‌داده‌شده', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
       generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
@@ -126,6 +148,17 @@
       steerFailed: 'ارسال راهنمایی ناموفق بود: ', couldNotReadImage: 'خواندن تصویر ناموفق بود: ', modelSwitchFailed: 'تغییر مدل ناموفق بود: ',
       couldNotOpenChat: 'بازکردن گفتگو ناموفق بود: ', attachFailed: 'اتصال نشست ناموفق بود: ',
       promptFailed: 'ارسال پیام ناموفق بود', unknownError: 'خطای ناشناخته', tool: 'ابزار',
+      launcherTab: 'لانچر', launcherPlaceholder: 'جستجوی برنامه‌ها، فایل‌ها، گفتگوها…',
+      launcherFoldersHint: 'می‌توانید چند پوشه اضافه کنید؛ فایل‌های داخل این پوشه‌ها با نام برای لانچر ایندکس می‌شوند.',
+      launcherAddFolder: 'افزودن پوشه…',
+      launcherShortcutsHint: 'میان‌برهای سراسری: \u2066Meta+H\u2069 نمایش · \u2066Ctrl+Alt+Space\u2069 لانچر · \u2066Meta+Shift+H\u2069 صدا (تغییر در تنظیمات سیستم → میان‌برها).',
+      launcherSendHermes: 'از هرمس بپرس: {q}', launcherIndexing: 'ایندکس فایل‌ها… ({n})',
+      launcherIndexed: '{n} فایل ایندکس شد', launcherNoResults: 'نتیجه‌ای پیدا نشد',
+      launcherOpen: 'باز کردن', launcherFirefox: 'فایرفاکس', launcherChrome: 'کروم', launcherFolder: 'پوشه',
+      launcherEmptyHint: 'برنامه‌ها، فایل‌ها و گفتگوها. پیشوندها: = محاسبه · > دستور · ? جستجوی وب',
+      launcherOpenUrl: 'باز کردن نشانی', launcherSearchWeb: 'جستجوی وب: {q}', launcherRunCmd: 'اجرای دستور',
+      launcherPower: 'کار سیستم', powerLock: 'قفل صفحه', powerSuspend: 'خواب', powerLogout: 'خروج از حساب', powerReboot: 'راه‌اندازی مجدد', powerShutdown: 'خاموش کردن',
+      launcherFile: 'فایل', launcherNoIndex: 'پوشه‌ای برای جستجوی فایل تنظیم نشده',
     },
   };
   let lang = 'en';
@@ -2073,118 +2106,9 @@
     document.body.classList.remove('sidebar-open');
   }
 
-  // ---------- message search (Spotlight-style, archived chats included) ----------
-  let searchModal = null, searchInput = null, searchList = null, searchTimer = 0, searchRows = [], searchIdx = 0;
-  function buildSearchModal() {
-    const ov = el('div');
-    ov.id = 'search-modal';
-    ov.hidden = true;
-    const panel = el('div');
-    panel.id = 'search-panel';
-    const head = el('div');
-    head.id = 'search-head';
-    head.innerHTML = '<svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>';
-    searchInput = document.createElement('input');
-    searchInput.id = 'search-input';
-    searchInput.type = 'text';
-    searchInput.spellcheck = false;
-    searchInput.autocomplete = 'off';
-    searchInput.setAttribute('dir', 'auto');
-    head.appendChild(searchInput);
-    searchList = el('div');
-    searchList.id = 'search-results';
-    panel.append(head, searchList);
-    ov.appendChild(panel);
-    ov.addEventListener('mousedown', (e) => { if (e.target === ov) closeSearch(); });
-    document.body.appendChild(ov);
-    searchInput.addEventListener('input', () => {
-      clearTimeout(searchTimer);
-      const q = searchInput.value.trim();
-      if (!q) { renderSearch('', []); return; }
-      searchTimer = setTimeout(() => send({ cmd: 'search_messages', query: q, limit: 60 }), 180);
-    });
-    searchInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
-      else if (e.key === 'Enter') { e.preventDefault(); pickSearch(searchIdx); }
-    });
-    return ov;
-  }
-  function highlightMatch(box, text, q) {
-    const low = text.toLowerCase(), ql = q.toLowerCase();
-    let i = 0, at;
-    while (q && (at = low.indexOf(ql, i)) !== -1) {
-      if (at > i) box.appendChild(document.createTextNode(text.slice(i, at)));
-      const m = document.createElement('mark');
-      m.textContent = text.slice(at, at + q.length);
-      box.appendChild(m);
-      i = at + q.length;
-    }
-    if (i < text.length) box.appendChild(document.createTextNode(text.slice(i)));
-  }
-  function renderSearch(q, rows) {
-    searchRows = rows || [];
-    searchIdx = 0;
-    searchList.textContent = '';
-    if (!q) { searchList.appendChild(el('div', 's-empty', t('searchHint'))); return; }
-    if (!searchRows.length) { searchList.appendChild(el('div', 's-empty', t('searchEmpty'))); return; }
-    searchRows.forEach((r, i) => {
-      const b = el('button', 'sres' + (i === searchIdx ? ' on' : ''));
-      const top = el('div', 'st');
-      const title = setAutoDir(el('b', '', r.title || t('newChatTitle')));
-      top.appendChild(title);
-      top.appendChild(el('span', 'srole', r.role === 'user' ? t('searchYou') : t('searchAssistant')));
-      if (r.archived) top.appendChild(el('span', 'sbadge', t('searchArchived')));
-      top.appendChild(el('span', 'sage', ageLabel(r.at)));
-      const ss = el('div', 'ss');
-      highlightMatch(ss, r.snippet || '', q);
-      setAutoDir(ss);
-      b.append(top, ss);
-      b.onclick = () => { closeSearch(); openSession(r.sid, r.id); };
-      b.onmousemove = () => { if (searchIdx !== i) { searchIdx = i; markSearch(); } };
-      searchList.appendChild(b);
-    });
-  }
-  function markSearch() {
-    [...searchList.children].forEach((c, i) => {
-      c.classList.toggle('on', i === searchIdx);
-      if (i === searchIdx && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
-    });
-  }
-  function moveSearch(d) {
-    if (!searchRows.length) return;
-    searchIdx = Math.max(0, Math.min(searchRows.length - 1, searchIdx + d));
-    markSearch();
-  }
-  function pickSearch(i) {
-    const r = searchRows[i];
-    if (!r) return;
-    closeSearch();
-    openSession(r.sid, r.id);
-  }
-  function openSearch() {
-    if (!searchModal) searchModal = buildSearchModal();
-    searchModal.hidden = false;
-    searchInput.placeholder = t('searchPlaceholder');
-    searchInput.value = '';
-    renderSearch('', []);
-    setTimeout(() => searchInput.focus(), 0);
-  }
-  function closeSearch() {
-    if (!searchModal) return;
-    clearTimeout(searchTimer);
-    searchModal.hidden = true;
-    searchInput.blur();
-  }
-  window.__searchResults = (q, rows) => {
-    if (!searchModal || searchModal.hidden) return;
-    if (searchInput.value.trim() !== q) return;
-    renderSearch(q, rows);
-  };
   $('#search-btn').onclick = (e) => {
     e.stopPropagation();
-    openSearch();
+    openLauncher();
   };
 
   $('#tb-menu').onclick = (e) => {
@@ -2648,6 +2572,7 @@
     document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
     document.body.classList.toggle('turbo', !!config.turbo);
+    if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     applyZoom();
   }
@@ -2712,6 +2637,7 @@
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
     $('#set-turbo').checked = !!config.turbo;
+    $('#set-wake').checked = config.wakeWord !== false;
     $('#set-snow').checked = config.snow !== false;
     $('#set-showprojects').checked = config.showProjects !== false;
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
@@ -2726,6 +2652,8 @@
     document.querySelectorAll('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.setTab === name));
     $('#set-pane-general').hidden = name !== 'general';
     $('#set-pane-colors').hidden = name !== 'colors';
+    $('#set-pane-launcher').hidden = name !== 'launcher';
+    if (name === 'launcher') renderLauncherFolders();
   }
 
   function fillColorSettings() {
@@ -2906,7 +2834,7 @@
   // ---------- boot ----------
   window.__boot = (data) => {
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable' }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
@@ -3317,20 +3245,35 @@
   // Voice command: mic button toggles recording; Rust records with arecord and transcribes
   // with the bundled tinyasr (Persian + English), then window.__voice hands back the text.
   let voiceState = 'idle';
+  let voiceSend = false;
+  let voiceShortcut = false;
   function setVoiceState(state, error) {
     voiceState = state;
     if (!voiceBtn) return;
     voiceBtn.classList.toggle('rec', state === 'recording');
     voiceBtn.classList.toggle('busy', state === 'transcribing');
-    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : t('voice');
+    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : config.wakeWord !== false ? t('voiceWake') : t('voice');
+    if (voiceWave) {
+      voiceWave.hidden = !(state === 'recording' || state === 'transcribing');
+      voiceWave.classList.toggle('busy', state === 'transcribing');
+      $('#wave-label').textContent = t(state === 'transcribing' ? 'voiceBusy' : voiceShortcut ? 'voiceRecordingShortcut' : 'voiceRecording');
+    }
     if (state === 'error') setStatus(t('voiceFailed') + (error || ''));
     else if (state === 'empty') setStatus(t('voiceEmpty'));
   }
+  function stopVoice(autoSend = true) {
+    voiceSend = autoSend;
+    send({ cmd: 'voice_stop' });
+  }
+  if (voiceWave) voiceWave.onclick = () => {
+    if (voiceState === 'recording') stopVoice(!voiceShortcut);
+  };
   if (voiceBtn) voiceBtn.onclick = () => {
     if (acpDead) return;
     if (voiceState === 'recording') {
-      send({ cmd: 'voice_stop' });
+      stopVoice(true);
     } else if (voiceState !== 'transcribing') {
+      voiceShortcut = false;
       input.focus();
       send({ cmd: 'voice_start' });
     }
@@ -3338,10 +3281,17 @@
   window.__voice = (s) => {
     if (!s || !s.state) return;
     if (s.state !== 'done') {
+      if (s.state !== 'transcribing') {
+        voiceSend = false;
+        voiceShortcut = false;
+      }
       setVoiceState(s.state, s.error);
       return;
     }
     setVoiceState('idle');
+    const wantsSend = voiceSend;
+    voiceSend = false;
+    voiceShortcut = false;
     const text = (s.text || '').trim();
     if (!text) return;
     const sep = input.value && !/\s$/.test(input.value) ? ' ' : '';
@@ -3349,8 +3299,375 @@
     autosize();
     updateComposer();
     scheduleDraftSave();
-    input.focus();
+    if (wantsSend) submit();
+    else input.focus();
   };
+  // «دستور تمام» heard while recording: Rust asks the UI to stop and send, like Space.
+  window.__voiceEnd = () => {
+    if (voiceState === 'recording') stopVoice(true);
+  };
+
+  // ---------- launcher (KRunner-style overlay + global shortcuts) ----------
+  const launcherBackdrop = $('#launcher-backdrop');
+  const launcherInput = $('#launcher-input');
+  const launcherList = $('#launcher-list');
+  const launcherFoot = $('#launcher-foot');
+  const launcherIcons = new Map(); // icon name -> data url | null
+  const launcherIconPending = new Set();
+  const launchState = { req: 0, sel: 0, timer: 0, items: [], indexing: false, count: 0, lastQuery: '', iconEls: new Map() };
+
+  function applyLauncherIcon(ic, icon) {
+    if (!icon) return;
+    if (launcherIcons.has(icon)) {
+      const url = launcherIcons.get(icon);
+      if (url) {
+        ic.style.backgroundImage = `url("${url}")`;
+        ic.classList.add('has-img');
+      }
+      return;
+    }
+    if (!launcherIconPending.has(icon)) {
+      launcherIconPending.add(icon);
+      send({ cmd: 'launcher_icon', icon });
+    }
+    const arr = launchState.iconEls.get(icon) || [];
+    arr.push(ic);
+    launchState.iconEls.set(icon, arr);
+  }
+  window.__launcherIcon = (icon, url) => {
+    launcherIconPending.delete(icon);
+    launcherIcons.set(icon, url || null);
+    for (const ic of launchState.iconEls.get(icon) || []) {
+      if (!url) continue;
+      ic.style.backgroundImage = `url("${url}")`;
+      ic.classList.add('has-img');
+    }
+    launchState.iconEls.delete(icon);
+  };
+
+  function openLauncher() {
+    hideSettings();
+    launcherBackdrop.hidden = false;
+    launcherInput.value = '';
+    launchState.req = 0;
+    launchState.sel = 0;
+    launchState.items = [];
+    launchState.iconEls = new Map();
+    launcherList.textContent = '';
+    launcherFoot.textContent = '';
+    setTimeout(() => launcherInput.focus(), 0);
+    requestLauncher('');
+  }
+  function closeLauncher() {
+    launcherBackdrop.hidden = true;
+    clearTimeout(launchState.timer);
+  }
+  function requestLauncher(q) {
+    launchState.lastQuery = q;
+    const id = (launchState.req = (launchState.req || 0) + 1);
+    send({ cmd: 'launcher_search', id, query: q });
+  }
+  window.__launcherResults = (id, payload) => {
+    if (launcherBackdrop.hidden || id !== launchState.req) return;
+    launchState.indexing = !!(payload && payload.indexing);
+    launchState.count = (payload && payload.count) || 0;
+    let items = payload && Array.isArray(payload.items) ? payload.items.slice() : [];
+    const q = launchState.lastQuery.trim();
+    if (q) items.push({ kind: 'hermes', name: q });
+    launchState.items = items;
+    if (launchState.sel >= items.length) launchState.sel = 0;
+    renderLauncher();
+  };
+  function launcherHighlight(box, text, q) {
+    const low = text.toLowerCase(), ql = q.toLowerCase();
+    let i = 0, at;
+    while (ql && (at = low.indexOf(ql, i)) !== -1) {
+      if (at > i) box.appendChild(document.createTextNode(text.slice(i, at)));
+      box.appendChild(el('mark', '', text.slice(at, at + q.length)));
+      i = at + q.length;
+    }
+    if (i < text.length) box.appendChild(document.createTextNode(text.slice(i)));
+  }
+  const POWER_LABELS = { lock: 'powerLock', suspend: 'powerSuspend', logout: 'powerLogout', reboot: 'powerReboot', shutdown: 'powerShutdown' };
+  const POWER_GLYPHS = { lock: 'L', suspend: 'Z', logout: '⎋', reboot: '↻', shutdown: '⏻' };
+  function renderLauncher() {
+    launcherList.textContent = '';
+    launchState.iconEls = new Map();
+    const items = launchState.items;
+    const q = launchState.lastQuery.trim();
+    if (!items.length) {
+      launcherList.appendChild(el('div', 'l-empty', q ? t('launcherNoResults') : t('launcherEmptyHint')));
+    }
+    items.forEach((item, idx) => {
+      const row = el('div', 'lrow' + (idx === launchState.sel ? ' on' : ''));
+      row.dataset.idx = String(idx);
+      const ic = el('div', 'licon');
+      ic.dir = 'ltr';
+      row.appendChild(ic);
+      const main = el('div', 'lmain');
+      if (item.kind === 'app') {
+        ic.textContent = (String(item.name || '?').trim().charAt(0) || '?').toUpperCase();
+        applyLauncherIcon(ic, item.icon);
+        const nm = el('div', 'lname', item.name || '');
+        setAutoDir(nm);
+        main.appendChild(nm);
+        if (item.subtitle) {
+          const sb = el('div', 'lsub', item.subtitle);
+          setAutoDir(sb);
+          main.appendChild(sb);
+        }
+      } else if (item.kind === 'file') {
+        const dot = String(item.name || '').lastIndexOf('.');
+        ic.textContent = dot > 0 ? String(item.name).slice(dot + 1, dot + 5).toUpperCase() : '—';
+        ic.style.fontSize = '9.5px';
+        const nm = el('div', 'lname', item.name || '');
+        nm.setAttribute('dir', 'auto');
+        const sb = el('div', 'lsub', item.dir || '');
+        sb.dir = 'ltr';
+        main.append(nm, sb);
+      } else if (item.kind === 'message') {
+        ic.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3.2h12v8.2H7l-3.4 2.4v-2.4H2z"/></svg>';
+        const nm = el('div', 'lname');
+        const title = el('b', '', item.title || t('newChatTitle'));
+        setAutoDir(title);
+        nm.appendChild(title);
+        nm.appendChild(el('span', 'lrole', item.role === 'user' ? t('searchYou') : t('searchAssistant')));
+        if (item.archived) nm.appendChild(el('span', 'lbadge', t('searchArchived')));
+        if (item.at) nm.appendChild(el('span', 'lage', ageLabel(item.at)));
+        nm.dir = 'auto';
+        const sb = el('div', 'lsub lmsg');
+        launcherHighlight(sb, item.snippet || '', q);
+        setAutoDir(sb);
+        main.append(nm, sb);
+      } else if (item.kind === 'calc') {
+        ic.textContent = '=';
+        ic.style.fontSize = '15px';
+        const nm = el('div', 'lname', '= ' + item.value);
+        nm.dir = 'ltr';
+        const sb = el('div', 'lsub', item.expr);
+        sb.dir = 'ltr';
+        main.append(nm, sb);
+      } else if (item.kind === 'url') {
+        ic.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.8 1.7 2.7 3.6 2.7 5.8s-.9 4.1-2.7 5.8c-1.8-1.7-2.7-3.6-2.7-5.8S6.2 3.9 8 2.2z"/></svg>';
+        const nm = el('div', 'lname', item.url);
+        nm.dir = 'ltr';
+        const sb = el('div', 'lsub', t('launcherOpenUrl'));
+        setAutoDir(sb);
+        main.append(nm, sb);
+      } else if (item.kind === 'web') {
+        ic.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>';
+        const nm = el('div', 'lname', t('launcherSearchWeb', { q: item.query || '' }));
+        setAutoDir(nm);
+        const sb = el('div', 'lsub', 'DuckDuckGo');
+        sb.dir = 'ltr';
+        main.append(nm, sb);
+      } else if (item.kind === 'cmd') {
+        ic.textContent = '>_';
+        ic.style.fontSize = '11px';
+        const nm = el('div', 'lname', item.cmd);
+        nm.dir = 'ltr';
+        const sb = el('div', 'lsub', t('launcherRunCmd'));
+        setAutoDir(sb);
+        main.append(nm, sb);
+      } else if (item.kind === 'power') {
+        ic.textContent = POWER_GLYPHS[item.action] || '⏻';
+        ic.style.fontSize = '14px';
+        const nm = el('div', 'lname', t(POWER_LABELS[item.action] || 'launcherPower'));
+        setAutoDir(nm);
+        const sb = el('div', 'lsub', t('launcherPower'));
+        setAutoDir(sb);
+        main.append(nm, sb);
+      } else if (item.kind === 'hermes') {
+        ic.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.2 14C2.8 6.8 5.4 2 8 2s5.2 4.8 6.8 12h-2.6C11 9.6 9.5 7.2 8 7.2S5 9.6 3.8 14H1.2z" fill="currentColor"/></svg>';
+        const nm = el('div', 'lname', t('launcherSendHermes', { q: item.name }));
+        setAutoDir(nm);
+        main.appendChild(nm);
+      }
+      row.appendChild(main);
+      if (item.kind === 'file') {
+        const acts = el('div', 'lactions');
+        for (const [act, label] of [['firefox', t('launcherFirefox')], ['chrome', t('launcherChrome')], ['folder', t('launcherFolder')]]) {
+          const b = el('button', 'lact', label);
+          b.onclick = (e) => {
+            e.stopPropagation();
+            send({ cmd: 'launcher_open', path: item.path, action: act });
+            closeLauncher();
+          };
+          acts.appendChild(b);
+        }
+        row.appendChild(acts);
+      }
+      row.onmouseenter = () => setLauncherSel(idx, false);
+      row.onclick = () => activateLauncherIndex(idx);
+      launcherList.appendChild(row);
+    });
+    launcherFoot.textContent = '';
+    const left = el('span', '', launchState.indexing ? t('launcherIndexing', { n: launchState.count }) : (launchState.count ? t('launcherIndexed', { n: launchState.count }) : ''));
+    const right = el('span', '', '↑↓  Enter  Esc');
+    right.dir = 'ltr';
+    launcherFoot.append(left, right);
+    const on = launcherList.querySelector('.lrow.on');
+    if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  function setLauncherSel(i, scroll) {
+    const n = launchState.items.length;
+    if (!n) return;
+    launchState.sel = (i + n) % n;
+    launcherList.querySelectorAll('.lrow').forEach((r) => r.classList.toggle('on', Number(r.dataset.idx) === launchState.sel));
+    if (scroll !== false) {
+      const on = launcherList.querySelector('.lrow.on');
+      if (on) on.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  function activateLauncherIndex(idx) {
+    const item = launchState.items[idx];
+    if (!item) return;
+    if (item.kind === 'app') {
+      send({ cmd: 'launcher_run_app', id: item.id });
+      closeLauncher();
+    } else if (item.kind === 'file') {
+      send({ cmd: 'launcher_open', path: item.path, action: 'default' });
+      closeLauncher();
+    } else if (item.kind === 'message') {
+      closeLauncher();
+      openSession(item.sid, item.id);
+    } else if (item.kind === 'calc') {
+      send({ cmd: 'copy', text: item.value });
+      closeLauncher();
+      setStatus(t('copied'));
+    } else if (item.kind === 'url' || item.kind === 'web') {
+      send({ cmd: 'open_url', url: item.url });
+      closeLauncher();
+    } else if (item.kind === 'cmd') {
+      send({ cmd: 'launcher_run_cmd', command: item.cmd });
+      closeLauncher();
+    } else if (item.kind === 'power') {
+      send({ cmd: 'launcher_power', action: item.action });
+      closeLauncher();
+    } else if (item.kind === 'hermes') {
+      sendToHermes(item.name);
+    }
+  }
+  // Ask Hermes with the last selected model / reasoning effort, in a new chat.
+  async function sendToHermes(text) {
+    const prompt = String(text || '').trim();
+    if (!prompt) return;
+    closeLauncher();
+    const lastModel = cachedModels && cachedModels.currentModelId;
+    const lastEffort = cachedEffort && cachedEffort.currentValue;
+    const before = activeId;
+    await newChat();
+    if (!activeId || activeId === before) return;
+    const v = views.get(activeId);
+    if (!v) return;
+    try {
+      if (lastModel && (!v.models || v.models.currentModelId !== lastModel)) {
+        await rpc('session/set_model', { sessionId: v.sid, modelId: lastModel });
+        const cur = v.models || cachedModels || { availableModels: [] };
+        cur.currentModelId = lastModel;
+        cachedModels = cur;
+        send({ cmd: 'save_models', models: cur });
+      }
+      if (lastEffort) {
+        const opt = effortOption(v);
+        if (opt && opt.currentValue !== lastEffort) {
+          const r = await rpc('session/set_config_option', { sessionId: v.sid, configId: opt.id, value: lastEffort });
+          setConfigOptions(v, r.configOptions);
+        }
+      }
+    } catch (e) {
+      setStatus(t('modelSwitchFailed') + (e.message || ''));
+    }
+    input.value = prompt;
+    autosize();
+    updateComposer();
+    input.focus();
+    await submit();
+  }
+  function shortcutVoice() {
+    if (!launcherBackdrop.hidden) closeLauncher();
+    if (voiceState === 'recording') {
+      stopVoice(false);
+      return;
+    }
+    if (voiceState === 'transcribing') return;
+    voiceShortcut = true;
+    newChat();
+    input.focus();
+    send({ cmd: 'voice_start' });
+  }
+  window.__shortcut = (name) => {
+    if (name === 'launcher') {
+      send({ cmd: 'win', action: 'show' });
+      openLauncher();
+    } else if (name === 'voice') {
+      send({ cmd: 'win', action: 'show' });
+      shortcutVoice();
+    } else if (name === 'show') {
+      send({ cmd: 'win', action: 'show' });
+      input.focus();
+    }
+  };
+  launcherInput.addEventListener('input', () => {
+    launchState.sel = 0;
+    clearTimeout(launchState.timer);
+    launchState.timer = setTimeout(() => requestLauncher(launcherInput.value), 140);
+  });
+  launcherInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setLauncherSel(launchState.sel + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setLauncherSel(launchState.sel - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      activateLauncherIndex(launchState.sel);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeLauncher();
+    }
+  });
+  launcherBackdrop.addEventListener('mousedown', (e) => {
+    if (e.target === launcherBackdrop) closeLauncher();
+  });
+  function renderLauncherFolders() {
+    const box = $('#launcher-folders');
+    if (!box) return;
+    box.textContent = '';
+    const folders = Array.isArray(config.launcherFolders) ? config.launcherFolders : [];
+    if (!folders.length) {
+      box.appendChild(el('div', 'set-hint', t('launcherNoIndex')));
+      return;
+    }
+    folders.forEach((p, i) => {
+      const row = el('div', 'lf-row');
+      const span = el('span', 'lf-path', p);
+      span.dir = 'ltr';
+      const del = el('button', 'lf-del', '×');
+      del.title = t('remove');
+      del.onclick = () => {
+        config.launcherFolders = (config.launcherFolders || []).filter((_, j) => j !== i);
+        saveConfig();
+        renderLauncherFolders();
+      };
+      row.append(span, del);
+      box.appendChild(row);
+    });
+  }
+  window.__pickedFolders = (paths) => {
+    if (!Array.isArray(paths) || !paths.length) return;
+    const list = Array.isArray(config.launcherFolders) ? config.launcherFolders.slice() : [];
+    for (const path of paths) {
+      const clean = String(path).replace(/\/+$/, '') || '/';
+      if (!list.includes(clean)) list.push(clean);
+    }
+    config.launcherFolders = list;
+    saveConfig();
+    renderLauncherFolders();
+  };
+  $('#launcher-add-folder').onclick = () => send({ cmd: 'pick_folders' });
+
   $('#effort-btn').onclick = (e) => {
     e.stopPropagation();
     if ($('#effort-menu').hidden) openEffortMenu();
@@ -3383,19 +3700,24 @@
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
   document.addEventListener('keydown', (e) => {
+    if (voiceState === 'recording' && e.code === 'Space') {
+      e.preventDefault();
+      stopVoice(!voiceShortcut);
+      return;
+    }
     if (e.key === 'Escape') {
-      if (voiceState === 'recording') send({ cmd: 'voice_cancel' });
+      if (launcherBackdrop && !launcherBackdrop.hidden) closeLauncher();
+      if (voiceState === 'recording') { voiceSend = false; send({ cmd: 'voice_cancel' }); }
       closeModelMenu();
       closeEffortMenu();
       closeBranchMenu();
       closeCtxMenu();
       closeConvMenu();
       closeProjectPicker();
-      closeSearch();
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
       e.preventDefault();
-      if (searchModal && !searchModal.hidden) searchInput.focus();
-      else openSearch();
+      if (!launcherBackdrop.hidden) launcherInput.focus();
+      else openLauncher();
     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
       e.preventDefault();
       newChat();
@@ -3459,6 +3781,11 @@
   };
   $('#set-turbo').onchange = (e) => {
     config.turbo = e.target.checked;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-wake').onchange = (e) => {
+    config.wakeWord = e.target.checked;
     applyConfig();
     saveConfig();
   };

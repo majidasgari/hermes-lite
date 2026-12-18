@@ -31,8 +31,11 @@ written in Rust. Linux only.
   the whole chat while history stays paged; hovering a tick shows the first few words of that
   prompt and clicking it jumps there — straight scroll if the message is already loaded,
   otherwise it pulls only the page holding it.
-- **Chat search** (`Ctrl+K`): Spotlight-style search across all messages (archived chats
-  included); picking a hit opens that conversation on a page ending at that message.
+- **Unified launcher** (`Ctrl+K` or `Ctrl+Alt+Space`): one Spotlight/KRunner-style overlay for
+  apps, chat messages (archived chats included; picking a hit opens that conversation on a
+  page ending at that message), files, calculator (`= ` or any arithmetic expression), URLs,
+  web search (`? query`), shell commands (`> cmd`), system actions (lock/suspend/logout/
+  restart/shutdown) and "Ask Hermes" with the last selected model/effort.
 - Per-block automatic text direction: the first strong character of each block picks LTR or RTL
   (Persian/Arabic/Hebrew → RTL, otherwise LTR); code blocks, inline code and terminal commands
   always stay LTR. The interface itself is available in English and Persian (full RTL layout).
@@ -95,6 +98,17 @@ written in Rust. Linux only.
   The engine, model and Silero VAD are embedded in the binary and unpacked to
   `~/.local/share/hermes-lite/tinyasr/` — fully offline, nothing to install. Click to
   record, click again (or Esc to cancel) to stop; the button pulses while recording.
+  While recording, saying **«دستور تمام» or «تمام هرمس»** stops the recording, strips the
+  phrase from the end of the transcript and sends the command — no keypress needed.
+- **Wake word «هی هرمس» / “hey hermes” (offline)**: while hermes-lite is running, a background
+  thread keeps listening to the microphone, cuts speech by energy and checks each utterance
+  with the same bundled `tinyasr` — nothing leaves the laptop and no audio is stored. Saying
+  the wake phrase raises the Hermes window, opens a new chat and starts recording; the
+  command is then ended with «دستور تمام» / «تمام هرمس» (or Space/click) and sent. Settings →
+  General has the on/off switch and a plain-language notice: the microphone stays on, every
+  nearby utterance costs a brief CPU burst (battery), and anyone near the laptop can open the
+  window and start recording by saying the phrase. A green dot on the mic button marks the
+  listener as active, and the first start shows a one-time desktop notification.
 - Sent and received images render inline: user bubbles show pasted/attached images as
   thumbnails (and `[Image attached at: …]` / `@image:\`…\`` history markers become images),
   assistant markdown `![alt](path|url)` images and `MEDIA:/path.png` lines load in place.
@@ -106,6 +120,30 @@ written in Rust. Linux only.
 - Below 760px the sidebar floats over the chat.
 - Approvals (`session/request_permission`) render as inline Allow/Deny cards; stop button
   cancels the running turn (`session/cancel`).
+
+## Desktop integration (Linux / KDE for now)
+
+- **Global shortcuts** registered through KDE's KGlobalAccel (visible and editable in System
+  Settings → Shortcuts → Hermes Lite). Defaults: `Meta+H` show/raise Hermes, `Ctrl+Alt+Space`
+  open the launcher, `Meta+Shift+H` raise Hermes and start voice recording. They only work
+  while hermes-lite is running.
+- **Launcher** (KRunner-style overlay, also opened by Ctrl+K): searches desktop applications
+  from XDG `.desktop` entries (localized names + the live GTK icon theme, so KDE and GNOME
+  icons work), chat messages from `state.db`, files indexed by name from the folders set in
+  Settings → Launcher, arithmetic expressions, URLs, `? web` searches, `> shell` commands,
+  power actions and a final “Ask Hermes” row that opens a new chat with the last selected
+  model and reasoning effort and sends the query. File rows have `Firefox`, `Chrome` and
+  `Folder` actions; Enter opens the file with the default application. The file-name index
+  lives in `~/.cache/hermes-lite/files.db` and is rebuilt in the background (atomically
+  swapped) on startup and when the folder list changes.
+- **Voice shortcut**: raises the window, opens a new chat and starts recording with the
+  bundled tinyasr engine; saying «دستور تمام» / «تمام هرمس» — or pressing the shortcut again
+  (or clicking the wave) — stops recording; the command phrase is cut and the text is sent.
+- **Wake word**: the always-on offline listener described above runs inside the app process
+  (no daemon); it only listens while hermes-lite is running and `config.wakeWord` is on.
+- **Platform seams**: `src/platform.rs` holds the desktop/icon/shortcut hooks (Linux: XDG +
+  GTK + KGlobalAccel via `gdbus`); Windows/macOS implementations go next to the `#[cfg]`
+  branches.
 
 ## Requirements
 
@@ -128,6 +166,8 @@ and app launcher use `assets/icon.svg` / `assets/icon.png`.
 
 ```
 src/main.rs       GTK window, ACP child process pump, IPC (config, fonts, sessions, images, snapshots)
+src/platform.rs   OS integration: XDG desktop apps, GTK icons, KGlobalAccel shortcuts, open-with
+src/launcher.rs   Launcher search: app matching + SQLite file-name index over configured folders
 ui/index.html     layout: title bar, sidebar, chat card, composer, settings, resize handles
 ui/app.css        Antigravity-like palette, layout, responsive drawer
 ui/app.js         ACP client, rendering, model picker, attachments, titlebar/resize IPC
@@ -159,3 +199,14 @@ tests/check.js    node tests/check.js
   the preview tools when they're attached while idle (the gateway rebinds editor MCP per session).
 - `shortcut: the preview shim assumes the Hermes gateway (which spawns it) runs on the same
   machine as hermes-lite, since it reaches the pane over a local unix socket.`
+- `shortcut: global shortcuts use KDE's KGlobalAccel via gdbus; GNOME needs the xdg portal
+  GlobalShortcuts path and Windows/macOS need their own registrars.`
+- `shortcut: the file index is a full rebuild on startup/config change, and name search is a
+  LIKE scan; add an incremental watcher / FTS5 trigram if indexed trees grow past ~200k files.`
+- Wake word matching is loose on purpose (tinyasr hears the phrase as هی هرمز / حرمس / حرمه /
+  He harmes / Say Hermise …): the wake call token (هی/های/ای/hey/hay/he/say) plus a hermes-like
+  name is required, so a bare «هرمس» never wakes it, and unusual pronunciations
+  (e.g. «این حرمه») can be missed — tune the lists in `wake_call_and_name` / `wake_name` in
+  `src/main.rs`. The end phrases are «دستور تمام» and «تمام هرمس» (fuzzy: تموم/تمامه, Latin
+  dastoor tamam / tamam hermes, glued «دستورتمام»/«تمامهرمس»); only a trailing phrase is
+  stripped, so speech after saying it stays in the text.

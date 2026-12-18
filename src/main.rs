@@ -4,13 +4,13 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +20,9 @@ use gtk::prelude::*;
 use serde_json::{json, Value};
 use webkit2gtk::WebViewExt;
 use wry::{WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
+
+mod launcher;
+mod platform;
 
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 const HTML: &str = include_str!("../ui/index.html");
@@ -74,7 +77,7 @@ fn transcribe_voice(wav: &std::path::Path) -> Value {
         .output();
     match out {
         Ok(o) if o.status.success() => {
-            let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let text = strip_end_phrase(&String::from_utf8_lossy(&o.stdout));
             if text.is_empty() {
                 json!({ "state": "empty" })
             } else {
@@ -90,9 +93,435 @@ fn transcribe_voice(wav: &std::path::Path) -> Value {
     }
 }
 
+// ---------- wake word «هی هرمس» / «hey hermes» ----------
+// Always-on offline listener: arecord streams 16 kHz mono PCM, loud 100 ms frames are
+// collected into an utterance and run through the same bundled tinyasr. On the wake phrase
+// the window comes up and a voice command starts (the Meta+Shift+H path in the UI).
+
+static WAKE_ENABLED: AtomicBool = AtomicBool::new(false);
+static VOICE_RECORDING: AtomicBool = AtomicBool::new(false);
+
+const WAKE_FRAME_SAMPLES: usize = 1600; // 100 ms at 16 kHz
+const WAKE_MAX_SAMPLES: usize = 6 * 16000;
+const WAKE_MIN_SAMPLES: usize = 16000 / 2; // ignore blips under 0.5 s
+const WAKE_QUIET_FRAMES: u32 = 7; // 0.7 s of silence ends an utterance
+const WAKE_LOUD_RMS: f64 = 200.0; // this laptop's mic floor is ~27; speech is 500+
+
+fn frame_rms(frame: &[i16]) -> f64 {
+    if frame.is_empty() {
+        return 0.0;
+    }
+    (frame.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / frame.len() as f64).sqrt()
+}
+
+fn wake_loud(frame: &[i16]) -> bool {
+    frame_rms(frame) > WAKE_LOUD_RMS
+}
+
+/// Lowercase one word with Arabic letters folded to Persian ones.
+fn fold_word(w: &str) -> String {
+    w.chars()
+        .map(|c| match c { 'ي' => 'ی', 'ك' => 'ک', 'ة' => 'ه', 'أ' | 'إ' | 'آ' => 'ا', _ => c })
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Alphanumeric words of a transcript as (start byte, end byte, folded lowercase).
+fn words(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            if start.is_none() {
+                start = Some(i);
+            }
+        } else if let Some(st) = start.take() {
+            out.push((st, i, fold_word(&text[st..i])));
+        }
+    }
+    if let Some(st) = start {
+        out.push((st, text.len(), fold_word(&text[st..])));
+    }
+    out
+}
+
+/// Lowercased alphanumeric words of a transcript, Arabic letters folded to Persian ones.
+fn wake_tokens(text: &str) -> Vec<String> {
+    words(text).into_iter().map(|w| w.2).collect()
+}
+
+fn end_call(t: &str) -> bool {
+    matches!(t, "دستور" | "دستورو" | "دستورا" | "dastoor" | "dastur" | "dastor")
+}
+
+fn end_done(t: &str) -> bool {
+    ["تمام", "تموم", "tamam", "tamom", "tamum", "tamaam"].iter().any(|p| t.starts_with(p))
+}
+
+/// Byte offset of a trailing end phrase — «دستور تمام» or «تمام هرمس» — in a transcript.
+fn end_phrase_start(text: &str) -> Option<usize> {
+    let w = words(text);
+    let last = w.last()?;
+    if let Some(prev) = w.len().checked_sub(2).and_then(|i| w.get(i)) {
+        if end_done(&last.2) && end_call(&prev.2) {
+            return Some(prev.0);
+        }
+        // «تمام هرمس / تموم هرمز / tamam hermes»
+        if end_done(&prev.2) && wake_name(&last.2) {
+            return Some(prev.0);
+        }
+    }
+    // Heard glued into one word: «دستورتمام» or «تمامهرمس».
+    for call in ["دستورو", "دستورا", "دستور", "dastoor", "dastur", "dastor"] {
+        if let Some(rest) = last.2.strip_prefix(call) {
+            if !rest.is_empty() && end_done(rest) {
+                return Some(last.0);
+            }
+        }
+    }
+    for done in ["تمام", "تموم", "tamam", "tamom", "tamum", "tamaam"] {
+        if let Some(rest) = last.2.strip_prefix(done) {
+            if !rest.is_empty() && wake_name(rest) {
+                return Some(last.0);
+            }
+        }
+    }
+    None
+}
+
+fn end_phrase(text: &str) -> bool {
+    end_phrase_start(text).is_some()
+}
+
+/// Drop the trailing «دستور تمام» and any separator punctuation before it.
+fn strip_end_phrase(text: &str) -> String {
+    match end_phrase_start(text) {
+        Some(pos) => text[..pos]
+            .trim_end_matches(|c: char| c.is_whitespace() || c == '،' || c == ',' || c == ';')
+            .trim_end()
+            .to_string(),
+        None => text.to_string(),
+    }
+}
+
+fn wake_name(rest: &str) -> bool {
+    // tinyasr hears the name as هرمز/حرمس/حرمه or He harmes / Hermise / He harams;
+    // bare «هرم» is a pyramid and «he harasses» has no m.
+    if ["هرم", "حرم"].iter().any(|p| rest.starts_with(p) && rest.chars().count() >= 4) {
+        return true;
+    }
+    let mut cs = rest.chars();
+    matches!((cs.next(), cs.next()), (Some('h'), Some('e' | 'a' | 'o')))
+        && rest.len() >= 5
+        && rest.chars().take(5).any(|c| c == 'm')
+}
+
+fn wake_call_and_name(s: &str) -> bool {
+    ["هی", "های", "هي", "ای", "آی", "hey", "hay", "hei", "he", "say"]
+        .iter()
+        .any(|call| s.starts_with(call) && wake_name(&s[call.len()..]))
+}
+
+fn wake_phrase(text: &str) -> bool {
+    let toks = wake_tokens(text);
+    (0..toks.len()).any(|i| {
+        wake_call_and_name(&toks[i])
+            || (i + 1 < toks.len() && wake_call_and_name(&format!("{}{}", toks[i], toks[i + 1])))
+    })
+}
+
+fn wake_wav_path() -> PathBuf {
+    home().join(".cache/hermes-lite/wake-seg.wav")
+}
+
+fn write_wav(path: &Path, pcm: &[i16]) -> std::io::Result<()> {
+    let data_len = (pcm.len() * 2) as u32;
+    let mut b = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&16000u32.to_le_bytes());
+    b.extend_from_slice(&32000u32.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    for s in pcm {
+        b.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, b)
+}
+
+fn wake_transcribe(pcm: &[i16]) -> Option<String> {
+    let dir = tinyasr_dir()?;
+    let wav = wake_wav_path();
+    if let Some(parent) = wav.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    write_wav(&wav, pcm).ok()?;
+    let out = Command::new(dir.join("tinyasr-cli"))
+        .args(["-t", "1", "-m"])
+        .arg(dir.join("en-fa.tzf"))
+        .arg("-v")
+        .arg(dir.join("silero_vad.onnx"))
+        .arg(&wav)
+        .stdin(Stdio::null())
+        .output()
+        .ok();
+    let _ = std::fs::remove_file(&wav);
+    let out = out?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Consume raw 16 kHz mono PCM while `keep_going()`, cut utterances on silence and pass a
+/// transcript accepted by `hit` to `js` in the UI. True when it fired.
+fn scan_audio<R: Read>(
+    r: &mut R,
+    keep_going: impl Fn() -> bool,
+    hit: fn(&str) -> bool,
+    js: &str,
+    js_tx: &mpsc::Sender<String>,
+) -> bool {
+    let mut raw = [0u8; WAKE_FRAME_SAMPLES * 2];
+    let mut seg: Vec<i16> = Vec::new();
+    let mut pre: Vec<i16> = Vec::new(); // 0.3 s before the onset: low-energy first syllables
+    let mut quiet = 0u32;
+    let mut heard = false;
+    while keep_going() {
+        if r.read_exact(&mut raw).is_err() {
+            break;
+        }
+        let frame: Vec<i16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        if wake_loud(&frame) {
+            if seg.is_empty() {
+                seg.extend_from_slice(&pre);
+                pre.clear();
+            }
+            if seg.len() >= WAKE_MAX_SAMPLES {
+                seg.drain(..WAKE_FRAME_SAMPLES);
+            }
+            seg.extend_from_slice(&frame);
+            quiet = 0;
+        } else if seg.is_empty() {
+            pre.extend_from_slice(&frame);
+            let keep = WAKE_FRAME_SAMPLES * 3;
+            if pre.len() > keep {
+                pre.drain(..pre.len() - keep);
+            }
+        } else {
+            seg.extend_from_slice(&frame);
+            quiet += 1;
+            if quiet >= WAKE_QUIET_FRAMES {
+                if seg.len() >= WAKE_MIN_SAMPLES {
+                    if let Some(text) = wake_transcribe(&seg) {
+                        if hit(&text) {
+                            heard = true;
+                            break;
+                        }
+                    }
+                }
+                seg.clear();
+                quiet = 0;
+            }
+        }
+    }
+    if heard {
+        let _ = js_tx.send(js.to_string());
+    }
+    heard
+}
+
+fn wake_scan<R: Read>(r: &mut R, js_tx: &mpsc::Sender<String>) -> bool {
+    scan_audio(
+        r,
+        || WAKE_ENABLED.load(Ordering::Relaxed) && !VOICE_RECORDING.load(Ordering::Relaxed),
+        wake_phrase,
+        "window.__shortcut && window.__shortcut(\"voice\")",
+        js_tx,
+    )
+}
+
+fn raw_arecord() -> Option<std::process::Child> {
+    let mut cmd = Command::new("arecord");
+    cmd.args(["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "raw"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    {
+        use std::os::unix::process::CommandExt;
+        extern "C" {
+            fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
+        }
+        unsafe {
+            cmd.pre_exec(|| {
+                // Die with the app so a restart never leaves the mic open.
+                prctl(1, 9, 0, 0, 0);
+                Ok(())
+            });
+        }
+    }
+    cmd.spawn().ok()
+}
+
+/// Listen until the wake phrase (returns true) or until disabled / a recording starts.
+fn wake_listen_once(js_tx: &mpsc::Sender<String>) -> bool {
+    let Some(mut child) = raw_arecord() else {
+        return false;
+    };
+    if let Some(mut out) = child.stdout.take() {
+        wake_scan(&mut out, js_tx);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    true
+}
+
+/// While a voice recording runs, listen for «دستور تمام» and ask the UI to stop and send.
+fn end_listen_once(js_tx: &mpsc::Sender<String>) -> bool {
+    let Some(mut child) = raw_arecord() else {
+        return false;
+    };
+    if let Some(mut out) = child.stdout.take() {
+        scan_audio(
+            &mut out,
+            || VOICE_RECORDING.load(Ordering::Relaxed),
+            end_phrase,
+            "window.__voiceEnd && window.__voiceEnd()",
+            js_tx,
+        );
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    true
+}
+
+fn start_wake_listener(js_tx: mpsc::Sender<String>) {
+    std::thread::spawn(move || loop {
+        if VOICE_RECORDING.load(Ordering::Relaxed) {
+            end_listen_once(&js_tx);
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        if !WAKE_ENABLED.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
+        }
+        if !wake_listen_once(&js_tx) {
+            std::thread::sleep(Duration::from_millis(1000));
+        }
+    });
+}
+
 #[cfg(test)]
 mod voice_tests {
     use super::*;
+
+    #[test]
+    fn wake_phrase_matches_persian_and_english_forms() {
+        for t in [
+            "هی هرمس", "هی، هرمز!", "های هرمس", "هی حرمس اینجا باش", "ای حرمز", "هی هرمز",
+            "Hey Hermes", "hey hermise", "He harmes.", "Hey Harmace in Jobosh", "He harams.",
+            "Say Hermise, what time is it?",
+        ] {
+            assert!(wake_phrase(t), "should wake: {t}");
+        }
+        for t in ["هرمس", "سلام خوبی", "hey there", "the harmonic", "he harasses", "این حرمه", "زمان چیست", ""] {
+            assert!(!wake_phrase(t), "should not wake: {t}");
+        }
+    }
+
+    #[test]
+    fn end_phrase_matches_trailing_dastoor_tamam() {
+        for t in [
+            "دستور تمام", "ساعت چنده دستور تمام", "دستور تموم", "دستور تمامه", "Dastoor tamam.",
+            "دستورتمام", "تمام هرمس", "ساعت چنده تمام هرمز", "تموم هرمس", "تمام Hermes", "تمامهرمس",
+            "ساعت چنده؟ تمام هرمس.",
+        ] {
+            assert!(end_phrase(t), "should stop: {t}");
+        }
+        for t in ["دستور", "تمام", "هرمس", "این دستور تمام شد", "سلام خوبی", "هرمس تمام", ""] {
+            assert!(!end_phrase(t), "should not stop: {t}");
+        }
+        assert_eq!(strip_end_phrase("ساعت چنده دستور تمام"), "ساعت چنده");
+        assert_eq!(strip_end_phrase("ساعت چنده؟ دستور تمام."), "ساعت چنده؟");
+        assert_eq!(strip_end_phrase("برای علی پیام بفرست، دستور تمام"), "برای علی پیام بفرست");
+        assert_eq!(strip_end_phrase("ساعت چنده تمام هرمس"), "ساعت چنده");
+        assert_eq!(strip_end_phrase("برای علی پیام بفرست، تمام هرمز."), "برای علی پیام بفرست");
+        assert_eq!(strip_end_phrase("دستور تمام"), "");
+        assert_eq!(strip_end_phrase("تمام هرمس"), "");
+        assert_eq!(strip_end_phrase("سلام خوبی"), "سلام خوبی");
+    }
+
+    #[test]
+    fn wake_energy_separates_quiet_from_speech() {
+        assert!(!wake_loud(&vec![30i16; WAKE_FRAME_SAMPLES]));
+        assert!(wake_loud(&vec![1200i16; WAKE_FRAME_SAMPLES]));
+        assert!(!wake_loud(&[]));
+    }
+
+    #[test]
+    fn wake_phrase_end_to_end_through_bundled_tinyasr() {
+        // ffmpeg's flite voice is the offline smoke audio; skip when flite is not built in.
+        let wav = std::env::temp_dir().join("hermes-lite-wake-smoke.wav");
+        let made = Command::new("ffmpeg")
+            .args([
+                "-y", "-loglevel", "error", "-f", "lavfi",
+                "-i", "flite=text='hey hermes what time is it':voice=slt", "-ar", "16000", "-ac", "1",
+            ])
+            .arg(&wav)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made {
+            return;
+        }
+        let dir = tinyasr_dir().expect("tinyasr files unpack");
+        let out = Command::new(dir.join("tinyasr-cli"))
+            .arg("-m")
+            .arg(dir.join("en-fa.tzf"))
+            .arg("-v")
+            .arg(dir.join("silero_vad.onnx"))
+            .arg(&wav)
+            .output()
+            .expect("bundled cli runs");
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(wake_phrase(&text), "heard: {text}");
+        let _ = std::fs::remove_file(&wav);
+    }
+
+    #[test]
+    fn wake_scan_triggers_voice_shortcut_from_raw_audio() {
+        let raw_path = std::env::temp_dir().join("hermes-lite-wake-scan.raw");
+        let made = Command::new("ffmpeg")
+            .args([
+                "-y", "-loglevel", "error", "-f", "lavfi",
+                "-i", "flite=text='hey hermes what time is it':voice=slt",
+                "-ar", "16000", "-ac", "1", "-f", "s16le",
+            ])
+            .arg(&raw_path)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made {
+            return;
+        }
+        let mut pcm = std::fs::read(&raw_path).unwrap_or_default();
+        let _ = std::fs::remove_file(&raw_path);
+        pcm.extend(std::iter::repeat(0u8).take(16000 * 2)); // 1 s of trailing silence
+        let prev = WAKE_ENABLED.swap(true, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel::<String>();
+        let heard = wake_scan(&mut std::io::Cursor::new(pcm), &tx);
+        WAKE_ENABLED.store(prev, Ordering::Relaxed);
+        assert!(heard, "wake_scan should hear the phrase");
+        assert!(rx.try_recv().unwrap_or_default().contains("shortcut"), "JS trigger sent");
+    }
 
     #[test]
     fn project_color_accepts_only_palette_hues() {
@@ -579,6 +1008,19 @@ fn save_drafts(drafts: &Value) {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(path, drafts.to_string());
+}
+
+fn folders_from_config(cfg: &Value) -> Vec<String> {
+    cfg["launcherFolders"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn save_config(cfg: &Value) {
@@ -1346,7 +1788,65 @@ impl PreviewCtl {
     }
 }
 
+// System tray (StatusNotifierItem) so Hermes stays reachable while its window is hidden.
+enum TrayCmd { Show, Quit }
+struct HermesTray { tx: mpsc::Sender<TrayCmd> }
+impl ksni::Tray for HermesTray {
+    fn id(&self) -> String { "hermes-lite".into() }
+    fn title(&self) -> String { "Hermes".into() }
+    fn icon_name(&self) -> String { "hermes-lite".into() }
+    fn activate(&mut self, _x: i32, _y: i32) { let _ = self.tx.send(TrayCmd::Show); }
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        use ksni::menu::*;
+        vec![
+            StandardItem {
+                label: "نمایش".into(),
+                activate: Box::new(|t: &mut Self| { let _ = t.tx.send(TrayCmd::Show); }),
+                ..Default::default()
+            }.into(),
+            StandardItem {
+                label: "خروج".into(),
+                activate: Box::new(|t: &mut Self| { let _ = t.tx.send(TrayCmd::Quit); }),
+                ..Default::default()
+            }.into(),
+        ]
+    }
+}
+
+// Single instance by takeover: a fresh launch kills any older hermes-lite process (its ACP
+// child exits on stdin EOF) instead of handing activation to the old window.
+fn kill_older_instances() {
+    let me = std::process::id() as i32;
+    let mut old: Vec<i32> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir("/proc") {
+        for e in rd.flatten() {
+            let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
+            if pid == me { continue; }
+            let comm = std::fs::read_to_string(e.path().join("comm")).unwrap_or_default();
+            if comm.trim() == "hermes-lite" {
+                old.push(pid);
+            }
+        }
+    }
+    for &pid in &old {
+        unsafe { libc::kill(pid, libc::SIGTERM); }
+    }
+    // Wait for them to release the window/preview socket before we start.
+    for _ in 0..40 {
+        if old.iter().all(|&p| !Path::new(&format!("/proc/{p}")).exists()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for &pid in &old {
+        if Path::new(&format!("/proc/{pid}")).exists() {
+            unsafe { libc::kill(pid, libc::SIGKILL); }
+        }
+    }
+}
+
 fn main() {
+    kill_older_instances();
     // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
     // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
     std::env::set_var("GDK_BACKEND", "x11");
@@ -1399,8 +1899,26 @@ fn main() {
         .replace("/*__APP__*/", APP_JS);
 
     let js_tx_ui = js_tx.clone();
-    let app = gtk::Application::builder().application_id("ac.najm.hermes-lite").build();
+    use ksni::blocking::TrayMethods;
+    let (tray_tx, tray_rx) = mpsc::channel::<TrayCmd>();
+    if let Err(e) = (HermesTray { tx: tray_tx }).spawn() {
+        eprintln!("tray unavailable: {e}");
+    }
+    let tray_rx = Rc::new(RefCell::new(tray_rx));
+    let main_win: Rc<RefCell<Option<gtk::ApplicationWindow>>> = Rc::new(RefCell::new(None));
+    let app = gtk::Application::builder()
+        .application_id("ac.najm.hermes-lite")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
     app.connect_activate(move |app| {
+        // A second launch (or an autostart) just brings the existing window back — even when
+        // it is hidden in the tray.
+        if let Some(w) = main_win.borrow().as_ref() {
+            w.show_all();
+            w.deiconify();
+            w.present();
+            return;
+        }
         // Only the primary instance owns the preview bridge socket (a second launch must not
         // unlink the running window's socket).
         if !*bridge_started.borrow() {
@@ -1413,6 +1931,7 @@ fn main() {
             .default_width(1180)
             .default_height(780)
             .build();
+        *main_win.borrow_mut() = Some(window.clone());
         window.set_decorated(false);
         // Transparent ARGB surface so the HTML shell can draw its own rounded corners.
         window.set_app_paintable(true);
@@ -1501,6 +2020,11 @@ fn main() {
         let preview_mcp = preview_mcp.clone();
         // Active voice recording: (arecord child, wav file).
         let voice_rec: Rc<RefCell<Option<(std::process::Child, PathBuf)>>> = Rc::new(RefCell::new(None));
+        let icon_cache: Rc<RefCell<HashMap<String, Option<String>>>> = Rc::new(RefCell::new(HashMap::new()));
+        let initial_folders = folders_from_config(&load_config());
+        let last_folders = Rc::new(RefCell::new(initial_folders.clone()));
+        let js_tx_shortcut = js_tx_ui.clone();
+        launcher::start_reindex(initial_folders);
 
         let view = WebViewBuilder::new()
             .with_html(html.clone())
@@ -1560,7 +2084,85 @@ fn main() {
                     }
                     "config" => {
                         save_config(&msg["config"]);
+                        WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
                         apply_preview_css(&pv_css_ipc, msg["config"]["theme"].as_str().unwrap_or("light"));
+                        let folders = folders_from_config(&msg["config"]);
+                        let changed = {
+                            let mut lf = last_folders.borrow_mut();
+                            if *lf != folders {
+                                *lf = folders.clone();
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if changed {
+                            launcher::start_reindex(folders);
+                        }
+                    }
+                    "launcher_search" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let query = msg["query"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = launcher::search_payload(&query);
+                            let _ = tx.send(format!(
+                                "window.__launcherResults && window.__launcherResults({}, {})",
+                                id, payload
+                            ));
+                        });
+                    }
+                    "launcher_icon" => {
+                        let name = msg["icon"].as_str().unwrap_or("").to_string();
+                        let cached = icon_cache.borrow().get(&name).cloned();
+                        let data = match cached {
+                            Some(v) => v,
+                            None => {
+                                let v = platform::icon_data_url(&name);
+                                icon_cache.borrow_mut().insert(name.clone(), v.clone());
+                                v
+                            }
+                        };
+                        let payload = data
+                            .map(|d| serde_json::to_string(&d).unwrap_or_else(|_| "null".into()))
+                            .unwrap_or_else(|| "null".into());
+                        eval(&format!(
+                            "window.__launcherIcon && window.__launcherIcon({}, {})",
+                            serde_json::to_string(&name).unwrap_or_else(|_| "\"\"".into()),
+                            payload
+                        ));
+                    }
+                    "launcher_run_app" => {
+                        let id = msg["id"].as_str().unwrap_or("").to_string();
+                        if !id.is_empty() {
+                            std::thread::spawn(move || launcher::run_app(&id));
+                        }
+                    }
+                    "launcher_open" => {
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        let action = msg["action"].as_str().unwrap_or("default").to_string();
+                        if !path.is_empty() {
+                            std::thread::spawn(move || platform::open_path(&path, &action));
+                        }
+                    }
+                    "launcher_reindex" => {
+                        let folders = folders_from_config(&load_config());
+                        *last_folders.borrow_mut() = folders.clone();
+                        launcher::start_reindex(folders);
+                    }
+                    "launcher_run_cmd" => {
+                        let cmd = msg["command"].as_str().unwrap_or("").to_string();
+                        if !cmd.trim().is_empty() {
+                            std::thread::spawn(move || platform::run_shell(&cmd));
+                        }
+                    }
+                    "launcher_power" => {
+                        let action = msg["action"].as_str().unwrap_or("").to_string();
+                        if !action.is_empty() {
+                            std::thread::spawn(move || {
+                                platform::power_action(&action);
+                            });
+                        }
                     }
                     "zoom" => {
                         if let Some(z) = msg["zoom"].as_f64() {
@@ -1723,16 +2325,6 @@ fn main() {
                             });
                         }
                     }
-                    "search_messages" => {
-                        let q = msg["query"].as_str().unwrap_or("").trim().to_string();
-                        let limit = msg["limit"].as_i64().unwrap_or(60);
-                        let payload = search_messages(&q, limit);
-                        eval(&format!(
-                            "window.__searchResults && window.__searchResults({}, {})",
-                            serde_json::to_string(&q).unwrap_or_else(|_| "\"\"".into()),
-                            payload
-                        ));
-                    }
                     "session_tail" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let sid = msg["sid"].as_str().unwrap_or("");
@@ -1806,6 +2398,11 @@ fn main() {
                         start_model_primer(js_tx_ui.clone());
                     }
                     "win" => match msg["action"].as_str().unwrap_or("") {
+                        "show" => {
+                            win.deiconify();
+                            win.show_all();
+                            win.present();
+                        }
                         "min" => win.iconify(),
                         "max" => {
                             if win.is_maximized() {
@@ -1872,7 +2469,7 @@ fn main() {
                     }
                     "pick_folder" => {
                         let dlg = gtk::FileChooserDialog::with_buttons(
-                            Some("Choose project folder"),
+                            Some("Choose folder"),
                             Some(&win),
                             gtk::FileChooserAction::SelectFolder,
                             &[("Cancel", gtk::ResponseType::Cancel), ("Select", gtk::ResponseType::Accept)],
@@ -1891,6 +2488,33 @@ fn main() {
                                         ));
                                     }
                                 }
+                            }
+                            d.close();
+                        });
+                        dlg.show_all();
+                    }
+                    "pick_folders" => {
+                        let dlg = gtk::FileChooserDialog::with_buttons(
+                            Some("Choose folders"),
+                            Some(&win),
+                            gtk::FileChooserAction::SelectFolder,
+                            &[("Cancel", gtk::ResponseType::Cancel), ("Add", gtk::ResponseType::Accept)],
+                        );
+                        dlg.set_modal(true);
+                        dlg.set_select_multiple(true);
+                        dlg.set_current_folder(home());
+                        let view2 = ipc_view.clone();
+                        dlg.connect_response(move |d, resp| {
+                            let paths: Vec<String> = if resp == gtk::ResponseType::Accept {
+                                d.filenames().iter().map(|p| p.to_string_lossy().into_owned()).collect()
+                            } else {
+                                Vec::new()
+                            };
+                            if let Some(view) = &*view2.borrow() {
+                                let _ = view.evaluate_script(&format!(
+                                    "window.__pickedFolders && window.__pickedFolders({})",
+                                    serde_json::to_string(&paths).unwrap()
+                                ));
                             }
                             d.close();
                         });
@@ -1983,6 +2607,7 @@ fn main() {
                             {
                                 Ok(child) => {
                                     *voice_rec.borrow_mut() = Some((child, wav));
+                                    VOICE_RECORDING.store(true, Ordering::Relaxed);
                                     eval("window.__voice && window.__voice({state:\"recording\"})");
                                 }
                                 Err(e) => eval(&format!(
@@ -1994,6 +2619,7 @@ fn main() {
                     }
                     "voice_stop" => {
                         if let Some((mut child, wav)) = voice_rec.borrow_mut().take() {
+                            VOICE_RECORDING.store(false, Ordering::Relaxed);
                             // SIGINT lets arecord finalize the WAV header before tinyasr reads it.
                             let _ = Command::new("kill")
                                 .args(["-INT", &child.id().to_string()])
@@ -2010,6 +2636,7 @@ fn main() {
                     }
                     "voice_cancel" => {
                         if let Some((mut child, wav)) = voice_rec.borrow_mut().take() {
+                            VOICE_RECORDING.store(false, Ordering::Relaxed);
                             let _ = child.kill();
                             let _ = child.wait();
                             let _ = std::fs::remove_file(&wav);
@@ -2023,6 +2650,28 @@ fn main() {
             .expect("failed to create webview");
         let _ = view.zoom(load_config()["zoom"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
         *webview.borrow_mut() = Some(view);
+        platform::register_global_shortcuts(js_tx_shortcut.clone());
+        let wake_cfg = load_config();
+        let wake_on = wake_cfg["wakeWord"].as_bool().unwrap_or(true);
+        WAKE_ENABLED.store(wake_on, Ordering::Relaxed);
+        if wake_on && wake_cfg["wakeNoticed"].as_bool() != Some(true) {
+            let _ = Command::new("notify-send")
+                .args([
+                    "-a", "Hermes",
+                    "شنیدن «هی هرمس» فعال است — کاملاً آفلاین",
+                    "میکروفون همیشه گوش می‌دهد؛ صدا فقط روی همین لپ‌تاپ پردازش می‌شود و جایی فرستاده یا ذخیره نمی‌شود. هنگام صحبت کسی نزدیک دستگاه، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ خاموش‌کردن: تنظیمات ← عمومی.",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            let mut cfg = wake_cfg;
+            if let Some(obj) = cfg.as_object_mut() {
+                obj.insert("wakeNoticed".into(), json!(true));
+            }
+            save_config(&cfg);
+        }
+        start_wake_listener(js_tx_shortcut);
 
         // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
         let pv_br = pvctl.clone();
@@ -2289,9 +2938,36 @@ fn main() {
             gtk::glib::Propagation::Proceed
         });
 
-        window.connect_delete_event(|w, _| {
+        let quitting = Rc::new(std::cell::Cell::new(false));
+        let quitting_del = quitting.clone();
+        window.connect_delete_event(move |w, _| {
             save_geometry(w);
-            gtk::glib::Propagation::Proceed
+            if quitting_del.get() {
+                return gtk::glib::Propagation::Proceed;
+            }
+            // Closing keeps Hermes alive in the tray; real quit is the tray's «خروج».
+            w.hide();
+            gtk::glib::Propagation::Stop
+        });
+
+        let tray_win = window.clone();
+        let quitting_tray = quitting.clone();
+        let tray_rx = tray_rx.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(120), move || {
+            while let Ok(cmd) = tray_rx.borrow_mut().try_recv() {
+                match cmd {
+                    TrayCmd::Show => {
+                        tray_win.show_all();
+                        tray_win.deiconify();
+                        tray_win.present();
+                    }
+                    TrayCmd::Quit => {
+                        quitting_tray.set(true);
+                        tray_win.close();
+                    }
+                }
+            }
+            gtk::glib::ControlFlow::Continue
         });
 
         window.show_all();

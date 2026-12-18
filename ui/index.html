@@ -130,7 +130,13 @@
             <button id="snow-toggle" hidden data-i18n="hideSnow">Hide snow ×</button>
             <div id="queue" hidden></div>
             <div id="composer">
-              <textarea id="input" rows="1" dir="auto" placeholder="Ask anything…" data-i18n-ph="askAnything"></textarea>
+              <div id="input-wrap">
+                <textarea id="input" rows="1" dir="auto" placeholder="Ask anything…" data-i18n-ph="askAnything"></textarea>
+                <div id="voice-wave" hidden>
+                  <div id="wave-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  <span id="wave-label"></span>
+                </div>
+              </div>
               <div id="attachments" hidden></div>
               <div id="composer-row">
                 <button id="attach" title="Attach images" data-i18n-title="attachImages">
@@ -190,6 +196,7 @@
           <div class="set-tabs">
             <button class="set-tab active" data-set-tab="general" data-i18n="generalTab">General</button>
             <button class="set-tab" data-set-tab="colors" data-i18n="colorsTab">Colors</button>
+            <button class="set-tab" data-set-tab="launcher" data-i18n="launcherTab">Launcher</button>
           </div>
           <div class="set-pane" id="set-pane-general">
           <label class="set-row">
@@ -247,6 +254,11 @@
             <input id="set-turbo" type="checkbox">
           </label>
           <label class="set-row">
+            <span data-i18n="wakeSetting">Listen for «Hey Hermes» (offline)</span>
+            <input id="set-wake" type="checkbox">
+          </label>
+          <p class="set-hint" data-i18n="wakeHint">Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; turn this off to stop listening.</p>
+          <label class="set-row">
             <span data-i18n="snow">Snow</span>
             <input id="set-snow" type="checkbox">
           </label>
@@ -267,6 +279,12 @@
             <p class="set-hint" data-i18n="colorsHint">Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.</p>
             <div id="color-rows"></div>
           </div>
+          <div class="set-pane" id="set-pane-launcher" hidden>
+            <p class="set-hint" data-i18n="launcherFoldersHint">Add several folders if you like; files inside them are indexed by name for the launcher.</p>
+            <div id="launcher-folders"></div>
+            <button id="launcher-add-folder" class="set-btn" data-i18n="launcherAddFolder">Add folder…</button>
+            <p class="set-hint" data-i18n="launcherShortcutsHint">Global shortcuts: Meta+H show · Ctrl+Alt+Space launcher · Meta+Shift+H voice (change them in System Settings → Shortcuts).</p>
+          </div>
         </div>
       </div>
     </main>
@@ -283,6 +301,17 @@
   <div class="rz nw" data-edge="nw"></div>
   <div class="rz se" data-edge="se"></div>
   <div class="rz sw" data-edge="sw"></div>
+
+  <div id="launcher-backdrop" hidden>
+    <div id="launcher">
+      <div id="launcher-head">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>
+        <input id="launcher-input" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Search apps, files, chats…" data-i18n-ph="launcherPlaceholder">
+      </div>
+      <div id="launcher-list"></div>
+      <div id="launcher-foot"></div>
+    </div>
+  </div>
 
   <script>/*__COLOR__*/</script>
   <script>/*__MD__*/</script>
