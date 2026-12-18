@@ -50,12 +50,17 @@
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Web preview',
+      filesTab: 'Files', filesBack: 'Back', filesEmpty: 'This folder is empty',
+      filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
+      filesTruncated: 'Showing the first {n} entries', filesHidden: 'Show hidden files', filesBroken: 'Broken link',
+      changesTab: 'Changes', changesView: 'File', changesDiff: 'Changes',
+      changesEmpty: 'No uncommitted changes', changesFailed: 'Could not read changes',
       searchChats: 'Search chats', searchPlaceholder: 'Search all messages…',
       searchHint: 'Type to search every chat, archived included', searchEmpty: 'No matches',
       searchArchived: 'Archived', searchYou: 'You', searchAssistant: 'Assistant',
       voice: 'Voice command', voiceStop: 'Stop recording (click)', voiceBusy: 'Transcribing…',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
-      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
+      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
       turboSetting: 'Turbo mode (auto-approve without asking)',
@@ -89,12 +94,17 @@
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'پیش‌نمایش وب',
+      filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesEmpty: 'این پوشه خالی است',
+      filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
+      filesTruncated: 'فقط {n} مورد اول نمایش داده شد', filesHidden: 'نمایش فایل‌های مخفی', filesBroken: 'پیوند شکسته',
+      changesTab: 'تغییرات', changesView: 'فایل', changesDiff: 'تغییرات',
+      changesEmpty: 'تغییر ثبت‌نشده‌ای نیست', changesFailed: 'تغییرات خوانده نشد',
       searchChats: 'جستجو در گفتگوها', searchPlaceholder: 'جستجو در همهٔ پیام‌ها…',
       searchHint: 'بنویسید تا در همهٔ گفتگوها، حتی آرشیوشده‌ها، بگردد', searchEmpty: 'موردی پیدا نشد',
       searchArchived: 'آرشیو', searchYou: 'شما', searchAssistant: 'دستیار',
       voice: 'دستور صوتی', voiceStop: 'توقف ضبط (کلیک)', voiceBusy: 'در حال تبدیل صدا به متن…',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
-      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
+      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
@@ -155,7 +165,7 @@
     renderQueue(activeId ? views.get(activeId) : null);
     updateComposer();
   }
-  let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
+  let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let cachedModels = null;
   let previewMcp = null;
   let drafts = {};
@@ -284,6 +294,30 @@
     const r = ipcWait.get('r' + id);
     ipcWait.delete('r' + id);
     if (r) r(Array.isArray(rows) ? rows : []);
+  };
+  function ipcFilesList(path, hidden) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('l' + id, res);
+      send({ cmd: 'files_list', id, path, hidden: !!hidden });
+    });
+  }
+  window.__filesList = (id, payload) => {
+    const r = ipcWait.get('l' + id);
+    ipcWait.delete('l' + id);
+    if (r) r(payload || { ok: false });
+  };
+  function ipcGitDiff(root, path, untracked) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('g' + id, res);
+      send({ cmd: 'git_diff', id, root, path, untracked: !!untracked });
+    });
+  }
+  window.__gitDiff = (id, payload) => {
+    const r = ipcWait.get('g' + id);
+    ipcWait.delete('g' + id);
+    if (r) r(payload);
   };
   const rawText = new WeakMap();
   function copyBtn(wrap) {
@@ -1603,6 +1637,7 @@
     refreshProjects();
     send({ cmd: 'sessions_list' });
     refreshBranches(true);
+    refreshChanges(true);
   }
   // Turns running in another window change the busy flag with no focus event here.
   setInterval(() => {
@@ -2396,6 +2431,8 @@
       pbtn.title = proj && proj.path ? proj.path : t('project');
     }
     refreshBranches();
+    refreshChanges();
+    filesFollowRoot();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
@@ -2466,6 +2503,36 @@
     send({ cmd: 'branches', id });
   };
 
+  // ---------- uncommitted code changes of the selected project (footer counter) ----------
+  let changesFor = '', changesData = null;
+  function refreshChanges(force) {
+    const pid = currentProjectId();
+    if (!pid) {
+      if (changesFor || changesData) { changesFor = ''; changesData = null; applyChanges(); }
+      return;
+    }
+    if (pid !== changesFor || force) {
+      changesFor = pid;
+      send({ cmd: 'git_changes', id: pid });
+    }
+  }
+  function applyChanges() {
+    const btn = $('#changes-btn');
+    if (!btn) return;
+    const d = changesData;
+    const show = !!(d && d.ok && d.files && d.files.length);
+    btn.hidden = !show;
+    if (!show) return;
+    $('#changes-add').textContent = '+' + (d.added || 0);
+    $('#changes-del').textContent = '−' + (d.removed || 0);
+  }
+  window.__gitChanges = (id, payload) => {
+    if (id !== changesFor) return;
+    changesData = payload && payload.ok ? payload : null;
+    applyChanges();
+    renderGitPanel();
+  };
+
   function autosize() {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 180) + 'px';
@@ -2496,6 +2563,22 @@
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
     document.body.classList.toggle('turbo', !!config.turbo);
     applySidebarWidth();
+    applyZoom();
+  }
+  const ZOOM_MIN = 0.5, ZOOM_MAX = 2;
+  function applyZoom() {
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((Number(config.zoom) || 1) * 100) / 100));
+    config.zoom = z;
+    send({ cmd: 'zoom', zoom: z });
+    const pct = Math.round(z * 100);
+    const val = $('#set-zoom-val'), range = $('#set-zoom');
+    if (val) val.textContent = pct + '%';
+    if (range) range.value = pct;
+  }
+  function setZoom(level, persist) {
+    config.zoom = level;
+    applyZoom();
+    if (persist) saveConfig();
   }
   const MSG_WIDTHS = ['comfortable', 'wide', 'full'];
 
@@ -2537,6 +2620,7 @@
     $('#settings').hidden = false;
     $('#set-size-val').textContent = config.size + 'px';
     $('#set-size').value = config.size;
+    $('#set-zoom').value = Math.round((Number(config.zoom) || 1) * 100);
     $('#set-theme').value = config.theme || 'light';
     $('#set-width').value = document.body.dataset.msgWidth;
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
@@ -2736,7 +2820,7 @@
   // ---------- boot ----------
   window.__boot = (data) => {
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable' }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable' }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
@@ -2811,19 +2895,244 @@
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     document.getElementById('app').style.marginLeft = pvState.open ? pvW + 'px' : '';
   }
+  // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
+  const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
+  const FILE_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/></svg>';
+  let pvFiles = { path: '', parent: null, entries: [], truncated: false, error: '', file: null, want: '', showHidden: false };
+  const joinPath = (a, b) => a.replace(/\/+$/, '') + '/' + b;
+  const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 102.4) / 10 + ' KB' : Math.round(n / 104857.6) / 10 + ' MB';
+  function filesRoot() {
+    const proj = projectsList.find((x) => x.id === currentProjectId());
+    const v = activeId ? views.get(activeId) : null;
+    return (proj && proj.path) || (v && v.cwd) || home || '/';
+  }
+  // Follow the active project/session: a project (or chat) switch reloads the browser at its root.
+  function filesFollowRoot() {
+    const panel = $('#pv-files');
+    if (!panel || panel.hidden) return;
+    const root = filesRoot();
+    if (root === pvFiles.root) return;
+    pvFiles.root = root;
+    pvFiles.want = '';
+    pvFiles.parent = null;
+    pvFiles.entries = [];
+    pvFiles.truncated = false;
+    pvFiles.error = '';
+    pvFiles.file = null;
+    filesOpenDir(root);
+  }
+  function filesOpenDir(path) {
+    if (!path) return;
+    pvFiles.want = path;
+    pvFiles.path = path;
+    pvFiles.file = null;
+    pvFiles.error = '';
+    renderFilesPanel();
+    ipcFilesList(path, pvFiles.showHidden).then((r) => {
+      if (pvFiles.want !== path) return;
+      if (r && r.ok) {
+        pvFiles.path = r.path;
+        pvFiles.parent = r.parent || null;
+        pvFiles.entries = r.entries || [];
+        pvFiles.truncated = !!r.truncated;
+        pvFiles.error = '';
+      } else {
+        pvFiles.entries = [];
+        pvFiles.error = t('filesError');
+      }
+      renderFilesPanel();
+    });
+  }
+  function filesOpenFile(name) {
+    const path = joinPath(pvFiles.path, name);
+    pvFiles.file = { name, path, text: '', error: '', loading: true };
+    renderFilesPanel();
+    readTextFile(path).then((text) => {
+      if (!pvFiles.file || pvFiles.file.path !== path) return;
+      pvFiles.file.loading = false;
+      if (text == null) pvFiles.file.error = t('fileUnreadable');
+      else pvFiles.file.text = text;
+      renderFilesPanel();
+    });
+  }
+  function renderFilesPanel() {
+    const panel = $('#pv-files');
+    if (!panel || panel.hidden) return;
+    const f = pvFiles.file;
+    const title = $('#pf-title');
+    const body = $('#pf-body');
+    const pp = $('#pv-path');
+    if (pp) pp.textContent = pvFiles.path || '';
+    $('#pf-hidden').classList.toggle('on', pvFiles.showHidden);
+    $('#pf-back').disabled = !f && !pvFiles.parent;
+    title.textContent = f ? f.name : (pvFiles.path.split('/').filter(Boolean).pop() || pvFiles.path || '');
+    title.title = f ? f.path : (pvFiles.path || '');
+    body.textContent = '';
+    if (f) {
+      if (f.loading) { body.appendChild(el('div', 'pf-empty', '…')); return; }
+      if (f.error) { body.appendChild(el('div', 'pf-empty', f.error)); return; }
+      body.appendChild(codeBlock(f.text, f.name));
+      return;
+    }
+    if (pvFiles.error) { body.appendChild(el('div', 'pf-empty', pvFiles.error)); return; }
+    if (!pvFiles.entries.length) { body.appendChild(el('div', 'pf-empty', t('filesEmpty'))); return; }
+    for (const ent of pvFiles.entries) {
+      const row = el('div', 'pf-row' + (ent.dir ? ' dir' : '') + (ent.symlink ? ' link' : '') + (ent.broken ? ' broken' : ''));
+      const ico = el('span', 'pf-ico');
+      ico.innerHTML = ent.dir ? FOLDER_SVG : FILE_SVG;
+      const name = el('span', 'pf-name', ent.name);
+      name.setAttribute('dir', 'auto');
+      row.append(ico, name);
+      if (ent.symlink) {
+        const target = el('span', 'pf-target', '→ ' + (ent.link || ''));
+        target.title = ent.broken ? t('filesBroken') + ': ' + (ent.link || '') : (ent.link || '');
+        row.append(target);
+      }
+      if (!ent.dir) row.append(el('span', 'pf-size', fmtSize(ent.size)));
+      row.onclick = () => (ent.dir ? filesOpenDir(joinPath(pvFiles.path, ent.name)) : filesOpenFile(ent.name));
+      body.appendChild(row);
+    }
+    if (pvFiles.truncated) body.appendChild(el('div', 'pf-empty', t('filesTruncated', { n: pvFiles.entries.length })));
+  }
+  function codeBlock(text, name) {
+    const allLines = text.split('\n');
+    const ext = name.includes('.') ? name.split('.').pop() : '';
+    const fam = window.codeFamily ? window.codeFamily(ext) : null;
+    // Prose in Persian reads per-line right-to-left; code and ascii text stay LTR.
+    if (!fam && allLines.some((l) => dirOf(l) === 'rtl')) {
+      const box = el('div', 'pf-text');
+      box.style.setProperty('--lnw', (String(allLines.length).length + 1) + 'ch');
+      for (let i = 0; i < allLines.length; i++) {
+        const row = el('div', 'pf-trow');
+        row.appendChild(el('span', 'pf-ln', String(i + 1)));
+        const t = el('span', 'pf-ltx', allLines[i]);
+        t.dir = dirOf(allLines[i]);
+        row.appendChild(t);
+        box.appendChild(row);
+      }
+      return box;
+    }
+    const wrap = el('div', 'pf-code');
+    const lines = el('div', 'pf-lines');
+    const n = allLines.length;
+    let nums = '';
+    for (let i = 1; i <= n; i++) nums += i + (i < n ? '\n' : '');
+    lines.textContent = nums;
+    const pre = el('pre');
+    const code = el('code');
+    code.dir = 'ltr';
+    if (window.highlightCode && fam) {
+      code.innerHTML = window.highlightCode(text, fam);
+    } else {
+      code.textContent = text;
+    }
+    pre.appendChild(code);
+    wrap.appendChild(lines);
+    wrap.appendChild(pre);
+    return wrap;
+  }
+  // ---------- git changes panel (read-only: changed files, per-file view / diff) ----------
+  let pvGit = { file: null, mode: 'diff', text: '', diff: '', loading: false, error: '' };
+  function gitOpenFile(ent) {
+    pvGit = { file: ent, mode: 'diff', text: '', diff: '', loading: false, error: '' };
+    loadGitFile();
+  }
+  function loadGitFile() {
+    const f = pvGit.file;
+    const d = changesData;
+    if (!f || !d || !d.ok) return;
+    const want = pvGit.mode;
+    pvGit.loading = true;
+    pvGit.error = '';
+    renderGitPanel();
+    if (want === 'view') {
+      readTextFile(joinPath(d.root, f.path)).then((text) => {
+        if (pvGit.file !== f || pvGit.mode !== want) return;
+        pvGit.loading = false;
+        if (text == null) pvGit.error = t('fileUnreadable'); else pvGit.text = text;
+        renderGitPanel();
+      });
+    } else {
+      ipcGitDiff(d.root, f.path, f.untracked).then((diff) => {
+        if (pvGit.file !== f || pvGit.mode !== want) return;
+        pvGit.loading = false;
+        if (diff == null) pvGit.error = t('changesFailed'); else pvGit.diff = diff;
+        renderGitPanel();
+      });
+    }
+  }
+  function renderDiff(text) {
+    const pre = el('pre', 'pg-diff');
+    for (const line of text.replace(/\n$/, '').split('\n')) {
+      let cls = '';
+      if (/^(diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(line)) cls = 'meta';
+      else if (line.startsWith('@@')) cls = 'hunk';
+      else if (line.startsWith('+')) cls = 'add';
+      else if (line.startsWith('-')) cls = 'del';
+      pre.appendChild(el('span', cls, line));
+    }
+    return pre;
+  }
+  function renderGitPanel() {
+    const panel = $('#pv-git');
+    if (!panel || panel.hidden) return;
+    const body = $('#pg-body');
+    const title = $('#pg-title');
+    const f = pvGit.file;
+    const d = changesData;
+    const root = (d && d.root) || '';
+    const pp = $('#pv-path');
+    if (pp) pp.textContent = root;
+    $('#pg-mode').hidden = !f;
+    $('#pg-back').disabled = !f;
+    $('#pg-view').classList.toggle('on', pvGit.mode === 'view');
+    $('#pg-diff').classList.toggle('on', pvGit.mode !== 'view');
+    title.textContent = f ? f.path : t('changesTab');
+    title.title = f ? joinPath(root, f.path) : t('changesTab');
+    body.textContent = '';
+    if (f) {
+      if (pvGit.loading) { body.appendChild(el('div', 'pf-empty', '…')); return; }
+      if (pvGit.error) { body.appendChild(el('div', 'pf-empty', pvGit.error)); return; }
+      if (pvGit.mode === 'view') body.appendChild(codeBlock(pvGit.text, f.path));
+      else body.appendChild(renderDiff(pvGit.diff || ''));
+      return;
+    }
+    if (!d || !d.ok) { body.appendChild(el('div', 'pf-empty', t('changesFailed'))); return; }
+    if (!d.files || !d.files.length) { body.appendChild(el('div', 'pf-empty', t('changesEmpty'))); return; }
+    for (const ent of d.files) {
+      const row = el('div', 'pg-row');
+      const p = el('span', 'pg-path', ent.path);
+      p.title = ent.path;
+      const stat = el('span', 'pg-stat');
+      if (ent.added) stat.appendChild(el('span', 'pg-add', '+' + ent.added));
+      if (ent.removed) stat.appendChild(el('span', 'pg-del', '−' + ent.removed));
+      row.append(p, stat);
+      row.onclick = () => gitOpenFile(ent);
+      body.appendChild(row);
+    }
+  }
   function renderPvChrome() {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open;
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
+    const active = (pvState.tabs || []).find((t) => t.active);
+    const kind = open && active ? active.kind || 'web' : '';
+    const filesMode = kind === 'files';
+    const gitMode = kind === 'git';
+    $('#pv-files').hidden = !filesMode;
+    $('#pv-git').hidden = !gitMode;
+    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode);
+    $('#pv-address').hidden = filesMode || gitMode;
+    $('#pv-path').hidden = !filesMode && !gitMode;
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
     for (const tab of pvState.tabs || []) {
       const item = el('div', 'pv-tab' + (tab.active ? ' active' : ''));
       item.title = tab.url || '';
-      const label = el('span', 'pv-tab-label', tab.title || tab.url || 'New tab');
+      const label = el('span', 'pv-tab-label', tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || 'New tab'));
       const close = el('button', 'pv-tab-close', '×');
       item.appendChild(label);
       item.appendChild(close);
@@ -2833,10 +3142,16 @@
     }
     const addr = $('#pv-address');
     if (document.activeElement !== addr) {
-      const active = (pvState.tabs || []).find((t) => t.active);
       addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
     }
     applyPvWidth();
+    if (filesMode) {
+      filesFollowRoot();
+      renderFilesPanel();
+    } else if (gitMode) {
+      if (changesFor !== currentProjectId() || !changesData) refreshChanges(true);
+      renderGitPanel();
+    }
   }
   window.__previewState = (state) => {
     pvState = state || pvState;
@@ -2856,6 +3171,28 @@
   $('#pv-newtab').onclick = () => {
     send({ cmd: 'pv_new_tab' });
     setTimeout(() => $('#pv-address').focus(), 60);
+  };
+  $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
+  $('#changes-btn').onclick = () => {
+    refreshChanges(true);
+    send({ cmd: 'pv_git_tab' });
+  };
+  $('#pg-back').onclick = () => {
+    if (pvGit.file) { pvGit.file = null; renderGitPanel(); }
+  };
+  $('#pg-view').onclick = () => {
+    if (pvGit.file && pvGit.mode !== 'view') { pvGit.mode = 'view'; loadGitFile(); }
+  };
+  $('#pg-diff').onclick = () => {
+    if (pvGit.file && pvGit.mode !== 'diff') { pvGit.mode = 'diff'; loadGitFile(); }
+  };
+  $('#pf-back').onclick = () => {
+    if (pvFiles.file) { pvFiles.file = null; renderFilesPanel(); }
+    else if (pvFiles.parent) filesOpenDir(pvFiles.parent);
+  };
+  $('#pf-hidden').onclick = () => {
+    pvFiles.showHidden = !pvFiles.showHidden;
+    if (pvFiles.path) filesOpenDir(pvFiles.path);
   };
   $('#pv-address').addEventListener('focus', (e) => e.target.select());
   $('#pv-address').addEventListener('keydown', (e) => {
@@ -2968,6 +3305,12 @@
     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
       e.preventDefault();
       newChat();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd' || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract' || e.key === '0' || e.code === 'Numpad0')) {
+      e.preventDefault();
+      const z = Number(config.zoom) || 1;
+      if (e.key === '0' || e.code === 'Numpad0') setZoom(1, true);
+      else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setZoom(z - 0.1, true);
+      else setZoom(z + 0.1, true);
     }
   });
   // Persist drafts when the app closes or is hidden; input changes save after 150ms.
@@ -2995,6 +3338,13 @@
     applyConfig();
   };
   $('#set-size').onchange = saveConfig;
+  $('#set-zoom').oninput = (e) => setZoom(Number(e.target.value) / 100, false);
+  $('#set-zoom').onchange = saveConfig;
+  document.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    setZoom((Number(config.zoom) || 1) + (e.deltaY < 0 ? 0.1 : -0.1), true);
+  }, { passive: false });
   $('#set-theme').onchange = (e) => {
     config.theme = e.target.value;
     applyConfig();

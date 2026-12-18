@@ -35,6 +35,8 @@ body[data-theme="light"] {
   --dot-ask: #f59e0b;
   --ask-fg: #b45309;
   --review: #7a6cc0;
+  --diff-add: #1e8e4e;
+  --diff-del: #c94343;
   --rim: #c2c4c8;
 }
 body[data-theme="dark"] {
@@ -45,6 +47,8 @@ body[data-theme="dark"] {
   --border2: #2a2a2a;
   --text: #e8e8e6;
   --review: #b3a8ff;
+  --diff-add: #6fcf8f;
+  --diff-del: #e58080;
   --side-text: #b4b6b9;
   --muted: #8f8f8d;
   --header: #8b8e93;
@@ -943,8 +947,8 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 #group-projects-toggle .mk { width: 12px; display: inline-flex; justify-content: center; font-size: 12px; }
 #group-projects-toggle.on .mk::after { content: '✓'; }
 
-/* project / branch pickers in the composer footer */
-#project-btn, #branch-btn {
+/* project / branch pickers and change counter in the composer footer */
+#project-btn, #branch-btn, #changes-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -961,8 +965,11 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
   border-radius: 7px;
   cursor: pointer;
 }
-#project-btn:hover, #branch-btn:hover { background: var(--btn); color: var(--text); }
+#project-btn:hover, #branch-btn:hover, #changes-btn:hover { background: var(--btn); color: var(--text); }
 #project-btn svg, #branch-btn svg { flex: 0 0 auto; }
+#changes-btn { margin-inline-start: auto; gap: 5px; font-family: var(--mono); font-size: 11.5px; direction: ltr; }
+#changes-add { color: var(--diff-add); }
+#changes-del { color: var(--diff-del); }
 #project-name, #branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #branch-wrap { position: relative; min-width: 0; flex: 0 1 auto; }
 #branch-menu { width: 240px; }
@@ -1068,7 +1075,7 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   left: 10px;
   top: 46px;
   width: calc(var(--pv-w, 360px) - 14px);
-  height: 64px;
+  height: 74px;
   z-index: 45;
   background: var(--card);
   border: 1px solid var(--border);
@@ -1086,11 +1093,17 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   font: inherit; font-size: 13px; padding: 0 9px; direction: ltr; text-align: left; outline: none;
 }
 #pv-address:focus { border-color: var(--text); }
-#pv-pane-close, #pv-newtab {
+#pv-path {
+  flex: 1; min-width: 0; height: 28px; line-height: 26px; padding: 0 6px;
+  font-size: 12px; color: var(--side-text); direction: ltr; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#pv-pane-close, #pv-newtab, #pv-files-btn {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px;
   background: transparent; color: var(--side-text); font-size: 16px; cursor: pointer; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
 }
-#pv-pane-close:hover, #pv-newtab:hover { background: var(--hover); color: var(--text); }
+#pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover { background: var(--hover); color: var(--text); }
 #pv-tabs-row { display: flex; align-items: center; gap: 4px; min-height: 24px; direction: ltr; }
 #pv-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #pv-tabs::-webkit-scrollbar { display: none; }
@@ -1121,6 +1134,93 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 }
 #preview-resizer:hover::before, body.pv-dragging #preview-resizer::before { background: var(--muted); }
 body.pv-dragging { cursor: ew-resize; user-select: none; }
+
+/* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
+#pv-files, #pv-git {
+  position: fixed;
+  left: 10px;
+  top: 110px;
+  bottom: 10px;
+  width: calc(var(--pv-w, 360px) - 14px);
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+}
+#pv-chrome.flat { border-color: transparent; }
+#pf-head, #pg-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px 6px 6px;
+}
+#pf-back, #pg-back, #pf-hidden {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--side-text); cursor: pointer; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+}
+#pf-back:hover:not(:disabled), #pg-back:hover:not(:disabled), #pf-hidden:hover { background: var(--hover); color: var(--text); }
+#pf-back:disabled, #pg-back:disabled { opacity: 0.35; cursor: default; }
+#pf-hidden.on { background: var(--btn); color: var(--text); }
+#pf-title, #pg-title {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--side-text);
+  direction: ltr; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#pf-body, #pg-body { flex: 1; min-height: 0; overflow: auto; direction: ltr; }
+.pg-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; font-size: 12.5px; }
+.pg-row:hover { background: var(--hover); }
+.pg-path { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; direction: ltr; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-stat { flex: 0 0 auto; display: flex; gap: 5px; font-family: var(--mono); font-size: 11px; }
+.pg-add { color: var(--diff-add); }
+.pg-del { color: var(--diff-del); }
+#pg-mode { display: flex; gap: 8px; flex: 0 0 auto; }
+#pg-mode button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; padding: 2px 3px; cursor: pointer; }
+#pg-mode button:hover { color: var(--text); }
+#pg-mode button.on { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.pg-diff { margin: 0; padding: 6px 0; font-family: var(--mono); font-size: 12px; line-height: 1.5; direction: ltr; text-align: left; user-select: text; }
+.pg-diff span { display: block; padding: 0 10px; white-space: pre; min-width: min-content; }
+.pg-diff .add { background: rgba(46, 160, 67, 0.14); color: var(--diff-add); }
+.pg-diff .del { background: rgba(207, 61, 61, 0.14); color: var(--diff-del); }
+.pg-diff .hunk { color: var(--review); }
+.pg-diff .meta { color: var(--muted); }
+.pf-row { display: flex; align-items: center; gap: 7px; padding: 5px 10px; cursor: pointer; font-size: 13px; }
+.pf-row:hover { background: var(--hover); }
+.pf-ico { flex: 0 0 auto; display: inline-flex; color: var(--muted); }
+.pf-row.dir .pf-ico { color: var(--ic-fg); }
+.pf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-row.link .pf-name { flex: 0 1 auto; }
+.pf-target {
+  flex: 1 1 auto; min-width: 0; font-size: 11px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pf-row.broken .pf-name { color: var(--muted); text-decoration: line-through; }
+.pf-size { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+.pf-empty { padding: 14px 12px; font-size: 12.5px; color: var(--muted); }
+.pf-code {
+  display: flex; min-width: min-content;
+  font-family: var(--mono); font-size: 12px; line-height: 1.55; direction: ltr;
+}
+.pf-lines {
+  position: sticky; left: 0; flex: 0 0 auto; background: var(--card); color: var(--muted);
+  text-align: right; padding: 8px 7px 12px 10px; border-right: 1px solid var(--border2);
+  white-space: pre; user-select: none;
+}
+.pf-code pre { margin: 0; padding: 8px 12px 12px 10px; white-space: pre; direction: ltr; text-align: left; user-select: text; }
+.pf-code code { font-family: inherit; color: var(--text); }
+/* plain-text files: one row per line so each line gets its own direction (Persian ⇒ RTL) */
+.pf-text {
+  padding: 8px 0 12px; font-family: var(--mono); font-size: 12px; line-height: 1.55;
+  direction: ltr; user-select: text;
+}
+.pf-trow { display: flex; align-items: baseline; min-width: min-content; }
+.pf-ln {
+  position: sticky; left: 0; flex: 0 0 auto; box-sizing: content-box;
+  width: var(--lnw, 3ch); text-align: right; padding: 0 7px 0 10px;
+  color: var(--muted); background: var(--card); border-right: 1px solid var(--border2);
+  white-space: pre; user-select: none;
+}
+.pf-ltx { flex: 1 1 auto; padding: 0 10px 0 10px; white-space: pre; }
 
 /* ---------- message search (Spotlight-style) ---------- */
 #search-modal {

@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -437,6 +437,98 @@ fn branches_json(id: &str) -> String {
     })
     .unwrap_or_default();
     json!({ "branch": branch, "list": list }).to_string()
+}
+
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// `git -C path ...` stdout, untrimmed; None on non-zero exit.
+fn git_run(path: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()?;
+    if out.status.success() {
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        None
+    }
+}
+
+/// HEAD, or the empty tree in a repo with no commits yet (so `git diff` still works).
+fn git_base(root: &str) -> &'static str {
+    match git_out(root, &["rev-parse", "--verify", "--quiet", "HEAD"]) {
+        Some(_) => "HEAD",
+        None => EMPTY_TREE,
+    }
+}
+
+/// Uncommitted changes of a project's repo for the changes view: every modified/new file
+/// with its added/removed line counts. `ok:false` when the project is not a git repo.
+fn git_changes(id: &str) -> Value {
+    match project_path(id) {
+        Some(path) => git_changes_at(&path),
+        None => json!({ "ok": false }),
+    }
+}
+
+fn git_changes_at(path: &str) -> Value {
+    let no = json!({ "ok": false });
+    let Some(root) = git_out(path, &["rev-parse", "--show-toplevel"]).filter(|s| !s.is_empty()) else {
+        return no;
+    };
+    let mut files: Vec<Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let (mut added_total, mut removed_total) = (0u64, 0u64);
+    let numstat = git_run(&root, &["diff", "--no-renames", "--numstat", "-z", git_base(&root)])
+        .unwrap_or_default();
+    for rec in numstat.split('\0') {
+        let mut it = rec.splitn(3, '\t');
+        let (Some(a), Some(d), Some(p)) = (it.next(), it.next(), it.next()) else { continue };
+        if p.is_empty() || !seen.insert(p.to_string()) || files.len() >= FILES_MAX_ENTRIES { continue; }
+        let (a, d) = (a.parse::<u64>().unwrap_or(0), d.parse::<u64>().unwrap_or(0));
+        added_total += a;
+        removed_total += d;
+        files.push(json!({ "path": p, "added": a, "removed": d, "untracked": false }));
+    }
+    let untracked = git_run(&root, &["ls-files", "--others", "--exclude-standard", "-z"]).unwrap_or_default();
+    for p in untracked.split('\0').filter(|p| !p.is_empty()) {
+        if files.len() >= FILES_MAX_ENTRIES { continue; }
+        let full = Path::new(&root).join(p);
+        let added = match std::fs::metadata(&full) {
+            Ok(m) if m.len() <= MAX_TEXT_READ => {
+                std::fs::read_to_string(&full).map(|t| t.lines().count() as u64).unwrap_or(0)
+            }
+            _ => 0,
+        };
+        added_total += added;
+        files.push(json!({ "path": p, "added": added, "removed": 0, "untracked": true }));
+    }
+    files.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    json!({ "ok": true, "root": root, "added": added_total, "removed": removed_total, "files": files })
+}
+
+/// Unified patch of one changed file; an untracked file is diffed against /dev/null.
+fn git_diff(root: &str, rel: &str, untracked: bool) -> Option<String> {
+    if untracked {
+        // `git diff --no-index` exits 1 when the files differ
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["diff", "--no-index", "--"])
+            .arg("/dev/null")
+            .arg(rel)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .ok()?;
+        if out.status.code() == Some(1) || out.status.success() {
+            return Some(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
+        return None;
+    }
+    git_run(root, &["diff", "--no-renames", git_base(root), "--", rel]).filter(|s| !s.is_empty())
 }
 
 fn set_session_project(sid: &str, project: Option<&str>) -> bool {
@@ -889,6 +981,57 @@ fn normalize_url(raw: &str) -> String {
     }
 }
 
+const FILES_MAX_ENTRIES: usize = 500;
+
+/// Directory listing for the preview pane's file browser (read-only). Hidden entries stay
+/// out unless `hidden`; symlinks are flagged and resolved (so a linked folder navigates).
+fn files_listing(path: &str, hidden: bool) -> Value {
+    let p = if path.is_empty() { home() } else { PathBuf::from(path) };
+    let dir = std::fs::canonicalize(&p).unwrap_or(p);
+    let rd = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd,
+        Err(_) => return json!({ "ok": false, "error": "cannot read this folder" }),
+    };
+    let mut entries: Vec<(bool, String, u64, Option<String>, bool)> = Vec::new();
+    let mut truncated = false;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !hidden && name.starts_with('.') { continue; }
+        let is_link = e.file_type().map(|t| t.is_symlink()).unwrap_or(false);
+        let meta = std::fs::metadata(e.path()).ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let size = if is_dir { 0 } else { meta.as_ref().map(|m| m.len()).unwrap_or(0) };
+        let link = if is_link {
+            Some(std::fs::read_link(e.path()).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default())
+        } else {
+            None
+        };
+        entries.push((is_dir, name, size, link, is_link && meta.is_none()));
+    }
+    entries.sort_by_key(|(is_dir, name, ..)| (!*is_dir, name.to_lowercase()));
+    if entries.len() > FILES_MAX_ENTRIES {
+        entries.truncate(FILES_MAX_ENTRIES);
+        truncated = true;
+    }
+    let list: Vec<Value> = entries.into_iter()
+        .map(|(dir, name, size, link, broken)| {
+            let mut v = json!({ "name": name, "dir": dir, "size": size, "symlink": link.is_some(), "broken": broken });
+            if let Some(t) = link {
+                v["link"] = json!(t);
+            }
+            v
+        })
+        .collect();
+    let parent = dir.parent().map(|p| p.to_string_lossy().into_owned());
+    json!({
+        "ok": true,
+        "path": dir.to_string_lossy(),
+        "parent": parent,
+        "entries": list,
+        "truncated": truncated,
+    })
+}
+
 /// Reserve/restore the left strip of the chat UI (below its titlebar) for the overlaid pane.
 fn set_chat_preview_space(view: &wry::WebView, open: bool, width: i32) {
     let _ = view.evaluate_script(&format!(
@@ -940,8 +1083,11 @@ struct EvalWait {
 }
 
 /// One browser tab in the preview pane (its own WebKit view inside the GtkStack).
+/// `kind` is "web" or a built-in panel ("files", "git") whose UI lives in the chat
+/// webview: the GTK stack is hidden for those and they never navigate their WebKit view.
 struct PvTab {
     id: u64,
+    kind: &'static str,
     view: wry::WebView,
     wv: webkit2gtk::WebView,
     wrap: gtk::Box,
@@ -987,6 +1133,7 @@ impl PreviewCtl {
             let s = self.st.borrow();
             let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
                 "id": t.id,
+                "kind": t.kind,
                 "url": t.url.borrow().clone(),
                 "title": t.title.borrow().clone(),
                 "active": t.id == s.active,
@@ -1010,10 +1157,23 @@ impl PreviewCtl {
             let _ = chat.evaluate_script("window.__previewSave && window.__previewSave()");
         }
     }
+    /// The GTK stack only carries web pages; built-in panel tabs are HTML in the chat webview.
+    fn sync_content(&self) {
+        let (open, web) = {
+            let s = self.st.borrow();
+            let web = s.tabs.iter().find(|t| t.id == s.active).map(|t| t.kind == "web").unwrap_or(false);
+            (s.open, web)
+        };
+        if open && web {
+            self.host.show_all();
+        } else {
+            self.host.hide();
+        }
+    }
     fn show(&self) {
         self.host.set_no_show_all(false);
-        self.host.show_all();
         self.st.borrow_mut().open = true;
+        self.sync_content();
         self.sync_chat();
         self.push_state();
     }
@@ -1054,9 +1214,20 @@ impl PreviewCtl {
         let Some(wrap) = found else { return };
         self.stack.set_visible_child(&wrap);
         self.st.borrow_mut().active = id;
+        self.sync_content();
         self.push_state();
     }
+    /// Select the existing tab of a built-in panel kind ("files" / "git"), or add one, and open the pane on it.
+    fn open_kind_tab(&self, kind: &'static str) {
+        let existing = { let s = self.st.borrow(); s.tabs.iter().find(|t| t.kind == kind).map(|t| t.id) };
+        let id = existing.unwrap_or_else(|| self.add_tab_kind("", kind));
+        self.select(id);
+        self.show();
+    }
     fn add_tab(&self, url: &str) -> u64 {
+        self.add_tab_kind(url, "web")
+    }
+    fn add_tab_kind(&self, url: &str, kind: &'static str) -> u64 {
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         wrap.set_widget_name("pv-page");
@@ -1101,7 +1272,7 @@ impl PreviewCtl {
                 ctl_t.push_state();
             }
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, view: pv, wv, wrap, url: url_rc, title: title_rc });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc });
         if !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -1109,13 +1280,19 @@ impl PreviewCtl {
     }
     fn load_tab(&self, id: u64, url: &str) {
         {
-            let s = self.st.borrow();
-            if let Some(t) = s.tabs.iter().find(|t| t.id == id) {
+            let mut s = self.st.borrow_mut();
+            if let Some(t) = s.tabs.iter_mut().find(|t| t.id == id) {
+                // Typing an address on a panel tab turns it back into a web tab.
+                if t.kind != "web" {
+                    t.kind = "web";
+                    *t.title.borrow_mut() = tab_caption(url);
+                }
                 *t.url.borrow_mut() = url.to_string();
                 let _ = t.view.load_url(url);
             }
         }
         self.push_state();
+        self.sync_content();
     }
     fn close_tab(&self, id: u64) {
         let info = {
@@ -1154,6 +1331,7 @@ impl PreviewCtl {
         let s = self.st.borrow();
         let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
             "id": t.id,
+            "kind": t.kind,
             "url": t.url.borrow().clone(),
             "title": t.title.borrow().clone(),
             "active": t.id == s.active,
@@ -1296,7 +1474,7 @@ fn main() {
         pv_host.set_halign(gtk::Align::Start);
         pv_host.set_valign(gtk::Align::Fill);
         pv_host.set_margin_start(10);
-        pv_host.set_margin_top(110);
+        pv_host.set_margin_top(120);
         pv_host.set_margin_bottom(10);
 
         let (popup_tx, popup_rx) = mpsc::channel::<String>();
@@ -1347,6 +1525,8 @@ fn main() {
                             }
                         }
                     }
+                    "pv_files_tab" => pv_ipc.open_kind_tab("files"),
+                    "pv_git_tab" => pv_ipc.open_kind_tab("git"),
                     "pv_new_tab" => {
                         let id = pv_ipc.add_tab("about:blank");
                         pv_ipc.select(id);
@@ -1381,6 +1561,13 @@ fn main() {
                     "config" => {
                         save_config(&msg["config"]);
                         apply_preview_css(&pv_css_ipc, msg["config"]["theme"].as_str().unwrap_or("light"));
+                    }
+                    "zoom" => {
+                        if let Some(z) = msg["zoom"].as_f64() {
+                            if let Some(view) = &*ipc_view.borrow() {
+                                let _ = view.zoom(z.clamp(0.5, 2.0));
+                            }
+                        }
                     }
                     "save_models" => {
                         if msg["models"].is_object() {
@@ -1709,6 +1896,43 @@ fn main() {
                         });
                         dlg.show_all();
                     }
+                    "files_list" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        let hidden = msg["hidden"].as_bool().unwrap_or(false);
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = files_listing(&path, hidden);
+                            let _ = tx.send(format!(
+                                "window.__filesList && window.__filesList({}, {})", id, payload
+                            ));
+                        });
+                    }
+                    "git_changes" => {
+                        let id = msg["id"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = git_changes(&id);
+                            let _ = tx.send(format!(
+                                "window.__gitChanges && window.__gitChanges({}, {})",
+                                serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()),
+                                payload
+                            ));
+                        });
+                    }
+                    "git_diff" => {
+                        let rid = msg["id"].as_u64().unwrap_or(0);
+                        let root = msg["root"].as_str().unwrap_or("").to_string();
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        let untracked = msg["untracked"].as_bool().unwrap_or(false);
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let d = git_diff(&root, &path, untracked);
+                            let payload = d.map(|t| serde_json::to_string(&t).unwrap_or_else(|_| "null".into()))
+                                .unwrap_or_else(|| "null".into());
+                            let _ = tx.send(format!("window.__gitDiff && window.__gitDiff({}, {})", rid, payload));
+                        });
+                    }
                     "read_text" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let path = msg["path"].as_str().unwrap_or("");
@@ -1797,6 +2021,7 @@ fn main() {
             })
             .build_gtk(&root)
             .expect("failed to create webview");
+        let _ = view.zoom(load_config()["zoom"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
         *webview.borrow_mut() = Some(view);
 
         // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
@@ -2076,5 +2301,81 @@ fn main() {
     let _ = app.run();
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_listing_sorts_dirs_first_and_filters() {
+        let dir = std::env::temp_dir().join(format!("hl-files-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("b_dir")).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join("b.txt"), b"hi").unwrap();
+        std::fs::write(dir.join("A.txt"), b"x").unwrap();
+        std::fs::write(dir.join(".env"), b"k=v").unwrap();
+        std::os::unix::fs::symlink(dir.join("b.txt"), dir.join("l.txt")).unwrap();
+        std::os::unix::fs::symlink(dir.join("b_dir"), dir.join("l_dir")).unwrap();
+        std::os::unix::fs::symlink(dir.join("nope"), dir.join("broken")).unwrap();
+        let v = files_listing(&dir.to_string_lossy(), false);
+        assert_eq!(v["ok"], json!(true));
+        let names: Vec<&str> = v["entries"].as_array().unwrap().iter()
+            .map(|e| e["name"].as_str().unwrap()).collect();
+        assert_eq!(names, vec!["b_dir", "l_dir", "A.txt", "b.txt", "broken", "l.txt"]);
+        let entries = v["entries"].as_array().unwrap();
+        let by = |n: &str| entries.iter().find(|e| e["name"] == n).unwrap();
+        assert_eq!(by("l_dir")["dir"], json!(true));
+        assert_eq!(by("l_dir")["symlink"], json!(true));
+        assert_eq!(by("l.txt")["size"], json!(2));
+        assert_eq!(by("broken")["broken"], json!(true));
+        let h = files_listing(&dir.to_string_lossy(), true);
+        let hidden_names: Vec<&str> = h["entries"].as_array().unwrap().iter()
+            .map(|e| e["name"].as_str().unwrap()).collect();
+        assert!(hidden_names.contains(&".git") && hidden_names.contains(&".env"));
+        assert!(!files_listing("/definitely/not/a/dir", false)["ok"].as_bool().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_changes_counts_modified_and_untracked() {
+        let dir = std::env::temp_dir().join(format!("hl-git-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let git = |args: &[&str]| {
+            let o = Command::new("git").arg("-C").arg(&d)
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args).output().unwrap();
+            assert!(o.status.success(), "git {:?}", args);
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "1\n2\n3\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "init"]);
+        std::fs::write(dir.join("a.txt"), "1\nx\ny\n3\n4\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "u\n").unwrap();
+        let v = git_changes_at(&d);
+        assert_eq!(v["ok"], json!(true));
+        let files = v["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        let a = files.iter().find(|f| f["path"] == "a.txt").unwrap();
+        assert_eq!(
+            (a["added"].as_u64(), a["removed"].as_u64(), a["untracked"].as_bool()),
+            (Some(3), Some(1), Some(false))
+        );
+        let n = files.iter().find(|f| f["path"] == "new.txt").unwrap();
+        assert_eq!((n["added"].as_u64(), n["untracked"].as_bool()), (Some(1), Some(true)));
+        assert_eq!((v["added"].as_u64(), v["removed"].as_u64()), (Some(4), Some(1)));
+        let root = v["root"].as_str().unwrap();
+        assert!(git_diff(root, "new.txt", true).unwrap().contains("+u"));
+        assert!(git_diff(root, "a.txt", false).unwrap().contains("+y"));
+        git(&["checkout", "--", "a.txt"]);
+        let _ = std::fs::remove_file(dir.join("new.txt"));
+        assert_eq!(git_changes_at(&d)["files"].as_array().unwrap().len(), 0);
+        assert_eq!(git_changes_at("/definitely/not/a/repo")["ok"], json!(false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

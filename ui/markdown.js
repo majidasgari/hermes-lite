@@ -108,6 +108,8 @@
   }
 
   window.highlightCode = highlight;
+  // Extension -> highlighter family (for the preview pane's file browser).
+  window.codeFamily = (ext) => FAMILY[String(ext || '').toLowerCase()] || null;
 
   function inline(raw) {
     return raw

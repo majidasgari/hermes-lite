@@ -57,6 +57,21 @@ written in Rust. Linux only.
   ACP `session/new` / `session/load`, so they appear as
   `mcp__editor_preview_<tag>__desktop_preview` / `...__drive_preview` (no Hermes config
   change). The pane is closed with its × button or `desktop_preview action=close`.
+- **File browser tab in the preview pane**: the folder button next to `+` opens a
+  read-only file browser (starting at the active project or session folder) in the same
+  left pane — folders navigate in place (symlinked folders too; broken links are marked),
+  files open with line numbers and the same syntax colouring as chat code blocks (up to
+  2 MB, read-only), and a header button reveals hidden files (`.git` stays hidden until then).
+- **Code changes tab**: when the selected project is a git repository with uncommitted
+  changes, a compact `+added −removed` counter sits at the left end of the composer footer
+  (hidden for non-git projects or clean trees). Clicking it opens a read-only changes view
+  in the same pane as the web preview / file browser (only one of the three is shown at a
+  time): every changed file with its `+ / −` line counts (untracked files count as fully
+  added), and clicking a file reviews its unified diff — with a toggle to view the whole
+  file instead. Counts include staged + unstaged changes against `HEAD`.
+- **Zoom**: `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (or `Ctrl` + mouse wheel, or Settings →
+  General) scales the whole UI via the native webview zoom; the level persists in
+  `config.json`.
 - Clarify questions (`elicitation/create`): modal with choice buttons, multi-select checkboxes
   or a free-text field; approvals (`session/request_permission`) show inline Allow/Deny cards.
 - Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
