@@ -14,7 +14,9 @@ written in Rust. Linux only.
 ## Features
 
 - Sidebar conversation list (all Hermes sessions of the active profile) with a status dot:
-  blue pulsing = working, green = active in the last hour, grey = older, red = last turn failed.
+  blue pulsing = working, green = active in the last hour, grey = older, red = last turn failed,
+  amber pulsing = waiting on you (pending approval or question — the row is highlighted, labelled
+  and floats to the top of its group until handled).
 - Per-line automatic RTL/LTR: any line containing Persian/Arabic letters is laid out RTL and
   right-aligned; everything else (and all code) stays LTR.
 - Adjustable UI font, code (monospace) font and font size, light/dark theme — stored in
@@ -28,6 +30,16 @@ written in Rust. Linux only.
 - Prompts sent while a turn is running are queued client-side and shown in a queued strip
   above the composer (with remove ×), then dispatched in order; Settings has a
   "Send immediately while replying (steer)" option that sends `/steer` to the live turn instead.
+- **Preview pane (in-app browser)**: the globe button in the composer toggles it and its
+  header holds an editable URL bar (type any address, Enter navigates, sessions persist);
+  it is also a side WebKitGTK view Hermes opens and drives with its
+  preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
+  (elements/click/hover/type/press/scroll/back/forward/reload, `screenshot` returning the
+  pane image, `script` for arbitrary JS with DOM access and awaited promises). The tools
+  arrive through an editor-MCP shim (`scripts/preview_mcp.py`) that hermes-lite passes in
+  ACP `session/new` / `session/load`, so they appear as
+  `mcp__editor_preview_<tag>__desktop_preview` / `...__drive_preview` (no Hermes config
+  change). The pane is closed with its × button or `desktop_preview action=close`.
 - Clarify questions (`elicitation/create`): modal with choice buttons, multi-select checkboxes
   or a free-text field; approvals (`session/request_permission`) show inline Allow/Deny cards.
 - Desktop notifications (`notify-send`) when a reply finishes or a prompt needs input while
@@ -45,6 +57,12 @@ written in Rust. Linux only.
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the
   clipboard; both insert `@name` at the cursor and send ACP image blocks.
+- **Voice commands**: the mic button in the composer records from the default audio input
+  (`arecord`, 16 kHz mono) and transcribes locally with Telegram's `tinyasr` engine
+  (Persian + English `en-fa` model, `vendor/tinyasr/`), inserting the text at the cursor.
+  The engine, model and Silero VAD are embedded in the binary and unpacked to
+  `~/.local/share/hermes-lite/tinyasr/` — fully offline, nothing to install. Click to
+  record, click again (or Esc to cancel) to stop; the button pulses while recording.
 - Sent and received images render inline: user bubbles show pasted/attached images as
   thumbnails (and `[Image attached at: …]` / `@image:\`…\`` history markers become images),
   assistant markdown `![alt](path|url)` images and `MEDIA:/path.png` lines load in place.
@@ -60,6 +78,7 @@ written in Rust. Linux only.
 ## Requirements
 
 - `hermes` on `PATH` (configured with a model/provider, as for the desktop app).
+- `arecord` (alsa-utils) on `PATH` for voice commands.
 - Build deps: `./scripts/install-deps.sh` (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, …).
 - Rust toolchain (`cargo`).
 
@@ -81,6 +100,9 @@ ui/index.html     layout: title bar, sidebar, chat card, composer, settings, res
 ui/app.css        Antigravity-like palette, layout, responsive drawer
 ui/app.js         ACP client, rendering, model picker, attachments, titlebar/resize IPC
 ui/markdown.js    markdown → HTML + small syntax highlighter
+ui/preview.js     DOM engine for the preview pane (elements inventory, click/type/scroll)
+scripts/preview_mcp.py  MCP stdio shim: desktop_preview / drive_preview -> unix socket
+vendor/tinyasr/   embedded voice engine (tinyasr-cli, en-fa model, Silero VAD, GPL-3.0)
 tests/check.js    node tests/check.js
 ```
 
@@ -93,6 +115,14 @@ tests/check.js    node tests/check.js
 - A sudo/root password dialog is not available: Hermes's ACP bridge only forwards approvals
   and clarify questions (the sudo prompt is gateway-native), so sudo commands still need
   `SUDO_PASSWORD` in Hermes's `.env`.
+- Turbo mode (Settings → General) answers Hermes approval requests with Allow once and declines
+  clarify questions (same as Skip), so a turn runs to its end without waiting for clicks.
 - Opening a session uses `session/load`; the same session is not reloaded when switching
   back within the app (its view is kept in memory).
-- New files/dirs: config in `~/.config/hermes-lite/`, icon cache in `~/.local/share/hermes-lite/`.
+- New files/dirs: config in `~/.config/hermes-lite/`, icon cache in `~/.local/share/hermes-lite/`,
+  preview bridge socket in `~/.cache/hermes-lite/preview.sock` (0600) and the installed MCP shim
+  at `~/.local/share/hermes-lite/preview_mcp.py`.
+- One preview pane per window, shared by all chats. Chats created before this feature only get
+  the preview tools when they're attached while idle (the gateway rebinds editor MCP per session).
+- `shortcut: the preview shim assumes the Hermes gateway (which spawns it) runs on the same
+  machine as hermes-lite, since it reaches the pane over a local unix socket.`

@@ -22,6 +22,7 @@
   const msgsHost = $('#msgs');
   const hero = $('#hero');
   const attachBox = $('#attachments');
+  const voiceBtn = $('#voice');
 
   // ---------- state ----------
   const I18N = {
@@ -29,13 +30,20 @@
       appTitle: 'Hermes Lite by Max.',
       toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
       newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
-      showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings',
+      showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greeting: 'Hey Max, what should we build today?', hideSnow: 'Hide snow ×',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done',
+      webPreview: 'Web preview',
+      voice: 'Voice command', voiceStop: 'Stop recording (click)', voiceBusy: 'Transcribing…',
+      voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
       font: 'Font', codeFont: 'Code font', fontSize: 'Font size', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
-      showProjects: 'Show projects above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
+      turboSetting: 'Turbo mode (auto-approve without asking)',
+      showProjects: 'Show projects above Conversations', renameProject: 'Rename project', projectColor: 'Project color', projLimit: 'Projects shown above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
+      generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
+      colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
+      colorTopic: 'Topic words',
       reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
       remove: 'Remove', removeFromQueue: 'Remove from queue', noProjectLower: 'No project', archive: 'Archive', unarchive: 'Unarchive',
       moveToProject: 'Move to project…', deleteChat: 'Delete chat…', deleteTitle: 'Delete this conversation?',
@@ -43,8 +51,9 @@
       searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
       question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
+      attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
       exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
-      couldNotUpdateProject: 'Could not update project', couldNotCreateProject: 'Could not create project',
+      couldNotUpdateProject: 'Could not update project', couldNotCreateProject: 'Could not create project', couldNotRenameProject: 'Could not rename project',
       couldNotStartChat: 'Could not start a new conversation: ', deleteFailed: 'Delete failed: ',
       steerFailed: 'Steer failed: ', couldNotReadImage: 'Could not read image: ', modelSwitchFailed: 'Model switch failed: ',
       couldNotOpenChat: 'Could not open this conversation: ', attachFailed: 'Could not attach session: ',
@@ -54,13 +63,20 @@
       appTitle: 'هرمس لایت ساخته شده توسط مکس.',
       toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
       newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
-      showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات',
+      showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greeting: 'سلام مکس، امروز چی بسازیم؟', hideSnow: 'پنهان‌کردن برف ×',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام',
+      webPreview: 'پیش‌نمایش وب',
+      voice: 'دستور صوتی', voiceStop: 'توقف ضبط (کلیک)', voiceBusy: 'در حال تبدیل صدا به متن…',
+      voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
       font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
-      showProjects: 'نمایش پروژه‌ها بالای گفتگوها', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
+      turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
+      showProjects: 'نمایش پروژه‌ها بالای گفتگوها', renameProject: 'تغییر نام پروژه', projectColor: 'رنگ پروژه', projLimit: 'تعداد پروژه‌های نمایش‌داده‌شده', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
+      generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
+      colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
+      colorTopic: 'کلمات موضوعی',
       reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
       remove: 'حذف', removeFromQueue: 'حذف از صف', noProjectLower: 'بدون پروژه', archive: 'آرشیو', unarchive: 'خروج از آرشیو',
       moveToProject: 'انتقال به پروژه…', deleteChat: 'حذف گفتگو…', deleteTitle: 'این گفتگو حذف شود؟',
@@ -68,8 +84,9 @@
       searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
       question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
+      attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
       exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
-      couldNotUpdateProject: 'به‌روزرسانی پروژه ناموفق بود', couldNotCreateProject: 'ساخت پروژه ناموفق بود',
+      couldNotUpdateProject: 'به‌روزرسانی پروژه ناموفق بود', couldNotCreateProject: 'ساخت پروژه ناموفق بود', couldNotRenameProject: 'تغییر نام پروژه ناموفق بود',
       couldNotStartChat: 'گفتگوی جدید شروع نشد: ', deleteFailed: 'حذف ناموفق بود: ',
       steerFailed: 'ارسال راهنمایی ناموفق بود: ', couldNotReadImage: 'خواندن تصویر ناموفق بود: ', modelSwitchFailed: 'تغییر مدل ناموفق بود: ',
       couldNotOpenChat: 'بازکردن گفتگو ناموفق بود: ', attachFailed: 'اتصال نشست ناموفق بود: ',
@@ -111,6 +128,7 @@
   }
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light' };
   let cachedModels = null;
+  let previewMcp = null;
   let drafts = {};
   let draftTimer = 0;
   let projectsList = [];
@@ -165,8 +183,10 @@
 
   window.__acpExit = () => {
     acpDead = true;
+    for (const v of views.values()) v.pending.clear();
     input.placeholder = t('exited');
     updateComposer();
+    renderSessions();
   };
 
   // ---------- file helpers (Rust IPC) ----------
@@ -282,7 +302,7 @@
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
       loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
-      queued: [],
+      queued: [], pending: new Map(), approvalCards: new Map(),
     };
     views.set(sid, v);
     return v;
@@ -297,6 +317,12 @@
     scrollBottom();
   }
 
+  // Unanswered approval cards live in v.approvalCards, not just in the DOM: a transcript
+  // rebuild from state.db (first open, remote-turn sync) clears the root, so put them back last.
+  function placeApprovals(v) {
+    for (const card of v.approvalCards.values()) v.root.appendChild(card);
+  }
+
   function scrollBottom() {
     scrollBox.scrollTop = scrollBox.scrollHeight;
   }
@@ -308,7 +334,7 @@
   // Direction is strictly per block (p / li / td / th ...): containers stay neutral so one
   // Persian sentence never flips the English paragraphs around it.
   function applyDir(root) {
-    const sel = 'p, li, td, th, h1, h2, h3, h4, blockquote, .user-bubble, .what';
+    const sel = 'p, ul, ol, li, td, th, h1, h2, h3, h4, blockquote, .user-bubble, .what';
     root.querySelectorAll(sel).forEach(setDir);
     if (root.matches && root.matches(sel)) setDir(root);
     function setDir(b) {
@@ -771,6 +797,7 @@
     }
     if (item.type === 'thought') {
       const box = el('details', 'thought');
+      box.open = !config.autoCollapseThinking;
       box.appendChild(el('summary', '', t('thinking')));
       const body = el('div', 'body md');
       body.innerHTML = window.renderMarkdown(item.text);
@@ -811,6 +838,7 @@
       const openThoughts = [...v.root.querySelectorAll('details.thought')].map((d) => d.open);
       v.root.textContent = '';
       v.root.appendChild(frag);
+      placeApprovals(v);
       if (openThoughts.length) {
         [...v.root.querySelectorAll('details.thought')].forEach((d, i) => {
           if (i < openThoughts.length) d.open = openThoughts[i];
@@ -875,11 +903,17 @@
     v.loading = true;
     // skipReplay: hermes-lite already paints state.db; replaying the whole transcript over
     // session/update took seconds on long chats. The live feed still flows after attach.
-    v.attachPromise = rpc('session/load', {
+    const params = {
       sessionId: v.sid,
       cwd: v.cwd || home || '/',
-      mcpServers: [],
       _meta: { hermesLite: { skipReplay: true } },
+    };
+    const previewServers = previewMcp ? [previewMcp] : [];
+    v.attachPromise = rpc('session/load', { ...params, mcpServers: previewServers }).catch((e) => {
+      // Old chat or a busy turn: the gateway only rebinds the editor MCP while idle; keep the
+      // session's current servers instead of failing the attach.
+      if (previewServers.length) return rpc('session/load', { ...params, mcpServers: [] });
+      throw e;
     }).then(
       (r) => {
         setModels(v, r.models);
@@ -950,9 +984,26 @@
     }
   }
 
+  // Turbo mode picks the least-privileged allow option (allow_once) so turns never stall,
+  // without granting permanent permissions.
+  function autoAllowOption(options) {
+    return options.find((o) => o.kind === 'allow_once' || o.optionId === 'allow_once')
+      || options.find((o) => String(o.kind || '').startsWith('allow'))
+      || options[0];
+  }
+
   function onPermission(msg) {
     const p = msg.params || {};
+    if (config.turbo) {
+      const o = autoAllowOption(p.options || []);
+      if (o) {
+        sendRaw({ jsonrpc: '2.0', id: msg.id, result: { outcome: { outcome: 'selected', optionId: o.optionId } } });
+        return;
+      }
+    }
     const v = ensureView(p.sessionId || activeId);
+    v.pending.set(msg.id, 'approval');
+    renderSessions();
     const card = el('div', 'approval');
     const what = el('div', 'what', [(p.toolCall && p.toolCall.title) || '', toolText(p.toolCall || {})].filter(Boolean).join('\n'));
     applyDir(what);
@@ -961,11 +1012,15 @@
       const b = el('button', i === 0 ? 'primary' : '', o.name || o.optionId);
       b.onclick = () => {
         sendRaw({ jsonrpc: '2.0', id: msg.id, result: { outcome: { outcome: 'selected', optionId: o.optionId } } });
+        v.pending.delete(msg.id);
+        v.approvalCards.delete(msg.id);
         card.remove();
+        renderSessions();
       };
       opts.appendChild(b);
     });
     card.append(what, opts);
+    v.approvalCards.set(msg.id, card);
     v.root.appendChild(card);
     hero.hidden = true;
     scrollIfActive(v);
@@ -974,7 +1029,14 @@
 
   function onElicit(msg) {
     const p = msg.params || {};
+    if (config.turbo) {
+      // Same as pressing Skip: the agent carries on without a user answer.
+      sendRaw({ jsonrpc: '2.0', id: msg.id, result: { action: 'decline' } });
+      return;
+    }
     const v = ensureView(p.sessionId || activeId);
+    v.pending.set(msg.id, 'question');
+    renderSessions();
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
@@ -986,7 +1048,9 @@
     const footer = el('div', 'modal-actions');
     const finish = (result) => {
       sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+      v.pending.delete(msg.id);
       overlay.remove();
+      renderSessions();
     };
     if (Array.isArray(schema.enum)) {
       let selected = null;
@@ -1071,8 +1135,17 @@
     return Math.floor(d / (30 * 86400)) + 'mo';
   }
 
+  // Pending prompts (approval cards, clarify modals) keep a row flagged until answered.
+  function attentionOf(s) {
+    const v = views.get(s.id);
+    if (!v || !v.pending || !v.pending.size) return '';
+    for (const kind of v.pending.values()) if (kind === 'approval') return 'approval';
+    return 'question';
+  }
+
   function dotClass(s) {
     const v = views.get(s.id);
+    if (attentionOf(s)) return 'dot ask';
     if ((v && v.busy) || s.busy) return 'dot busy';
     if (v && v.error) return 'dot err';
     return Date.now() / 1000 - (s.at || 0) < 3600 ? 'dot on' : 'dot idle';
@@ -1090,36 +1163,130 @@
     }
     box.textContent = '';
     box.hidden = projectsList.length === 0;
+    box.style.maxHeight = Math.max(1, Number(config.projectLimit) || 6) * 30 + 'px';
     for (const p of projectsList) {
       const row = el('div', 'proj' + (projectFilter === p.id ? ' active' : ''));
       row.dataset.pid = p.id;
       row.title = p.path || '';
-      row.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+      row.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+      if (p.color) row.querySelector('svg').style.color = p.color;
       row.appendChild(el('span', 'pname', p.name || p.id));
       row.onclick = () => {
         projectFilter = projectFilter === p.id ? null : p.id;
         renderProjects();
         renderSessions();
       };
+      row.oncontextmenu = (e) => {
+        e.preventDefault();
+        closeCtxMenu();
+        const menu = el('div', 'ctx-menu');
+        const b = el('button', 'ctx-item', t('renameProject'));
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          closeCtxMenu();
+          startRenameProject(p, row);
+        };
+        menu.appendChild(b);
+        const sw = el('div', 'proj-swatches');
+        sw.title = t('projectColor');
+        const colors = [
+          ...window.SESSION_COLORS,
+          ...window.SESSION_COLORS.map((c) => c.replace('58%', '40%')),
+        ];
+        for (const c of colors) {
+          const sb = el('button', 'proj-swatch' + (p.color === c ? ' on' : ''));
+          sb.style.background = c;
+          sb.onclick = (ev) => {
+            ev.stopPropagation();
+            closeCtxMenu();
+            p.color = c;
+            send({ cmd: 'project_color', id: p.id, color: c });
+            renderProjects();
+            renderSessions();
+            updateComposer();
+          };
+          sw.appendChild(sb);
+        }
+        menu.appendChild(sw);
+        document.body.appendChild(menu);
+        const r = menu.getBoundingClientRect();
+        menu.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + 'px';
+        menu.style.top = Math.min(e.clientY, window.innerHeight - r.height - 8) + 'px';
+        ctxMenu = menu;
+      };
       box.appendChild(row);
     }
   }
 
+  function startRenameProject(p, row) {
+    const nameEl = row.querySelector('.pname');
+    if (!nameEl) return;
+    const old = p.name || '';
+    const inp = document.createElement('input');
+    inp.className = 'proj-rename';
+    inp.value = old;
+    inp.setAttribute('dir', 'auto');
+    nameEl.replaceWith(inp);
+    inp.focus();
+    inp.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const name = inp.value.trim();
+      if (save && name && name !== old && name.length <= 120) {
+        p.name = name;
+        send({ cmd: 'project_rename', id: p.id, name });
+      }
+      renderProjects();
+      renderSessions();
+      updateComposer();
+    };
+    inp.onclick = (e) => e.stopPropagation();
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    };
+    inp.onblur = () => finish(true);
+  }
+
   function renderSessions() {
     const box = $('#sessions');
+    const keep = box.scrollTop;
     box.textContent = '';
     const visible = sessionsList.filter((s) => {
       if (s.archived && !config.showArchived) return false;
       if (projectFilter && (s.project || '') !== projectFilter) return false;
       return true;
     });
+    // Rows waiting on the user float to the top of their group until handled; the rest by last update.
+    visible.sort((a, b) => (attentionOf(a) ? 0 : 1) - (attentionOf(b) ? 0 : 1) || (b.at || 0) - (a.at || 0));
     const addRow = (s) => {
-      const row = el('div', 'session' + (s.id && s.id === activeId ? ' active' : '') + (s.archived ? ' archived' : ''));
+      // A pending new chat has id ''; highlight it as active like any opened session.
+      const active = s.id ? s.id === activeId : activeId === '';
+      const kind = attentionOf(s);
+      const row = el('div', 'session' + (active ? ' active' : '') + (s.archived ? ' archived' : '') + (kind ? ' attention' : ''));
       row.dataset.sid = s.id || '';
-      const st = s.title && s.title !== 'New chat' && s.title !== 'New Conversation' ? s.title : t('newChatTitle');
+      const named = s.title && s.title !== 'New chat' && s.title !== 'New Conversation';
+      const st = named ? s.title : t('newChatTitle');
       const ttl = el('span', 't', st);
       ttl.setAttribute('dir', 'auto');
-      row.append(el('span', dotClass(s)), ttl, el('span', 'age', ageLabel(s.at)));
+      const cls = dotClass(s);
+      const dot = el('span', cls);
+      // A titled chat's dot carries its session colour (auto-topic classifier);
+      // live/error states keep their own colour.
+      const col = named && config.colorize !== false ? window.sessionColor(s.title, config.colorNames) : null;
+      if (col && cls !== 'dot busy' && cls !== 'dot err' && cls !== 'dot ask') dot.style.background = col;
+      const tail = kind
+        ? el('span', 'attn-tag', t(kind === 'approval' ? 'attentionApproval' : 'attentionQuestion'))
+        : el('span', 'age', ageLabel(s.at));
+      row.append(dot, ttl, tail);
       if (s.id) {
         row.onclick = () => openSession(s.id);
         row.oncontextmenu = (e) => {
@@ -1131,6 +1298,7 @@
     };
     if (!config.groupByProject) {
       visible.forEach(addRow);
+      box.scrollTop = keep;
       return;
     }
     const projName = (id) => (projectsList.find((p) => p.id === id) || {}).name || t('project');
@@ -1149,6 +1317,7 @@
       box.appendChild(head);
       list.forEach(addRow);
     }
+    box.scrollTop = keep;
   }
 
   // Right-click menu on a chat row: archive/unarchive or delete.
@@ -1255,6 +1424,10 @@
     } else {
       pendingProject = pid || null;
     }
+    if ((config.lastProject || '') !== (pid || '')) {
+      config.lastProject = pid || '';
+      saveConfig();
+    }
     updateComposer();
   }
   window.__projectSet = (sid, project, ok) => {
@@ -1275,10 +1448,27 @@
     renderSessions();
     updateComposer();
   };
-  window.addEventListener('focus', refreshProjects);
+  function refreshSidebar() {
+    refreshProjects();
+    send({ cmd: 'sessions_list' });
+  }
+  // Turns running in another window change the busy flag with no focus event here.
+  setInterval(() => {
+    if (!document.hidden) send({ cmd: 'sessions_list' });
+  }, 3000);
+  window.addEventListener('focus', refreshSidebar);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshProjects();
+    if (!document.hidden) refreshSidebar();
   });
+  window.__sessionsLoaded = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const n of list) {
+      const s = sessionsList.find((x) => x.id === n.id);
+      if (s) Object.assign(s, { at: n.at, title: n.title, busy: n.busy, archived: n.archived, project: n.project });
+      else sessionsList.push(n);
+    }
+    renderSessions();
+  };
   window.__projectCreated = (proj) => {
     if (!proj || !proj.id) {
       setStatus(t('couldNotCreateProject'));
@@ -1295,6 +1485,24 @@
       updateComposer();
     }
     refreshProjects();
+  };
+  window.__projectColor = (id, color, ok) => {
+    if (ok) return;
+    refreshProjects();
+    setStatus(t('couldNotUpdateProject'));
+  };
+  window.__projectRenamed = (id, name, ok) => {
+    if (!ok) {
+      refreshProjects();
+      setStatus(t('couldNotRenameProject'));
+      return;
+    }
+    const p = projectsList.find((x) => x.id === id);
+    if (p) p.name = name;
+    projectsList.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    renderProjects();
+    renderSessions();
+    updateComposer();
   };
   function closeProjectPicker() {
     const ov = $('#proj-picker');
@@ -1319,14 +1527,15 @@
     const list = el('div', '');
     list.id = 'proj-list';
     card.appendChild(list);
-    const folderSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+    const folderSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
     const noneSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M2.5 4h11l-1 8.7c-.1.7-.6 1.3-1.3 1.3H4.8c-.7 0-1.2-.6-1.3-1.3L2.5 4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M1.5 4h13M6 2h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
     const renderList = () => {
       list.textContent = '';
       const q = search.value.trim().toLowerCase();
-      const mkRow = (id, name, icon) => {
+      const mkRow = (id, name, icon, color) => {
         const b = el('button', 'proj-item');
         b.innerHTML = icon;
+        if (color) b.querySelector('svg').style.color = color;
         b.appendChild(el('span', 'pn', name));
         if (cur === id) b.appendChild(el('span', 'pc', '✓'));
         b.onclick = () => {
@@ -1338,7 +1547,7 @@
       if (!q) mkRow('', t('noProject'), noneSvg);
       for (const p of projectsList) {
         if (q && !(p.name || '').toLowerCase().includes(q)) continue;
-        mkRow(p.id, p.name || p.id, folderSvg);
+        mkRow(p.id, p.name || p.id, folderSvg, p.color);
       }
     };
     search.addEventListener('input', renderList);
@@ -1604,9 +1813,13 @@
     document.body.classList.remove('sidebar-open');
   }
 
-  $("#tb-menu").onclick = (e) => {
+  $('#tb-menu').onclick = (e) => {
     e.stopPropagation();
-    document.body.classList.toggle("sidebar-open");
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      document.body.classList.toggle('sidebar-open');
+    } else {
+      document.body.classList.toggle('sidebar-collapsed');
+    }
   };
   $("#backdrop").onclick = closeSidebar;
 
@@ -1642,16 +1855,47 @@
     if (v.sid === activeId) updateComposer();
   }
 
-  async function newChat() {
+  let chatPending = null;
+
+  function newChat() {
+    if (chatPending) {
+      input.focus();
+      return chatPending;
+    }
+    chatPending = startChat().finally(() => {
+      chatPending = null;
+    });
+    return chatPending;
+  }
+
+  async function startChat() {
     saveDraftNow();
     hideSettings();
     closeModelMenu();
     closeSidebar();
-    const placeholder = { id: '', title: t('newChatTitle'), cwd: home, at: Math.floor(Date.now() / 1000) };
+    // A new chat keeps the project of the chat you left (else the sidebar's project
+    // filter, else the last project used), so it never has to be picked again.
+    if (!pendingProject) {
+      const prev = activeId ? sessionsList.find((x) => x.id === activeId) : null;
+      const id = (prev && prev.project) || projectFilter || config.lastProject || '';
+      if (projectsList.some((p) => p.id === id)) pendingProject = id;
+    }
+    const prevId = activeId;
+    if (prevId) delete drafts[''];
+    const placeholder = { id: '', title: t('newChatTitle'), cwd: home, project: pendingProject || '', at: Math.floor(Date.now() / 1000) };
     sessionsList.unshift(placeholder);
+    // Show the blank chat before session/new answers, so keys typed right after Ctrl+N
+    // land in this chat instead of the previous one (and are not wiped on restore).
+    const v = ensureView('', home);
+    activeId = '';
     renderSessions();
+    showView(v);
+    renderQueue(v);
+    restoreDraftFor('');
+    input.focus();
     try {
-      const r = await rpc('session/new', { cwd: home || '/', mcpServers: [] });
+      // Editor MCP shim (scripts/preview_mcp.py) -> hermes-lite's preview pane tools.
+      const r = await rpc('session/new', { cwd: home || '/', mcpServers: previewMcp ? [previewMcp] : [] });
       const sid = r.sessionId;
       placeholder.id = sid;
       if (pendingProject) {
@@ -1659,18 +1903,38 @@
         send({ cmd: 'session_project', session: sid, project: pendingProject });
         pendingProject = null;
       }
-      const v = ensureView(sid, home);
+      if (views.get('') === v) views.delete('');
+      v.sid = sid;
+      views.set(sid, v);
+      activeId = sid;
+      if (drafts['']) {
+        drafts[sid] = drafts[''];
+        delete drafts[''];
+        saveDraftNow();
+      }
       v.attached = true;
       setModels(v, r.models);
-      activeId = sid;
       renderSessions();
       showView(v);
       renderQueue(v);
-      restoreDraftFor(sid);
       updateComposer();
       input.focus();
     } catch (e) {
       sessionsList = sessionsList.filter((s) => s !== placeholder);
+      if (views.get('') === v) views.delete('');
+      if (activeId === '') {
+        activeId = prevId;
+        const pv = prevId ? views.get(prevId) : null;
+        if (pv) {
+          showView(pv);
+          renderQueue(pv);
+        } else {
+          v.root.remove();
+          hero.hidden = false;
+        }
+        restoreDraftFor(prevId || '');
+        updateComposer();
+      }
       renderSessions();
       setStatus(t('couldNotStartChat') + (e.message || ''));
     }
@@ -1742,6 +2006,8 @@
 
   async function dispatchPrompt(v, text, files) {
     addUser(v, text, files);
+    const started = sessionsList.find((x) => x.id === v.sid);
+    if (started) started.at = Math.floor(Date.now() / 1000);
     v.cur = null;
     v.busyCount += 1;
     v.busy = true;
@@ -1853,6 +2119,8 @@
       pn.setAttribute('dir', 'auto');
       pn.textContent = proj ? proj.name : t('noProject');
       pbtn.classList.toggle('set', !!proj);
+      const pico = pbtn.querySelector('svg');
+      if (pico) pico.style.color = (proj && proj.color) || '';
       pbtn.title = proj && proj.path ? proj.path : t('project');
     }
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
@@ -1885,6 +2153,17 @@
     );
     document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
     document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
+    document.body.classList.toggle('turbo', !!config.turbo);
+    applySidebarWidth();
+  }
+
+  const SIDEBAR_MIN = 200, SIDEBAR_MAX = 560;
+  function sidebarWidth() {
+    const n = Number(config.sidebarWidth);
+    return Number.isFinite(n) && n > 0 ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, n)) : 272;
+  }
+  function applySidebarWidth() {
+    document.documentElement.style.setProperty('--sidebar-w', sidebarWidth() + 'px');
   }
 
   function saveConfig() {
@@ -1919,10 +2198,53 @@
     $('#set-theme').value = config.theme || 'light';
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
+    $('#set-turbo').checked = !!config.turbo;
     $('#set-snow').checked = config.snow !== false;
     $('#set-showprojects').checked = config.showProjects !== false;
+    $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
+    showSetTab('general');
+    fillColorSettings();
     closeModelMenu();
+  }
+
+  function showSetTab(name) {
+    document.querySelectorAll('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.setTab === name));
+    $('#set-pane-general').hidden = name !== 'general';
+    $('#set-pane-colors').hidden = name !== 'colors';
+  }
+
+  function fillColorSettings() {
+    const box = $('#color-rows');
+    if (!box.children.length) {
+      window.SESSION_COLORS.forEach((color, i) => {
+        const row = el('label', 'set-row color-row');
+        const lbl = el('span', 'lbl');
+        const sw = el('span', 'swatch');
+        sw.style.background = color;
+        lbl.appendChild(sw);
+        const inp = el('input');
+        inp.type = 'text';
+        inp.dir = 'auto';
+        inp.dataset.color = i;
+        inp.placeholder = window.SESSION_COLOR_NAMES[i] || t('colorTopic');
+        inp.title = (window.SESSION_COLOR_EMOJI[i] || []).join(' ');
+        inp.oninput = () => {
+          const names = Object.assign({}, config.colorNames);
+          names[i] = inp.value;
+          config.colorNames = names;
+          renderSessions();
+        };
+        inp.onchange = saveConfig;
+        row.append(lbl, inp);
+        box.appendChild(row);
+      });
+    }
+    box.querySelectorAll('input').forEach((inp) => {
+      const i = inp.dataset.color;
+      inp.value = config.colorNames && config.colorNames[i] != null ? config.colorNames[i] : window.SESSION_COLOR_NAMES[i] || '';
+    });
+    $('#set-colorize').checked = config.colorize !== false;
   }
 
   function hideSettings() {
@@ -1948,6 +2270,25 @@
         send({ cmd: 'resize', edge: h.dataset.edge });
       }
     });
+  });
+  const sideRz = $('#side-resizer');
+  if (sideRz) sideRz.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const rtl = document.documentElement.dir === 'rtl';
+    const startX = e.clientX, startW = sidebarWidth();
+    const move = (ev) => {
+      const dx = rtl ? startX - ev.clientX : ev.clientX - startX;
+      config.sidebarWidth = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, startW + dx)));
+      applySidebarWidth();
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      saveConfig();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
   });
   window.__winState = (max) => {
     document.body.classList.toggle('maximized', !!max);
@@ -2050,7 +2391,8 @@
 
   // ---------- boot ----------
   window.__boot = (data) => {
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, groupByProject: false, snow: true, showProjects: true, lang: 'en' }, data.config || {});
+    previewMcp = data.previewMcp || null;
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en' }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
@@ -2118,6 +2460,129 @@
   $('#attach').onclick = () => {
     if (!acpDead) send({ cmd: 'pick_images' });
   };
+  // ---------- preview browser chrome (HTML; pages are GTK WebKit behind it) ----------
+  let pvW = Math.min(760, Math.max(280, Number(config.previewWidth) || 360));
+  let pvState = { open: false, width: pvW, active: 0, tabs: [] };
+  function applyPvWidth() {
+    document.documentElement.style.setProperty('--pv-w', pvW + 'px');
+    document.getElementById('app').style.marginLeft = pvState.open ? pvW + 'px' : '';
+  }
+  function renderPvChrome() {
+    const open = !!pvState.open;
+    $('#pv-chrome').hidden = !open;
+    $('#preview-resizer').hidden = !open;
+    const pb = $('#preview-btn');
+    if (pb) pb.classList.toggle('active', open);
+    if (!open) return;
+    const box = $('#pv-tabs');
+    box.textContent = '';
+    for (const tab of pvState.tabs || []) {
+      const item = el('div', 'pv-tab' + (tab.active ? ' active' : ''));
+      item.title = tab.url || '';
+      const label = el('span', 'pv-tab-label', tab.title || tab.url || 'New tab');
+      const close = el('button', 'pv-tab-close', '×');
+      item.appendChild(label);
+      item.appendChild(close);
+      item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
+      close.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_close_tab', tab: tab.id }); };
+      box.appendChild(item);
+    }
+    const addr = $('#pv-address');
+    if (document.activeElement !== addr) {
+      const active = (pvState.tabs || []).find((t) => t.active);
+      addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
+    }
+    applyPvWidth();
+  }
+  window.__previewState = (state) => {
+    pvState = state || pvState;
+    if (pvState.width) pvW = Math.min(760, Math.max(280, Number(pvState.width) || pvW));
+    renderPvChrome();
+  };
+  window.__previewSpace = (open, width) => {
+    if (width) pvW = Math.min(760, Math.max(280, Number(width) || pvW));
+    config.previewWidth = pvW;
+    pvState.open = !!open;
+    applyPvWidth();
+    if (!open) renderPvChrome();
+  };
+  window.__previewSave = () => saveConfig();
+  $('#preview-btn').onclick = () => send({ cmd: 'preview_toggle' });
+  $('#pv-pane-close').onclick = () => send({ cmd: 'pv_close_pane' });
+  $('#pv-newtab').onclick = () => {
+    send({ cmd: 'pv_new_tab' });
+    setTimeout(() => $('#pv-address').focus(), 60);
+  };
+  $('#pv-address').addEventListener('focus', (e) => e.target.select());
+  $('#pv-address').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const url = $('#pv-address').value.trim();
+      if (url) send({ cmd: 'pv_navigate', url });
+      $('#pv-address').blur();
+    }
+  });
+  {
+    const rz = $('#preview-resizer');
+    rz.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const startX = e.clientX, startW = pvW;
+      document.body.classList.add('pv-dragging');
+      const move = (ev) => {
+        pvW = Math.round(Math.min(760, Math.max(280, startW + (ev.clientX - startX))));
+        config.previewWidth = pvW;
+        applyPvWidth();
+        send({ cmd: 'pv_width', width: pvW });
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        document.body.classList.remove('pv-dragging');
+        send({ cmd: 'pv_width_done', width: pvW });
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+  }
+  applyPvWidth();
+  // Voice command: mic button toggles recording; Rust records with arecord and transcribes
+  // with the bundled tinyasr (Persian + English), then window.__voice hands back the text.
+  let voiceState = 'idle';
+  function setVoiceState(state, error) {
+    voiceState = state;
+    if (!voiceBtn) return;
+    voiceBtn.classList.toggle('rec', state === 'recording');
+    voiceBtn.classList.toggle('busy', state === 'transcribing');
+    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : t('voice');
+    if (state === 'error') setStatus(t('voiceFailed') + (error || ''));
+    else if (state === 'empty') setStatus(t('voiceEmpty'));
+  }
+  if (voiceBtn) voiceBtn.onclick = () => {
+    if (acpDead) return;
+    if (voiceState === 'recording') {
+      send({ cmd: 'voice_stop' });
+    } else if (voiceState !== 'transcribing') {
+      input.focus();
+      send({ cmd: 'voice_start' });
+    }
+  };
+  window.__voice = (s) => {
+    if (!s || !s.state) return;
+    if (s.state !== 'done') {
+      setVoiceState(s.state, s.error);
+      return;
+    }
+    setVoiceState('idle');
+    const text = (s.text || '').trim();
+    if (!text) return;
+    const sep = input.value && !/\s$/.test(input.value) ? ' ' : '';
+    insertAtCursor(sep + text);
+    autosize();
+    updateComposer();
+    scheduleDraftSave();
+    input.focus();
+  };
   $('#model-btn').onclick = async (e) => {
     e.stopPropagation();
     const menu = $('#model-menu');
@@ -2144,10 +2609,14 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (voiceState === 'recording') send({ cmd: 'voice_cancel' });
       closeModelMenu();
       closeCtxMenu();
       closeConvMenu();
       closeProjectPicker();
+    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      newChat();
     }
   });
   // Persist drafts when the app closes or is hidden; input changes save after 150ms.
@@ -2188,6 +2657,11 @@
     config.steerWhileBusy = e.target.checked;
     saveConfig();
   };
+  $('#set-turbo').onchange = (e) => {
+    config.turbo = e.target.checked;
+    applyConfig();
+    saveConfig();
+  };
   $('#set-snow').onchange = (e) => {
     config.snow = e.target.checked;
     saveConfig();
@@ -2207,10 +2681,25 @@
     }
     renderProjects();
   };
+  $('#set-projlimit').onchange = (e) => {
+    const n = Math.min(50, Math.max(1, Math.round(Number(e.target.value) || 6)));
+    e.target.value = n;
+    config.projectLimit = n;
+    saveConfig();
+    renderProjects();
+  };
   $('#set-lang').onchange = (e) => {
     config.lang = e.target.value === 'fa' ? 'fa' : 'en';
     saveConfig();
     applyLang();
+  };
+  document.querySelectorAll('.set-tab').forEach((b) => {
+    b.onclick = () => showSetTab(b.dataset.setTab);
+  });
+  $('#set-colorize').onchange = (e) => {
+    config.colorize = e.target.checked;
+    saveConfig();
+    renderSessions();
   };
   $('#group-projects-toggle').onclick = (e) => {
     e.stopPropagation();
@@ -2257,6 +2746,10 @@
     const v = activeId ? views.get(activeId) : null;
     if (v && v.busy && !input.value.trim()) {
       sendRaw({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: activeId } });
+      if (v.pending && v.pending.size) {
+        v.pending.clear();
+        renderSessions();
+      }
     } else {
       submit();
     }

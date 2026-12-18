@@ -712,9 +712,11 @@ name = "hermes-lite"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cairo-rs",
  "gtk",
  "rusqlite",
  "serde_json",
+ "webkit2gtk",
  "wry",
 ]
 

@@ -6,6 +6,8 @@ description = "Lightweight Antigravity-style desktop UI for Hermes Agent (ACP)"
 
 [dependencies]
 gtk = "0.19"
+cairo-rs = { version = "0.22", features = ["png"] }
+webkit2gtk = "3.1"
 wry = "0.58"
 serde_json = "1"
 base64 = "0.22"

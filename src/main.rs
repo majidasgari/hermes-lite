@@ -5,25 +5,118 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use gtk::gdk;
 use gtk::prelude::*;
 use serde_json::{json, Value};
-use wry::{WebViewBuilder, WebViewBuilderExtUnix};
+use webkit2gtk::WebViewExt;
+use wry::{WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 const HTML: &str = include_str!("../ui/index.html");
 const CSS: &str = include_str!("../ui/app.css");
 const APP_JS: &str = include_str!("../ui/app.js");
 const MD_JS: &str = include_str!("../ui/markdown.js");
+const COLOR_JS: &str = include_str!("../ui/session-color.js");
 
 const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
+const PREVIEW_MCP: &str = include_str!("../scripts/preview_mcp.py");
+const PREVIEW_JS: &str = include_str!("../ui/preview.js");
+
+// Voice command: Telegram's tinyasr engine + en-fa model + Silero VAD, embedded in the binary
+// and unpacked under the icon cache dir so the app needs no network or extra install.
+const TINYASR_CLI: &[u8] = include_bytes!("../vendor/tinyasr/tinyasr-cli");
+const TINYASR_MODEL: &[u8] = include_bytes!("../vendor/tinyasr/en-fa.tzf");
+const TINYASR_VAD: &[u8] = include_bytes!("../vendor/tinyasr/silero_vad.onnx");
+
+fn tinyasr_dir() -> Option<PathBuf> {
+    let dir = home().join(".local/share/hermes-lite/tinyasr");
+    std::fs::create_dir_all(&dir).ok()?;
+    for (name, bytes, mode) in [
+        ("tinyasr-cli", TINYASR_CLI, 0o755),
+        ("en-fa.tzf", TINYASR_MODEL, 0o644),
+        ("silero_vad.onnx", TINYASR_VAD, 0o644),
+    ] {
+        let path = dir.join(name);
+        if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != bytes.len() as u64 {
+            std::fs::write(&path, bytes).ok()?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).ok()?;
+        }
+    }
+    Some(dir)
+}
+
+/// Recorded 16 kHz mono WAV -> payload for `window.__voice` (`state`: done / empty / error).
+fn transcribe_voice(wav: &std::path::Path) -> Value {
+    // Under ~0.3 s arecord leaves a bare header and tinyasr has nothing to decode.
+    if std::fs::metadata(wav).map(|m| m.len()).unwrap_or(0) < 10_000 {
+        return json!({ "state": "error", "error": "recording too short" });
+    }
+    let Some(dir) = tinyasr_dir() else {
+        return json!({ "state": "error", "error": "could not unpack tinyasr" });
+    };
+    let out = Command::new(dir.join("tinyasr-cli"))
+        .arg("-m")
+        .arg(dir.join("en-fa.tzf"))
+        .arg("-v")
+        .arg(dir.join("silero_vad.onnx"))
+        .arg(wav)
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if text.is_empty() {
+                json!({ "state": "empty" })
+            } else {
+                json!({ "state": "done", "text": text })
+            }
+        }
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let last = err.trim().lines().last().unwrap_or("tinyasr failed");
+            json!({ "state": "error", "error": last })
+        }
+        Err(e) => json!({ "state": "error", "error": e.to_string() }),
+    }
+}
+
+#[cfg(test)]
+mod voice_tests {
+    use super::*;
+
+    #[test]
+    fn project_color_accepts_only_palette_hues() {
+        assert!(project_color_ok("hsl(0 68% 58%)"));
+        assert!(project_color_ok("hsl(330 68% 58%)"));
+        assert!(project_color_ok("hsl(30 68% 40%)"));
+        assert!(project_color_ok(""));
+        assert!(!project_color_ok("red"));
+        assert!(!project_color_ok("hsl(15 68% 58%)"));
+        assert!(!project_color_ok("hsl(30 68% 58%);drop"));
+    }
+
+    #[test]
+    fn rejects_short_clip_and_unpacks_working_engine() {
+        let wav = std::env::temp_dir().join("hermes-lite-voice-short.wav");
+        std::fs::write(&wav, b"RIFF").unwrap();
+        assert_eq!(transcribe_voice(&wav)["state"], "error");
+        let _ = std::fs::remove_file(&wav);
+
+        let dir = tinyasr_dir().expect("tinyasr files unpack");
+        let out = Command::new(dir.join("tinyasr-cli")).arg("--version").output().expect("bundled cli runs");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
@@ -116,7 +209,7 @@ fn projects() -> Value {
         Err(_) => return json!([]),
     };
     let mut stmt = match conn.prepare(
-        "SELECT id, COALESCE(name, ''), COALESCE(primary_path, '') FROM projects
+        "SELECT id, COALESCE(name, ''), COALESCE(primary_path, ''), COALESCE(color, '') FROM projects
          WHERE COALESCE(archived, 0) = 0 ORDER BY name COLLATE NOCASE",
     ) {
         Ok(s) => s,
@@ -128,6 +221,7 @@ fn projects() -> Value {
                 "id": r.get::<_, String>(0)?,
                 "name": r.get::<_, String>(1)?,
                 "path": r.get::<_, String>(2)?,
+                "color": r.get::<_, String>(3)?,
             }))
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
@@ -204,6 +298,46 @@ fn create_project(name: &str, path: &str) -> Option<Value> {
     Some(json!({ "id": id, "name": name, "path": path }))
 }
 
+fn rename_project(id: &str, name: &str) -> bool {
+    let name = name.trim();
+    if id.is_empty() || name.is_empty() || name.chars().count() > 120 {
+        return false;
+    }
+    let Ok(conn) = rusqlite::Connection::open(projects_path()) else {
+        return false;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    conn.execute("UPDATE projects SET name = ?1 WHERE id = ?2", rusqlite::params![name, id])
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+/// Same 12 hues as the chat palette (`SESSION_COLORS` in ui/session-color.js),
+/// bright (58% light) and dark (40% light) variants.
+fn project_color_ok(color: &str) -> bool {
+    color.is_empty()
+        || (0..=330).step_by(30).any(|n| {
+            color == format!("hsl({n} 68% 58%)") || color == format!("hsl({n} 68% 40%)")
+        })
+}
+
+fn set_project_color(id: &str, color: &str) -> bool {
+    let color = color.trim();
+    if id.is_empty() || !project_color_ok(color) {
+        return false;
+    }
+    let Ok(conn) = rusqlite::Connection::open(projects_path()) else {
+        return false;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    conn.execute(
+        "UPDATE projects SET color = NULLIF(?1, '') WHERE id = ?2",
+        rusqlite::params![color, id],
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
 fn set_session_project(sid: &str, project: Option<&str>) -> bool {
     let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
         return false;
@@ -262,6 +396,40 @@ fn save_config(cfg: &Value) {
     if let Ok(text) = serde_json::to_string_pretty(cfg) {
         let _ = std::fs::write(path, text);
     }
+}
+
+fn geometry_path() -> PathBuf {
+    home().join(".config/hermes-lite/window.json")
+}
+
+/// True when the custom 36px titlebar (the only place to drag the undecorated window)
+/// lands inside a currently connected monitor's workarea.
+fn geometry_visible(x: i32, y: i32, w: i32) -> bool {
+    let Some(display) = gdk::Display::default() else { return false };
+    let (cx, cy) = (x + w / 2, y + 18);
+    (0..display.n_monitors()).any(|i| {
+        display.monitor(i).map_or(false, |m| {
+            let a = m.workarea();
+            cx >= a.x() && cx < a.x() + a.width() && cy >= a.y() && cy < a.y() + a.height()
+        })
+    })
+}
+
+fn save_geometry(w: &gtk::ApplicationWindow) {
+    // shortcut: only the restored (unmaximized) rectangle is kept; maximized state is not restored.
+    if w.is_maximized() {
+        return;
+    }
+    let (x, y) = w.position();
+    let (ww, hh) = w.size();
+    if ww < 400 || hh < 300 {
+        return;
+    }
+    let path = geometry_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh}).to_string());
 }
 
 fn font_families() -> Vec<String> {
@@ -343,19 +511,17 @@ fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> 
     json!({ "rows": rows, "before": before })
 }
 
-/// Sessions currently running a turn, as tracked by `hermes gateway`.
-fn busy_sessions() -> BTreeSet<String> {
+/// Sessions currently running a turn, per the turn-lease table the agent writes while a turn runs
+/// (covers turns started by any client, including ACP turns whose client window was restarted).
+fn busy_sessions(conn: &rusqlite::Connection) -> BTreeSet<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     let mut out = BTreeSet::new();
-    let path = home().join(".hermes/runtime/active_sessions.json");
-    if let Ok(text) = std::fs::read_to_string(path) {
-        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-            for e in v["entries"].as_array().into_iter().flatten() {
-                for key in ["session_id", "sessionId", "id"] {
-                    if let Some(s) = e[key].as_str() {
-                        out.insert(s.to_string());
-                    }
-                }
-            }
+    if let Ok(mut stmt) = conn.prepare("SELECT conversation_id FROM session_turn_leases WHERE expires_at > ?1") {
+        if let Ok(rows) = stmt.query_map([now], |r| r.get::<_, String>(0)) {
+            out.extend(rows.flatten());
         }
     }
     out
@@ -379,7 +545,7 @@ fn sessions() -> Value {
         Ok(s) => s,
         Err(_) => return json!([]),
     };
-    let busy = busy_sessions();
+    let busy = busy_sessions(&conn);
     let rows: Vec<Value> = stmt
         .query_map([], |r| {
             let id: String = r.get(0)?;
@@ -416,6 +582,385 @@ fn pointer_xy() -> Option<(i32, i32)> {
     Some((x, y))
 }
 
+fn preview_sock_path() -> PathBuf {
+    home().join(".cache/hermes-lite/preview.sock")
+}
+
+fn preview_mcp_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/preview_mcp.py")
+}
+
+/// Write the MCP shim (when changed) and return the ACP session/new server spec for it.
+fn preview_mcp_spec() -> Value {
+    let mcp = preview_mcp_path();
+    if let Some(dir) = mcp.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if std::fs::read_to_string(&mcp).ok().as_deref() != Some(PREVIEW_MCP) {
+        let _ = std::fs::write(&mcp, PREVIEW_MCP);
+    }
+    json!({
+        "name": "preview",
+        "command": "python3",
+        "args": [mcp.to_string_lossy()],
+        "env": [{ "name": "HERMES_LITE_PREVIEW_SOCK", "value": preview_sock_path().to_string_lossy() }],
+    })
+}
+
+/// Unix-socket server -> GTK main loop: the preview MCP shim talks to us here.
+fn start_preview_bridge(tx: mpsc::Sender<(Value, mpsc::Sender<String>)>) {
+    let sock = preview_sock_path();
+    if let Some(dir) = sock.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::remove_file(&sock);
+    let Ok(listener) = UnixListener::bind(&sock) else { return };
+    let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(stream) = conn else { continue };
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let Ok(mut reader) = stream.try_clone().map(BufReader::new) else { return };
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+                    return;
+                }
+                let Ok(req) = serde_json::from_str::<Value>(line.trim()) else { return };
+                let (rtx, rrx) = mpsc::channel::<String>();
+                if tx.send((req, rtx)).is_err() {
+                    return;
+                }
+                let resp = rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| {
+                    json!({ "ok": false, "error": "hermes-lite preview did not answer in time" }).to_string()
+                });
+                let mut out = stream;
+                let _ = writeln!(out, "{}", resp);
+                let _ = out.flush();
+            });
+        }
+    });
+}
+
+fn preview_css(theme: &str) -> String {
+    let (card, border) = if theme == "dark" {
+        ("#1e1e1e", "#2e2e2e")
+    } else {
+        ("#f5f5f5", "#e0e0e0")
+    };
+    format!(
+        r#"
+#pv-side {{ padding: 0; }}
+#pv-card {{ background-color: {card}; border: 1px solid {border}; border-top: none;
+            border-radius: 0 0 12px 12px; }}
+"#
+    )
+}
+
+fn apply_preview_css(provider: &gtk::CssProvider, theme: &str) {
+    let _ = provider.load_from_data(preview_css(theme).as_bytes());
+}
+
+/// Bare address typed by the user -> absolute URL (same rules as preview_mcp.py's normalize_target).
+fn normalize_url(raw: &str) -> String {
+    let v = raw.trim();
+    let low = v.to_lowercase();
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") {
+        v.to_string()
+    } else if v.starts_with('/') || v.starts_with("~/") {
+        let p = match v.strip_prefix("~/") {
+            Some(rest) => home().join(rest),
+            None => PathBuf::from(v),
+        };
+        format!("file://{}", p.display())
+    } else if low.starts_with("localhost") || low.starts_with("127.0.0.1") || low.starts_with("0.0.0.0") {
+        format!("http://{v}")
+    } else if v.contains('.') && !v.contains(' ') {
+        format!("https://{v}")
+    } else {
+        v.to_string()
+    }
+}
+
+/// Reserve/restore the left strip of the chat UI (below its titlebar) for the overlaid pane.
+fn set_chat_preview_space(view: &wry::WebView, open: bool, width: i32) {
+    let _ = view.evaluate_script(&format!(
+        "window.__previewSpace && window.__previewSpace({open}, {width})"
+    ));
+}
+
+fn png_size(png: &[u8]) -> (u32, u32) {
+    // PNG IHDR: width and height are big-endian u32 at offsets 16 and 20.
+    if png.len() < 24 {
+        return (0, 0);
+    }
+    let be = |i: usize| u32::from_be_bytes([png[i], png[i + 1], png[i + 2], png[i + 3]]);
+    (be(16), be(20))
+}
+
+fn wrap_js_result(out: &str) -> String {
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(v) => json!({ "ok": true, "result": v }).to_string(),
+        Err(_) => json!({ "ok": false, "error": "the preview page did not answer (no page loaded?)" }).to_string(),
+    }
+}
+
+fn read_result_json(out: &str, start: usize, count: usize) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(out.trim()) else {
+        return json!({ "ok": false, "error": "the preview page did not answer (no page loaded?)" }).to_string();
+    };
+    let text = v["text"].as_str().unwrap_or("");
+    let total = text.chars().count();
+    let start = start.min(total);
+    let body: String = text.chars().skip(start).take(count).collect();
+    let end = start + body.chars().count();
+    json!({ "ok": true, "result": {
+        "kind": "browser",
+        "url": v["url"].as_str().unwrap_or(""),
+        "title": v["title"].as_str().unwrap_or(""),
+        "text": body, "start": start, "end": end, "total_chars": total,
+    }}).to_string()
+}
+
+static EVAL_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// One `drive_preview action=script` waiting for the page to publish `window.__hlEvals[id]`.
+struct EvalWait {
+    id: String,
+    tab: u64,
+    reply: mpsc::Sender<String>,
+    deadline: std::time::Instant,
+}
+
+/// One browser tab in the preview pane (its own WebKit view inside the GtkStack).
+struct PvTab {
+    id: u64,
+    view: wry::WebView,
+    wv: webkit2gtk::WebView,
+    wrap: gtk::Box,
+    url: Rc<RefCell<String>>,
+    title: Rc<RefCell<String>>,
+}
+
+struct PvState {
+    tabs: Vec<PvTab>,
+    active: u64,
+    next_id: u64,
+    width: i32,
+    open: bool,
+}
+
+/// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
+/// is HTML in the chat UI - same input path as the rest of the app; Rust only stacks the
+/// WebKit pages underneath and pushes state to the UI via `window.__previewState`.
+#[derive(Clone)]
+struct PreviewCtl {
+    st: Rc<RefCell<PvState>>,
+    host: gtk::EventBox,
+    stack: gtk::Stack,
+    chat: Rc<RefCell<Option<wry::WebView>>>,
+    popups: mpsc::Sender<String>,
+    /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
+    ctx: Rc<RefCell<wry::WebContext>>,
+}
+
+fn tab_caption(url: &str) -> String {
+    if url.is_empty() || url == "about:blank" {
+        return "New tab".into();
+    }
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or(rest);
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    if host.is_empty() { url.to_string() } else { host.to_string() }
+}
+
+impl PreviewCtl {
+    fn push_state(&self) {
+        let payload = {
+            let s = self.st.borrow();
+            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
+                "id": t.id,
+                "url": t.url.borrow().clone(),
+                "title": t.title.borrow().clone(),
+                "active": t.id == s.active,
+            })).collect();
+            json!({ "open": s.open, "width": s.width, "active": s.active, "tabs": tabs })
+        };
+        if let Some(chat) = &*self.chat.borrow() {
+            let _ = chat.evaluate_script(&format!(
+                "window.__previewState && window.__previewState({})", payload
+            ));
+        }
+    }
+    fn sync_chat(&self) {
+        let (open, width) = { let s = self.st.borrow(); (s.open, s.width) };
+        if let Some(chat) = &*self.chat.borrow() {
+            set_chat_preview_space(chat, open, width);
+        }
+    }
+    fn save_width(&self) {
+        if let Some(chat) = &*self.chat.borrow() {
+            let _ = chat.evaluate_script("window.__previewSave && window.__previewSave()");
+        }
+    }
+    fn show(&self) {
+        self.host.set_no_show_all(false);
+        self.host.show_all();
+        self.st.borrow_mut().open = true;
+        self.sync_chat();
+        self.push_state();
+    }
+    fn hide(&self) {
+        self.host.hide();
+        self.st.borrow_mut().open = false;
+        self.sync_chat();
+        self.push_state();
+    }
+    fn toggle(&self) {
+        let open = self.st.borrow().open;
+        if open {
+            self.hide();
+            return;
+        }
+        let empty = self.st.borrow().tabs.is_empty();
+        if empty {
+            let id = self.add_tab("about:blank");
+            self.select(id);
+        }
+        self.show();
+    }
+    fn active_id(&self) -> Option<u64> {
+        let s = self.st.borrow();
+        if s.tabs.is_empty() { None } else { Some(s.active) }
+    }
+    fn set_width(&self, w: i32) {
+        let w = w.clamp(280, 760);
+        self.st.borrow_mut().width = w;
+        self.host.set_size_request(w - 14, -1);
+        self.sync_chat();
+    }
+    fn select(&self, id: u64) {
+        let found = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == id).map(|t| t.wrap.clone())
+        };
+        let Some(wrap) = found else { return };
+        self.stack.set_visible_child(&wrap);
+        self.st.borrow_mut().active = id;
+        self.push_state();
+    }
+    fn add_tab(&self, url: &str) -> u64 {
+        let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
+        let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        wrap.set_widget_name("pv-page");
+        self.stack.add(&wrap);
+
+        let url_rc = Rc::new(RefCell::new(url.to_string()));
+        let title_rc = Rc::new(RefCell::new(if url.is_empty() || url == "about:blank" {
+            String::new()
+        } else {
+            tab_caption(url)
+        }));
+        let popups = self.popups.clone();
+        let ctl_load = self.clone();
+        let url_load = url_rc.clone();
+        let title_load = title_rc.clone();
+        let mut ctx = self.ctx.borrow_mut();
+        let pv = WebViewBuilder::new_with_web_context(&mut ctx)
+            .with_visible(true)
+            .with_devtools(true)
+            .with_new_window_req_handler(move |u, _| {
+                let _ = popups.send(u);
+                wry::NewWindowResponse::Deny
+            })
+            .with_on_page_load_handler(move |ev, u| {
+                if !matches!(ev, wry::PageLoadEvent::Finished) || u.is_empty() || u == "about:blank" { return; }
+                *url_load.borrow_mut() = u.clone();
+                if title_load.borrow().is_empty() {
+                    *title_load.borrow_mut() = tab_caption(&u);
+                }
+                ctl_load.push_state();
+            })
+            .build_gtk(&wrap)
+            .expect("failed to create preview webview");
+        let wv = pv.webview();
+        // Page <title> gives nicer tab labels than the URL host once the page loads.
+        let title_t = title_rc.clone();
+        let ctl_t = self.clone();
+        wv.connect_title_notify(move |w| {
+            let t = w.title().map(|s| s.to_string()).unwrap_or_default();
+            if !t.is_empty() {
+                *title_t.borrow_mut() = t;
+                ctl_t.push_state();
+            }
+        });
+        self.st.borrow_mut().tabs.push(PvTab { id, view: pv, wv, wrap, url: url_rc, title: title_rc });
+        if !url.is_empty() && url != "about:blank" {
+            self.load_tab(id, url);
+        }
+        id
+    }
+    fn load_tab(&self, id: u64, url: &str) {
+        {
+            let s = self.st.borrow();
+            if let Some(t) = s.tabs.iter().find(|t| t.id == id) {
+                *t.url.borrow_mut() = url.to_string();
+                let _ = t.view.load_url(url);
+            }
+        }
+        self.push_state();
+    }
+    fn close_tab(&self, id: u64) {
+        let info = {
+            let s = self.st.borrow();
+            s.tabs.iter().position(|t| t.id == id).map(|i| (i, s.active == id))
+        };
+        let Some((idx, was_active)) = info else { return };
+        let tab = self.st.borrow_mut().tabs.remove(idx);
+        self.stack.remove(&tab.wrap);
+        drop(tab);
+        let next = {
+            let s = self.st.borrow();
+            if s.tabs.is_empty() { None } else { Some(s.tabs[idx.min(s.tabs.len() - 1)].id) }
+        };
+        match next {
+            Some(nid) => {
+                if was_active { self.select(nid); } else { self.push_state(); }
+            }
+            None => { self.hide(); }
+        }
+    }
+    fn open_url(&self, url: &str, new_tab: bool) -> u64 {
+        let id = if new_tab || self.active_id().is_none() {
+            let id = self.add_tab(url);
+            self.select(id);
+            id
+        } else {
+            let id = self.active_id().unwrap();
+            self.load_tab(id, url);
+            id
+        };
+        self.show();
+        id
+    }
+    fn tabs_json(&self) -> Value {
+        let s = self.st.borrow();
+        let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
+            "id": t.id,
+            "url": t.url.borrow().clone(),
+            "title": t.title.borrow().clone(),
+            "active": t.id == s.active,
+        })).collect();
+        json!({ "tabs": tabs, "active": s.active })
+    }
+    fn with_tab<R>(&self, tab: Option<u64>, f: impl FnOnce(&PvTab) -> R) -> Option<R> {
+        let s = self.st.borrow();
+        if s.tabs.is_empty() { return None; }
+        let want = tab.unwrap_or(s.active);
+        s.tabs.iter().find(|t| t.id == want).map(f)
+    }
+}
+
 fn main() {
     // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
     // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
@@ -424,6 +969,11 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+
+    let preview_mcp = preview_mcp_spec();
+    let (bridge_tx, bridge_rx) = mpsc::channel::<(Value, mpsc::Sender<String>)>();
+    let bridge_rx = Rc::new(RefCell::new(bridge_rx));
+    let bridge_started = Rc::new(RefCell::new(false));
 
     let spawned = Command::new("hermes")
         .args(["acp", "--accept-hooks"])
@@ -459,12 +1009,19 @@ fn main() {
 
     let html = HTML
         .replace("/*__CSS__*/", CSS)
+        .replace("/*__COLOR__*/", COLOR_JS)
         .replace("/*__MD__*/", MD_JS)
         .replace("/*__APP__*/", APP_JS);
 
     let js_tx_ui = js_tx.clone();
     let app = gtk::Application::builder().application_id("ac.najm.hermes-lite").build();
     app.connect_activate(move |app| {
+        // Only the primary instance owns the preview bridge socket (a second launch must not
+        // unlink the running window's socket).
+        if !*bridge_started.borrow() {
+            *bridge_started.borrow_mut() = true;
+            start_preview_bridge(bridge_tx.clone());
+        }
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("Hermes")
@@ -480,13 +1037,85 @@ fn main() {
         if let Some(icon) = icon_path() {
             let _ = window.set_icon_from_file(icon);
         }
+        if let Some(g) = std::fs::read_to_string(geometry_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+            if let (Some(x), Some(y), Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
+                let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
+                if w >= 400 && h >= 300 && geometry_visible(x, y, w) {
+                    window.set_default_size(w, h);
+                    window.move_(x, y);
+                }
+            }
+        }
 
+        let overlay = gtk::Overlay::new();
+        window.add(&overlay);
+        let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        overlay.add(&root);
+
+        let pv_css = gtk::CssProvider::new();
+        apply_preview_css(&pv_css, load_config()["theme"].as_str().unwrap_or("light"));
+        if let Some(screen) = gdk::Screen::default() {
+            gtk::StyleContext::add_provider_for_screen(&screen, &pv_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+
+        // ---- preview pane: tabbed in-app browser laid over the left strip of the chat.
+        // The browser chrome (address bar, tabs, close/resize) is HTML in the chat UI so
+        // mouse input goes through the same path as the rest of the app; here we only
+        // stack the WebKit pages below it (top offset 110 = titlebar 36 + chrome 64 + 10). ----
+        let eval_waits: Arc<Mutex<Vec<EvalWait>>> = Arc::new(Mutex::new(Vec::new()));
         let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
+
+        let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).clamp(280, 760);
+        let pv_side = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pv_side.set_widget_name("pv-side");
+        let pv_host = gtk::EventBox::new();
+        pv_host.set_visible_window(true);
+        pv_host.set_size_request(init_w - 14, -1);
+        pv_host.set_no_show_all(true);
+        pv_host.add(&pv_side);
+        let pv_stack = gtk::Stack::new();
+        pv_stack.set_widget_name("pv-stack");
+        pv_stack.set_hexpand(true);
+        pv_stack.set_vexpand(true);
+        pv_stack.set_margin_start(4);
+        pv_stack.set_margin_end(4);
+        pv_stack.set_margin_top(2);
+        pv_stack.set_margin_bottom(4);
+        let pv_card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pv_card.set_widget_name("pv-card");
+        pv_card.pack_start(&pv_stack, true, true, 0);
+        pv_side.pack_start(&pv_card, true, true, 0);
+        overlay.add_overlay(&pv_host);
+        pv_host.set_halign(gtk::Align::Start);
+        pv_host.set_valign(gtk::Align::Fill);
+        pv_host.set_margin_start(10);
+        pv_host.set_margin_top(110);
+        pv_host.set_margin_bottom(10);
+
+        let (popup_tx, popup_rx) = mpsc::channel::<String>();
+        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false }));
+        let pvctl = PreviewCtl {
+            st: pv_state,
+            host: pv_host,
+            stack: pv_stack,
+            chat: webview.clone(),
+            popups: popup_tx,
+            ctx: {
+                let data = home().join(".local/share/hermes-lite/webdata");
+                let _ = std::fs::create_dir_all(&data);
+                Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
+            },
+        };
         let ipc_view = webview.clone();
+        let pv_ipc = pvctl.clone();
         let child_in = child_in.clone();
         let boot_error = boot_error.clone();
         let win = window.clone();
         let js_tx_ui = js_tx_ui.clone();
+        let pv_css_ipc = pv_css.clone();
+        let preview_mcp = preview_mcp.clone();
+        // Active voice recording: (arecord child, wav file).
+        let voice_rec: Rc<RefCell<Option<(std::process::Child, PathBuf)>>> = Rc::new(RefCell::new(None));
 
         let view = WebViewBuilder::new()
             .with_html(html.clone())
@@ -499,6 +1128,41 @@ fn main() {
                     }
                 };
                 match msg["cmd"].as_str().unwrap_or("") {
+                    "preview_toggle" => pv_ipc.toggle(),
+                    "pv_navigate" => {
+                        let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+                        if !url.is_empty() {
+                            if let Some(id) = pv_ipc.active_id() {
+                                pv_ipc.load_tab(id, &url);
+                                pv_ipc.show();
+                            } else {
+                                pv_ipc.open_url(&url, true);
+                            }
+                        }
+                    }
+                    "pv_new_tab" => {
+                        let id = pv_ipc.add_tab("about:blank");
+                        pv_ipc.select(id);
+                        pv_ipc.show();
+                    }
+                    "pv_select_tab" => {
+                        if let Some(id) = msg["tab"].as_u64() {
+                            pv_ipc.select(id);
+                            pv_ipc.show();
+                        }
+                    }
+                    "pv_close_tab" => {
+                        if let Some(id) = msg["tab"].as_u64() {
+                            pv_ipc.close_tab(id);
+                        }
+                    }
+                    "pv_close_pane" => pv_ipc.hide(),
+                    "pv_width" => {
+                        if let Some(w) = msg["width"].as_i64() {
+                            pv_ipc.set_width(w as i32);
+                        }
+                    }
+                    "pv_width_done" => pv_ipc.save_width(),
                     "acp" => {
                         if let Some(child_in) = &child_in {
                             let line = msg["line"].as_str().unwrap_or("");
@@ -507,7 +1171,10 @@ fn main() {
                             let _ = stdin.flush();
                         }
                     }
-                    "config" => save_config(&msg["config"]),
+                    "config" => {
+                        save_config(&msg["config"]);
+                        apply_preview_css(&pv_css_ipc, msg["config"]["theme"].as_str().unwrap_or("light"));
+                    }
                     "save_models" => {
                         if msg["models"].is_object() {
                             let p = models_cache_path();
@@ -548,11 +1215,40 @@ fn main() {
                             serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
                         ));
                     }
+                    "sessions_list" => {
+                        let list = sessions();
+                        eval(&format!(
+                            "window.__sessionsLoaded && window.__sessionsLoaded({})",
+                            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                        ));
+                    }
                     "project_create" => {
                         let name = msg["name"].as_str().unwrap_or("");
                         let path = msg["path"].as_str().unwrap_or("");
                         let proj = create_project(name, path).unwrap_or(Value::Null);
                         eval(&format!("window.__projectCreated && window.__projectCreated({})", proj));
+                    }
+                    "project_rename" => {
+                        let id = msg["id"].as_str().unwrap_or("");
+                        let name = msg["name"].as_str().unwrap_or("");
+                        let ok = rename_project(id, name);
+                        eval(&format!(
+                            "window.__projectRenamed && window.__projectRenamed({}, {}, {})",
+                            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into()),
+                            serde_json::to_string(name.trim()).unwrap_or_else(|_| "\"\"".into()),
+                            ok
+                        ));
+                    }
+                    "project_color" => {
+                        let id = msg["id"].as_str().unwrap_or("");
+                        let color = msg["color"].as_str().unwrap_or("");
+                        let ok = set_project_color(id, color);
+                        eval(&format!(
+                            "window.__projectColor && window.__projectColor({}, {}, {})",
+                            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into()),
+                            serde_json::to_string(color.trim()).unwrap_or_else(|_| "\"\"".into()),
+                            ok
+                        ));
                     }
                     "session_delete" => {
                         let sid = msg["session"].as_str().unwrap_or("").to_string();
@@ -644,6 +1340,7 @@ fn main() {
                             "projects": projects(),
                             "sessions": sessions(),
                             "home": home(),
+                            "previewMcp": preview_mcp.clone(),
                             "error": boot_error.clone(),
                         });
                         eval(&format!("window.__boot && window.__boot({})", data));
@@ -771,13 +1468,249 @@ fn main() {
                         };
                         eval(&js);
                     }
+                    "voice_start" => {
+                        if voice_rec.borrow().is_none() {
+                            let dir = home().join(".cache/hermes-lite");
+                            let _ = std::fs::create_dir_all(&dir);
+                            let stamp = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis())
+                                .unwrap_or(0);
+                            let wav = dir.join(format!("voice-{stamp}.wav"));
+                            match Command::new("arecord")
+                                .args(["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "wav"])
+                                .arg(&wav)
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .spawn()
+                            {
+                                Ok(child) => {
+                                    *voice_rec.borrow_mut() = Some((child, wav));
+                                    eval("window.__voice && window.__voice({state:\"recording\"})");
+                                }
+                                Err(e) => eval(&format!(
+                                    "window.__voice && window.__voice({})",
+                                    json!({ "state": "error", "error": e.to_string() })
+                                )),
+                            }
+                        }
+                    }
+                    "voice_stop" => {
+                        if let Some((mut child, wav)) = voice_rec.borrow_mut().take() {
+                            // SIGINT lets arecord finalize the WAV header before tinyasr reads it.
+                            let _ = Command::new("kill")
+                                .args(["-INT", &child.id().to_string()])
+                                .status();
+                            eval("window.__voice && window.__voice({state:\"transcribing\"})");
+                            let tx = js_tx_ui.clone();
+                            std::thread::spawn(move || {
+                                let _ = child.wait();
+                                let payload = transcribe_voice(&wav);
+                                let _ = std::fs::remove_file(&wav);
+                                let _ = tx.send(format!("window.__voice && window.__voice({})", payload));
+                            });
+                        }
+                    }
+                    "voice_cancel" => {
+                        if let Some((mut child, wav)) = voice_rec.borrow_mut().take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            let _ = std::fs::remove_file(&wav);
+                        }
+                        eval("window.__voice && window.__voice({state:\"idle\"})");
+                    }
                     _ => {}
                 }
             })
-            .build_gtk(&window)
+            .build_gtk(&root)
             .expect("failed to create webview");
         *webview.borrow_mut() = Some(view);
 
+        // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
+        let pv_br = pvctl.clone();
+        let popup_rx = Rc::new(RefCell::new(popup_rx));
+        let bridge_rx = bridge_rx.clone();
+        let eval_waits_br = eval_waits.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
+            // Popup windows (window.open / target=_blank) open as new preview tabs.
+            let popup_urls: Vec<String> = popup_rx.borrow_mut().try_iter().collect();
+            for u in popup_urls {
+                let id = pv_br.add_tab(&u);
+                pv_br.select(id);
+                pv_br.show();
+            }
+            while let Ok((req, reply)) = bridge_rx.borrow().try_recv() {
+                let method = req["method"].as_str().unwrap_or("");
+                let params = &req["params"];
+                let ok = |result: Value| json!({ "ok": true, "result": result }).to_string();
+                let err = |msg: &str| json!({ "ok": false, "error": msg }).to_string();
+                let tab = params["tab"].as_u64();
+                match method {
+                    "open" => {
+                        let url = params["url"].as_str().unwrap_or("").to_string();
+                        if url.is_empty() {
+                            let _ = reply.send(err("url is required"));
+                            continue;
+                        }
+                        let new_tab = params["new_tab"].as_bool().unwrap_or(false);
+                        let id = pv_br.open_url(&url, new_tab);
+                        let _ = reply.send(ok(json!({ "success": true, "url": url, "tab": id, "label": params["label"] })));
+                    }
+                    "new_tab" => {
+                        let raw = params["url"].as_str().unwrap_or("");
+                        let url = normalize_url(raw);
+                        let u = if url.is_empty() { "about:blank".to_string() } else { url };
+                        let id = pv_br.add_tab(&u);
+                        pv_br.select(id);
+                        pv_br.show();
+                        let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": u })));
+                    }
+                    "select_tab" => {
+                        let Some(id) = tab else {
+                            let _ = reply.send(err("tab id is required (desktop_preview action=tabs)"));
+                            continue;
+                        };
+                        if !pv_br.st.borrow().tabs.iter().any(|t| t.id == id) {
+                            let _ = reply.send(err(&format!("no preview tab with id {id}")));
+                            continue;
+                        }
+                        pv_br.select(id);
+                        pv_br.show();
+                        let _ = reply.send(ok(json!({ "success": true, "tab": id })));
+                    }
+                    "close_tab" => {
+                        let Some(id) = tab else {
+                            let _ = reply.send(err("tab id is required (desktop_preview action=tabs)"));
+                            continue;
+                        };
+                        if !pv_br.st.borrow().tabs.iter().any(|t| t.id == id) {
+                            let _ = reply.send(err(&format!("no preview tab with id {id}")));
+                            continue;
+                        }
+                        pv_br.close_tab(id);
+                        let _ = reply.send(ok(json!({ "success": true, "closed": id })));
+                    }
+                    "tabs" => {
+                        let _ = reply.send(ok(pv_br.tabs_json()));
+                    }
+                    "close" => {
+                        pv_br.hide();
+                        let _ = reply.send(ok(json!({ "success": true, "closed": "all" })));
+                    }
+                    "read" => {
+                        let start = params["start"].as_i64().unwrap_or(0).max(0) as usize;
+                        let count = params["count"].as_i64().unwrap_or(20000).clamp(1, 200_000) as usize;
+                        let res = pv_br.with_tab(tab, |t| {
+                            // Visual cue like Hermes desktop: frame the page while the agent reads it.
+                            let _ = t.view.evaluate_script(
+                                "(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;border:2px solid rgba(59,130,246,.55);pointer-events:none;z-index:2147483647;border-radius:2px;'; const l = document.createElement('div'); l.textContent = 'read'; l.style.cssText = 'position:absolute;left:6px;top:6px;background:#3b82f6;color:#fff;font:600 10px/16px sans-serif;padding:0 5px;border-radius:4px;'; d.appendChild(l); document.documentElement.appendChild(d); setTimeout(() => { d.style.transition = 'opacity .3s'; d.style.opacity = '0'; }, 450); setTimeout(() => d.remove(), 800); })()"
+                            );
+                            let r = reply.clone();
+                            let _ = t.view.evaluate_script_with_callback(
+                                "({url: location.href, title: document.title, text: document.body ? document.body.innerText : ''})",
+                                move |out| { let _ = r.send(read_result_json(&out, start, count)); },
+                            );
+                        });
+                        if res.is_none() {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                        }
+                    }
+                    "act" => {
+                        let action = params["action"].as_str().unwrap_or("").to_string();
+                        if matches!(action.as_str(), "back" | "forward" | "reload") {
+                            let done = pv_br.with_tab(tab, |t| {
+                                let r = match action.as_str() {
+                                    "back" => t.view.go_back(),
+                                    "forward" => t.view.go_forward(),
+                                    _ => t.view.reload(),
+                                };
+                                match r {
+                                    Ok(()) => ok(json!({ "success": true, "action": action, "tab": t.id })),
+                                    Err(e) => err(&e.to_string()),
+                                }
+                            });
+                            let _ = reply.send(done.unwrap_or_else(|| err("no such preview tab (see desktop_preview action=tabs)")));
+                            continue;
+                        }
+                        let res = pv_br.with_tab(tab, |t| {
+                            let mut o = serde_json::Map::new();
+                            o.insert("action".into(), Value::String(action.clone()));
+                            for key in ["ref", "selector", "text", "submit", "key", "amount", "to", "max"] {
+                                if !params[key].is_null() {
+                                    o.insert(key.to_string(), params[key].clone());
+                                }
+                            }
+                            let js = format!("({})({});", PREVIEW_JS, Value::Object(o));
+                            let r = reply.clone();
+                            let _ = t.view.evaluate_script_with_callback(&js, move |out| {
+                                let _ = r.send(wrap_js_result(&out));
+                            });
+                        });
+                        if res.is_none() {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                        }
+                    }
+                    "script" => {
+                        let code = params["code"].as_str().unwrap_or("").to_string();
+                        let res = pv_br.with_tab(tab, |t| {
+                            let id = format!("e{}", EVAL_SEQ.fetch_add(1, Ordering::Relaxed));
+                            // Expression first (`document.title`, `await fetch(...)`); anything else
+                            // runs as an async function body, so `await` and `return` both work.
+                            let js = format!(
+                                "window.__hlEvals = window.__hlEvals || {{}}; (async () => {{ let o; try {{ let fn = null; try {{ fn = new Function('return (' + {code} + ')'); }} catch (e) {{}} const r = fn ? await fn() : await new (Object.getPrototypeOf(async function(){{}}).constructor)({code})(); let s; try {{ s = JSON.stringify(r); }} catch (e) {{ s = JSON.stringify(String(r)); }} if (s === undefined) s = 'null'; o = {{ ok: true, json: s }}; }} catch (e) {{ o = {{ ok: false, error: String((e && e.stack) || e) }}; }} window.__hlEvals[{id}] = o; }})();",
+                                code = serde_json::to_string(&code).unwrap(),
+                                id = serde_json::to_string(&id).unwrap(),
+                            );
+                            let _ = t.view.evaluate_script(&js);
+                            eval_waits_br.lock().unwrap().push(EvalWait {
+                                id,
+                                tab: t.id,
+                                reply: reply.clone(),
+                                deadline: std::time::Instant::now() + Duration::from_secs(90),
+                            });
+                        });
+                        if res.is_none() {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                        }
+                    }
+                    "screenshot" => {
+                        let full = params["full"].as_bool().unwrap_or(false);
+                        let res = pv_br.with_tab(tab, |t| {
+                            let wv = t.wv.clone();
+                            let region = if full { webkit2gtk::SnapshotRegion::FullDocument } else { webkit2gtk::SnapshotRegion::Visible };
+                            let r = reply.clone();
+                            wv.snapshot(region, webkit2gtk::SnapshotOptions::empty(), None::<&gtk::gio::Cancellable>, move |res| {
+                                let out = match res {
+                                    Ok(surface) => {
+                                        let mut png: Vec<u8> = Vec::new();
+                                        match surface.write_to_png(&mut png) {
+                                            Ok(()) => {
+                                                let (w, h) = png_size(&png);
+                                                json!({ "ok": true, "result": {
+                                                    "success": true, "width": w, "height": h,
+                                                    "png": base64::engine::general_purpose::STANDARD.encode(&png),
+                                                }}).to_string()
+                                            }
+                                            Err(e) => json!({ "ok": false, "error": format!("png encode failed: {e}") }).to_string(),
+                                        }
+                                    }
+                                    Err(e) => json!({ "ok": false, "error": format!("snapshot failed: {e}") }).to_string(),
+                                };
+                                let _ = r.send(out);
+                            });
+                        });
+                        if res.is_none() {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                        }
+                    }
+                    _ => {
+                        let _ = reply.send(err("unknown preview bridge method"));
+                    }
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
         // Channel -> main loop -> JS.
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
@@ -795,6 +1728,58 @@ fn main() {
             gtk::glib::ControlFlow::Continue
         });
 
+        let eval_waits_p = eval_waits.clone();
+        let pv_poll = pvctl.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(60), move || {
+            let pending: Vec<(String, u64)> = {
+                let list = eval_waits_p.lock().unwrap();
+                list.iter().map(|w| (w.id.clone(), w.tab)).collect()
+            };
+            for (id, tab_id) in pending {
+                let id_check = id.clone();
+                let js = format!(
+                    "(window.__hlEvals && window.__hlEvals[{id}]) || null",
+                    id = serde_json::to_string(&id).unwrap()
+                );
+                let waits = eval_waits_p.clone();
+                let called = pv_poll.with_tab(Some(tab_id), |t| {
+                    let _ = t.view.evaluate_script_with_callback(&js, move |out| {
+                        let Ok(v) = serde_json::from_str::<Value>(out.trim()) else { return; };
+                        if v.is_null() {
+                            return;
+                        }
+                        let mut list = waits.lock().unwrap();
+                        let Some(pos) = list.iter().position(|w| w.id == id) else { return; };
+                        let w = list.remove(pos);
+                        let resp = if v["ok"].as_bool().unwrap_or(false) {
+                            let inner: Value = v["json"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
+                            json!({ "ok": true, "result": { "success": true, "result": inner } }).to_string()
+                        } else {
+                            json!({ "ok": true, "result": { "success": false, "error": v["error"].as_str().unwrap_or("script error") } }).to_string()
+                        };
+                        let _ = w.reply.send(resp);
+                    });
+                });
+                if called.is_none() {
+                    let mut list = eval_waits_p.lock().unwrap();
+                    if let Some(pos) = list.iter().position(|w| w.id == id_check) {
+                        let w = list.remove(pos);
+                        let _ = w.reply.send(json!({ "ok": false, "error": "preview tab was closed" }).to_string());
+                    }
+                }
+            }
+            let now = std::time::Instant::now();
+            eval_waits_p.lock().unwrap().retain(|w| {
+                if w.deadline > now {
+                    true
+                } else {
+                    let _ = w.reply.send(json!({ "ok": false, "error": "script timed out" }).to_string());
+                    false
+                }
+            });
+            gtk::glib::ControlFlow::Continue
+        });
+
         // Keep the custom titlebar's maximize button in sync with the window.
         let state_view = webview.clone();
         window.connect_window_state_event(move |w, _| {
@@ -804,6 +1789,11 @@ fn main() {
                     w.is_maximized()
                 ));
             }
+            gtk::glib::Propagation::Proceed
+        });
+
+        window.connect_delete_event(|w, _| {
+            save_geometry(w);
             gtk::glib::Propagation::Proceed
         });
 
