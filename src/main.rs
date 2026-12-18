@@ -1789,13 +1789,13 @@ impl PreviewCtl {
 }
 
 // System tray (StatusNotifierItem) so Hermes stays reachable while its window is hidden.
-enum TrayCmd { Show, Quit }
+enum TrayCmd { Toggle, Show, Quit }
 struct HermesTray { tx: mpsc::Sender<TrayCmd> }
 impl ksni::Tray for HermesTray {
     fn id(&self) -> String { "hermes-lite".into() }
     fn title(&self) -> String { "Hermes".into() }
     fn icon_name(&self) -> String { "hermes-lite".into() }
-    fn activate(&mut self, _x: i32, _y: i32) { let _ = self.tx.send(TrayCmd::Show); }
+    fn activate(&mut self, _x: i32, _y: i32) { let _ = self.tx.send(TrayCmd::Toggle); }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::*;
         vec![
@@ -2956,7 +2956,11 @@ fn main() {
         gtk::glib::timeout_add_local(Duration::from_millis(120), move || {
             while let Ok(cmd) = tray_rx.borrow_mut().try_recv() {
                 match cmd {
-                    TrayCmd::Show => {
+                    TrayCmd::Toggle if tray_win.is_visible() => {
+                        save_geometry(&tray_win);
+                        tray_win.hide();
+                    }
+                    TrayCmd::Toggle | TrayCmd::Show => {
                         tray_win.show_all();
                         tray_win.deiconify();
                         tray_win.present();
