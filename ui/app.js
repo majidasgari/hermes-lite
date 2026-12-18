@@ -48,7 +48,7 @@
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
       closePreview: 'Close preview', newTab: 'New tab', hideSnow: 'Hide snow ×',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
-      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Web preview',
       filesTab: 'Files', filesBack: 'Back', filesEmpty: 'This folder is empty',
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
@@ -92,7 +92,7 @@
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
       closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید', hideSnow: 'پنهان‌کردن برف ×',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
-      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'پیش‌نمایش وب',
       filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesEmpty: 'این پوشه خالی است',
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
@@ -137,6 +137,9 @@
     }
     return out;
   }
+  // The gateway names effort levels in English; the Persian UI shows them in Persian.
+  const EFFORT_FA = { none: 'بدون', minimal: 'حداقل', low: 'کم', medium: 'متوسط', high: 'زیاد', xhigh: 'خیلی زیاد', max: 'حداکثر', ultra: 'فوق‌حداکثر' };
+  const effortLabel = (o) => (lang === 'fa' && EFFORT_FA[o.value]) || o.name || o.value;
   function t(key, vars) {
     const d = I18N[lang] || I18N.en;
     let str = d[key] != null ? d[key] : I18N.en[key] != null ? I18N.en[key] : key;
@@ -167,6 +170,7 @@
   }
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let cachedModels = null;
+  let cachedEffort = null; // last known reasoning_effort option, persisted as config.effortCache
   let previewMcp = null;
   let drafts = {};
   let draftTimer = 0;
@@ -375,7 +379,7 @@
     const root = el('div', 'msgs-root');
     v = {
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
-      busy: false, busyCount: 0, error: false, attached: false, models: null,
+      busy: false, busyCount: 0, error: false, attached: false, models: null, configOptions: null,
       loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
       queued: [], pending: new Map(), approvalCards: new Map(), prompts: null, promptsPending: false,
     };
@@ -1105,6 +1109,7 @@
     }).then(
       (r) => {
         setModels(v, r.models);
+        setConfigOptions(v, r.configOptions);
         v.loading = false;
         v.cur = null;
       },
@@ -1159,6 +1164,9 @@
         break;
       case 'session_info_update':
         if (u.title) setTitle(sid, u.title);
+        break;
+      case 'config_option_update':
+        setConfigOptions(v, u.configOptions);
         break;
       default:
         break; // plan, usage_update, available_commands_update: not shown
@@ -1850,16 +1858,81 @@
     $('#model-menu').hidden = true;
   }
 
+  // Reasoning effort is the gateway's `reasoning_effort` config option on the session reply.
+  function effortOption(v) {
+    const opts = v && v.configOptions;
+    const found = Array.isArray(opts) ? opts.find((o) => o.id === 'reasoning_effort') : null;
+    return found || cachedEffort;
+  }
+
+  function setConfigOptions(v, options) {
+    if (!v || !Array.isArray(options)) return;
+    v.configOptions = options;
+    const eff = options.find((o) => o.id === 'reasoning_effort');
+    if (eff && JSON.stringify(eff) !== JSON.stringify(cachedEffort)) {
+      cachedEffort = eff;
+      config.effortCache = eff;
+      saveConfig();
+    }
+    if (v.sid === activeId) updateComposer();
+  }
+
+  function closeEffortMenu() {
+    $('#effort-menu').hidden = true;
+  }
+
+  function openEffortMenu() {
+    const v = activeId ? views.get(activeId) : null;
+    const opt = effortOption(v);
+    if (!opt) return;
+    const menu = $('#effort-menu');
+    menu.textContent = '';
+    for (const o of opt.options || []) {
+      const item = el('div', 'model-item');
+      item.appendChild(el('span', 'mn', effortLabel(o)));
+      if (o.value === opt.currentValue) item.appendChild(el('span', 'tick', '✓'));
+      item.onclick = () => pickEffort(o.value);
+      menu.appendChild(item);
+    }
+    menu.hidden = false;
+  }
+
+  async function pickEffort(value) {
+    const v = activeId ? views.get(activeId) : null;
+    closeEffortMenu();
+    const opt = effortOption(v);
+    if (!v || !v.sid || !opt || opt.currentValue === value) return;
+    try {
+      if (v.attachPromise) await v.attachPromise;
+      else if (!v.attached) await attachSession(v);
+      const r = await rpc('session/set_config_option', { sessionId: v.sid, configId: opt.id, value });
+      setConfigOptions(v, r.configOptions);
+    } catch (e) {
+      setStatus(t('effortFailed') + (e.message || ''));
+    }
+  }
+
   function openModelMenu() {
     const v = activeId ? views.get(activeId) : null;
     const menu = $('#model-menu');
     menu.textContent = '';
     const mm = (v && v.models) || cachedModels;
     const models = (mm && mm.availableModels) || [];
+    let search = null;
+    const items = [];
     if (!models.length) {
       menu.appendChild(el('div', 'model-item loading', t('loadingModels')));
       // Models arrive from session/new, a session/load reply, or the background primer in Rust.
       if (v) ensureAttached(v);
+    } else {
+      search = el('input', 'model-search');
+      search.type = 'search';
+      search.placeholder = t('searchModels');
+      search.oninput = () => {
+        const q = search.value.trim().toLowerCase();
+        for (const { item, hay } of items) item.hidden = !!q && !hay.includes(q);
+      };
+      menu.appendChild(search);
     }
     for (const m of models) {
       const item = el('div', 'model-item');
@@ -1890,9 +1963,11 @@
       item.appendChild(info);
       if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
       item.onclick = () => pickModel(m.modelId, m);
+      items.push({ item, hay: (raw + ' ' + (m.modelId || '')).toLowerCase() });
       menu.appendChild(item);
     }
     menu.hidden = false;
+    if (search) search.focus();
   }
 
   async function pickModel(modelId, pickedModel) {
@@ -2218,6 +2293,7 @@
       }
       v.attached = true;
       setModels(v, r.models);
+      setConfigOptions(v, r.configOptions);
       renderSessions();
       showView(v);
       renderQueue(v);
@@ -2419,6 +2495,16 @@
     setAutoDir(nm);
     const dot = $('#model-dot');
     if (dot) dot.innerHTML = mm && mm.availableModels ? providerIcon(providerName) : '<span class="dot-fallback"></span>';
+    const eff = effortOption(v);
+    const ewrap = $('#effort-wrap');
+    if (eff && (eff.options || []).length) {
+      const ecur = (eff.options || []).find((o) => o.value === eff.currentValue);
+      $('#effort-name').textContent = ecur ? effortLabel(ecur) : (eff.currentValue || '');
+      ewrap.hidden = false;
+    } else {
+      ewrap.hidden = true;
+      closeEffortMenu();
+    }
     const pn = $('#project-name');
     const pbtn = $('#project-btn');
     if (pn && pbtn) {
@@ -2822,6 +2908,7 @@
     previewMcp = data.previewMcp || null;
     config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable' }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
+    cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
     sessionsList = data.sessions || [];
@@ -3264,6 +3351,11 @@
     scheduleDraftSave();
     input.focus();
   };
+  $('#effort-btn').onclick = (e) => {
+    e.stopPropagation();
+    if ($('#effort-menu').hidden) openEffortMenu();
+    else closeEffortMenu();
+  };
   $('#model-btn').onclick = async (e) => {
     e.stopPropagation();
     const menu = $('#model-menu');
@@ -3285,6 +3377,7 @@
   };
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#model-wrap')) closeModelMenu();
+    if (!e.target.closest('#effort-wrap')) closeEffortMenu();
     if (!e.target.closest('#branch-wrap')) closeBranchMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
@@ -3293,6 +3386,7 @@
     if (e.key === 'Escape') {
       if (voiceState === 'recording') send({ cmd: 'voice_cancel' });
       closeModelMenu();
+      closeEffortMenu();
       closeBranchMenu();
       closeCtxMenu();
       closeConvMenu();
