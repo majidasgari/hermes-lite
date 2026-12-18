@@ -3,7 +3,7 @@
 A lightweight, Antigravity-styled desktop chat client for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
 written in Rust. Linux only.
 
-- Rust does only the plumbing (≈300 lines): spawns `hermes acp`, pipes JSON-RPC lines
+- Rust does only the plumbing: spawns `hermes acp`, pipes JSON-RPC lines
   to/from the web UI, reads the session list from `state.db`, and serves settings, fonts,
   images and file snapshots.
 - The whole UI is plain `index.html` + `app.css` + `app.js` + `markdown.js` embedded in the
@@ -11,16 +11,33 @@ written in Rust. Linux only.
 - All agent features come from Hermes itself (`hermes acp --accept-hooks`): tools, skills,
   memory, MCP servers, models, approvals, session history.
 
+<p align="center">
+  <img src="docs/screenshots/light.png" alt="hermes-lite — light theme with the user-message rail" width="49%">
+  <img src="docs/screenshots/dark.png" alt="hermes-lite — dark theme" width="49%">
+</p>
+
 ## Features
 
 - Sidebar conversation list (all Hermes sessions of the active profile) with a status dot:
   blue pulsing = working, green = active in the last hour, grey = older, red = last turn failed,
   amber pulsing = waiting on you (pending approval or question — the row is highlighted, labelled
   and floats to the top of its group until handled).
-- Per-line automatic RTL/LTR: any line containing Persian/Arabic letters is laid out RTL and
-  right-aligned; everything else (and all code) stays LTR.
-- Adjustable UI font, code (monospace) font and font size, light/dark theme — stored in
-  `~/.config/hermes-lite/config.json`.
+- Projects above Conversations (from Hermes' `projects.db`): folder-backed projects, per-project
+  colour, click to filter, right-click to rename/colour, "group by project" in the Conversations
+  menu, and a project picker + git branch picker in the composer footer (switching branch runs
+  `git checkout` in the project folder).
+- **Message jump rail**: a thin rail on the chat edge with one tick per prompt you sent. The
+  ticks come from a tiny SQLite index (id + first line, no message bodies), so the rail covers
+  the whole chat while history stays paged; hovering a tick shows the first few words of that
+  prompt and clicking it jumps there — straight scroll if the message is already loaded,
+  otherwise it pulls only the page holding it.
+- **Chat search** (`Ctrl+K`): Spotlight-style search across all messages (archived chats
+  included); picking a hit opens that conversation on a page ending at that message.
+- Per-block automatic text direction: the first strong character of each block picks LTR or RTL
+  (Persian/Arabic/Hebrew → RTL, otherwise LTR); code blocks, inline code and terminal commands
+  always stay LTR. The interface itself is available in English and Persian (full RTL layout).
+- Adjustable UI font, code (monospace) font, font size, light/dark theme and message width
+  (Comfortable / Wide / Full) — stored in `~/.config/hermes-lite/config.json`.
 - Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
   monospace font, for python, rust, js/ts, sh, json, sql, go, c-like, html/xml and css.
 - Long chats open instantly from `state.db`: only the last 24 messages are read and rendered,
@@ -101,6 +118,7 @@ ui/app.css        Antigravity-like palette, layout, responsive drawer
 ui/app.js         ACP client, rendering, model picker, attachments, titlebar/resize IPC
 ui/markdown.js    markdown → HTML + small syntax highlighter
 ui/preview.js     DOM engine for the preview pane (elements inventory, click/type/scroll)
+docs/screenshots/ light/dark theme screenshots used in this README
 scripts/preview_mcp.py  MCP stdio shim: desktop_preview / drive_preview -> unix socket
 vendor/tinyasr/   embedded voice engine (tinyasr-cli, en-fa model, Silero VAD, GPL-3.0)
 tests/check.js    node tests/check.js

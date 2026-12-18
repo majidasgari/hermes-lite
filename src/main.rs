@@ -3,7 +3,7 @@
 // serve config, fonts, images, file snapshots and the sidebar's session list.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -106,6 +106,26 @@ mod voice_tests {
     }
 
     #[test]
+    fn branch_arg_rejects_git_options() {
+        assert!(branch_arg_ok("main"));
+        assert!(branch_arg_ok("feature/x-1"));
+        assert!(!branch_arg_ok(""));
+        assert!(!branch_arg_ok("--force"));
+        assert!(!branch_arg_ok("a b"));
+    }
+
+    #[test]
+    fn search_snippet_windows_around_match() {
+        assert_eq!(like_pattern("a%b_c\\"), "%a\\%b\\_c\\\\%");
+        let s = search_snippet("hello world ... target needle ... tail", "needle", 20);
+        assert!(s.contains("needle"));
+        assert!(s.starts_with('…') && s.ends_with('…'));
+        let fa = search_snippet("متن بلند فارسی دربارهٔ جستجو در پیام‌ها", "جستجو", 30);
+        assert!(fa.contains("جستجو"));
+        assert!(search_snippet("short", "missing", 20).contains("short"));
+    }
+
+    #[test]
     fn rejects_short_clip_and_unpacks_working_engine() {
         let wav = std::env::temp_dir().join("hermes-lite-voice-short.wav");
         std::fs::write(&wav, b"RIFF").unwrap();
@@ -202,7 +222,24 @@ fn projects_path() -> PathBuf {
     home().join(".hermes/projects.db")
 }
 
-/// Active projects from Hermes' per-profile projects DB.
+/// Last chat activity (unix secs) per project id, so the sidebar lists projects
+/// most recently used first. Empty map when state.db is missing.
+fn project_last_used() -> HashMap<String, i64> {
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return HashMap::new();
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT project_id, MAX(CAST(COALESCE(last_activity_at, started_at) AS INTEGER))
+         FROM sessions WHERE COALESCE(project_id, '') != '' GROUP BY project_id",
+    ) else {
+        return HashMap::new();
+    };
+    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+}
+
+/// Active projects from Hermes' per-profile projects DB, most recently used first.
 fn projects() -> Value {
     let conn = match rusqlite::Connection::open(projects_path()) {
         Ok(c) => c,
@@ -215,7 +252,7 @@ fn projects() -> Value {
         Ok(s) => s,
         Err(_) => return json!([]),
     };
-    let rows: Vec<Value> = stmt
+    let mut rows: Vec<Value> = stmt
         .query_map([], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?,
@@ -226,6 +263,11 @@ fn projects() -> Value {
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
+    // Stable sort keeps the SQL name order for projects with equal last use.
+    let used = project_last_used();
+    rows.sort_by_key(|p| {
+        std::cmp::Reverse(used.get(p["id"].as_str().unwrap_or("")).copied().unwrap_or(0))
+    });
     Value::Array(rows)
 }
 
@@ -336,6 +378,65 @@ fn set_project_color(id: &str, color: &str) -> bool {
     )
     .map(|n| n > 0)
     .unwrap_or(false)
+}
+
+fn project_path(id: &str) -> Option<String> {
+    let conn = rusqlite::Connection::open(projects_path()).ok()?;
+    conn.query_row(
+        "SELECT COALESCE(primary_path, '') FROM projects WHERE id = ?1",
+        [id],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .filter(|p| !p.is_empty())
+}
+
+fn git_out(path: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()?;
+    if out.status.success() {
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        None
+    }
+}
+
+/// Refuse ref names git would parse as an option; run through git's argv, never a shell.
+fn branch_arg_ok(b: &str) -> bool {
+    !b.is_empty()
+        && !b.starts_with('-')
+        && !b.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Current branch + local branches of a project's primary folder (empty branch = not a repo).
+fn branches_json(id: &str) -> String {
+    let empty = json!({ "branch": "", "list": [] }).to_string();
+    let Some(path) = project_path(id) else {
+        return empty;
+    };
+    let branch = git_out(&path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .filter(|b| b != "HEAD")
+        .unwrap_or_default();
+    if branch.is_empty() {
+        return empty;
+    }
+    let list: Vec<String> = git_out(
+        &path,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )
+    .map(|s| {
+        s.lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
+    })
+    .unwrap_or_default();
+    json!({ "branch": branch, "list": list }).to_string()
 }
 
 fn set_session_project(sid: &str, project: Option<&str>) -> bool {
@@ -509,6 +610,112 @@ fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> 
         rows.reverse();
     }
     json!({ "rows": rows, "before": before })
+}
+
+/// Index of a session's user prompts (id + short preview) for the jump rail.
+fn user_rows(sid: &str) -> Value {
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return json!([]);
+    };
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, COALESCE(content, '') FROM messages
+         WHERE session_id = ?1 AND role = 'user' AND content IS NOT NULL AND content != ''
+         ORDER BY id ASC",
+    ) else {
+        return json!([]);
+    };
+    let rows: Vec<Value> = stmt
+        .query_map(rusqlite::params![sid], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "text": clip(&r.get::<_, String>(1)?, 200),
+            }))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    json!(rows)
+}
+
+/// Escape a query for a SQL LIKE pattern used with `ESCAPE '\'`.
+fn like_pattern(q: &str) -> String {
+    let mut s = String::with_capacity(q.len() + 2);
+    s.push('%');
+    for c in q.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            s.push('\\');
+        }
+        s.push(c);
+    }
+    s.push('%');
+    s
+}
+
+/// One-line excerpt around the first match of `q` in `content`.
+fn search_snippet(content: &str, q: &str, max: usize) -> String {
+    let flat = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars: Vec<char> = flat.chars().collect();
+    let needle: Vec<char> = q.chars().collect();
+    let at = if needle.is_empty() || needle.len() > chars.len() {
+        0
+    } else {
+        chars
+            .windows(needle.len())
+            .position(|w| w.iter().zip(&needle).all(|(a, b)| a.eq_ignore_ascii_case(b)))
+            .unwrap_or(0)
+    };
+    let start = at.saturating_sub(max / 3);
+    let end = (start + max.max(needle.len() + 8)).min(chars.len());
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    out.extend(&chars[start..end]);
+    if end < chars.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Full-text search over chat messages, archived conversations included, newest first.
+fn search_messages(q: &str, limit: i64) -> Value {
+    let q = q.trim();
+    if q.is_empty() {
+        return json!([]);
+    }
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return json!([]);
+    };
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let limit = if (1..=100).contains(&limit) { limit } else { 50 };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT m.id, m.session_id, m.role, COALESCE(m.content, ''), CAST(m.timestamp AS INTEGER),
+                COALESCE(s.title, ''), COALESCE(s.archived, 0)
+         FROM messages m JOIN sessions s ON s.id = m.session_id
+         WHERE m.role IN ('user', 'assistant') AND m.content IS NOT NULL AND m.content != ''
+           AND m.content LIKE ?1 ESCAPE '\\'
+           AND COALESCE(s.message_count, 0) > 0 AND COALESCE(s.hidden, 0) = 0
+           AND s.source NOT LIKE 'cron%'
+         ORDER BY m.timestamp DESC, m.id DESC LIMIT ?2",
+    ) else {
+        return json!([]);
+    };
+    let rows: Vec<Value> = stmt
+        .query_map(rusqlite::params![like_pattern(q), limit], |r| {
+            let content: String = r.get(3)?;
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "sid": r.get::<_, String>(1)?,
+                "role": r.get::<_, String>(2)?,
+                "at": r.get::<_, i64>(4)?,
+                "title": r.get::<_, String>(5)?,
+                "archived": r.get::<_, i64>(6)? != 0,
+                "snippet": search_snippet(&content, q, 140),
+            }))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    Value::Array(rows)
 }
 
 /// Sessions currently running a turn, per the turn-lease table the agent writes while a turn runs
@@ -1215,6 +1422,55 @@ fn main() {
                             serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
                         ));
                     }
+                    "branches" => {
+                        let id = msg["id"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = branches_json(&id);
+                            let _ = tx.send(format!(
+                                "window.__branches && window.__branches({}, {})",
+                                serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()),
+                                payload
+                            ));
+                        });
+                    }
+                    "git_checkout" => {
+                        let id = msg["id"].as_str().unwrap_or("").to_string();
+                        let branch = msg["branch"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let (ok, error) = match project_path(&id) {
+                                Some(path) if branch_arg_ok(&branch) => {
+                                    match Command::new("git")
+                                        .arg("-C")
+                                        .arg(&path)
+                                        .args(["checkout", &branch])
+                                        .env("GIT_TERMINAL_PROMPT", "0")
+                                        .output()
+                                    {
+                                        Ok(o) if o.status.success() => (true, String::new()),
+                                        Ok(o) => (
+                                            false,
+                                            String::from_utf8_lossy(&o.stderr)
+                                                .trim()
+                                                .chars()
+                                                .take(200)
+                                                .collect::<String>(),
+                                        ),
+                                        Err(e) => (false, e.to_string()),
+                                    }
+                                }
+                                _ => (false, "project has no git repository".into()),
+                            };
+                            let payload = json!({ "ok": ok, "error": error }).to_string();
+                            let _ = tx.send(format!(
+                                "window.__branchChecked && window.__branchChecked({}, {}, {})",
+                                serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()),
+                                serde_json::to_string(&branch).unwrap_or_else(|_| "\"\"".into()),
+                                payload
+                            ));
+                        });
+                    }
                     "sessions_list" => {
                         let list = sessions();
                         eval(&format!(
@@ -1280,6 +1536,16 @@ fn main() {
                             });
                         }
                     }
+                    "search_messages" => {
+                        let q = msg["query"].as_str().unwrap_or("").trim().to_string();
+                        let limit = msg["limit"].as_i64().unwrap_or(60);
+                        let payload = search_messages(&q, limit);
+                        eval(&format!(
+                            "window.__searchResults && window.__searchResults({}, {})",
+                            serde_json::to_string(&q).unwrap_or_else(|_| "\"\"".into()),
+                            payload
+                        ));
+                    }
                     "session_tail" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let sid = msg["sid"].as_str().unwrap_or("");
@@ -1288,6 +1554,12 @@ fn main() {
                         let limit = msg["limit"].as_i64().unwrap_or(24);
                         let payload = tail_rows(sid, before, after, limit);
                         eval(&format!("window.__tail && window.__tail({}, {})", id, payload));
+                    }
+                    "session_user_rows" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let sid = msg["sid"].as_str().unwrap_or("");
+                        let payload = user_rows(sid);
+                        eval(&format!("window.__railIndex && window.__railIndex({}, {})", id, payload));
                     }
                     "copy" => {
                         let text = msg["text"].as_str().unwrap_or("");

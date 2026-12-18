@@ -9,7 +9,19 @@
   };
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const sendRaw = (obj) => send({ cmd: 'acp', line: JSON.stringify(obj) });
-  const RTL = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  // Majority of words decides the direction: more Persian/Arabic words than Latin words ⇒ rtl.
+  // A Persian sentence that opens with an English word stays right-to-left and readable.
+  const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+  const ANY_LETTER = /\p{L}/u;
+  const dirOf = (text) => {
+    let rtl = 0, ltr = 0;
+    for (const w of text.split(/\s+/)) {
+      if (RTL_LETTER.test(w)) rtl++;
+      else if (ANY_LETTER.test(w)) ltr++;
+    }
+    return rtl > ltr ? 'rtl' : 'ltr';
+  };
+  const setAutoDir = (el) => { el.setAttribute('dir', dirOf(el.textContent || '')); return el; };
   const ARROW = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const STOP = '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>';
   const KIND_ICON = { execute: '>_', read: '▤', edit: '✎', delete: '⌫', search: '⌕', think: '✻', fetch: '⇣' };
@@ -21,6 +33,7 @@
   const scrollBox = $('#scroll');
   const msgsHost = $('#msgs');
   const hero = $('#hero');
+  const rail = $('#msg-rail');
   const attachBox = $('#attachments');
   const voiceBtn = $('#voice');
 
@@ -31,13 +44,19 @@
       toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
       newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
-      greeting: 'Hey Max, what should we build today?', hideSnow: 'Hide snow ×',
+      greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
+      nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
+      closePreview: 'Close preview', newTab: 'New tab', hideSnow: 'Hide snow ×',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
-      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Web preview',
+      searchChats: 'Search chats', searchPlaceholder: 'Search all messages…',
+      searchHint: 'Type to search every chat, archived included', searchEmpty: 'No matches',
+      searchArchived: 'Archived', searchYou: 'You', searchAssistant: 'Assistant',
       voice: 'Voice command', voiceStop: 'Stop recording (click)', voiceBusy: 'Transcribing…',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
       font: 'Font', codeFont: 'Code font', fontSize: 'Font size', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
+      widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       showProjects: 'Show projects above Conversations', renameProject: 'Rename project', projectColor: 'Project color', projLimit: 'Projects shown above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
@@ -64,13 +83,19 @@
       toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
       newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
-      greeting: 'سلام مکس، امروز چی بسازیم؟', hideSnow: 'پنهان‌کردن برف ×',
+      greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
+      nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
+      closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید', hideSnow: 'پنهان‌کردن برف ×',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
-      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'پیش‌نمایش وب',
+      searchChats: 'جستجو در گفتگوها', searchPlaceholder: 'جستجو در همهٔ پیام‌ها…',
+      searchHint: 'بنویسید تا در همهٔ گفتگوها، حتی آرشیوشده‌ها، بگردد', searchEmpty: 'موردی پیدا نشد',
+      searchArchived: 'آرشیو', searchYou: 'شما', searchAssistant: 'دستیار',
       voice: 'دستور صوتی', voiceStop: 'توقف ضبط (کلیک)', voiceBusy: 'در حال تبدیل صدا به متن…',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
       font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
+      widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       showProjects: 'نمایش پروژه‌ها بالای گفتگوها', renameProject: 'تغییر نام پروژه', projectColor: 'رنگ پروژه', projLimit: 'تعداد پروژه‌های نمایش‌داده‌شده', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
@@ -107,6 +132,10 @@
     let str = d[key] != null ? d[key] : I18N.en[key] != null ? I18N.en[key] : key;
     if (vars) for (const k of Object.keys(vars)) str = str.replace('{' + k + '}', vars[k]);
     return str;
+  }
+  function greetingText() {
+    const name = String(config.name || '').trim();
+    return name ? t('greetingName').replace('{name}', name) : t('greetingHello');
   }
   function applyLang() {
     lang = config.lang === 'fa' ? 'fa' : 'en';
@@ -244,6 +273,18 @@
     ipcWait.delete(id);
     if (r) r(payload || { rows: [], before: null });
   };
+  function ipcUserRows(sid) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('r' + id, res);
+      send({ cmd: 'session_user_rows', id, sid });
+    });
+  }
+  window.__railIndex = (id, rows) => {
+    const r = ipcWait.get('r' + id);
+    ipcWait.delete('r' + id);
+    if (r) r(Array.isArray(rows) ? rows : []);
+  };
   const rawText = new WeakMap();
   function copyBtn(wrap) {
     const b = el('button', 'msg-copy');
@@ -302,7 +343,7 @@
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null,
       loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
-      queued: [], pending: new Map(), approvalCards: new Map(),
+      queued: [], pending: new Map(), approvalCards: new Map(), prompts: null, promptsPending: false,
     };
     views.set(sid, v);
     return v;
@@ -314,7 +355,15 @@
     }
     if (v.root.parentNode !== msgsHost) msgsHost.appendChild(v.root);
     hero.hidden = v.root.childNodes.length > 0;
+    updateComposer();
     scrollBottom();
+    updateRail();
+  }
+
+  // The empty-chat marker is ONE global node: another view's updates (a turn still running
+  // in a chat you left, a remote turn, a review summary) must never move the visible chat.
+  function hideHeroFor(v) {
+    if (v.sid === activeId) hero.hidden = true;
   }
 
   // Unanswered approval cards live in v.approvalCards, not just in the DOM: a transcript
@@ -331,6 +380,107 @@
     if (v.sid === activeId && v.stick) scrollBottom();
   }
 
+  // Rail of the user's prompts: one tick per prompt from a tiny DB index (id + first line,
+  // no message bodies). Pages still load lazily; clicking a tick opens the page holding it.
+  let railTicks = [];
+  let railSig = '';
+  let railRaf = 0;
+  function promptPreview(raw) {
+    let s = String(raw || '');
+    if (s.startsWith('[')) {
+      const a = parseJson(s);
+      if (Array.isArray(a)) s = a.map((b) => (b && b.type === 'text' && b.text) || '').join('\n');
+    }
+    const line = s.split('\n').map((x) => x.trim()).find(Boolean) || '';
+    const words = line.split(/\s+/).filter(Boolean);
+    let out = words.slice(0, 7).join(' ');
+    if (out.length > 64) out = out.slice(0, 64).trimEnd();
+    return words.length > 7 || out.length < line.length ? out + '…' : out;
+  }
+  function jumpToPrompt(v, rid) {
+    const m = [...v.root.querySelectorAll('.msg.user')].find((x) => +x.dataset.rid === rid);
+    if (m) {
+      v.stick = false;
+      // instant: smooth scrolling would cross the top paging zone and get shifted by prepend
+      const y = m.getBoundingClientRect().top - scrollBox.getBoundingClientRect().top + scrollBox.scrollTop;
+      scrollBox.scrollTop = Math.max(0, y - 12);
+    } else {
+      openSession(v.sid, rid); // loads the page ending at that prompt
+    }
+  }
+  function updateRail() {
+    if (railRaf) return;
+    railRaf = requestAnimationFrame(() => {
+      railRaf = 0;
+      const v = activeId ? views.get(activeId) : null;
+      if (!v) {
+        rail.hidden = true;
+        return;
+      }
+      if (v.prompts === null && !v.promptsPending && v.sid) {
+        v.promptsPending = true;
+        ipcUserRows(v.sid).then((rows) => {
+          v.promptsPending = false;
+          v.prompts = rows;
+          updateRail();
+        }, () => {
+          v.promptsPending = false;
+          v.prompts = [];
+        });
+      }
+      const list = v.prompts || [];
+      const h = scrollBox.scrollHeight;
+      const ch = scrollBox.clientHeight;
+      const sig = v.sid + ':' + list.length + ':' + (list.length ? list[list.length - 1].id : 0) + ':' + h + ':' + ch;
+      if (sig !== railSig) {
+        railSig = sig;
+        const show = list.length > 0 && h > ch + 40;
+        rail.hidden = !show;
+        rail.textContent = '';
+        railTicks = [];
+        if (show) {
+          rail.style.top = scrollBox.offsetTop + 4 + 'px';
+          rail.style.height = ch - 8 + 'px';
+          const first = list[0].id;
+          const span = Math.max(1, list[list.length - 1].id - first);
+          for (const p of list) {
+            const b = el('button', 'rail-tick');
+            b.style.top = (3 + (p.id - first) / span * 94).toFixed(3) + '%';
+            const label = promptPreview(p.text);
+            if (label) {
+              b.dataset.tip = label;
+              b.setAttribute('aria-label', label);
+            }
+            b.onclick = () => jumpToPrompt(v, p.id);
+            rail.appendChild(b);
+            railTicks.push({ el: b, id: p.id });
+          }
+        }
+      }
+      if (rail.hidden) return;
+      // Active tick: the loaded prompt closest to the top of the viewport, else the newest
+      // prompt at or above the bottom row of the loaded page.
+      let cur = -1;
+      const loaded = [...v.root.querySelectorAll('.msg.user[data-rid]')];
+      if (loaded.length) {
+        const boxTop = scrollBox.getBoundingClientRect().top;
+        let best = Infinity;
+        for (const m of loaded) {
+          const y = m.getBoundingClientRect().top - boxTop + scrollBox.scrollTop;
+          const d = Math.abs(y - scrollBox.scrollTop);
+          if (d < best) {
+            best = d;
+            cur = railTicks.findIndex((tk) => tk.id === +m.dataset.rid);
+          }
+        }
+      } else {
+        const upto = v.lastRowId || 0;
+        for (let i = 0; i < railTicks.length; i++) if (railTicks[i].id <= upto) cur = i;
+      }
+      railTicks.forEach((tk, i) => tk.el.classList.toggle('on', i === cur));
+    });
+  }
+
   // Direction is strictly per block (p / li / td / th ...): containers stay neutral so one
   // Persian sentence never flips the English paragraphs around it.
   function applyDir(root) {
@@ -344,7 +494,7 @@
         if (n.nodeType === 3) own += n.nodeValue;
         else if (n.nodeType === 1 && !n.matches('pre, ul, ol, p, div, table, blockquote')) own += n.textContent;
       }
-      b.setAttribute('dir', RTL.test(own || b.textContent || '') ? 'rtl' : 'ltr');
+      b.setAttribute('dir', dirOf(own || b.textContent || ''));
     }
   }
 
@@ -441,8 +591,10 @@
     v.root.appendChild(wrap);
     v.cur = null;
     v.stick = true;
-    hero.hidden = true;
+    hideHeroFor(v);
+    v.prompts = null;
     scrollIfActive(v);
+    updateRail();
     return bubble;
   }
 
@@ -455,6 +607,7 @@
       v.cur = { kind: 'user', el: bubble };
     }
     scrollIfActive(v);
+    updateRail();
   }
 
   // Background self-improvement review: one sparkle row per summary instead of a chat bubble.
@@ -472,13 +625,11 @@
     svg.innerHTML = '<path d="M8 1.2l1.5 4.1 4.1 1.5-4.1 1.5L8 12.4 6.5 8.3 2.4 6.8l4.1-1.5L8 1.2z" fill="currentColor"/><path d="M12.9 10.7l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z" fill="currentColor"/>';
     row.appendChild(svg);
     const content = el('div', 'rv-body');
-    const rvT = el('div', 'rv-title', m ? t('reviewTitle') : t('note'));
-    rvT.setAttribute('dir', 'auto');
+    const rvT = setAutoDir(el('div', 'rv-title', m ? t('reviewTitle') : t('note')));
     content.appendChild(rvT);
     const items = el('div', 'rv-items');
     body.split(/\s*·\s*/).filter(Boolean).forEach((part, i, arr) => {
-      const span = el('span', 'rv-item', part);
-      span.setAttribute('dir', 'auto');
+      const span = setAutoDir(el('span', 'rv-item', part));
       items.appendChild(span);
       if (i < arr.length - 1) items.appendChild(el('span', 'rv-sep', ' · '));
     });
@@ -486,7 +637,7 @@
     row.appendChild(content);
     v.cur = null;
     v.root.appendChild(row);
-    hero.hidden = true;
+    hideHeroFor(v);
     scrollIfActive(v);
   }
 
@@ -626,7 +777,7 @@
 
     paintTool(v, row, status);
     v.cur = null;
-    hero.hidden = true;
+    hideHeroFor(v);
   }
 
   function maybeFileDiff(row) {
@@ -744,7 +895,7 @@
     for (const r of rows || []) {
       if (r.role === 'user') {
         const text = textOfBlock(r.content);
-        if (text) items.push({ type: 'user', text });
+        if (text) items.push({ type: 'user', text, rid: r.id });
       } else if (r.role === 'assistant') {
         if (r.reasoning) items.push({ type: 'thought', text: r.reasoning });
         const text = textOfBlock(r.content);
@@ -776,6 +927,7 @@
   function historyEl(item) {
     if (item.type === 'user') {
       const wrap = el('div', 'msg user');
+      if (item.rid) wrap.dataset.rid = item.rid;
       const bubble = el('div', 'user-bubble');
       wrap.appendChild(bubble);
       const ex = extractUserImages(item.text);
@@ -860,6 +1012,7 @@
     } else {
       v.dbBefore = null;
     }
+    updateRail();
   }
 
   // Cache invalidation on tab switch: fetch rows written since this view was rendered.
@@ -887,6 +1040,7 @@
         after = rows[rows.length - 1].id;
         v.lastRowId = after;
         hero.hidden = true;
+        updateRail();
         if (v.stick) scrollBottom();
         if (rows.length < 200) return;
       }
@@ -1022,7 +1176,7 @@
     card.append(what, opts);
     v.approvalCards.set(msg.id, card);
     v.root.appendChild(card);
-    hero.hidden = true;
+    hideHeroFor(v);
     scrollIfActive(v);
     if (v.sid !== activeId || !windowFocused()) notify('Hermes', t('notifyApproval'));
   }
@@ -1040,8 +1194,7 @@
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    const title = el('div', 'modal-title', unescapeU(p.message) || t('question'));
-    title.setAttribute('dir', 'auto');
+    const title = setAutoDir(el('div', 'modal-title', unescapeU(p.message) || t('question')));
     card.appendChild(title);
     const body = el('div', 'modal-body');
     card.appendChild(body);
@@ -1056,8 +1209,7 @@
       let selected = null;
       const row = el('div', 'opt-row');
       for (const opt of schema.enum) {
-        const b = el('button', 'opt', unescapeU(opt));
-        b.setAttribute('dir', 'auto');
+        const b = setAutoDir(el('button', 'opt', unescapeU(opt)));
         b.onclick = () => {
           row.querySelectorAll('button').forEach((x) => x.classList.remove('picked'));
           b.classList.add('picked');
@@ -1078,12 +1230,12 @@
       const list = el('div', 'opt-col');
       for (const opt of schema.items.enum) {
         const lab = el('label', 'opt-check');
-        lab.setAttribute('dir', 'auto');
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.value = opt;
         boxes.push(cb);
         lab.append(cb, document.createTextNode(' ' + unescapeU(opt)));
+        setAutoDir(lab);
         list.appendChild(lab);
       }
       body.appendChild(list);
@@ -1275,8 +1427,7 @@
       row.dataset.sid = s.id || '';
       const named = s.title && s.title !== 'New chat' && s.title !== 'New Conversation';
       const st = named ? s.title : t('newChatTitle');
-      const ttl = el('span', 't', st);
-      ttl.setAttribute('dir', 'auto');
+      const ttl = setAutoDir(el('span', 't', st));
       const cls = dotClass(s);
       const dot = el('span', cls);
       // A titled chat's dot carries its session colour (auto-topic classifier);
@@ -1451,6 +1602,7 @@
   function refreshSidebar() {
     refreshProjects();
     send({ cmd: 'sessions_list' });
+    refreshBranches(true);
   }
   // Turns running in another window change the busy flag with no focus event here.
   setInterval(() => {
@@ -1468,6 +1620,7 @@
       else sessionsList.push(n);
     }
     renderSessions();
+    if (activeId) updateComposer();
   };
   window.__projectCreated = (proj) => {
     if (!proj || !proj.id) {
@@ -1475,7 +1628,6 @@
       return;
     }
     projectsList.push(proj);
-    projectsList.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     renderProjects();
     const st = projectPickerState;
     closeProjectPicker();
@@ -1499,7 +1651,6 @@
     }
     const p = projectsList.find((x) => x.id === id);
     if (p) p.name = name;
-    projectsList.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     renderProjects();
     renderSessions();
     updateComposer();
@@ -1679,7 +1830,6 @@
       const item = el('div', 'model-item');
       const info = el('div', 'info');
       const mn = el('div', 'mn');
-      mn.setAttribute('dir', 'auto');
       const raw = m.name || m.modelId;
       const sep = raw.indexOf(' · ');
       if (sep > 0) {
@@ -1688,6 +1838,7 @@
       } else {
         mn.textContent = raw;
       }
+      setAutoDir(mn);
       const prov = sep > 0 ? raw.slice(0, sep) : '';
       const head = el('div', 'mhead');
       const ico = el('span', 'mico');
@@ -1698,8 +1849,7 @@
       // the already-shown provider prefix; drop that part and keep any real description.
       const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
       if (desc) {
-        const d2 = el('div', 'md2', desc);
-        d2.setAttribute('dir', 'auto');
+        const d2 = setAutoDir(el('div', 'md2', desc));
         info.appendChild(d2);
       }
       item.appendChild(info);
@@ -1813,6 +1963,120 @@
     document.body.classList.remove('sidebar-open');
   }
 
+  // ---------- message search (Spotlight-style, archived chats included) ----------
+  let searchModal = null, searchInput = null, searchList = null, searchTimer = 0, searchRows = [], searchIdx = 0;
+  function buildSearchModal() {
+    const ov = el('div');
+    ov.id = 'search-modal';
+    ov.hidden = true;
+    const panel = el('div');
+    panel.id = 'search-panel';
+    const head = el('div');
+    head.id = 'search-head';
+    head.innerHTML = '<svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>';
+    searchInput = document.createElement('input');
+    searchInput.id = 'search-input';
+    searchInput.type = 'text';
+    searchInput.spellcheck = false;
+    searchInput.autocomplete = 'off';
+    searchInput.setAttribute('dir', 'auto');
+    head.appendChild(searchInput);
+    searchList = el('div');
+    searchList.id = 'search-results';
+    panel.append(head, searchList);
+    ov.appendChild(panel);
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) closeSearch(); });
+    document.body.appendChild(ov);
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (!q) { renderSearch('', []); return; }
+      searchTimer = setTimeout(() => send({ cmd: 'search_messages', query: q, limit: 60 }), 180);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); pickSearch(searchIdx); }
+    });
+    return ov;
+  }
+  function highlightMatch(box, text, q) {
+    const low = text.toLowerCase(), ql = q.toLowerCase();
+    let i = 0, at;
+    while (q && (at = low.indexOf(ql, i)) !== -1) {
+      if (at > i) box.appendChild(document.createTextNode(text.slice(i, at)));
+      const m = document.createElement('mark');
+      m.textContent = text.slice(at, at + q.length);
+      box.appendChild(m);
+      i = at + q.length;
+    }
+    if (i < text.length) box.appendChild(document.createTextNode(text.slice(i)));
+  }
+  function renderSearch(q, rows) {
+    searchRows = rows || [];
+    searchIdx = 0;
+    searchList.textContent = '';
+    if (!q) { searchList.appendChild(el('div', 's-empty', t('searchHint'))); return; }
+    if (!searchRows.length) { searchList.appendChild(el('div', 's-empty', t('searchEmpty'))); return; }
+    searchRows.forEach((r, i) => {
+      const b = el('button', 'sres' + (i === searchIdx ? ' on' : ''));
+      const top = el('div', 'st');
+      const title = setAutoDir(el('b', '', r.title || t('newChatTitle')));
+      top.appendChild(title);
+      top.appendChild(el('span', 'srole', r.role === 'user' ? t('searchYou') : t('searchAssistant')));
+      if (r.archived) top.appendChild(el('span', 'sbadge', t('searchArchived')));
+      top.appendChild(el('span', 'sage', ageLabel(r.at)));
+      const ss = el('div', 'ss');
+      highlightMatch(ss, r.snippet || '', q);
+      setAutoDir(ss);
+      b.append(top, ss);
+      b.onclick = () => { closeSearch(); openSession(r.sid, r.id); };
+      b.onmousemove = () => { if (searchIdx !== i) { searchIdx = i; markSearch(); } };
+      searchList.appendChild(b);
+    });
+  }
+  function markSearch() {
+    [...searchList.children].forEach((c, i) => {
+      c.classList.toggle('on', i === searchIdx);
+      if (i === searchIdx && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function moveSearch(d) {
+    if (!searchRows.length) return;
+    searchIdx = Math.max(0, Math.min(searchRows.length - 1, searchIdx + d));
+    markSearch();
+  }
+  function pickSearch(i) {
+    const r = searchRows[i];
+    if (!r) return;
+    closeSearch();
+    openSession(r.sid, r.id);
+  }
+  function openSearch() {
+    if (!searchModal) searchModal = buildSearchModal();
+    searchModal.hidden = false;
+    searchInput.placeholder = t('searchPlaceholder');
+    searchInput.value = '';
+    renderSearch('', []);
+    setTimeout(() => searchInput.focus(), 0);
+  }
+  function closeSearch() {
+    if (!searchModal) return;
+    clearTimeout(searchTimer);
+    searchModal.hidden = true;
+    searchInput.blur();
+  }
+  window.__searchResults = (q, rows) => {
+    if (!searchModal || searchModal.hidden) return;
+    if (searchInput.value.trim() !== q) return;
+    renderSearch(q, rows);
+  };
+  $('#search-btn').onclick = (e) => {
+    e.stopPropagation();
+    openSearch();
+  };
+
   $('#tb-menu').onclick = (e) => {
     e.stopPropagation();
     if (window.matchMedia('(max-width: 760px)').matches) {
@@ -1823,7 +2087,7 @@
   };
   $("#backdrop").onclick = closeSidebar;
 
-  async function openSession(sid) {
+  async function openSession(sid, mid) {
     saveDraftNow();
     const meta = sessionsList.find((s) => s.id === sid) || {};
     const v = ensureView(sid, meta.cwd);
@@ -1837,7 +2101,7 @@
     restoreDraftFor(sid);
     updateComposer();
     if (v.busy) return;
-    if (v.attached || v.itemsLoaded) {
+    if (!mid && (v.attached || v.itemsLoaded)) {
       v.stick = true;
       scrollBottom();
       refreshFromDb(v);
@@ -1846,7 +2110,8 @@
     }
     v.itemsLoaded = true;
     try {
-      await loadTailPage(v, null, true);
+      // A search hit loads the page that ends at that message, so it lands on screen.
+      await loadTailPage(v, mid ? mid + 1 : null, true);
     } catch (e) {
       v.itemsLoaded = false;
       addError(v, t('couldNotOpenChat') + (e.message || ''));
@@ -1895,7 +2160,11 @@
     input.focus();
     try {
       // Editor MCP shim (scripts/preview_mcp.py) -> hermes-lite's preview pane tools.
-      const r = await rpc('session/new', { cwd: home || '/', mcpServers: previewMcp ? [previewMcp] : [] });
+      const r = await rpc('session/new', {
+        cwd: home || '/', mcpServers: previewMcp ? [previewMcp] : [],
+        // lite caches the model picker on disk; the provider probe costs ~3s on every new chat
+        _meta: { hermesLite: { skipModels: !!cachedModels } },
+      });
       const sid = r.sessionId;
       placeholder.id = sid;
       if (pendingProject) {
@@ -2068,13 +2337,23 @@
     }
   }
 
+  // A turn running in another surface (or before a window restart) has no local busy flag;
+  // the sidebar's turn-lease flag still tells us it is running so Stop stays available.
+  function isRunning(v) {
+    if (!v) return false;
+    return !!v.busy || !!(v.sid && (sessionsList.find((s) => s.id === v.sid) || {}).busy);
+  }
+
   function updateComposer() {
+    // dir="auto" on an empty textarea resolves to LTR, so the Persian placeholder would sit
+    // left-aligned; while empty follow the UI direction, once there is a value let auto decide.
+    input.dir = input.value ? dirOf(input.value) : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
     const v = activeId ? views.get(activeId) : null;
     const busy = !!(v && v.busy);
     const hasText = input.value.trim().length > 0;
     // While a turn is running, a typed message is still sendable (Hermes queues it);
     // an empty composer turns the button into stop.
-    const showStop = busy && !hasText;
+    const showStop = isRunning(v) && !hasText;
     sendBtn.innerHTML = showStop ? STOP : ARROW;
     sendBtn.classList.toggle('stop', showStop);
     sendBtn.classList.toggle('ready', showStop || hasText);
@@ -2082,13 +2361,12 @@
     if (!acpDead) {
       input.placeholder = busy
         ? (config.steerWhileBusy ? t('steerReply') : t('queueMessage'))
-        : t('askAnything');
+        : (hero.hidden ? t('askAnything') : greetingText());
     }
     let name = t('model');
     let providerName = '';
     const mm = (v && v.models) || cachedModels;
     const nm = $('#model-name');
-    nm.setAttribute('dir', 'auto');
     nm.textContent = t('model');
     if (mm && mm.availableModels) {
       const cur = mm.availableModels.find((x) => x.modelId === mm.currentModelId);
@@ -2103,28 +2381,90 @@
         nm.textContent = name;
       }
     }
+    setAutoDir(nm);
     const dot = $('#model-dot');
     if (dot) dot.innerHTML = mm && mm.availableModels ? providerIcon(providerName) : '<span class="dot-fallback"></span>';
     const pn = $('#project-name');
     const pbtn = $('#project-btn');
     if (pn && pbtn) {
-      let pid = '';
-      if (activeId) {
-        const s = sessionsList.find((x) => x.id === activeId);
-        pid = (s && s.project) || '';
-      } else {
-        pid = pendingProject || '';
-      }
-      const proj = projectsList.find((x) => x.id === pid);
-      pn.setAttribute('dir', 'auto');
+      const proj = projectsList.find((x) => x.id === currentProjectId());
       pn.textContent = proj ? proj.name : t('noProject');
+      setAutoDir(pn);
       pbtn.classList.toggle('set', !!proj);
       const pico = pbtn.querySelector('svg');
       if (pico) pico.style.color = (proj && proj.color) || '';
       pbtn.title = proj && proj.path ? proj.path : t('project');
     }
+    refreshBranches();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
+
+  function currentProjectId() {
+    if (activeId) {
+      const s = sessionsList.find((x) => x.id === activeId);
+      return (s && s.project) || '';
+    }
+    return pendingProject || '';
+  }
+
+  // ---------- git branch of the selected project ----------
+  let branchFor = '', branchName = '', branchList = [];
+  function refreshBranches(force) {
+    const pid = currentProjectId();
+    if (!pid) {
+      branchFor = ''; branchName = ''; branchList = [];
+      applyBranch();
+      return;
+    }
+    if (pid !== branchFor || force) {
+      branchFor = pid;
+      send({ cmd: 'branches', id: pid });
+    }
+  }
+  function applyBranch() {
+    const wrap = $('#branch-wrap');
+    if (!wrap) return;
+    wrap.hidden = !branchName;
+    const bn = $('#branch-name');
+    bn.textContent = branchName;
+    setAutoDir(bn);
+    $('#branch-btn').title = branchName || t('branch');
+    if (!branchName || !branchList.includes(branchName)) return;
+    if (!$('#branch-menu').hidden) renderBranchMenu();
+  }
+  function renderBranchMenu() {
+    const menu = $('#branch-menu');
+    menu.textContent = '';
+    for (const b of branchList) {
+      const item = el('div', 'model-item');
+      const mn = setAutoDir(el('div', 'mn', b));
+      item.appendChild(mn);
+      if (b === branchName) item.appendChild(el('span', 'tick', '✓'));
+      item.onclick = () => {
+        closeBranchMenu();
+        if (b !== branchName) send({ cmd: 'git_checkout', id: branchFor, branch: b });
+      };
+      menu.appendChild(item);
+    }
+    menu.hidden = false;
+  }
+  function closeBranchMenu() {
+    const m = $('#branch-menu');
+    if (m) m.hidden = true;
+  }
+  window.__branches = (id, payload) => {
+    if (id !== branchFor) return;
+    branchName = (payload && payload.branch) || '';
+    branchList = (payload && payload.list) || [];
+    applyBranch();
+  };
+  window.__branchChecked = (id, branch, res) => {
+    if (res && res.ok) {
+      branchName = branch;
+      applyBranch();
+    } else setStatus(t('branchFailed') + ((res && res.error) || ''));
+    send({ cmd: 'branches', id });
+  };
 
   function autosize() {
     input.style.height = 'auto';
@@ -2153,9 +2493,11 @@
     );
     document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
     document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
+    document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
     document.body.classList.toggle('turbo', !!config.turbo);
     applySidebarWidth();
   }
+  const MSG_WIDTHS = ['comfortable', 'wide', 'full'];
 
   const SIDEBAR_MIN = 200, SIDEBAR_MAX = 560;
   function sidebarWidth() {
@@ -2196,6 +2538,7 @@
     $('#set-size-val').textContent = config.size + 'px';
     $('#set-size').value = config.size;
     $('#set-theme').value = config.theme || 'light';
+    $('#set-width').value = document.body.dataset.msgWidth;
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
     $('#set-turbo').checked = !!config.turbo;
@@ -2203,6 +2546,7 @@
     $('#set-showprojects').checked = config.showProjects !== false;
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
+    $('#set-name').value = config.name || '';
     showSetTab('general');
     fillColorSettings();
     closeModelMenu();
@@ -2392,7 +2736,7 @@
   // ---------- boot ----------
   window.__boot = (data) => {
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en' }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable' }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
@@ -2604,6 +2948,7 @@
   };
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#model-wrap')) closeModelMenu();
+    if (!e.target.closest('#branch-wrap')) closeBranchMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
@@ -2611,10 +2956,16 @@
     if (e.key === 'Escape') {
       if (voiceState === 'recording') send({ cmd: 'voice_cancel' });
       closeModelMenu();
+      closeBranchMenu();
       closeCtxMenu();
       closeConvMenu();
       closeProjectPicker();
-    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      closeSearch();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      if (searchModal && !searchModal.hidden) searchInput.focus();
+      else openSearch();
+    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
       e.preventDefault();
       newChat();
     }
@@ -2646,6 +2997,11 @@
   $('#set-size').onchange = saveConfig;
   $('#set-theme').onchange = (e) => {
     config.theme = e.target.value;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-width').onchange = (e) => {
+    config.msgWidth = e.target.value;
     applyConfig();
     saveConfig();
   };
@@ -2693,6 +3049,11 @@
     saveConfig();
     applyLang();
   };
+  $('#set-name').oninput = (e) => {
+    config.name = e.target.value;
+    if (!input.value) updateComposer();
+  };
+  $('#set-name').onchange = saveConfig;
   document.querySelectorAll('.set-tab').forEach((b) => {
     b.onclick = () => showSetTab(b.dataset.setTab);
   });
@@ -2712,6 +3073,16 @@
   $('#project-btn').onclick = (e) => {
     e.stopPropagation();
     openProjectPicker(activeId, false);
+  };
+  $('#branch-btn').onclick = (e) => {
+    e.stopPropagation();
+    closeModelMenu();
+    const menu = $('#branch-menu');
+    if (!menu.hidden) {
+      closeBranchMenu();
+      return;
+    }
+    if (branchList.length) renderBranchMenu();
   };
   $('#project-new-plus').onclick = (e) => {
     e.stopPropagation();
@@ -2744,8 +3115,8 @@
   });
   sendBtn.onclick = () => {
     const v = activeId ? views.get(activeId) : null;
-    if (v && v.busy && !input.value.trim()) {
-      sendRaw({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: activeId } });
+    if (isRunning(v) && !input.value.trim()) {
+      sendRaw({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: activeId, _meta: { hermesLite: { stop: true } } } });
       if (v.pending && v.pending.size) {
         v.pending.clear();
         renderSessions();
@@ -2768,7 +3139,9 @@
         v.dbBefore = before;
       });
     }
+    updateRail();
   });
+  window.addEventListener('resize', updateRail);
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (a) {
