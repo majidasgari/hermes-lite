@@ -107,6 +107,12 @@
     return out;
   }
 
+  const codeBlock = (code, family) =>
+    '<div class="md-code"><button class="code-copy" type="button" aria-label="Copy">' +
+    '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+    '<path d="M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>' +
+    '</button><pre dir="ltr"><code dir="ltr">' + highlight(code, family) + '</code></pre></div>';
+
   window.highlightCode = highlight;
   // Extension -> highlighter family (for the preview pane's file browser).
   window.codeFamily = (ext) => FAMILY[String(ext || '').toLowerCase()] || null;
@@ -157,7 +163,7 @@
       const fence = raw.match(/^\s*```(\S*)/);
       if (fence) {
         if (inCode) {
-          out.push('<pre dir="ltr"><code dir="ltr">' + highlight(code.join('\n'), family) + '</code></pre>');
+          out.push(codeBlock(code.join('\n'), family));
           inCode = false;
           code = [];
           family = null;
@@ -207,7 +213,7 @@
       out.push('<p>' + inline(raw) + '</p>');
     }
     closeList();
-    if (inCode) out.push('<pre dir="ltr"><code dir="ltr">' + highlight(code.join('\n'), family) + '</code></pre>');
+    if (inCode) out.push(codeBlock(code.join('\n'), family));
     return out.join('\n');
   };
 })();

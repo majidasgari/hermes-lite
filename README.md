@@ -40,7 +40,9 @@ written in Rust. Linux only.
   (Persian/Arabic/Hebrew → RTL, otherwise LTR); code blocks, inline code and terminal commands
   always stay LTR. The interface itself is available in English and Persian (full RTL layout).
 - Adjustable UI font, code (monospace) font, font size, light/dark theme and message width
-  (Comfortable / Wide / Full) — stored in `~/.config/hermes-lite/config.json`.
+  (Comfortable / Wide / Full) — stored in `~/.config/hermes-lite/config.json`. Settings → General
+  also toggles the ring around chat status dots, the provider name next to the model, read-aloud
+  (see below), queued-prompt steering and the wake-word listener.
 - Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
   monospace font, for python, rust, js/ts, sh, json, sql, go, c-like, html/xml and css.
 - Long chats open instantly from `state.db`: only the last 24 messages are read and rendered,
@@ -109,6 +111,37 @@ written in Rust. Linux only.
   nearby utterance costs a brief CPU burst (battery), and anyone near the laptop can open the
   window and start recording by saying the phrase. A green dot on the mic button marks the
   listener as active, and the first start shows a one-time desktop notification.
+- **Read aloud — Mana voice (final answer only)**: with Settings → General → "Read the final
+  answer aloud (Mana voice)" on, every final answer gets a small speaker button next to its
+  copy button (only the last assistant message of each turn — never thinking rows, tool calls,
+  intermediate messages or streaming text). Clicking it reads the answer sentence by sentence;
+  clicking again (or the stop button) stops playback. The voice is the same hybrid pipeline the
+  Najm portal uses on its services: Piper Persian voice `mana`, Persian G2P (`persian-text-to-ipa-byt5`
+  by default) and `ipa_to_piper` mapping, speed 0.75, minimal diacritics — markdown, code fences
+  and links are stripped before speaking. The engine runs as a lazily started line-JSON helper
+  (`scripts/mana_tts.py`, embedded in the binary) on the portal backend's Python env
+  (`/data/Codes/najm-portal/backend/.venv/bin/python`, override with `MANA_TTS_PY`) and reads
+  the models already installed in that backend's `tts_models/` directory. The setting is off by
+  default; turning it on first checks the models — if anything is missing, a hint appears with
+  a "Download voice model (1.3 GB)" button that downloads the weights only when the user clicks
+  it, then enables the feature. The helper warms up in the background when the setting is on,
+  so the first sentence still takes several seconds on CPU (the byt5 grapheme-to-phoneme step).
+- **Ask DeepSeek web from the composer**: a prompt that starts with `?` or `؟` (e.g.
+  `? قیمت دلار امروز`) is not sent to Hermes — it goes to DeepSeek's web chat
+  (`chat.deepseek.com`) opened inside the preview pane: the injected script types the question,
+  submits it, waits for the answer and renders it as the Hermes reply. Each Hermes chat keeps its
+  own DeepSeek conversation (path in `~/.cache/hermes-lite/ds_chats.json`); the first ask starts
+  a fresh DeepSeek chat, later asks continue it. The Q/A pair is also appended to the Hermes
+  session's `messages` in `state.db` (with the question as the chat title if it had none) so it
+  stays in history; only one DeepSeek ask can be in flight at a time. Needs the DeepSeek login
+  already present in the preview pane's browser profile.
+- **Per-block copy button**: every fenced code block is wrapped with its own copy icon
+  (appears on hover) that copies the code text — on top of the message-level copy button which
+  copies the raw markdown.
+- **Theme toggle button** in the title bar (moon/sun) switches light ↔ dark directly, without
+  opening Settings.
+- **Preview pane tabs**: the `+` button next to the file-browser icon opens a new web tab; tabs
+  (web, project files) share the pane and are clickable.
 - Sent and received images render inline: user bubbles show pasted/attached images as
   thumbnails (and `[Image attached at: …]` / `@image:\`…\`` history markers become images),
   assistant markdown `![alt](path|url)` images and `MEDIA:/path.png` lines load in place.
@@ -175,6 +208,7 @@ ui/markdown.js    markdown → HTML + small syntax highlighter
 ui/preview.js     DOM engine for the preview pane (elements inventory, click/type/scroll)
 docs/screenshots/ light/dark theme screenshots used in this README
 scripts/preview_mcp.py  MCP stdio shim: desktop_preview / drive_preview -> unix socket
+scripts/mana_tts.py     read-aloud helper daemon: portal TTS stack over line-JSON stdin/stdout
 vendor/tinyasr/   embedded voice engine (tinyasr-cli, en-fa model, Silero VAD, GPL-3.0)
 tests/check.js    node tests/check.js
 ```
@@ -193,8 +227,17 @@ tests/check.js    node tests/check.js
 - Opening a session uses `session/load`; the same session is not reloaded when switching
   back within the app (its view is kept in memory).
 - New files/dirs: config in `~/.config/hermes-lite/`, icon cache in `~/.local/share/hermes-lite/`,
-  preview bridge socket in `~/.cache/hermes-lite/preview.sock` (0600) and the installed MCP shim
-  at `~/.local/share/hermes-lite/preview_mcp.py`.
+  preview bridge socket in `~/.cache/hermes-lite/preview.sock` (0600), installed MCP shim
+  at `~/.local/share/hermes-lite/preview_mcp.py`, unpacked read-aloud helper at
+  `~/.cache/hermes-lite/mana_tts.py` and the Hermes-chat → DeepSeek-chat map at
+  `~/.cache/hermes-lite/ds_chats.json`.
+- Read-aloud needs the Najm portal backend checkout with its Python venv and TTS models
+  (`tts_models/` under that backend); the path is fixed at
+  `/data/Codes/najm-portal/backend` unless overridden with `MANA_TTS_PY` (interpreter) or the
+  helper's own `MANA_TTS_BACKEND`. On CPU the byt5 G2P step takes a few seconds per sentence,
+  so speech starts a few seconds after the click and streams sentence by sentence (the helper
+  keeps the loaded model warm while the app runs). No model files are bundled or downloaded
+  automatically.
 - One preview pane per window, shared by all chats. Chats created before this feature only get
   the preview tools when they're attached while idle (the gateway rebinds editor MCP per session).
 - `shortcut: the preview shim assumes the Hermes gateway (which spawns it) runs on the same

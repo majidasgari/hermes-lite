@@ -4,6 +4,8 @@
   --fs: 15px;
 }
 body[data-theme="light"] {
+  color-scheme: light;
+  --accent: #2b2e34;
   --bg: #f0f0f0;
   --side: #f0f0f0;
   --card: #f5f5f5;
@@ -40,6 +42,8 @@ body[data-theme="light"] {
   --rim: #c2c4c8;
 }
 body[data-theme="dark"] {
+  color-scheme: dark;
+  --accent: #b4b6b9;
   --bg: #181818;
   --side: #161616;
   --card: #1e1e1e;
@@ -113,7 +117,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   font-size: 13px;
   font-weight: 500;
 }
-#tb-menu, #preview-btn, #search-btn {
+#tb-menu, #preview-btn, #search-btn, #theme-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -126,7 +130,10 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   color: var(--side-text);
   cursor: pointer;
 }
-#tb-menu:hover, #preview-btn:hover, #search-btn:hover { background: var(--hover); color: var(--text); }
+#tb-menu:hover, #preview-btn:hover, #search-btn:hover, #theme-btn:hover { background: var(--hover); color: var(--text); }
+#theme-btn .i-sun { display: none; }
+body[data-theme="dark"] #theme-btn .i-sun { display: block; }
+body[data-theme="dark"] #theme-btn .i-moon { display: none; }
 #preview-btn.active { background: var(--btn); color: var(--text); }
 #tb-logo { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; flex: 0 0 auto; pointer-events: none; }
 #tb-title { flex: 1; pointer-events: none; }
@@ -243,6 +250,7 @@ body.sidebar-collapsed #sidebar, body.sidebar-collapsed #side-resizer { display:
 /* Outer ring: solid = finished, dashed = a turn is running. The dashed ring is drawn as
    a conic mask because WebKit's dashed border-radius renders almost solid at this size. */
 .dot::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--muted); }
+body.no-dot-ring .dot::after { display: none; }
 .dot.busy::after, .dot.ask::after {
   border: 0;
   background: repeating-conic-gradient(var(--muted) 0deg 18deg, transparent 18deg 36deg);
@@ -407,6 +415,30 @@ body[data-msg-width="full"] .msgs-root { max-width: none; }
   unicode-bidi: isolate;
 }
 .md pre code { unicode-bidi: normal; color: var(--text); }
+/* fenced block wrapper with its own copy button (markdown.js codeBlock) */
+.md-code { position: relative; margin: 8px 0; direction: ltr; }
+.md-code > pre { margin: 0; }
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--code);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.md-code:hover .code-copy { opacity: 0.85; pointer-events: auto; }
+.code-copy:hover { background: var(--btn); color: var(--text); opacity: 1; }
+.code-copy.done { opacity: 1; pointer-events: auto; color: var(--tok-n); font-size: 13px; }
 .md :not(pre) > code.ic {
   background: var(--code);
   color: var(--ic-fg);
@@ -694,7 +726,8 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 }
 .set-row em { color: var(--muted); font-style: normal; font-size: 12.5px; }
 .set-row select { max-width: 260px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
-.set-row input[type="range"] { width: 200px; accent-color: var(--text); }
+.set-row input[type="text"] { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 14px; }
+.set-row input[type="range"] { width: 200px; accent-color: var(--accent); }
 .set-tabs { display: flex; gap: 4px; margin: -8px 0 14px; border-bottom: 1px solid var(--border); }
 .set-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .set-tab:hover { color: var(--text); }
@@ -763,6 +796,31 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .msg:hover .msg-copy { opacity: 0.8; }
 .msg-copy:hover { background: var(--btn); color: var(--text); opacity: 1; }
 .msg-copy.done { opacity: 1; color: var(--tok-n); }
+
+/* ---------- read-aloud button on the final answer only ---------- */
+.msg-speak { display: none; }
+body.read-aloud .msg.assistant.final .msg-speak {
+  position: absolute;
+  top: 2px;
+  right: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+body.read-aloud .msg.assistant.final:hover .msg-speak { opacity: 0.8; }
+.msg-speak:hover { background: var(--btn); color: var(--text); opacity: 1 !important; }
+.msg-speak.on { opacity: 1 !important; color: var(--text); background: var(--btn); }
+.msg-speak.busy { opacity: 0.5 !important; }
+html[dir="rtl"] body.read-aloud .msg.assistant.final .msg-speak { right: auto; left: 28px; }
 
 /* ---------- ask dialog (clarify) ---------- */
 .modal-backdrop {
@@ -909,7 +967,9 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .proj-swatch { width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
 .proj-swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--text); }
 .modal-actions button.danger-btn { background: #cf3d3d; color: #fff; border-color: transparent; }
-.set-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--text); cursor: pointer; }
+.set-row input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--input-bg) center/12px no-repeat; cursor: pointer; }
+.set-row input[type="checkbox"]:checked { border-color: var(--accent); background-color: var(--accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+body[data-theme="dark"] .set-row input[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23181818' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .set-row input[type="number"] { width: 72px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); }
 
 /* queued follow-up messages above the composer */
@@ -1204,6 +1264,8 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   overflow: hidden;
 }
 #pv-chrome.flat { border-color: transparent; }
+/* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
+#pv-chrome, #pv-files, #pv-git, #preview-resizer { zoom: var(--pv-inv, 1); }
 #pf-head, #pg-head {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 8px 6px 6px;

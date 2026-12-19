@@ -63,13 +63,19 @@
       voiceRecording: 'Recording… click or press Space to send, or say «دستور تمام» / «تمام هرمس»',
       voiceRecordingShortcut: 'Recording… press the shortcut again (or click) to stop',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
-      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
+      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', toggleTheme: 'Toggle theme', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
-      autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)', snow: 'Snow',
+      autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
+      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', snow: 'Snow',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
       voiceWake: 'Voice command — «Hey Hermes» offline listening is on',
+      readAloudSetting: 'Read the final answer aloud (Mana voice)',
+      readAloudDownload: 'Download voice model (1.3 GB)', readAloudDownloading: 'Downloading the voice model…',
+      readAloudMissing: 'The Mana voice model is not installed yet. Download it to enable read-aloud.',
+      readAloudFailed: 'Voice model download failed: ',
+      speakTitle: 'Read aloud', speakStop: 'Stop reading', speakBusy: 'Preparing voice…', speakFailed: 'Read aloud failed: ',
       showProjects: 'Show projects above Conversations', renameProject: 'Rename project', projectColor: 'Project color', projLimit: 'Projects shown above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
       generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
@@ -88,6 +94,7 @@
       steerFailed: 'Steer failed: ', couldNotReadImage: 'Could not read image: ', modelSwitchFailed: 'Model switch failed: ',
       couldNotOpenChat: 'Could not open this conversation: ', attachFailed: 'Could not attach session: ',
       promptFailed: 'prompt failed', unknownError: 'unknown error', tool: 'tool',
+      dsAsking: 'Asking DeepSeek web…', dsFailed: 'DeepSeek web: ',
       launcherTab: 'Launcher', launcherPlaceholder: 'Search apps, files, chats…',
       launcherFoldersHint: 'Add several folders if you like; files inside them are indexed by name for the launcher.',
       launcherAddFolder: 'Add folder…',
@@ -123,13 +130,19 @@
       voiceRecording: 'در حال ضبط صدا… کلیک/Space برای ارسال، یا بگو «دستور تمام» یا «تمام هرمس»',
       voiceRecordingShortcut: 'در حال ضبط صدا… برای توقف دوباره میان‌بر را بزن یا کلیک کن',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
-      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', language: 'زبان',
+      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', toggleTheme: 'تغییر پوسته', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
-      autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)', snow: 'برف',
+      autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
+      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', snow: 'برف',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
       voiceWake: 'دستور صوتی — شنیدن آفلاین «هی هرمس» روشن است',
+      readAloudSetting: 'خواندن پاسخ نهایی با صدا (صدای مانا)',
+      readAloudDownload: 'دانلود مدل صدا (۱٫۳ گیگ)', readAloudDownloading: 'در حال دانلود مدل صدا…',
+      readAloudMissing: 'مدل صدای مانا هنوز نصب نیست. برای فعال‌کردن، آن را دانلود کن.',
+      readAloudFailed: 'دانلود مدل صدا ناموفق بود: ',
+      speakTitle: 'خواندن با صدا', speakStop: 'توقف خواندن', speakBusy: 'در حال آماده‌سازی صدا…', speakFailed: 'خواندن با صدا ناموفق بود: ',
       showProjects: 'نمایش پروژه‌ها بالای گفتگوها', renameProject: 'تغییر نام پروژه', projectColor: 'رنگ پروژه', projLimit: 'تعداد پروژه‌های نمایش‌داده‌شده', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
       generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
@@ -148,6 +161,7 @@
       steerFailed: 'ارسال راهنمایی ناموفق بود: ', couldNotReadImage: 'خواندن تصویر ناموفق بود: ', modelSwitchFailed: 'تغییر مدل ناموفق بود: ',
       couldNotOpenChat: 'بازکردن گفتگو ناموفق بود: ', attachFailed: 'اتصال نشست ناموفق بود: ',
       promptFailed: 'ارسال پیام ناموفق بود', unknownError: 'خطای ناشناخته', tool: 'ابزار',
+      dsAsking: 'دارم از دیپ‌سیک وب می‌پرسم…', dsFailed: 'دیپ‌سیک وب: ',
       launcherTab: 'لانچر', launcherPlaceholder: 'جستجوی برنامه‌ها، فایل‌ها، گفتگوها…',
       launcherFoldersHint: 'می‌توانید چند پوشه اضافه کنید؛ فایل‌های داخل این پوشه‌ها با نام برای لانچر ایندکس می‌شوند.',
       launcherAddFolder: 'افزودن پوشه…',
@@ -374,6 +388,139 @@
     wrap.appendChild(b);
     return b;
   }
+
+  // ---------- read aloud: Mana voice, final answer only ----------
+  let ttsSeq = 0;
+  const speakBtns = new Map();  // speak request id -> its button
+  let ttsCheck = null;          // {id, enableOnOk} while a model check is in flight
+  let ttsDownload = null;       // request id while the model download runs
+  // Strip markdown so the voice reads prose, not markup or code.
+  function speechText(md) {
+    return String(md || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`[^`\n]+`/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s*\|.*\|\s*$/gm, ' ')
+      .replace(/^\s*[-*+]\s+/gm, '')
+      .replace(/[*_~>#]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function speakBtn(wrap) {
+    const b = el('button', 'msg-speak');
+    b.title = t('speakTitle');
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h2.2L7.5 3v10L4.2 10H2z"/><path d="M10 5.6a3.2 3.2 0 0 1 0 4.8M11.9 3.8a5.4 5.4 0 0 1 0 8.4"/></svg>';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains('on') || b.classList.contains('busy')) {
+        send({ cmd: 'speak_stop' });
+        b.classList.remove('on', 'busy');
+        b.title = t('speakTitle');
+        return;
+      }
+      const text = speechText(rawText.get(wrap) || '');
+      if (!text) return;
+      const id = ++ttsSeq;
+      speakBtns.set(id, b);
+      b.classList.add('busy');
+      b.title = t('speakBusy');
+      send({ cmd: 'speak', id, text });
+    };
+    wrap.appendChild(b);
+    return b;
+  }
+  // Only the last assistant message of each turn (before the next user message) is the final answer.
+  function markFinalSpeak(root) {
+    let last = null;
+    const mark = () => { if (last) last.classList.add('final'); };
+    for (const ch of root.children) {
+      if (ch.classList && ch.classList.contains('assistant')) { ch.classList.remove('final'); last = ch; }
+      else if (ch.classList && ch.classList.contains('user')) { mark(); last = null; }
+    }
+    mark();
+  }
+  function readAloudUi() {
+    return { box: $('#set-readaloud'), hint: $('#readaloud-hint'), dl: $('#readaloud-download') };
+  }
+  function readAloudHint(text) {
+    const { hint, dl } = readAloudUi();
+    if (hint) { hint.textContent = text || ''; hint.hidden = !text; }
+    if (dl && !text) dl.hidden = true;
+  }
+  function readAloudCheck(enableOnOk) {
+    const id = ++ttsSeq;
+    ttsCheck = { id, enableOnOk };
+    send({ cmd: 'tts_check', id });
+  }
+  window.__speak = (m) => {
+    if (!m) return;
+    const ui = readAloudUi();
+    if (ttsCheck && m.id === ttsCheck.id) {
+      const want = ttsCheck.enableOnOk;
+      ttsCheck = null;
+      if (m.state === 'ok') {
+        if (want) { config.readAloud = true; applyConfig(); saveConfig(); }
+        if (ui.box) ui.box.checked = !!config.readAloud;
+        readAloudHint('');
+      } else if (m.state === 'missing') {
+        if (ui.box) ui.box.checked = !!config.readAloud;
+        readAloudHint(t('readAloudMissing'));
+        if (ui.dl) { ui.dl.hidden = false; ui.dl.disabled = false; ui.dl.textContent = t('readAloudDownload'); }
+      } else {
+        if (ui.box) ui.box.checked = !!config.readAloud;
+        readAloudHint(t('speakFailed') + (m.error || t('unknownError')));
+      }
+      return;
+    }
+    if (ttsDownload && m.id === ttsDownload) {
+      if (m.state === 'downloaded') {
+        ttsDownload = null;
+        if (ui.dl) ui.dl.disabled = false;
+        readAloudCheck(true);
+      } else if (m.state === 'error') {
+        ttsDownload = null;
+        if (ui.dl) { ui.dl.disabled = false; ui.dl.textContent = t('readAloudDownload'); }
+        readAloudHint(t('readAloudFailed') + (m.error || t('unknownError')));
+      }
+      return;
+    }
+    if (m.id && speakBtns.has(m.id)) {
+      const b = speakBtns.get(m.id);
+      if (m.state === 'speaking') {
+        b.classList.remove('busy');
+        b.classList.add('on');
+        b.title = t('speakStop');
+      } else if (m.state === 'done') {
+        b.classList.remove('on', 'busy');
+        b.title = t('speakTitle');
+        speakBtns.delete(m.id);
+      } else if (m.state === 'error') {
+        b.classList.remove('on', 'busy');
+        b.title = t('speakTitle');
+        speakBtns.delete(m.id);
+        const err = m.error === 'missing_model' ? t('readAloudMissing') : (m.error || t('unknownError'));
+        setStatus(t('speakFailed') + err);
+      }
+    }
+  };
+  // Per-block copy button injected by renderMarkdown() for fenced code.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.code-copy');
+    if (!b) return;
+    const pre = b.parentElement.querySelector('pre');
+    if (!pre) return;
+    send({ cmd: 'copy', text: pre.textContent });
+    const svg = b.innerHTML;
+    b.classList.add('done');
+    b.textContent = '✓';
+    setTimeout(() => {
+      b.classList.remove('done');
+      b.innerHTML = svg;
+    }, 1200);
+  });
   function notify(title, body) {
     send({ cmd: 'notify', title, body });
   }
@@ -728,6 +875,7 @@
       wrap.appendChild(md);
       rawText.set(wrap, '');
       copyBtn(wrap);
+      speakBtn(wrap);
       v.root.appendChild(wrap);
       v.cur = { kind: 'assistant', el: md, wrap, text: '', timer: 0 };
     }
@@ -1016,6 +1164,7 @@
       wrap.appendChild(md);
       rawText.set(wrap, item.text);
       copyBtn(wrap);
+      speakBtn(wrap);
       return wrap;
     }
     if (item.type === 'thought') {
@@ -1083,6 +1232,7 @@
     } else {
       v.dbBefore = null;
     }
+    markFinalSpeak(v.root);
     updateRail();
   }
 
@@ -1108,6 +1258,7 @@
         for (const it of rowsToItems(rows)) frag.appendChild(historyEl(it));
         if (v.sid !== activeId || v.busy) return;
         v.root.appendChild(frag);
+        markFinalSpeak(v.root);
         after = rows[rows.length - 1].id;
         v.lastRowId = after;
         hero.hidden = true;
@@ -2106,6 +2257,11 @@
     document.body.classList.remove('sidebar-open');
   }
 
+  $('#theme-btn').onclick = () => {
+    config.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyConfig();
+    saveConfig();
+  };
   $('#search-btn').onclick = (e) => {
     e.stopPropagation();
     openLauncher();
@@ -2276,6 +2432,53 @@
     });
   }
 
+  // Only a message that starts with "?" / "؟" goes to DeepSeek's free web chat (logged in in the
+  // preview pane); everything else is a normal Hermes turn. The leading mark is stripped.
+  function deepseekRoute(text) {
+    const forced = text.match(/^[?؟]+\s*([\s\S]+)/);
+    return forced ? forced[1].trim() : '';
+  }
+  let dsSeq = 0;
+  const dsPending = new Map();
+  function askDeepSeek(v, text, question) {
+    addUser(v, text, []);
+    const wrap = el('div', 'msg assistant');
+    const md = el('div', 'md');
+    wrap.appendChild(md);
+    rawText.set(wrap, '');
+    copyBtn(wrap);
+    speakBtn(wrap);
+    v.root.appendChild(wrap);
+    v.cur = null;
+    v.stick = true;
+    hideHeroFor(v);
+    md.textContent = t('dsAsking');
+    applyDir(md);
+    scrollIfActive(v);
+    const id = ++dsSeq;
+    dsPending.set(id, { v, wrap, md });
+    send({ cmd: 'ds_ask', id, sid: v.sid, text: question, orig: text });
+  }
+  window.__dsAnswer = (id, res) => {
+    const p = dsPending.get(id);
+    if (!p) return;
+    dsPending.delete(id);
+    const { v, wrap, md } = p;
+    if (res && res.ok) {
+      const ans = String(res.text || '');
+      rawText.set(wrap, ans);
+      md.innerHTML = window.renderMarkdown(ans);
+      applyDir(md);
+      hydrateImages(md);
+      markFinalSpeak(v.root);
+      scrollIfActive(v);
+      syncCursor(v);
+    } else {
+      md.textContent = t('dsFailed') + ((res && res.error) || t('unknownError'));
+      applyDir(md);
+    }
+  };
+
   async function submit() {
     const text = input.value.trim();
     if (!text || acpDead) return;
@@ -2288,6 +2491,12 @@
     input.value = '';
     autosize();
     saveDraftNow();
+    const dsq = deepseekRoute(text);
+    if (dsq) {
+      askDeepSeek(v, text, dsq);
+      input.focus();
+      return;
+    }
     if (v.busy && !config.steerWhileBusy) {
       v.queued.push({ text, files });
       renderQueue(v);
@@ -2337,6 +2546,7 @@
       v.busyCount -= 1;
       v.busy = v.busyCount > 0;
       closeThought(v);
+      markFinalSpeak(v.root);
       if (v.sid === activeId) updateComposer();
       renderQueue(v);
       const s = sessionsList.find((x) => x.id === v.sid);
@@ -2410,8 +2620,12 @@
       nm.textContent = '';
       if (sep > 0) {
         providerName = name.slice(0, sep);
-        nm.appendChild(el('span', 'prov', providerName));
-        nm.appendChild(document.createTextNode(' · ' + name.slice(sep + 3)));
+        if (config.showProvider !== false) {
+          nm.appendChild(el('span', 'prov', providerName));
+          nm.appendChild(document.createTextNode(' · ' + name.slice(sep + 3)));
+        } else {
+          nm.textContent = name.slice(sep + 3);
+        }
       } else {
         nm.textContent = name;
       }
@@ -2570,8 +2784,12 @@
     );
     document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
     document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
+    const themeSel = $('#set-theme');
+    if (themeSel) themeSel.value = document.body.dataset.theme;
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
+    document.body.classList.toggle('no-dot-ring', config.dotRing === false);
     document.body.classList.toggle('turbo', !!config.turbo);
+    document.body.classList.toggle('read-aloud', !!config.readAloud);
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     applyZoom();
@@ -2585,6 +2803,7 @@
     const val = $('#set-zoom-val'), range = $('#set-zoom');
     if (val) val.textContent = pct + '%';
     if (range) range.value = pct;
+    applyPvWidth();
   }
   function setZoom(level, persist) {
     config.zoom = level;
@@ -2636,6 +2855,12 @@
     $('#set-width').value = document.body.dataset.msgWidth;
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
     $('#set-steer').checked = !!config.steerWhileBusy;
+    $('#set-dotring').checked = config.dotRing !== false;
+    $('#set-showprovider').checked = config.showProvider !== false;
+    $('#set-readaloud').checked = !!config.readAloud;
+    $('#readaloud-hint').hidden = true;
+    $('#readaloud-download').hidden = true;
+    $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
     $('#set-wake').checked = config.wakeWord !== false;
     $('#set-snow').checked = config.snow !== false;
@@ -2834,7 +3059,7 @@
   // ---------- boot ----------
   window.__boot = (data) => {
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
+    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
@@ -2851,6 +3076,7 @@
     updateArchivedToggle();
     updateComposer();
     startSnow();
+    if (config.readAloud) readAloudCheck(false);
     if (data.error) {
       acpDead = true;
       input.placeholder = data.error;
@@ -2907,8 +3133,11 @@
   let pvW = Math.min(760, Math.max(280, Number(config.previewWidth) || 360));
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
   function applyPvWidth() {
+    const z = Number(config.zoom) || 1;
+    document.documentElement.style.setProperty('--pv-inv', String(1 / z));
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
-    document.getElementById('app').style.marginLeft = pvState.open ? pvW + 'px' : '';
+    // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
+    document.getElementById('app').style.marginLeft = pvState.open ? (pvW / z) + 'px' : '';
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
@@ -3778,6 +4007,34 @@
   $('#set-steer').onchange = (e) => {
     config.steerWhileBusy = e.target.checked;
     saveConfig();
+  };
+  $('#set-dotring').onchange = (e) => {
+    config.dotRing = e.target.checked;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-showprovider').onchange = (e) => {
+    config.showProvider = e.target.checked;
+    saveConfig();
+    updateComposer();
+  };
+  $('#set-readaloud').onchange = (e) => {
+    if (e.target.checked) {
+      readAloudCheck(true);
+    } else {
+      config.readAloud = false;
+      applyConfig();
+      saveConfig();
+      readAloudHint('');
+    }
+  };
+  $('#readaloud-download').onclick = () => {
+    const { dl, hint } = readAloudUi();
+    const id = ++ttsSeq;
+    ttsDownload = id;
+    if (dl) { dl.disabled = true; dl.textContent = t('readAloudDownloading'); }
+    if (hint) { hint.hidden = true; hint.textContent = ''; }
+    send({ cmd: 'tts_download', id });
   };
   $('#set-turbo').onchange = (e) => {
     config.turbo = e.target.checked;

@@ -2,7 +2,7 @@
 // Rust only does the plumbing: spawn ACP, pipe JSON-RPC lines to/from the web UI,
 // serve config, fonts, images, file snapshots and the sidebar's session list.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -598,6 +598,75 @@ fn models_cache_path() -> PathBuf {
 }
 
 const PRIME_PY: &str = include_str!("../scripts/prime_models.py");
+const MANA_TTS: &str = include_str!("../scripts/mana_tts.py");
+
+fn mana_tts_python() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("MANA_TTS_PY") {
+        return Some(PathBuf::from(p));
+    }
+    let p = PathBuf::from("/data/Codes/najm-portal/backend/.venv/bin/python");
+    p.is_file().then_some(p)
+}
+
+/// Lazily start the Mana read-aloud helper (line-JSON on stdin/stdout) and forward its
+/// replies to `window.__speak`. Only runs after the user enabled read-aloud.
+fn ensure_mana_tts(
+    ctl: &Rc<RefCell<Option<std::process::ChildStdin>>>,
+    js_tx: &mpsc::Sender<String>,
+) -> bool {
+    if ctl.borrow().is_some() {
+        return true;
+    }
+    let Some(py) = mana_tts_python() else { return false; };
+    let dir = home().join(".cache/hermes-lite");
+    let _ = std::fs::create_dir_all(&dir);
+    let script = dir.join("mana_tts.py");
+    if std::fs::read_to_string(&script).ok().as_deref() != Some(MANA_TTS) {
+        let _ = std::fs::write(&script, MANA_TTS);
+    }
+    let Ok(mut child) = Command::new(py)
+        .arg(&script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let (Some(out), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+        let _ = child.kill();
+        return false;
+    };
+    let tx = js_tx.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            let line = line.trim();
+            if line.starts_with('{') {
+                let _ = tx.send(format!("window.__speak && window.__speak({})", line));
+            }
+        }
+    });
+    *ctl.borrow_mut() = Some(stdin);
+    true
+}
+
+fn mana_tts_send(
+    ctl: &Rc<RefCell<Option<std::process::ChildStdin>>>,
+    js_tx: &mpsc::Sender<String>,
+    msg: &Value,
+) -> bool {
+    if !ensure_mana_tts(ctl, js_tx) {
+        return false;
+    }
+    let mut b = ctl.borrow_mut();
+    if let Some(stdin) = b.as_mut() {
+        if writeln!(stdin, "{}", msg).is_ok() && stdin.flush().is_ok() {
+            return true;
+        }
+    }
+    *b = None;
+    false
+}
 
 fn models_cache_stale() -> bool {
     models_cache_path()
@@ -1788,6 +1857,213 @@ impl PreviewCtl {
     }
 }
 
+static DS_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Persist a DeepSeek-web Q&A as ordinary user/assistant rows so the chat survives a reopen.
+fn save_web_turn(sid: &str, user_text: &str, answer: &str) {
+    if sid.is_empty() { return; }
+    let Ok(conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else { return };
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let bits = now.to_bits();
+    let uid = |k: u64| format!("{:016x}{:016x}", bits ^ k.wrapping_mul(0x9e3779b97f4a7c15), bits.rotate_left(17) ^ k);
+    let ok = conn.execute(
+        "INSERT INTO messages (session_id, role, content, timestamp, message_uid, active, compacted) VALUES (?1, 'user', ?2, ?3, ?4, 1, 0)",
+        rusqlite::params![sid, user_text, now, uid(1)]).is_ok()
+        && conn.execute(
+        "INSERT INTO messages (session_id, role, content, timestamp, message_uid, active, compacted, finish_reason) VALUES (?1, 'assistant', ?2, ?3, ?4, 1, 0, 'stop')",
+        rusqlite::params![sid, answer, now + 0.01, uid(2)]).is_ok();
+    if ok {
+        let _ = conn.execute("UPDATE messages SET display_order = id WHERE session_id = ?1 AND display_order IS NULL",
+                             rusqlite::params![sid]);
+        // The DeepSeek route never reaches the agent, so nothing else names the chat; use the
+        // question itself (without the leading ? / ؟), only when no title exists yet.
+        let title: String = user_text.trim_start_matches(['?', '؟']).split_whitespace().collect::<Vec<_>>().join(" ");
+        let title: String = title.chars().take(80).collect();
+        let _ = conn.execute("UPDATE sessions SET title = ?2, title_source = 'user' WHERE id = ?1 AND COALESCE(title, '') = ''",
+                             rusqlite::params![sid, title]);
+        let _ = conn.execute("UPDATE sessions SET message_count = COALESCE(message_count, 0) + 2, last_activity_at = ?2 WHERE id = ?1",
+                             rusqlite::params![sid, now]);
+    }
+}
+
+fn ds_chats_path() -> PathBuf { home().join(".cache/hermes-lite/ds_chats.json") }
+
+fn ds_chats_load() -> HashMap<String, String> {
+    std::fs::read_to_string(ds_chats_path()).ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+/// DeepSeek conversation path ("/a/chat/s/<id>") already used by this Hermes chat, if any.
+fn ds_chat_get(sid: &str) -> String {
+    ds_chats_load().get(sid).cloned().unwrap_or_default()
+}
+
+fn ds_chat_set(sid: &str, path: &str) {
+    let mut m = ds_chats_load();
+    if m.get(sid).map(|p| p.as_str()) == Some(path) { return; }
+    m.insert(sid.to_string(), path.to_string());
+    let file = ds_chats_path();
+    if let Some(dir) = file.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(&m) { let _ = std::fs::write(file, s); }
+}
+
+/// Ask DeepSeek's web chat (already logged in inside a preview tab) and deliver the answer via
+/// `done`. Each Hermes chat gets its own DeepSeek conversation: its first ask starts a fresh chat
+/// ("چت جدید"), later asks reuse the same one (path remembered in ds_chats.json). One injected
+/// script types, sends and polls; the GTK timer only waits for the page/result — no Hermes cost.
+fn ask_deepseek(pv: &PreviewCtl, question: &str, orig: &str, sid: &str, done: impl FnOnce(Value) + 'static) {
+    // A second ask while one is still waiting would overwrite __dsDone.
+    if DS_BUSY.swap(true, Ordering::SeqCst) {
+        done(json!({ "ok": false, "error": "یک پرسش دیپ‌سیک دیگر هنوز در جریان است" }));
+        return;
+    }
+    // The DeepSeek conversation that belongs to this Hermes chat ("" = none yet -> start fresh).
+    let known = ds_chat_get(sid);
+    let existing = {
+        let s = pv.st.borrow();
+        s.tabs.iter().find(|t| t.kind == "web" && t.url.borrow().contains("chat.deepseek.com")).map(|t| t.id)
+    };
+    let tab = match existing {
+        Some(id) => id,
+        None => {
+            let u = if known.is_empty() { "https://chat.deepseek.com/".to_string() }
+                    else { format!("https://chat.deepseek.com{}", known) };
+            pv.add_tab(&u)
+        }
+    };
+    pv.select(tab);
+    pv.show();
+    let q_js = serde_json::to_string(question).unwrap_or_else(|_| "\"\"".into());
+    let known_js = serde_json::to_string(&known).unwrap_or_else(|_| "\"\"".into());
+    let ask_js = format!(r#"(function(){{
+      if (window.__dsBusy) {{ window.__dsDone = {{ ok: false, error: 'busy' }}; return; }}
+      window.__dsBusy = true; window.__dsDone = null;
+      (async () => {{
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        try {{
+          const known = {known};
+          if (!known) {{
+            const leaf = [...document.querySelectorAll('span,div')].find(e => e.children.length === 0 && /^(چت جدید|New chat)$/i.test((e.textContent || '').trim()));
+            if (leaf) (leaf.closest('[role=button],button,a') || leaf.parentElement).click();
+            for (let i = 0; i < 30 && location.pathname !== '/'; i++) await sleep(200);
+            if (location.pathname !== '/') throw new Error('newchat');
+            await sleep(300);
+          }}
+          let ta = null;
+          for (let i = 0; i < 20 && !ta; i++) {{ ta = document.querySelector('textarea'); if (!ta) await sleep(200); }}
+          if (!ta) throw new Error('login');
+          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+          set.call(ta, {q}); ta.dispatchEvent(new Event('input', {{ bubbles: true }}));
+          await sleep(300);
+          const send = [...document.querySelectorAll('[role=button]')].find(b => b.getBoundingClientRect().width > 0 && /primary/.test(b.className) && /filled/.test(b.className));
+          if (!send) throw new Error('send');
+          const prev = document.querySelectorAll('.ds-assistant-message-main-content').length;
+          send.click();
+          const t0 = Date.now(); let ans = '', last = '', stable = 0;
+          while (Date.now() - t0 < 170000) {{
+            await sleep(1000);
+            const blocks = document.querySelectorAll('.ds-assistant-message-main-content');
+            if (blocks.length <= prev) continue;
+            const cur = (blocks[blocks.length - 1].innerText || '').trim();
+            if (!cur) continue;
+            ans = cur;
+            if (cur === last) stable++; else {{ stable = 0; last = cur; }}
+            if (stable >= 4) break;
+          }}
+          if (!ans) throw new Error('empty');
+          window.__dsDone = {{ ok: true, text: ans, path: location.pathname }};
+        }} catch (e) {{
+          const m = String((e && e.message) || e);
+          window.__dsDone = {{ ok: false, error: m === 'login' ? 'در مرورگر هرمس‌لایت وارد دیپ‌سیک نشده‌اید' : (m === 'send' ? 'دکمه ارسال دیپ‌سیک پیدا نشد' : (m === 'empty' ? 'پاسخی از دیپ‌سیک نرسید' : (m === 'newchat' ? 'ساخت چت جدید در دیپ‌سیک نشد' : m))) }};
+        }}
+        window.__dsBusy = false;
+      }})();
+    }})()"#, q = q_js, known = known_js);
+
+    type Finish = Rc<RefCell<Option<Box<dyn FnOnce(Value)>>>>;
+    let finish: Finish = Rc::new(RefCell::new(Some(Box::new(done))));
+    let pv_c = pv.clone();
+    let injected = Rc::new(Cell::new(false));
+    // A brand-new tab already sits on the target URL; an existing one may need loading there.
+    let nav_done = Rc::new(Cell::new(known.is_empty() || existing.is_none()));
+    let started = std::time::Instant::now();
+    let orig = orig.to_string();
+    let sid = sid.to_string();
+    let (tx_out, rx_out) = mpsc::channel::<String>();
+    let rx_out = Rc::new(RefCell::new(rx_out));
+    let fin_t = finish.clone();
+    // wry callbacks must be Send: they only forward the raw JSON string into this channel, and the
+    // GTK-side timer (which owns the non-Send state) does the real work.
+    // Return the object itself (wry serialises it); a JSON.stringify() string would arrive as a
+    // JSON string and every field lookup below would be null.
+    let probe_js = "({ ready: !!(document.querySelector('textarea') && location.href.indexOf('chat.deepseek.com') >= 0), path: location.pathname, done: window.__dsDone || null })";
+    gtk::glib::timeout_add_local(Duration::from_millis(350), move || {
+        if fin_t.borrow().is_none() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        while let Ok(out) = rx_out.borrow().try_recv() {
+            let Ok(v) = serde_json::from_str::<Value>(out.trim()) else { continue };
+            if v["ready"].as_bool().unwrap_or(false) && !injected.get() {
+                let path = v["path"].as_str().unwrap_or("");
+                if !known.is_empty() && path != known {
+                    // This Hermes chat already has a DeepSeek conversation: open it once, then
+                    // wait for the probe to report that path before typing.
+                    if !nav_done.get() {
+                        nav_done.set(true);
+                        let url = format!("https://chat.deepseek.com{}", known);
+                        pv_c.load_tab(tab, &url);
+                    }
+                } else {
+                    injected.set(true);
+                    let _ = pv_c.with_tab(Some(tab), |t| { let _ = t.view.evaluate_script(&ask_js); });
+                }
+            }
+            let done_v = &v["done"];
+            if !done_v.is_object() {
+                continue;
+            }
+            let Some(f) = fin_t.borrow_mut().take() else { continue };
+            DS_BUSY.store(false, Ordering::SeqCst);
+            if done_v["ok"].as_bool().unwrap_or(false) {
+                let text = done_v["text"].as_str().unwrap_or("");
+                let path = done_v["path"].as_str().unwrap_or("");
+                if path.starts_with("/a/chat/") {
+                    ds_chat_set(&sid, path);
+                }
+                save_web_turn(&sid, &orig, text);
+                f(json!({ "ok": true, "text": text }));
+            } else {
+                f(json!({ "ok": false, "error": done_v["error"].as_str().unwrap_or("خطای دیپ‌سیک") }));
+            }
+        }
+        if fin_t.borrow().is_none() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        if started.elapsed() > Duration::from_secs(185) {
+            DS_BUSY.store(false, Ordering::SeqCst);
+            if let Some(f) = fin_t.borrow_mut().take() {
+                f(json!({ "ok": false, "error": "زمان پاسخ دیپ‌سیک تمام شد" }));
+            }
+            return gtk::glib::ControlFlow::Break;
+        }
+        if !injected.get() && started.elapsed() > Duration::from_secs(25) {
+            DS_BUSY.store(false, Ordering::SeqCst);
+            if let Some(f) = fin_t.borrow_mut().take() {
+                f(json!({ "ok": false, "error": "صفحهٔ دیپ‌سیک در پیش‌نمایش آماده نشد" }));
+            }
+            return gtk::glib::ControlFlow::Break;
+        }
+        let tx = tx_out.clone();
+        let _ = pv_c.with_tab(Some(tab), |t| {
+            let _ = t.view.evaluate_script_with_callback(probe_js, move |out| { let _ = tx.send(out); });
+        });
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
 // System tray (StatusNotifierItem) so Hermes stays reachable while its window is hidden.
 enum TrayCmd { Toggle, Show, Quit }
 struct HermesTray { tx: mpsc::Sender<TrayCmd> }
@@ -1853,6 +2129,11 @@ fn main() {
     // WebKitGTK's DMA-BUF path renders blank on several Wayland/NVIDIA stacks.
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    // libatk-bridge's spi_register_object_to_path null-derefs when the AT-SPI bus is
+    // reachable but does not reply (stale at-spi-bus), crashing the app at startup.
+    if std::env::var_os("NO_AT_BRIDGE").is_none() {
+        std::env::set_var("NO_AT_BRIDGE", "1");
     }
 
     let preview_mcp = preview_mcp_spec();
@@ -2020,6 +2301,8 @@ fn main() {
         let preview_mcp = preview_mcp.clone();
         // Active voice recording: (arecord child, wav file).
         let voice_rec: Rc<RefCell<Option<(std::process::Child, PathBuf)>>> = Rc::new(RefCell::new(None));
+        // Mana read-aloud helper stdin (started lazily by ensure_mana_tts).
+        let speak_ctl: Rc<RefCell<Option<std::process::ChildStdin>>> = Rc::new(RefCell::new(None));
         let icon_cache: Rc<RefCell<HashMap<String, Option<String>>>> = Rc::new(RefCell::new(HashMap::new()));
         let initial_folders = folders_from_config(&load_config());
         let last_folders = Rc::new(RefCell::new(initial_folders.clone()));
@@ -2074,6 +2357,20 @@ fn main() {
                         }
                     }
                     "pv_width_done" => pv_ipc.save_width(),
+                    "ds_ask" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let sid = msg["sid"].as_str().unwrap_or("").to_string();
+                        let orig = msg["orig"].as_str().unwrap_or("").to_string();
+                        let question = msg["text"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        ask_deepseek(&pv_ipc, &question, &orig, &sid, move |payload| {
+                            let _ = tx.send(format!(
+                                "window.__dsAnswer && window.__dsAnswer({}, {})",
+                                id,
+                                serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())
+                            ));
+                        });
+                    }
                     "acp" => {
                         if let Some(child_in) = &child_in {
                             let line = msg["line"].as_str().unwrap_or("");
@@ -2343,6 +2640,29 @@ fn main() {
                     "copy" => {
                         let text = msg["text"].as_str().unwrap_or("");
                         gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(text);
+                    }
+                    "tts_check" | "tts_download" => {
+                        let op = if msg["cmd"].as_str() == Some("tts_download") { "download" } else { "check" };
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let payload = json!({ "op": op, "id": id });
+                        if !mana_tts_send(&speak_ctl, &js_tx_ui, &payload) {
+                            let reply = json!({ "id": id, "state": "error", "error": "tts_unavailable" });
+                            eval(&format!("window.__speak && window.__speak({})", reply));
+                        }
+                    }
+                    "speak" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let text = msg["text"].as_str().unwrap_or("");
+                        if !text.is_empty() {
+                            let payload = json!({ "op": "speak", "id": id, "text": text });
+                            if !mana_tts_send(&speak_ctl, &js_tx_ui, &payload) {
+                                let reply = json!({ "id": id, "state": "error", "error": "tts_unavailable" });
+                                eval(&format!("window.__speak && window.__speak({})", reply));
+                            }
+                        }
+                    }
+                    "speak_stop" => {
+                        let _ = mana_tts_send(&speak_ctl, &js_tx_ui, &json!({ "op": "stop" }));
                     }
                     "paste_image" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
