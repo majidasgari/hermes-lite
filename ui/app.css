@@ -117,7 +117,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   font-size: 13px;
   font-weight: 500;
 }
-#tb-menu, #preview-btn, #search-btn, #theme-btn {
+#tb-menu, #preview-btn, #search-btn, #theme-btn, #gw-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -130,7 +130,9 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   color: var(--side-text);
   cursor: pointer;
 }
-#tb-menu:hover, #preview-btn:hover, #search-btn:hover, #theme-btn:hover { background: var(--hover); color: var(--text); }
+#tb-menu:hover, #preview-btn:hover, #search-btn:hover, #theme-btn:hover, #gw-dot:hover { background: var(--hover); color: var(--text); }
+#gw-dot .gw-led { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
+#gw-dot.up .gw-led { background: #22c55e; }
 #theme-btn .i-sun { display: none; }
 body[data-theme="dark"] #theme-btn .i-sun { display: block; }
 body[data-theme="dark"] #theme-btn .i-moon { display: none; }
@@ -242,7 +244,10 @@ body.sidebar-collapsed #sidebar, body.sidebar-collapsed #side-resizer { display:
   unicode-bidi: plaintext;
 }
 .session .age { color: var(--muted); font-size: 12px; flex: 0 0 auto; }
-.dot { position: relative; width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; background: var(--dot-idle); }
+/* WebKitGTK snaps a painted box to whole device pixels per axis; at a fractional zoom
+   (1.1) a 7px circle lands on 7x8 and looks oval. --dot-sz is 7px rounded to a whole
+   number of device pixels (applyPvWidth), so both axes snap to the same size. */
+.dot { position: relative; width: var(--dot-sz, 7px); height: var(--dot-sz, 7px); border-radius: 50%; flex: 0 0 var(--dot-sz, 7px); background: var(--dot-idle); }
 .dot.on { background: var(--dot-on); }
 .dot.busy { background: var(--dot-busy); animation: dotpulse 1.2s ease-in-out infinite; }
 .dot.err { background: var(--dot-err); }
@@ -518,6 +523,12 @@ body[data-msg-width="full"] .msgs-root { max-width: none; }
 }
 .approval button.primary { background: var(--send); color: var(--send-fg); border-color: transparent; }
 .err { margin: 8px 28px; color: #c44; font-size: 13px; white-space: pre-wrap; user-select: text; }
+.waiting { display: flex; align-items: center; gap: 8px; margin: 10px 28px; color: var(--muted); font-size: 13px; }
+.wait-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
+.wait-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: waitpulse 1.2s ease-in-out infinite; }
+.wait-dots i:nth-child(2) { animation-delay: .18s; }
+.wait-dots i:nth-child(3) { animation-delay: .36s; }
+@keyframes waitpulse { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
 
 /* ---------- composer ---------- */
 #composer-wrap { padding: 6px 18px 16px; width: 100%; max-width: 720px; margin-inline: auto; }
@@ -770,7 +781,7 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
   #tb-title { display: none; }
   #main { padding-left: 10px; }
   .msg { padding: 0 14px; }
-  .thought, .tool, .approval, .err { margin-left: 14px; margin-right: 14px; }
+  .thought, .tool, .approval, .err, .waiting { margin-left: 14px; margin-right: 14px; }
 }
 
 /* ---------- message copy button ---------- */

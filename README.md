@@ -89,7 +89,8 @@ written in Rust. Linux only.
 - Chats open instantly from `state.db` and attach in the background (no transcript replay);
   a turn streaming in another surface shows live in the DB-rendered view.
 - Needs `patches/hermes-acp-bridge.patch` applied to `~/.hermes/hermes-agent` (forwards
-  `review.summary` as `_meta.hermes=review`, honours `session/load` `_meta.hermesLite.skipReplay`,
+  `review.summary` as `_meta.hermes=review` and live retry/status lines as
+  `_meta.hermes=status`, honours `session/load` `_meta.hermesLite.skipReplay`,
   skips the ~4.7 s model discovery for hermes-lite sessions).
 - Model picker (uses Hermes's authenticated provider inventory via ACP `session/set_model`).
 - Image attachments: `+` opens a multi-select file picker, `Ctrl+V` pastes an image from the

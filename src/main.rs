@@ -571,6 +571,18 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
 }
 
+/// Hermes gateway (backend) liveness from its pid file + /proc cmdline.
+/// shortcut: pid-file probe (no control-socket handshake, which the gateway logs as a failed upgrade); switch to a socket probe if a stale pid ever lies.
+fn gateway_up() -> bool {
+    let Ok(raw) = std::fs::read_to_string(home().join(".hermes/gateway.pid")) else { return false };
+    let pid = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["pid"].as_i64()).unwrap_or(0) as i32;
+    if pid <= 0 || unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    String::from_utf8_lossy(&cmd).contains("gateway")
+}
+
 /// Window icon: the embedded PNG, dropped under ~/.local/share/hermes-lite for GTK.
 fn icon_path() -> Option<PathBuf> {
     let dir = home().join(".local/share/hermes-lite");
@@ -2563,6 +2575,22 @@ fn main() {
                             "window.__sessionsLoaded && window.__sessionsLoaded({})",
                             serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
                         ));
+                    }
+                    "gateway_status" => {
+                        let up = gateway_up();
+                        eval(&format!("window.__gatewayStatus && window.__gatewayStatus({up})"));
+                    }
+                    "gateway_restart" => {
+                        // Same command the Hermes desktop's restart button runs; it hands the
+                        // restart to systemd and exits, so wait on its own thread to reap it.
+                        std::thread::spawn(|| {
+                            let _ = Command::new("hermes")
+                                .args(["gateway", "restart", "--interrupt"])
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .status();
+                        });
                     }
                     "project_create" => {
                         let name = msg["name"].as_str().unwrap_or("");

@@ -89,12 +89,20 @@
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
       attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
       exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
+      backendUp: 'Hermes backend is up — click to restart it', backendDown: 'Hermes backend is down — click to restart it',
+      backendRestarting: 'Restarting the Hermes backend…',
       couldNotUpdateProject: 'Could not update project', couldNotCreateProject: 'Could not create project', couldNotRenameProject: 'Could not rename project',
       couldNotStartChat: 'Could not start a new conversation: ', deleteFailed: 'Delete failed: ',
       steerFailed: 'Steer failed: ', couldNotReadImage: 'Could not read image: ', modelSwitchFailed: 'Model switch failed: ',
       couldNotOpenChat: 'Could not open this conversation: ', attachFailed: 'Could not attach session: ',
       promptFailed: 'prompt failed', unknownError: 'unknown error', tool: 'tool',
       dsAsking: 'Asking DeepSeek web…', dsFailed: 'DeepSeek web: ',
+      startingChat: 'Starting chat…', processing: 'Processing your message with the LLM…',
+      stRetrying: 'Connection to the model failed; retrying in {s}s{att}…',
+      stRateLimited: 'Rate limited; waiting {s}s and retrying{att}…',
+      turnFailed: 'The reply did not complete; the reason is shown above.',
+      connLost: 'Lost the connection to Hermes; this message may not have finished. Reopen the chat to check.',
+      gwNoAnswer: 'Hermes did not answer in time; wait a moment and try again.',
       launcherTab: 'Launcher', launcherPlaceholder: 'Search apps, files, chats…',
       launcherFoldersHint: 'Add several folders if you like; files inside them are indexed by name for the launcher.',
       launcherAddFolder: 'Add folder…',
@@ -156,12 +164,20 @@
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
       attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
       exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
+      backendUp: 'بک‌اند هرمس بالاست — برای ری‌استارت کلیک کن', backendDown: 'بک‌اند هرمس پایین است — برای ری‌استارت کلیک کن',
+      backendRestarting: 'بک‌اند هرمس در حال ری‌استارت است…',
       couldNotUpdateProject: 'به‌روزرسانی پروژه ناموفق بود', couldNotCreateProject: 'ساخت پروژه ناموفق بود', couldNotRenameProject: 'تغییر نام پروژه ناموفق بود',
       couldNotStartChat: 'گفتگوی جدید شروع نشد: ', deleteFailed: 'حذف ناموفق بود: ',
       steerFailed: 'ارسال راهنمایی ناموفق بود: ', couldNotReadImage: 'خواندن تصویر ناموفق بود: ', modelSwitchFailed: 'تغییر مدل ناموفق بود: ',
       couldNotOpenChat: 'بازکردن گفتگو ناموفق بود: ', attachFailed: 'اتصال نشست ناموفق بود: ',
       promptFailed: 'ارسال پیام ناموفق بود', unknownError: 'خطای ناشناخته', tool: 'ابزار',
       dsAsking: 'دارم از دیپ‌سیک وب می‌پرسم…', dsFailed: 'دیپ‌سیک وب: ',
+      startingChat: 'در حال ساخت گفتگو…', processing: 'پیام در حال پردازش توسط LLM است…',
+      stRetrying: 'ارتباط با مدل برقرار نشد؛ تلاش مجدد در {s} ثانیه{att}…',
+      stRateLimited: 'محدودیت تعداد درخواست؛ {s} ثانیه صبر و تلاش مجدد{att}…',
+      turnFailed: 'پاسخ کامل نشد؛ دلیل آن بالا نوشته شده است.',
+      connLost: 'ارتباط با هرمس قطع شد؛ ممکن است این پیام کامل نشده باشد. برای بررسی، گفتگو را دوباره باز کن.',
+      gwNoAnswer: 'هرمس به‌موقع پاسخ نداد؛ کمی بعد دوباره تلاش کن.',
       launcherTab: 'لانچر', launcherPlaceholder: 'جستجوی برنامه‌ها، فایل‌ها، گفتگوها…',
       launcherFoldersHint: 'می‌توانید چند پوشه اضافه کنید؛ فایل‌های داخل این پوشه‌ها با نام برای لانچر ایندکس می‌شوند.',
       launcherAddFolder: 'افزودن پوشه…',
@@ -208,6 +224,8 @@
     if (tbTitle) tbTitle.textContent = t('appTitle');
     document.title = t('appTitle');
     document.querySelectorAll('[data-i18n-title]').forEach((e) => { e.title = t(e.dataset.i18nTitle); });
+    const gd = document.getElementById('gw-dot');
+    if (gd) gd.title = gwTitle();
     document.querySelectorAll('[data-i18n-ph]').forEach((e) => { e.placeholder = t(e.dataset.i18nPh); });
     document.querySelectorAll('details.thought > summary').forEach((sm) => { sm.textContent = t('thinking'); });
     renderProjects();
@@ -561,6 +579,7 @@
       sid, cwd: cwd || '', root, cur: null, tools: new Map(),
       busy: false, busyCount: 0, error: false, attached: false, models: null, configOptions: null,
       loading: false, dbBefore: null, itemsLoaded: false, stick: true, lastRowId: 0,
+      waitEl: null, preShown: null,
       queued: [], pending: new Map(), approvalCards: new Map(), prompts: null, promptsPending: false,
     };
     views.set(sid, v);
@@ -1029,6 +1048,51 @@
     scrollIfActive(v);
   }
 
+  // A Hermes status line (retry/rate-limit/compaction) in the user's language when the
+  // known retry shapes match; anything else is shown as Hermes sent it.
+  function statusText(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/(?:retrying in|waiting)\s+([\d.]+)s(?:\s*\(attempt\s*(\d+)\/(\d+)\))?/i);
+    if (!m) return s;
+    return t(/rate limited/i.test(s) ? 'stRateLimited' : 'stRetrying', {
+      s: Math.round(Number(m[1])),
+      att: m[2] ? ` (${m[2]}/${m[3]})` : '',
+    });
+  }
+
+  // Known gateway/transport failures get a plain sentence instead of a raw error token.
+  function promptError(msg) {
+    const raw = String(msg || '').trim();
+    if (raw === 'admitted_turn_failed') return t('turnFailed');
+    if (/Gateway disconnected|Gateway connection failed/i.test(raw)) return t('connLost');
+    if (/Gateway bootstrap timed out|taking too long to answer/i.test(raw)) return t('gwNoAnswer');
+    return raw || t('promptFailed');
+  }
+
+  // Ephemeral "working on it" row at the end of the transcript while a turn waits for its
+  // first tokens (or a retry is pending); removed as soon as real output lands.
+  function showWaiting(v, text) {
+    if (!v.waitEl) {
+      const row = el('div', 'waiting');
+      const dots = el('span', 'wait-dots');
+      dots.append(el('i'), el('i'), el('i'));
+      row.append(dots, el('span', 'wait-text'));
+      v.waitEl = row;
+    }
+    const label = v.waitEl.querySelector('.wait-text');
+    label.textContent = text;
+    setAutoDir(label);
+    if (v.waitEl.parentNode !== v.root) v.root.appendChild(v.waitEl);
+    hideHeroFor(v);
+    scrollIfActive(v);
+  }
+
+  function clearWaiting(v) {
+    if (!v.waitEl) return;
+    v.waitEl.remove();
+    v.waitEl = null;
+  }
+
   // ---------- history: DB rows -> items, paged from the tail ----------
   const TAIL_LIMIT = 24;
 
@@ -1325,25 +1389,36 @@
       if (u.sessionUpdate === 'session_info_update' && u.title) setTitle(sid, u.title);
       return;
     }
+    if (u._meta && u._meta.hermes === 'status') {
+      const status = (u.content && u.content.text) || '';
+      if (status.trim()) showWaiting(v, statusText(status));
+      return;
+    }
     if (u.sessionUpdate !== 'agent_thought_chunk') closeThought(v);
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
         pushUserChunk(v, (u.content && u.content.text) || '');
         break;
       case 'agent_message_chunk': {
-        const t = (u.content && u.content.text) || '';
+        const text = (u.content && u.content.text) || '';
+        if (text) clearWaiting(v);
         if (u._meta && u._meta.hermes === 'review') {
-          if (t) appendReview(v, t);
-        } else if (t) appendAssistant(v, t);
+          if (text) appendReview(v, text);
+        } else if (text) appendAssistant(v, text);
         break;
       }
-      case 'agent_thought_chunk':
-        appendThought(v, (u.content && u.content.text) || '');
+      case 'agent_thought_chunk': {
+        const thought = (u.content && u.content.text) || '';
+        if (thought) clearWaiting(v);
+        appendThought(v, thought);
         break;
+      }
       case 'tool_call':
+        clearWaiting(v);
         toolUpdate(v, u, true);
         break;
       case 'tool_call_update':
+        clearWaiting(v);
         toolUpdate(v, u, false);
         break;
       case 'session_info_update':
@@ -1401,6 +1476,7 @@
     });
     card.append(what, opts);
     v.approvalCards.set(msg.id, card);
+    clearWaiting(v);
     v.root.appendChild(card);
     hideHeroFor(v);
     scrollIfActive(v);
@@ -1831,6 +1907,35 @@
     refreshBranches(true);
     refreshChanges(true);
   }
+  // Hermes backend (gateway) liveness: green/red dot at the titlebar end; a click restarts it.
+  let gwUp = null;
+  let gwRestarting = false;
+  function gwTitle() {
+    return t(gwRestarting ? 'backendRestarting' : gwUp ? 'backendUp' : 'backendDown');
+  }
+  function pollGateway() {
+    send({ cmd: 'gateway_status' });
+  }
+  window.__gatewayStatus = (up) => {
+    if (up && gwRestarting) gwRestarting = false;
+    gwUp = !!up;
+    const b = $('#gw-dot');
+    if (!b) return;
+    b.classList.toggle('up', gwUp);
+    b.classList.toggle('down', !gwUp);
+    b.title = gwTitle();
+  };
+  setInterval(() => {
+    if (!document.hidden) pollGateway();
+  }, 3000);
+  pollGateway();
+  $('#gw-dot').onclick = () => {
+    if (gwRestarting) return;
+    gwRestarting = true;
+    $('#gw-dot').title = gwTitle();
+    send({ cmd: 'gateway_restart' });
+    setTimeout(pollGateway, 500);
+  };
   // Turns running in another window change the busy flag with no focus event here.
   setInterval(() => {
     if (!document.hidden) send({ cmd: 'sessions_list' });
@@ -2482,9 +2587,6 @@
   async function submit() {
     const text = input.value.trim();
     if (!text || acpDead) return;
-    if (!activeId) await newChat();
-    const v = views.get(activeId);
-    if (!v) return;
     const files = attachments.slice();
     attachments = [];
     renderAttachments();
@@ -2492,6 +2594,33 @@
     autosize();
     saveDraftNow();
     const dsq = deepseekRoute(text);
+    if (!activeId) {
+      // Paint the message and a "starting chat…" row immediately: session/new can take a
+      // second, and a screen that does not change reads as a lost message.
+      const pending = newChat();
+      const pv = views.get('');
+      if (pv && !dsq) {
+        addUser(pv, text, files);
+        showWaiting(pv, t('startingChat'));
+        pv.preShown = text;
+      }
+      await pending;
+      // The new chat failed (startChat dropped its view and fell back to the last one).
+      if (pv && ![...views.values()].includes(pv)) {
+        // The chat never came up; put the message back so it is not lost.
+        if (!input.value) {
+          input.value = text;
+          attachments = files;
+          renderAttachments();
+          autosize();
+          updateComposer();
+        }
+        return;
+      }
+      if (!activeId) return;
+    }
+    const v = views.get(activeId);
+    if (!v) return;
     if (dsq) {
       askDeepSeek(v, text, dsq);
       input.focus();
@@ -2518,13 +2647,15 @@
   }
 
   async function dispatchPrompt(v, text, files) {
-    addUser(v, text, files);
+    if (v.preShown !== text) addUser(v, text, files);
+    v.preShown = null;
     const started = sessionsList.find((x) => x.id === v.sid);
     if (started) started.at = Math.floor(Date.now() / 1000);
     v.cur = null;
     v.busyCount += 1;
     v.busy = true;
     v.error = false;
+    showWaiting(v, t('processing'));
     updateComposer();
     renderSessions();
     const blocks = [{ type: 'text', text }];
@@ -2541,8 +2672,10 @@
       if (!windowFocused() || v.sid !== activeId) notify('Hermes', t('notifyReady'));
     } catch (e) {
       v.error = true;
-      addError(v, e.message || t('promptFailed'));
+      clearWaiting(v);
+      addError(v, promptError(e.message));
     } finally {
+      clearWaiting(v);
       v.busyCount -= 1;
       v.busy = v.busyCount > 0;
       closeThought(v);
@@ -3135,6 +3268,7 @@
   function applyPvWidth() {
     const z = Number(config.zoom) || 1;
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
+    document.documentElement.style.setProperty('--dot-sz', (Math.round(7 * z) / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     document.getElementById('app').style.marginLeft = pvState.open ? (pvW / z) + 'px' : '';
