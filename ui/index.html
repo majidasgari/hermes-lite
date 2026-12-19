@@ -198,11 +198,27 @@
             <button id="settings-close" data-i18n="done">Done</button>
           </div>
           <div class="set-tabs">
-            <button class="set-tab active" data-set-tab="general" data-i18n="generalTab">General</button>
+            <button class="set-tab active" data-set-tab="appearance" data-i18n="secAppearance">Appearance</button>
+            <button class="set-tab" data-set-tab="language" data-i18n="secLanguage">Language &amp; greeting</button>
+            <button class="set-tab" data-set-tab="chats" data-i18n="secChatList">Chat list</button>
+            <button class="set-tab" data-set-tab="behaviour" data-i18n="secBehaviour">Behaviour</button>
             <button class="set-tab" data-set-tab="colors" data-i18n="colorsTab">Colors</button>
             <button class="set-tab" data-set-tab="launcher" data-i18n="launcherTab">Launcher</button>
           </div>
-          <div class="set-pane" id="set-pane-general">
+          <div class="set-pane" id="set-pane-appearance">
+          <label class="set-row">
+            <span data-i18n="theme">Theme</span>
+            <select id="set-theme">
+              <option value="light" data-i18n="light">Light</option>
+              <option value="dark" data-i18n="dark">Dark</option>
+              <option value="paper" data-i18n="themePaper">Book paper</option>
+              <option value="rose" data-i18n="themeRose">Rose</option>
+              <option value="ocean" data-i18n="themeOcean">Ocean</option>
+              <option value="midnight" data-i18n="themeMidnight">Midnight</option>
+              <option value="forest" data-i18n="themeForest">Forest</option>
+              <option value="system" data-i18n="systemTheme">System</option>
+            </select>
+          </label>
           <label class="set-row">
             <span data-i18n="font">Font</span>
             <select id="set-font"></select>
@@ -228,18 +244,33 @@
             </select>
           </label>
           <label class="set-row">
-            <span data-i18n="theme">Theme</span>
-            <select id="set-theme">
-              <option value="light" data-i18n="light">Light</option>
-              <option value="dark" data-i18n="dark">Dark</option>
-              <option value="paper" data-i18n="themePaper">Book paper</option>
-              <option value="rose" data-i18n="themeRose">Rose</option>
-              <option value="ocean" data-i18n="themeOcean">Ocean</option>
-              <option value="midnight" data-i18n="themeMidnight">Midnight</option>
-              <option value="forest" data-i18n="themeForest">Forest</option>
-              <option value="system" data-i18n="systemTheme">System</option>
+            <span data-i18n="effect">Background effect</span>
+            <select id="set-effect">
+              <option value="none" data-i18n="effectNone">Off</option>
+              <option value="snow" data-i18n="effectSnow">Snow</option>
+              <option value="galaxy" data-i18n="effectGalaxy">Galaxy</option>
+              <option value="rain" data-i18n="effectRain">Rain</option>
+              <option value="fireflies" data-i18n="effectFireflies">Fireflies</option>
+              <option value="aquarium" data-i18n="effectAquarium">Aquarium</option>
+              <option value="music" data-i18n="effectMusic">Music waves</option>
+              <option value="musicWater" data-i18n="effectMusicWater">Music waves on water</option>
+              <option value="tide" data-i18n="effectTide">Tide</option>
+              <option value="pour" data-i18n="effectPour">Pouring water</option>
+              <option value="water" data-i18n="effectWater">Full water</option>
             </select>
           </label>
+          <label class="set-row">
+            <span data-i18n="sideTex">Sidebar material</span>
+            <select id="set-sidetex">
+              <option value="none" data-i18n="sideTexNone">Plain</option>
+              <option value="metal" data-i18n="sideTexMetal">Brushed metal</option>
+              <option value="paper" data-i18n="sideTexPaper">Paper</option>
+              <option value="fabric" data-i18n="sideTexFabric">Fabric</option>
+              <option value="stone" data-i18n="sideTexStone">Marble</option>
+            </select>
+          </label>
+          </div>
+          <div class="set-pane" id="set-pane-language" hidden>
           <label class="set-row">
             <span data-i18n="language">Language</span>
             <select id="set-lang">
@@ -251,13 +282,25 @@
             <span data-i18n="nameLabel">Name in greeting</span>
             <input id="set-name" type="text" dir="auto" placeholder="Empty shows a plain hello" data-i18n-ph="namePh">
           </label>
+          </div>
+          <div class="set-pane" id="set-pane-chats" hidden>
           <label class="set-row">
-            <span data-i18n="autoCollapse">Auto-collapse thinking</span>
-            <input id="set-autocollapse" type="checkbox">
+            <span data-i18n="showProjects">Show projects above Conversations</span>
+            <input id="set-showprojects" type="checkbox">
           </label>
           <label class="set-row">
-            <span data-i18n="steerSetting">Send immediately while replying (steer)</span>
-            <input id="set-steer" type="checkbox">
+            <span data-i18n="projLimit">Projects shown above Conversations</span>
+            <input id="set-projlimit" type="number" min="1" max="50" step="1">
+          </label>
+          <label class="set-row">
+            <span data-i18n="dotModeSetting">Chat dots</span>
+            <select id="set-dotmode">
+              <option value="color" data-i18n="dotModeColor">Coloured</option>
+              <option value="mono" data-i18n="dotModeMono">One colour</option>
+              <option value="work-color" data-i18n="dotModeWorkColor">Coloured, working only</option>
+              <option value="work-mono" data-i18n="dotModeWorkMono">One colour, working only</option>
+              <option value="off" data-i18n="dotModeOff">Off</option>
+            </select>
           </label>
           <label class="set-row">
             <span data-i18n="dotRingSetting">Ring around chat dots</span>
@@ -271,15 +314,15 @@
             <span data-i18n="hoverTimesSetting">Show chat times only on hover</span>
             <input id="set-hovertimes" type="checkbox">
           </label>
+          </div>
+          <div class="set-pane" id="set-pane-behaviour" hidden>
           <label class="set-row">
-            <span data-i18n="dotModeSetting">Chat dots</span>
-            <select id="set-dotmode">
-              <option value="color" data-i18n="dotModeColor">Coloured</option>
-              <option value="mono" data-i18n="dotModeMono">One colour</option>
-              <option value="work-color" data-i18n="dotModeWorkColor">Coloured, working only</option>
-              <option value="work-mono" data-i18n="dotModeWorkMono">One colour, working only</option>
-              <option value="off" data-i18n="dotModeOff">Off</option>
-            </select>
+            <span data-i18n="autoCollapse">Auto-collapse thinking</span>
+            <input id="set-autocollapse" type="checkbox">
+          </label>
+          <label class="set-row">
+            <span data-i18n="steerSetting">Send immediately while replying (steer)</span>
+            <input id="set-steer" type="checkbox">
           </label>
           <label class="set-row">
             <span data-i18n="turboSetting">Turbo mode (auto-approve without asking)</span>
@@ -296,28 +339,37 @@
           </label>
           <p class="set-hint" id="readaloud-hint" hidden></p>
           <button id="readaloud-download" class="set-btn" hidden data-i18n="readAloudDownload">Download voice model (1.3 GB)</button>
-          <label class="set-row">
-            <span data-i18n="effect">Background effect</span>
-            <select id="set-effect">
-              <option value="none" data-i18n="effectNone">Off</option>
-              <option value="snow" data-i18n="effectSnow">Snow</option>
-              <option value="galaxy" data-i18n="effectGalaxy">Galaxy</option>
-              <option value="rain" data-i18n="effectRain">Rain</option>
-              <option value="fireflies" data-i18n="effectFireflies">Fireflies</option>
-              <option value="aquarium" data-i18n="effectAquarium">Aquarium</option>
-              <option value="music" data-i18n="effectMusic">Music waves</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="showProjects">Show projects above Conversations</span>
-            <input id="set-showprojects" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="projLimit">Projects shown above Conversations</span>
-            <input id="set-projlimit" type="number" min="1" max="50" step="1">
-          </label>
           </div>
           <div class="set-pane" id="set-pane-colors" hidden>
+            <div class="set-row">
+              <span data-i18n="accentColor">Accent color</span>
+              <span class="set-inline">
+                <span class="accent-swatches" id="accent-swatches">
+                  <button class="accent-dot" data-color="#da4453" style="--c:#da4453"></button>
+                  <button class="accent-dot" data-color="#f47750" style="--c:#f47750"></button>
+                  <button class="accent-dot" data-color="#fdbc4b" style="--c:#fdbc4b"></button>
+                  <button class="accent-dot" data-color="#2ecc71" style="--c:#2ecc71"></button>
+                  <button class="accent-dot" data-color="#1abc9c" style="--c:#1abc9c"></button>
+                  <button class="accent-dot" data-color="#3daee9" style="--c:#3daee9"></button>
+                  <button class="accent-dot" data-color="#9b59b6" style="--c:#9b59b6"></button>
+                  <button class="accent-dot" data-color="#e93a9a" style="--c:#e93a9a"></button>
+                  <label class="accent-dot custom" id="set-accent-custom" data-i18n-title="accentCustom" title="Custom color">
+                    <input id="set-accent" type="color" aria-label="Custom color">
+                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13l-2.6.6L3 11z"/></svg>
+                  </label>
+                </span>
+                <button id="set-accent-reset" class="set-btn" data-i18n="accentReset">Theme default</button>
+              </span>
+            </div>
+            <label class="set-row">
+              <span data-i18n="waterColor">Water colour</span>
+              <span class="set-inline">
+                <label class="accent-dot custom" id="set-water-dot" title="Water colour">
+                  <input id="set-water" type="color" aria-label="Water colour">
+                </label>
+                <button id="set-water-reset" class="set-btn" data-i18n="waterReset">Default</button>
+              </span>
+            </label>
             <label class="set-row">
               <span data-i18n="colorizeChats">Color chats from their title</span>
               <input id="set-colorize" type="checkbox">

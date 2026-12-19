@@ -67,7 +67,7 @@
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
       dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off',
-      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves',
+      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', secColors: 'Colours',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
@@ -89,6 +89,7 @@
       deleteBody: 'This permanently removes the chat and its messages on this machine.', cancel: 'Cancel', delete: 'Delete',
       searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
       question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
+      sudoTitle: 'Enter your sudo password', sudoCommand: 'Command: {cmd}', sudoPlaceholder: 'Password',
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
       attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
       exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
@@ -145,7 +146,7 @@
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
       dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال',
-      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی',
+      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', secColors: 'رنگ‌ها',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
@@ -167,6 +168,7 @@
       deleteBody: 'این گفتگو و پیام‌هایش برای همیشه از این رایانه پاک می‌شود.', cancel: 'انصراف', delete: 'حذف',
       searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
       question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
+      sudoTitle: 'رمز عبور sudo را وارد کنید', sudoCommand: 'فرمان: {cmd}', sudoPlaceholder: 'رمز عبور',
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
       attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
       exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
@@ -253,6 +255,7 @@
   let fxRAF = 0;
   let fxResize = null;
   let fxBands = [];
+  let fxSmooth = []; // eased band levels -> the music wave glides instead of jumping per frame
   const FX_BAND_COUNT = 28;
   let sessionsList = [];
   let home = '';
@@ -1000,6 +1003,16 @@
     return out;
   }
 
+  // Only the tool name is highlighted; the command after «name: » stays plain.
+  function toolTitle(title) {
+    const s = String(title || 'tool');
+    const i = s.indexOf(': ');
+    const frag = document.createDocumentFragment();
+    if (i < 0) frag.appendChild(el('span', 'tname', s));
+    else frag.append(el('span', 'tname', s.slice(0, i)), s.slice(i + 2));
+    return frag;
+  }
+
   function paintTool(v, row, status) {
     row.glyph.textContent =
       status === 'completed' ? '✓' : status === 'failed' ? '✗' : (KIND_ICON[row.kind] || '●');
@@ -1007,14 +1020,15 @@
     row.body.textContent = '';
     if (row.text) {
       const det = el('details');
-      const sm = el('summary', '', title);
+      const sm = el('summary');
       sm.setAttribute('dir', 'ltr');
+      sm.appendChild(toolTitle(title));
       const pre = el('pre', '', row.text);
       pre.setAttribute('dir', 'ltr');
       det.append(sm, pre);
       row.body.appendChild(det);
     } else {
-      row.body.textContent = title;
+      row.body.appendChild(toolTitle(title));
       row.body.setAttribute('dir', 'ltr');
     }
     if (v.sid === activeId) scrollBottom();
@@ -1339,14 +1353,15 @@
     const body = el('span', 'name');
     if (item.text) {
       const det = el('details');
-      const sm = el('summary', '', item.title || 'tool');
+      const sm = el('summary');
       sm.setAttribute('dir', 'ltr');
+      sm.appendChild(toolTitle(item.title || 'tool'));
       const pre = el('pre', '', item.text);
       pre.setAttribute('dir', 'ltr');
       det.append(sm, pre);
       body.appendChild(det);
     } else {
-      body.textContent = item.title || 'tool';
+      body.appendChild(toolTitle(item.title || 'tool'));
       body.setAttribute('dir', 'ltr');
     }
     const chips = el('div', 'chips');
@@ -1486,6 +1501,11 @@
       if (status.trim()) showWaiting(v, statusText(status));
       return;
     }
+    if (u.sessionUpdate === 'hermes_prompt_closed') {
+      // The gateway withdrew the prompt (timeout, Stop, answered in another window).
+      if (u.prompt === 'sudo' && v.modals) [...v.modals.values()].forEach((close) => close());
+      return;
+    }
     if (u.sessionUpdate !== 'agent_thought_chunk') closeThought(v);
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
@@ -1577,7 +1597,8 @@
 
   function onElicit(msg) {
     const p = msg.params || {};
-    if (config.turbo) {
+    const sudo = !!(p._meta && p._meta.hermes === 'sudo');
+    if (config.turbo && !sudo) {
       // Same as pressing Skip: the agent carries on without a user answer.
       sendRaw({ jsonrpc: '2.0', id: msg.id, result: { action: 'decline' } });
       return;
@@ -1588,17 +1609,31 @@
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    const title = setAutoDir(el('div', 'modal-title', unescapeU(p.message) || t('question')));
+    const title = sudo ? el('div', 'modal-title', t('sudoTitle'))
+      : setAutoDir(el('div', 'modal-title', unescapeU(p.message) || t('question')));
     card.appendChild(title);
     const body = el('div', 'modal-body');
+    if (sudo && p._meta.command) {
+      const cmd = el('div', 'modal-hint', t('sudoCommand').replace('{cmd}', p._meta.command));
+      cmd.dir = 'auto';
+      body.appendChild(cmd);
+    }
     card.appendChild(body);
     const footer = el('div', 'modal-actions');
-    const finish = (result) => {
-      sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+    const close = () => {
       v.pending.delete(msg.id);
       overlay.remove();
+      if (v.modals) v.modals.delete(msg.id);
       renderSessions();
     };
+    const finish = (result) => {
+      sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+      close();
+    };
+    if (sudo) {
+      if (!v.modals) v.modals = new Map();
+      v.modals.set(msg.id, close);  // closed locally when the gateway withdraws the prompt
+    }
     if (Array.isArray(schema.enum)) {
       let selected = null;
       const row = el('div', 'opt-row');
@@ -1641,9 +1676,9 @@
     } else {
       const field = document.createElement('input');
       field.className = 'modal-input';
-      field.type = 'text';
+      field.type = sudo || schema.format === 'password' ? 'password' : 'text';
       field.setAttribute('dir', 'auto');
-      field.placeholder = t('typeAnswer');
+      field.placeholder = sudo ? t('sudoPlaceholder') : t('typeAnswer');
       body.appendChild(field);
       const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
@@ -3051,6 +3086,55 @@
   }
 
   // ---------- settings ----------
+  // User-picked accent overrides the theme's --accent and the primary (send) button colour.
+  function applyAccent() {
+    const acc = /^#[0-9a-fA-F]{6}$/.test(config.accent || '') ? config.accent : '';
+    if (!acc) {
+      for (const name of ['--accent', '--send', '--send-fg', '--accent-sel'])
+        document.body.style.removeProperty(name);
+      syncAccentDots();
+      return;
+    }
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(acc.slice(i, i + 2), 16));
+    const fg = 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? '#141414' : '#ffffff';
+    document.body.style.setProperty('--accent', acc);
+    document.body.style.setProperty('--send', acc);
+    document.body.style.setProperty('--send-fg', fg);
+    document.body.style.setProperty('--accent-sel', `color-mix(in srgb, ${acc} 20%, transparent)`);
+    syncAccentDots();
+  }
+  function accentDots() {
+    return [...document.querySelectorAll('#accent-swatches .accent-dot[data-color]')];
+  }
+  // Ring the chosen swatch (or the custom dot) and paint the custom dot with the live accent.
+  function syncAccentDots() {
+    const cur = /^#[0-9a-fA-F]{6}$/.test(config.accent || '') ? config.accent.toLowerCase() : '';
+    let matched = false;
+    for (const b of accentDots()) {
+      const on = b.dataset.color.toLowerCase() === cur;
+      b.classList.toggle('on', on);
+      matched = matched || on;
+    }
+    const custom = $('#set-accent-custom');
+    if (!custom) return;
+    custom.classList.toggle('on', !!cur && !matched);
+    const v = cur || accentInputValue();
+    custom.style.background = v;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
+    custom.style.color = 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? '#141414' : '#ffffff';
+  }
+  function accentInputValue() {
+    return /^#[0-9a-fA-F]{6}$/.test(config.accent || '')
+      ? config.accent
+      : (getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#2b2e34');
+  }
+  function waterColor() {
+    return /^#[0-9a-fA-F]{6}$/.test(config.waterColor || '') ? config.waterColor : '#60a5fa';
+  }
+  function waterRgba(a) {
+    const h = waterColor();
+    return `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
+  }
   function applyConfig() {
     document.documentElement.style.setProperty(
       '--font',
@@ -3064,6 +3148,13 @@
     const effTheme = config.theme === 'system' ? osTheme : (THEMES.includes(config.theme) ? config.theme : 'light');
     document.body.dataset.theme = DARK_THEMES.includes(effTheme) ? 'dark' : 'light';
     document.body.dataset.palette = effTheme;
+    applyAccent();
+    const wdot = $('#set-water-dot');
+    if (wdot) {
+      wdot.style.background = waterColor();
+      const wi = $('#set-water');
+      if (wi) wi.value = waterColor();
+    }
     const themeSel = $('#set-theme');
     if (themeSel) themeSel.value = config.theme === 'system' || THEMES.includes(config.theme) ? config.theme : 'light';
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
@@ -3072,6 +3163,9 @@
     document.body.classList.toggle('read-aloud', !!config.readAloud);
     document.body.classList.toggle('hover-times', config.hoverTimes === true);
     document.body.dataset.dotMode = dotMode();
+    document.body.dataset.sideTex = SIDETEXES.includes(config.sideTex) ? config.sideTex : '';
+    const stSel = $('#set-sidetex');
+    if (stSel) stSel.value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     applyZoom();
@@ -3081,6 +3175,7 @@
   // config.dotMode: 'color' | 'mono' | 'work-color' | 'work-mono' | 'off' (the work-* modes
   // show a dot only for working / needs-attention / unread chats); old boolean monoDots -> 'mono'.
   const DOT_MODES = ['color', 'mono', 'work-color', 'work-mono', 'off'];
+  const SIDETEXES = ['metal', 'paper', 'fabric', 'stone'];
   function dotMode() {
     const m = config.dotMode || (config.monoDots === true ? 'mono' : 'color');
     return DOT_MODES.includes(m) ? m : 'color';
@@ -3170,21 +3265,23 @@
     $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
     $('#set-wake').checked = config.wakeWord !== false;
-    $('#set-effect').value = ['none', 'snow', 'galaxy', 'rain', 'fireflies'].includes(config.effect) ? config.effect : 'snow';
+    $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
+    $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
     $('#set-showprojects').checked = config.showProjects !== false;
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
     $('#set-name').value = config.name || '';
-    showSetTab('general');
+    $('#set-accent').value = accentInputValue();
+    $('#set-water').value = waterColor();
+    $('#set-water-dot').style.background = waterColor();
+    showSetTab('appearance');
     fillColorSettings();
     closeModelMenu();
   }
 
   function showSetTab(name) {
     document.querySelectorAll('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.setTab === name));
-    $('#set-pane-general').hidden = name !== 'general';
-    $('#set-pane-colors').hidden = name !== 'colors';
-    $('#set-pane-launcher').hidden = name !== 'launcher';
+    document.querySelectorAll('.set-pane').forEach((p) => { p.hidden = p.id !== 'set-pane-' + name; });
     if (name === 'launcher') renderLauncherFolders();
   }
 
@@ -3301,8 +3398,9 @@
       stopFx();
       return;
     }
-    if (kind === 'music') {
+    if (kind === 'music' || kind === 'musicWater') {
       fxBands = [];
+      fxSmooth = [];
       send({ cmd: 'fx_audio_start' });
     }
     let cv = $('#fx');
@@ -3487,25 +3585,122 @@
         }
       }
     };
-    const drawMusic = () => {
+    const drawMusic = (ts, water) => {
       const bands = fxBands;
       if (!bands.length) return;
-      const gap = Math.max(2, w / 220);
-      const bw = Math.max(2, (w - gap * (FX_BAND_COUNT + 1)) / FX_BAND_COUNT);
-      const maxH = Math.min(86, h * 0.16);
-      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3b82f6';
-      ctx.lineWidth = Math.min(bw, 6);
-      ctx.lineCap = 'round';
-      for (let i = 0; i < FX_BAND_COUNT; i++) {
+      const n = FX_BAND_COUNT;
+      const GATE = 0.05; // below this there is no audio at all: the wave shows nothing
+      if (fxSmooth.length !== n) fxSmooth = Array(n).fill(0);
+      const live = bands.some((b) => (b || 0) > GATE);
+      for (let i = 0; i < n; i++) {
         const v = Math.max(0, Math.min(1, bands[i] || 0));
-        if (v < 0.03) continue;
-        const x = gap + (i + 0.5) * (bw + gap);
-        const bh = Math.max(2, v * maxH);
-        ctx.beginPath();
-        ctx.moveTo(x, h - 8 - bh);
-        ctx.lineTo(x, h - 8);
-        ctx.stroke();
+        if (live) fxSmooth[i] += (v - fxSmooth[i]) * 0.22;
+        else fxSmooth[i] *= 0.55; // audio stopped: fade out in a couple of frames
       }
+      if (Math.max(...fxSmooth) <= GATE) { fxSmooth = Array(n).fill(0); return; }
+      const cy = h / 2; // baseline in the middle; the line swings above and below it
+      const maxH = Math.min(56, h * 0.085);
+      const phase = ts * 0.0022; // slow drift so a held note keeps dancing
+      const x = (i) => (i / (n - 1)) * w;
+      const y = (i) => cy + Math.sin(i * 0.85 + phase) * fxSmooth[i] * maxH;
+      const col = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8a8d91';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (water) { // faint blue water hanging below the wave surface, fading out downwards
+        const grad = ctx.createLinearGradient(0, cy - maxH, 0, h);
+        grad.addColorStop(0, waterRgba(0.16));
+        grad.addColorStop(0.45, waterRgba(0.06));
+        grad.addColorStop(1, waterRgba(0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, y(0));
+        for (let i = 1; i < n - 1; i++) {
+          ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+        }
+        ctx.lineTo(w, y(n - 1));
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.22; // the zero line: faint baseline under the wave
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(w, cy);
+      ctx.stroke();
+      ctx.globalAlpha = 0.5;
+      // one continuous wave across the full width; quiet bands just rest on the zero line
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+    let tideLv = [];
+    let pourTilt = 0;
+    const drawTide = (ts, pour) => {
+      const RISE = pour ? 30 : 24;
+      const HOLD = pour ? 1 : 0;
+      const FALL = pour ? 8 : 8;
+      const T = RISE + HOLD + FALL + 1;
+      const t = ((ts / 1000) % T + T) % T;
+      const ease = (u) => u * u * (3 - 2 * u);
+      const level = t < RISE ? ease(t / RISE) : t < RISE + HOLD ? 1 : t < RISE + HOLD + FALL ? 1 - ease((t - RISE - HOLD) / FALL) : 0;
+      if (level <= 0.001) return;
+      const n = 72;
+      const cy = h * (1 - level); // water surface rises from the bottom to the top of the card
+      const maxH = Math.min(20, h * 0.03);
+      const phase = ts * 0.0045;
+      const x = (i) => (i / (n - 1)) * w;
+      // random per-band amplitudes: chaotic ripples, no repeating pattern
+      if (tideLv.length !== n) tideLv = Array.from({ length: n }, () => 0.25 + Math.random() * 0.7);
+      for (let i = 0; i < n; i++) tideLv[i] += (0.25 + Math.random() * 0.75 - tideLv[i]) * 0.09;
+      // random tilt: the container rocks by an unpredictable amount and direction
+      if (pour) pourTilt = Math.max(-1, Math.min(1, pourTilt * 0.99 + (Math.random() * 2 - 1) * 0.05));
+      const y = (i) => cy + (pour ? pourTilt * h * 0.1 * Math.min(1, level * 4) * (x(i) / w - 0.5) * 2 : 0) + (Math.sin(i * 0.9 + phase) * 0.6 + Math.sin(i * 2.3 - phase * 1.7) * 0.4) * tideLv[i] * maxH;
+      const grad = ctx.createLinearGradient(0, cy - maxH, 0, h);
+      grad.addColorStop(0, waterRgba(0.16));
+      grad.addColorStop(0.45, waterRgba(0.06));
+      grad.addColorStop(1, waterRgba(0));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8a8d91';
+      ctx.lineWidth = 1.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+    const drawFullWater = () => { // static tint: exactly the look of the jug completely full
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, waterRgba(0.16));
+      grad.addColorStop(0.45, waterRgba(0.06));
+      grad.addColorStop(1, waterRgba(0));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
     };
     cancelAnimationFrame(fxRAF);
     let last = 0;
@@ -3518,8 +3713,16 @@
       if (ts - last < 30) return;
       last = ts;
       ctx.clearRect(0, 0, w, h);
-      if (kind === 'music') {
-        drawMusic();
+      if (kind === 'music' || kind === 'musicWater') {
+        drawMusic(ts, kind === 'musicWater');
+        return;
+      }
+      if (kind === 'tide' || kind === 'pour') {
+        drawTide(ts, kind === 'pour');
+        return;
+      }
+      if (kind === 'water') {
+        drawFullWater();
         return;
       }
       if (kind === 'aquarium') {
@@ -3627,7 +3830,11 @@
   function applyPvWidth() {
     const z = Number(config.zoom) || 1;
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
-    document.documentElement.style.setProperty('--dot-sz', (Math.round(5 * z) / z) + 'px');
+    // Dot, gap and ring border are all whole device px and the same parity, so the ring centres.
+    const dotPx = Math.round(5 * z), edgePx = Math.max(1, Math.round(z));
+    document.documentElement.style.setProperty('--dot-sz', (dotPx / z) + 'px');
+    document.documentElement.style.setProperty('--dot-ring-in', (2 * edgePx / z) + 'px');
+    document.documentElement.style.setProperty('--dot-ring-bw', (edgePx / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
@@ -4556,6 +4763,41 @@
     config.effect = e.target.value;
     saveConfig();
     startFx();
+  };
+  $('#set-sidetex').onchange = (e) => {
+    config.sideTex = e.target.value === 'none' ? '' : e.target.value;
+    saveConfig();
+    applyConfig();
+  };
+  accentDots().forEach((b) => {
+    b.onclick = () => {
+      config.accent = b.dataset.color;
+      applyAccent();
+      $('#set-accent').value = accentInputValue();
+      saveConfig();
+    };
+  });
+  $('#set-accent').oninput = (e) => {
+    config.accent = e.target.value;
+    applyAccent();
+  };
+  $('#set-accent').onchange = saveConfig;
+  $('#set-accent-reset').onclick = () => {
+    delete config.accent;
+    applyAccent();
+    $('#set-accent').value = accentInputValue();
+    saveConfig();
+  };
+  $('#set-water').oninput = (e) => {
+    config.waterColor = e.target.value;
+    const d = $('#set-water-dot');
+    if (d) d.style.background = config.waterColor;
+  };
+  $('#set-water').onchange = saveConfig;
+  $('#set-water-reset').onclick = () => {
+    delete config.waterColor;
+    applyConfig();
+    saveConfig();
   };
   $('#set-showprojects').onchange = (e) => {
     config.showProjects = e.target.checked;
