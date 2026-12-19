@@ -3630,7 +3630,8 @@
     document.documentElement.style.setProperty('--dot-sz', (Math.round(5 * z) / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
-    document.getElementById('app').style.marginLeft = pvState.open ? (pvW / z) + 'px' : '';
+    // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
+    document.getElementById('app').style.marginInlineEnd = pvState.open ? (pvW / z) + 'px' : '';
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
@@ -3946,9 +3947,10 @@
       if (e.button !== 0) return;
       e.preventDefault();
       const startX = e.clientX, startW = pvW;
+      const dir = document.documentElement.dir === 'rtl' ? 1 : -1; // the pane's inner edge faces the drag
       document.body.classList.add('pv-dragging');
       const move = (ev) => {
-        pvW = Math.round(Math.min(760, Math.max(280, startW + (ev.clientX - startX))));
+        pvW = Math.round(Math.min(760, Math.max(280, startW + dir * (ev.clientX - startX))));
         config.previewWidth = pvW;
         applyPvWidth();
         send({ cmd: 'pv_width', width: pvW });

@@ -1914,6 +1914,13 @@ impl PreviewCtl {
         self.host.set_size_request(w - 14, -1);
         self.sync_chat();
     }
+    /// Mirror the pane to the window's right edge in LTR, leaving it on the left in RTL
+    /// (the sidebar sits on the inline-start edge, so the pane takes the opposite one).
+    fn set_side(&self, rtl: bool) {
+        self.host.set_halign(if rtl { gtk::Align::Start } else { gtk::Align::End });
+        self.host.set_margin_start(if rtl { 10 } else { 0 });
+        self.host.set_margin_end(if rtl { 0 } else { 10 });
+    }
     fn select(&self, id: u64) {
         let found = {
             let s = self.st.borrow();
@@ -2468,9 +2475,7 @@ fn main() {
         pv_card.pack_start(&pv_stack, true, true, 0);
         pv_side.pack_start(&pv_card, true, true, 0);
         overlay.add_overlay(&pv_host);
-        pv_host.set_halign(gtk::Align::Start);
         pv_host.set_valign(gtk::Align::Fill);
-        pv_host.set_margin_start(10);
         pv_host.set_margin_top(120);
         pv_host.set_margin_bottom(10);
 
@@ -2488,6 +2493,7 @@ fn main() {
                 Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
             },
         };
+        pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
         let child_in = child_in.clone();
@@ -2580,6 +2586,7 @@ fn main() {
                         save_config(&msg["config"]);
                         WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
                         apply_preview_css(&pv_css_ipc, resolved_theme(&msg["config"]));
+                        pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
                             let mut lf = last_folders.borrow_mut();

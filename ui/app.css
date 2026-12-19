@@ -1411,7 +1411,7 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
 #pv-chrome {
   position: fixed;
-  left: 10px;
+  inset-inline-end: 10px; /* opposite edge to the sidebar: left in RTL, right in LTR */
   top: 46px;
   width: calc(var(--pv-w, 360px) - 14px);
   height: 74px;
@@ -1461,14 +1461,14 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 .pv-tab-close:hover { background: var(--hover); color: var(--text); }
 #preview-resizer {
   position: fixed;
-  left: calc(var(--pv-w, 360px) - 6px);
+  inset-inline-end: calc(var(--pv-w, 360px) - 6px);
   top: 46px; bottom: 10px;
   width: 14px;
   z-index: 46;
   cursor: ew-resize;
 }
 #preview-resizer::before {
-  content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 4px;
+  content: ''; position: absolute; inset-inline-end: 5px; top: 0; bottom: 0; width: 4px;
   border-radius: 2px; background: var(--border);
 }
 #preview-resizer:hover::before, body.pv-dragging #preview-resizer::before { background: var(--muted); }
@@ -1477,7 +1477,7 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
 /* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
 #pv-files, #pv-git {
   position: fixed;
-  left: 10px;
+  inset-inline-end: 10px;
   top: 110px;
   bottom: 10px;
   width: calc(var(--pv-w, 360px) - 14px);
