@@ -132,7 +132,6 @@
           <div id="msg-rail" hidden></div>
 
           <div id="composer-wrap">
-            <button id="snow-toggle" hidden data-i18n="hideSnow">Hide snow ×</button>
             <div id="queue" hidden></div>
             <div id="composer">
               <div id="input-wrap">
@@ -233,6 +232,12 @@
             <select id="set-theme">
               <option value="light" data-i18n="light">Light</option>
               <option value="dark" data-i18n="dark">Dark</option>
+              <option value="paper" data-i18n="themePaper">Book paper</option>
+              <option value="rose" data-i18n="themeRose">Rose</option>
+              <option value="ocean" data-i18n="themeOcean">Ocean</option>
+              <option value="midnight" data-i18n="themeMidnight">Midnight</option>
+              <option value="forest" data-i18n="themeForest">Forest</option>
+              <option value="system" data-i18n="systemTheme">System</option>
             </select>
           </label>
           <label class="set-row">
@@ -263,6 +268,20 @@
             <input id="set-showprovider" type="checkbox">
           </label>
           <label class="set-row">
+            <span data-i18n="hoverTimesSetting">Show chat times only on hover</span>
+            <input id="set-hovertimes" type="checkbox">
+          </label>
+          <label class="set-row">
+            <span data-i18n="dotModeSetting">Chat dots</span>
+            <select id="set-dotmode">
+              <option value="color" data-i18n="dotModeColor">Coloured</option>
+              <option value="mono" data-i18n="dotModeMono">One colour</option>
+              <option value="work-color" data-i18n="dotModeWorkColor">Coloured, working only</option>
+              <option value="work-mono" data-i18n="dotModeWorkMono">One colour, working only</option>
+              <option value="off" data-i18n="dotModeOff">Off</option>
+            </select>
+          </label>
+          <label class="set-row">
             <span data-i18n="turboSetting">Turbo mode (auto-approve without asking)</span>
             <input id="set-turbo" type="checkbox">
           </label>
@@ -278,8 +297,16 @@
           <p class="set-hint" id="readaloud-hint" hidden></p>
           <button id="readaloud-download" class="set-btn" hidden data-i18n="readAloudDownload">Download voice model (1.3 GB)</button>
           <label class="set-row">
-            <span data-i18n="snow">Snow</span>
-            <input id="set-snow" type="checkbox">
+            <span data-i18n="effect">Background effect</span>
+            <select id="set-effect">
+              <option value="none" data-i18n="effectNone">Off</option>
+              <option value="snow" data-i18n="effectSnow">Snow</option>
+              <option value="galaxy" data-i18n="effectGalaxy">Galaxy</option>
+              <option value="rain" data-i18n="effectRain">Rain</option>
+              <option value="fireflies" data-i18n="effectFireflies">Fireflies</option>
+              <option value="aquarium" data-i18n="effectAquarium">Aquarium</option>
+              <option value="music" data-i18n="effectMusic">Music waves</option>
+            </select>
           </label>
           <label class="set-row">
             <span data-i18n="showProjects">Show projects above Conversations</span>

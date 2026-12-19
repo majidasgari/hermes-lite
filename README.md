@@ -49,6 +49,13 @@ written in Rust. Linux only.
   scrolling to the top pulls older pages from SQLite. The ACP session is attached
   (`session/load`) only when you send a message or open the model menu.
 - Copy button on every user and Hermes message (copies raw markdown for Hermes).
+- **Branch from any message**: a fork button on every user and Hermes message copies the
+  chat's transcript through that message into a new conversation (`session/fork` with the
+  message's `state.db` row id) and opens it. Live messages get their row id back as soon as
+  the turn is committed.
+- A failed connection (`Gateway disconnected` in a turn) shows a blue underlined
+  **Reconnect now** link in the error row: it re-attaches the session and pulls anything
+  that landed in `state.db` while the gateway was away.
 - Prompts sent while a turn is running are queued client-side and shown in a queued strip
   above the composer (with remove ×), then dispatched in order; Settings has a
   "Send immediately while replying (steer)" option that sends `/steer` to the live turn instead.

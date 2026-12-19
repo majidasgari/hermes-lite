@@ -80,6 +80,198 @@ body[data-theme="dark"] {
   --rim: #3c3f44;
 }
 
+/* color palettes: override the light/dark variables for body[data-palette] */
+body[data-palette="paper"] {
+  color-scheme: light;
+  --accent: #3b3226;
+  --bg: #e9e2d0;
+  --side: #e9e2d0;
+  --card: #f7f1e3;
+  --border: #d8cdb4;
+  --border2: #ded4bd;
+  --text: #3b3226;
+  --side-text: #5b5040;
+  --muted: #8a7d68;
+  --header: #9c8f79;
+  --hover: #ece3d0;
+  --active: #e5dbc5;
+  --btn: #e5dbc5;
+  --composer: #efe7d6;
+  --input-bg: #fdf9ef;
+  --code: #ece4d0;
+  --send: #6b4f2a;
+  --send-fg: #fff8ea;
+  --logo: #d9cdb4;
+  --tok-k: #7a4a1f;
+  --tok-s: #8f2f2f;
+  --tok-c: #4a6b3a;
+  --tok-n: #7a5a1f;
+  --tok-f: #6a4a7a;
+  --ic-fg: #8c5a2b;
+  --dot-on: #3f9a5c;
+  --dot-busy: #3b7fb5;
+  --dot-idle: #c3b79d;
+  --dot-err: #b84a3a;
+  --dot-ask: #c08a2a;
+  --ask-fg: #8a5a10;
+  --review: #7a5a8a;
+  --diff-add: #2f7a45;
+  --diff-del: #a84435;
+  --rim: #bfb49a;
+}
+body[data-palette="rose"] {
+  color-scheme: light;
+  --accent: #4a3038;
+  --bg: #f7eef0;
+  --side: #f7eef0;
+  --card: #fbf5f6;
+  --border: #e8d5da;
+  --border2: #eddde1;
+  --text: #4a3038;
+  --side-text: #6b4a54;
+  --muted: #a0858e;
+  --header: #ab9099;
+  --hover: #f1e2e6;
+  --active: #ebd8dd;
+  --btn: #ebd8dd;
+  --composer: #f5e9ec;
+  --input-bg: #fffafa;
+  --code: #f2e4e8;
+  --send: #8a3a55;
+  --send-fg: #fff5f7;
+  --logo: #e6cfd6;
+  --tok-k: #8a2f6b;
+  --tok-s: #a03a4a;
+  --tok-c: #4f7a52;
+  --tok-n: #8a5a2b;
+  --tok-f: #7a4a8a;
+  --ic-fg: #a0457a;
+  --dot-on: #22a06b;
+  --dot-busy: #4b7bd6;
+  --dot-idle: #d3bfc5;
+  --dot-err: #d64545;
+  --dot-ask: #d18f1f;
+  --ask-fg: #a35a12;
+  --review: #8a5aa8;
+  --diff-add: #2c8a55;
+  --diff-del: #c24a58;
+  --rim: #cbb4bb;
+}
+body[data-palette="ocean"] {
+  color-scheme: light;
+  --accent: #1f3540;
+  --bg: #e6f0f3;
+  --side: #e6f0f3;
+  --card: #f2f8fa;
+  --border: #d0e0e6;
+  --border2: #d7e5ea;
+  --text: #1f3540;
+  --side-text: #42596a;
+  --muted: #7b94a3;
+  --header: #84a0ae;
+  --hover: #dceaf0;
+  --active: #d5e5ec;
+  --btn: #d5e5ec;
+  --composer: #e8f2f5;
+  --input-bg: #fbfeff;
+  --code: #e3eef2;
+  --send: #1d5d78;
+  --send-fg: #f2fbff;
+  --logo: #c6dbe3;
+  --tok-k: #005c8a;
+  --tok-s: #a3452c;
+  --tok-c: #24734a;
+  --tok-n: #0a6f7a;
+  --tok-f: #7a5a1f;
+  --ic-fg: #6b3fa0;
+  --dot-on: #22a06b;
+  --dot-busy: #2f86c9;
+  --dot-idle: #b7ccd5;
+  --dot-err: #d64545;
+  --dot-ask: #c98a1f;
+  --ask-fg: #96610f;
+  --review: #6b5ab8;
+  --diff-add: #23825a;
+  --diff-del: #c24a4a;
+  --rim: #b3cad3;
+}
+body[data-palette="midnight"] {
+  color-scheme: dark;
+  --accent: #a8b6d4;
+  --bg: #0f1626;
+  --side: #0c1220;
+  --card: #151e31;
+  --border: #24304a;
+  --border2: #1f2a41;
+  --text: #e6ecf7;
+  --side-text: #b3c0d9;
+  --muted: #7f8ca6;
+  --header: #8694ad;
+  --hover: #1d2940;
+  --active: #22304a;
+  --btn: #1c2740;
+  --composer: #0b1120;
+  --input-bg: #1a2438;
+  --code: #0f1729;
+  --send: #dbe6fb;
+  --send-fg: #0e1626;
+  --logo: #2c3a57;
+  --tok-k: #7aa2f7;
+  --tok-s: #e0af68;
+  --tok-c: #6f9a7a;
+  --tok-n: #ff9e64;
+  --tok-f: #bb9af7;
+  --ic-fg: #c0a6ff;
+  --dot-on: #3fb96e;
+  --dot-busy: #5b9bf0;
+  --dot-idle: #3a4a66;
+  --dot-err: #ef5f5f;
+  --dot-ask: #f5b83f;
+  --ask-fg: #f5c96a;
+  --review: #b3a8ff;
+  --diff-add: #6fcf8f;
+  --diff-del: #e58080;
+  --rim: #32445e;
+}
+body[data-palette="forest"] {
+  color-scheme: dark;
+  --accent: #a9c6b0;
+  --bg: #0f1a14;
+  --side: #0c1510;
+  --card: #14211a;
+  --border: #22362a;
+  --border2: #1d2e24;
+  --text: #e3efe4;
+  --side-text: #b0c9b5;
+  --muted: #7f9b85;
+  --header: #88a390;
+  --hover: #1a2c21;
+  --active: #1e3226;
+  --btn: #192a20;
+  --composer: #0b130e;
+  --input-bg: #18271e;
+  --code: #0e1812;
+  --send: #d6efdb;
+  --send-fg: #0e1a12;
+  --logo: #2a4433;
+  --tok-k: #8fd3a0;
+  --tok-s: #e0b07a;
+  --tok-c: #6f9a7a;
+  --tok-n: #cfe3a8;
+  --tok-f: #d8d48a;
+  --ic-fg: #d3a6e0;
+  --dot-on: #3fb96e;
+  --dot-busy: #5b9bf0;
+  --dot-idle: #3d5545;
+  --dot-err: #ef5f5f;
+  --dot-ask: #f5b83f;
+  --ask-fg: #f5c96a;
+  --review: #b3c8a0;
+  --diff-add: #6fcf8f;
+  --diff-del: #e58080;
+  --rim: #2f4a39;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
@@ -244,17 +436,30 @@ body.sidebar-collapsed #sidebar, body.sidebar-collapsed #side-resizer { display:
   unicode-bidi: plaintext;
 }
 .session .age { color: var(--muted); font-size: 12px; flex: 0 0 auto; }
+/* hover-times setting: the time only appears while hovering its row, title gets the full width */
+body.hover-times .session .age { display: none; }
+body.hover-times .session:hover .age { display: inline; }
+/* fitSessions(): a row that would be cut in half at the top of the list stays hidden */
+#sessions > .off { visibility: hidden; }
+/* dot-mode setting: 'mono' = the theme's grey on every chat dot (live states keep their colour),
+   'work-*' = dot only for working / needs-attention / unread chats (space kept, rows stay aligned),
+   'off' = no dots */
+body[data-dot-mode="mono"] .dot:not(.busy):not(.err):not(.ask) { background: var(--muted); }
+body[data-dot-mode="off"] .dot { display: none; }
+body[data-dot-mode="work-color"] .session:not(.work) .dot,
+body[data-dot-mode="work-mono"] .session:not(.work) .dot { visibility: hidden; }
+body[data-dot-mode="work-mono"] .session.work .dot:not(.busy):not(.err):not(.ask) { background: var(--muted); }
 /* WebKitGTK snaps a painted box to whole device pixels per axis; at a fractional zoom
-   (1.1) a 7px circle lands on 7x8 and looks oval. --dot-sz is 7px rounded to a whole
+   (1.1) a 5px circle lands on 5x6 and looks oval. --dot-sz is 5px rounded to a whole
    number of device pixels (applyPvWidth), so both axes snap to the same size. */
-.dot { position: relative; width: var(--dot-sz, 7px); height: var(--dot-sz, 7px); border-radius: 50%; flex: 0 0 var(--dot-sz, 7px); background: var(--dot-idle); }
+.dot { position: relative; width: var(--dot-sz, 5px); height: var(--dot-sz, 5px); border-radius: 50%; flex: 0 0 var(--dot-sz, 5px); background: var(--dot-idle); }
 .dot.on { background: var(--dot-on); }
 .dot.busy { background: var(--dot-busy); animation: dotpulse 1.2s ease-in-out infinite; }
 .dot.err { background: var(--dot-err); }
 .dot.ask { background: var(--dot-ask); animation: dotpulse 1s ease-in-out infinite; }
 /* Outer ring: solid = finished, dashed = a turn is running. The dashed ring is drawn as
    a conic mask because WebKit's dashed border-radius renders almost solid at this size. */
-.dot::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.dot::after { content: ''; position: absolute; inset: -2.5px; border-radius: 50%; border: 1.5px solid var(--muted); }
 body.no-dot-ring .dot::after { display: none; }
 .dot.busy::after, .dot.ask::after {
   border: 0;
@@ -523,6 +728,7 @@ body[data-msg-width="full"] .msgs-root { max-width: none; }
 }
 .approval button.primary { background: var(--send); color: var(--send-fg); border-color: transparent; }
 .err { margin: 8px 28px; color: #c44; font-size: 13px; white-space: pre-wrap; user-select: text; }
+.reconnect-link { color: var(--dot-busy); text-decoration: underline; cursor: pointer; }
 .waiting { display: flex; align-items: center; gap: 8px; margin: 10px 28px; color: var(--muted); font-size: 13px; }
 .wait-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
 .wait-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: waitpulse 1.2s ease-in-out infinite; }
@@ -807,6 +1013,30 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .msg:hover .msg-copy { opacity: 0.8; }
 .msg-copy:hover { background: var(--btn); color: var(--text); opacity: 1; }
 .msg-copy.done { opacity: 1; color: var(--tok-n); }
+
+/* branch-from-here button: same look as copy, on the opposite side of the message */
+.msg-branch {
+  position: absolute;
+  top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.msg.assistant .msg-branch { left: 2px; }
+.msg.user .msg-branch { right: 2px; }
+.msg:hover .msg-branch { opacity: 0.8; }
+.msg-branch:hover { background: var(--btn); color: var(--text); opacity: 1; }
+html[dir="rtl"] .msg.assistant .msg-branch { left: auto; right: 2px; }
+html[dir="rtl"] .msg.user .msg-branch { right: auto; left: 2px; }
 
 /* ---------- read-aloud button on the final answer only ---------- */
 .msg-speak { display: none; }
@@ -1134,7 +1364,7 @@ body[data-theme="dark"] .set-row input[type="checkbox"]:checked { background-ima
 }
 .proj-newform button.primary { background: var(--send); color: var(--send-fg); border-color: transparent; }
 
-/* ---------- provider logo & snow ---------- */
+/* ---------- provider logo & ambient effects ---------- */
 #model-dot { width: 15px; height: 15px; border-radius: 0; background: none; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 #model-dot svg { width: 14px; height: 14px; display: block; }
 #model-dot .dot-fallback { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-busy); }
@@ -1144,22 +1374,7 @@ body[data-theme="dark"] .set-row input[type="checkbox"]:checked { background-ima
 .model-item .mico svg { width: 14px; height: 14px; display: block; }
 .model-item .mico .pl-letter { width: 14px; height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 #card { position: relative; }
-#snow { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
-#snow-toggle {
-  position: absolute;
-  right: 24px;
-  bottom: 98px;
-  z-index: 8;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--side-text);
-  border-radius: 999px;
-  font-size: 11.5px;
-  padding: 4px 10px;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-}
-#snow-toggle:hover { color: var(--text); background: var(--hover); }
+#fx { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 
 @media (max-width: 760px) {
   #project-btn, #branch-btn { max-width: 96px; font-size: 11.5px; }
@@ -1173,7 +1388,6 @@ html[dir="rtl"] body { font-family: var(--font), "Vazirmatn", "Noto Sans Arabic"
 html[dir="rtl"] #titlebar { padding-left: 16px; padding-right: 0; }
 html[dir="rtl"] #main { padding: 10px 4px 10px 10px; }
 html[dir="rtl"] #model-menu, html[dir="rtl"] #effort-menu, html[dir="rtl"] #branch-menu { left: auto; right: 0; }
-html[dir="rtl"] #snow-toggle { right: auto; left: 24px; }
 html[dir="rtl"] pre, html[dir="rtl"] code { direction: ltr; text-align: left; unicode-bidi: isolate; }
 html[dir="rtl"] .msg.assistant .msg-copy { right: auto; left: 2px; }
 html[dir="rtl"] .msg.user .msg-copy { left: auto; right: 2px; }

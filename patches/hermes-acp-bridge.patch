@@ -1,5 +1,5 @@
 diff --git a/acp_adapter/gateway_server.py b/acp_adapter/gateway_server.py
-index a1fdfb7155..8af2c9b72e 100644
+index a1fdfb7155..8e75837b65 100644
 --- a/acp_adapter/gateway_server.py
 +++ b/acp_adapter/gateway_server.py
 @@ -122,6 +122,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
@@ -98,7 +98,33 @@ index a1fdfb7155..8af2c9b72e 100644
          if session_id not in self._snapshots:
              raise GatewayClientError("not_found")
          admission_id = self._admissions.get(session_id)
-@@ -973,6 +1008,47 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -463,15 +498,22 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+         info = await client.rpc('session.info', session_id=session_id)
+         # The owner binds the child's editor servers under the child's own scope: these, or else a
+         # copy of the parent's.
+-        payload = {'mcp_servers': [s.model_dump(by_alias=True) for s in mcp_servers]} if mcp_servers else {}
++        servers = {'mcp_servers': [s.model_dump(by_alias=True) for s in mcp_servers]} if mcp_servers else {}
++        payload = dict(servers)
++        # hermes-lite branches from any message: _meta.hermesLite.throughMessageId is the state.db
++        # row the child keeps through (gateway branch copies the active transcript up to it).
++        lite = kwargs.get('hermesLite')
++        through = lite.get('throughMessageId') if isinstance(lite, dict) else None
++        if type(through) is int and through > 0:
++            payload['through_message_id'] = through
+         self._unacked.pop(session_id, None)
+         result = await self._mutations.apply(client, session_id, 'branch', payload)
+         child = result['branched_session_id']
+         if self._moved(info, cwd):
+             await self._move_workspace(client, child, cwd)
+         await self._adopt(child, await client.rpc('session.resume', session_id=child))
+-        if payload or session_id in self._editor_mcp:
+-            self._editor_mcp[child] = payload or self._editor_mcp[session_id]
++        if servers or session_id in self._editor_mcp:
++            self._editor_mcp[child] = servers or self._editor_mcp[session_id]
+         self._mutations.acknowledge(session_id, 'branch', payload)
+         info = self._snapshots[child].get('info') or await client.rpc('session.info', session_id=child)
+         await self._request_live_reasoning(client, child)
+@@ -973,6 +1015,47 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          kind, payload = event.get("type"), event.get("payload", {})
          sid, editor_id = event["session_id"], self._editor_id(event["session_id"])
          aid = event.get("admission_id")

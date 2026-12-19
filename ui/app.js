@@ -47,7 +47,7 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close preview', newTab: 'New tab', hideSnow: 'Hide snow ×',
+      closePreview: 'Close preview', newTab: 'New tab',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Web preview',
@@ -63,10 +63,11 @@
       voiceRecording: 'Recording… click or press Space to send, or say «دستور تمام» / «تمام هرمس»',
       voiceRecordingShortcut: 'Recording… press the shortcut again (or click) to stop',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
-      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', toggleTheme: 'Toggle theme', language: 'Language',
+      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
-      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', snow: 'Snow',
+      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off',
+      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
@@ -77,6 +78,8 @@
       readAloudFailed: 'Voice model download failed: ',
       speakTitle: 'Read aloud', speakStop: 'Stop reading', speakBusy: 'Preparing voice…', speakFailed: 'Read aloud failed: ',
       showProjects: 'Show projects above Conversations', renameProject: 'Rename project', projectColor: 'Project color', projLimit: 'Projects shown above Conversations', copy: 'Copy', copied: 'Copied', thinking: 'Thinking',
+      branchFrom: 'Branch from here', branchFailed: 'Could not branch: ', branchUnsaved: 'This message is not saved yet; branch from it once the turn finishes.',
+      reconnectNow: 'Reconnect now', reconnectFailed: 'Reconnect failed: ',
       generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
       colorTopic: 'Topic words',
@@ -122,7 +125,7 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید', hideSnow: 'پنهان‌کردن برف ×',
+      closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'پیش‌نمایش وب',
@@ -138,10 +141,11 @@
       voiceRecording: 'در حال ضبط صدا… کلیک/Space برای ارسال، یا بگو «دستور تمام» یا «تمام هرمس»',
       voiceRecordingShortcut: 'در حال ضبط صدا… برای توقف دوباره میان‌بر را بزن یا کلیک کن',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
-      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', toggleTheme: 'تغییر پوسته', language: 'زبان',
+      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
-      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', snow: 'برف',
+      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال',
+      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
@@ -152,6 +156,8 @@
       readAloudFailed: 'دانلود مدل صدا ناموفق بود: ',
       speakTitle: 'خواندن با صدا', speakStop: 'توقف خواندن', speakBusy: 'در حال آماده‌سازی صدا…', speakFailed: 'خواندن با صدا ناموفق بود: ',
       showProjects: 'نمایش پروژه‌ها بالای گفتگوها', renameProject: 'تغییر نام پروژه', projectColor: 'رنگ پروژه', projLimit: 'تعداد پروژه‌های نمایش‌داده‌شده', copy: 'کپی', copied: 'کپی شد', thinking: 'تفکر',
+      branchFrom: 'برنچ از این پیام', branchFailed: 'برنچ ناموفق بود: ', branchUnsaved: 'این پیام هنوز ذخیره نشده؛ بعد از تمام‌شدن نوبت از آن برنچ بگیر.',
+      reconnectNow: 'همین حالا وصل شو', reconnectFailed: 'اتصال دوباره ناموفق بود: ',
       generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
       colorTopic: 'کلمات موضوعی',
@@ -234,6 +240,7 @@
     updateComposer();
   }
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
+  let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
   let cachedModels = null;
   let cachedEffort = null; // last known reasoning_effort option, persisted as config.effortCache
   let previewMcp = null;
@@ -243,8 +250,10 @@
   let projectFilter = null;
   let pendingProject = null;
   let projectPickerState = null;
-  let snowRAF = 0;
-  let snowResize = null;
+  let fxRAF = 0;
+  let fxResize = null;
+  let fxBands = [];
+  const FX_BAND_COUNT = 28;
   let sessionsList = [];
   let home = '';
   let activeId = null;
@@ -405,6 +414,48 @@
     };
     wrap.appendChild(b);
     return b;
+  }
+
+  // Branch a new chat from this message: ACP session/fork with the message's state.db row id.
+  function branchBtn(wrap) {
+    const b = el('button', 'msg-branch');
+    b.title = t('branchFrom');
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="6" r="1.6"/><path d="M4 5.1v5.8M12 7.6c0 2.4-2 3.2-4.4 3.5" stroke-linecap="round"/></svg>';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      branchFrom(wrap);
+    };
+    wrap.appendChild(b);
+    return b;
+  }
+
+  async function branchFrom(wrap) {
+    const v = activeId ? views.get(activeId) : null;
+    if (!v || !v.sid) return;
+    let rid = Number(wrap.dataset.rid || 0);
+    if (!rid) {
+      await syncCursor(v);
+      rid = Number(wrap.dataset.rid || 0);
+    }
+    if (!rid) {
+      setStatus(t('branchUnsaved'));
+      return;
+    }
+    try {
+      const r = await rpc('session/fork', {
+        sessionId: v.sid,
+        cwd: v.cwd || home || '/',
+        mcpServers: previewMcp ? [previewMcp] : [],
+        _meta: { hermesLite: { throughMessageId: rid } },
+      });
+      if (!r.sessionId) throw new Error(t('unknownError'));
+      const parent = sessionsList.find((x) => x.id === v.sid) || {};
+      sessionsList.unshift({ id: r.sessionId, title: t('newChatTitle'), cwd: v.cwd || home, project: parent.project || '', at: Math.floor(Date.now() / 1000) });
+      send({ cmd: 'sessions_list' });
+      await openSession(r.sessionId);
+    } catch (e) {
+      setStatus(t('branchFailed') + (e.message || ''));
+    }
   }
 
   // ---------- read aloud: Mana voice, final answer only ----------
@@ -825,6 +876,7 @@
     renderUserBubble(bubble, ex.text, [...new Set([...ex.imgs, ...paths])]);
     rawText.set(wrap, ex.text);
     copyBtn(wrap);
+    branchBtn(wrap);
     v.root.appendChild(wrap);
     v.cur = null;
     v.stick = true;
@@ -894,6 +946,7 @@
       wrap.appendChild(md);
       rawText.set(wrap, '');
       copyBtn(wrap);
+      branchBtn(wrap);
       speakBtn(wrap);
       v.root.appendChild(wrap);
       v.cur = { kind: 'assistant', el: md, wrap, text: '', timer: 0 };
@@ -1042,10 +1095,42 @@
     chip.children[2].textContent = chip.del ? '−' + chip.del : '';
   }
 
-  function addError(v, text) {
-    v.root.appendChild(el('div', 'err', text));
+  function addError(v, text, reconnect) {
+    const row = el('div', 'err', text);
+    if (reconnect) {
+      const a = el('a', 'reconnect-link', t('reconnectNow'));
+      a.href = '#';
+      a.onclick = (e) => {
+        e.preventDefault();
+        reconnectSession(v, row);
+      };
+      row.append(' ', a);
+    }
+    v.root.appendChild(row);
     v.cur = null;
     scrollIfActive(v);
+  }
+
+  // Re-attach the session (after the gateway restarted) and pull anything that landed in state.db.
+  async function reconnectSession(v, row) {
+    if (acpDead) {
+      setStatus(t('reconnectFailed'));
+      return;
+    }
+    v.error = false;
+    v.attachPromise = null;
+    v.attached = false;
+    v.loading = false;
+    clearWaiting(v);
+    try {
+      await attachSession(v);
+      if (row) row.remove();
+      await refreshFromDb(v);
+      refreshSidebar();
+      if (v.sid === activeId) updateComposer();
+    } catch (e) {
+      setStatus(t('reconnectFailed') + (e.message || ''));
+    }
   }
 
   // A Hermes status line (retry/rate-limit/compaction) in the user's language when the
@@ -1067,6 +1152,10 @@
     if (/Gateway disconnected|Gateway connection failed/i.test(raw)) return t('connLost');
     if (/Gateway bootstrap timed out|taking too long to answer/i.test(raw)) return t('gwNoAnswer');
     return raw || t('promptFailed');
+  }
+
+  function isConnError(msg) {
+    return /Gateway disconnected|Gateway connection failed|Gateway bootstrap timed out|taking too long to answer/i.test(String(msg || ''));
   }
 
   // Ephemeral "working on it" row at the end of the transcript while a turn waits for its
@@ -1182,7 +1271,7 @@
       } else if (r.role === 'assistant') {
         if (r.reasoning) items.push({ type: 'thought', text: r.reasoning });
         const text = textOfBlock(r.content);
-        if (text) items.push({ type: 'assistant', text });
+        if (text) items.push({ type: 'assistant', text, rid: r.id });
         const calls = parseJson(r.tool_calls);
         for (const tc of Array.isArray(calls) ? calls : []) {
           const fn = tc.function || {};
@@ -1217,10 +1306,12 @@
       renderUserBubble(bubble, ex.text, ex.imgs);
       rawText.set(wrap, ex.text);
       copyBtn(wrap);
+      branchBtn(wrap);
       return wrap;
     }
     if (item.type === 'assistant') {
       const wrap = el('div', 'msg assistant');
+      if (item.rid) wrap.dataset.rid = item.rid;
       const md = el('div', 'md');
       md.innerHTML = window.renderMarkdown(item.text);
       applyDir(md);
@@ -1228,6 +1319,7 @@
       wrap.appendChild(md);
       rawText.set(wrap, item.text);
       copyBtn(wrap);
+      branchBtn(wrap);
       speakBtn(wrap);
       return wrap;
     }
@@ -1721,11 +1813,18 @@
     });
     // Rows waiting on the user float to the top of their group until handled; the rest by last update.
     visible.sort((a, b) => (attentionOf(a) ? 0 : 1) - (attentionOf(b) ? 0 : 1) || (b.at || 0) - (a.at || 0));
+    const seen = config.seen || (config.seen = {});
+    let seenChanged = false;
     const addRow = (s) => {
       // A pending new chat has id ''; highlight it as active like any opened session.
       const active = s.id ? s.id === activeId : activeId === '';
+      // Opening a chat (or seeing one for the first time) clears its unread mark; a newer reply sets it again.
+      if (s.id && s.at && (active || seen[s.id] === undefined)) seenChanged = markSeen(s.id, s.at) || seenChanged;
+      const unread = !!s.id && !active && s.at > (Number(seen[s.id]) || 0);
       const kind = attentionOf(s);
-      const row = el('div', 'session' + (active ? ' active' : '') + (s.archived ? ' archived' : '') + (kind ? ' attention' : ''));
+      const v = views.get(s.id);
+      const work = !!(kind || unread || s.busy || (v && v.busy));
+      const row = el('div', 'session' + (active ? ' active' : '') + (s.archived ? ' archived' : '') + (kind ? ' attention' : '') + (work ? ' work' : ''));
       row.dataset.sid = s.id || '';
       const named = s.title && s.title !== 'New chat' && s.title !== 'New Conversation';
       const st = named ? s.title : t('newChatTitle');
@@ -1734,7 +1833,8 @@
       const dot = el('span', cls);
       // A titled chat's dot carries its session colour (auto-topic classifier);
       // live/error states keep their own colour.
-      const col = named && config.colorize !== false ? window.sessionColor(s.title, config.colorNames) : null;
+      const mode = dotMode();
+      const col = named && config.colorize !== false && (mode === 'color' || mode === 'work-color') ? window.sessionColor(s.title, config.colorNames) : null;
       if (col && cls !== 'dot busy' && cls !== 'dot err' && cls !== 'dot ask') dot.style.background = col;
       const tail = kind
         ? el('span', 'attn-tag', t(kind === 'approval' ? 'attentionApproval' : 'attentionQuestion'))
@@ -1752,6 +1852,8 @@
     if (!config.groupByProject) {
       visible.forEach(addRow);
       box.scrollTop = keep;
+      fitSessions();
+      if (seenChanged) saveConfig();
       return;
     }
     const projName = (id) => (projectsList.find((p) => p.id === id) || {}).name || t('project');
@@ -1771,7 +1873,29 @@
       list.forEach(addRow);
     }
     box.scrollTop = keep;
+    fitSessions();
+    if (seenChanged) saveConfig();
   }
+
+  // At the top of the list no row may be cut in half: hide the one that does not fit
+  // until the user scrolls (then normal clipping is fine).
+  function fitSessions() {
+    const box = $('#sessions');
+    if (!box) return;
+    const kids = box.children;
+    for (let i = 0; i < kids.length; i++) kids[i].classList.remove('off');
+    if (box.scrollTop > 0) return;
+    const bottom = box.getBoundingClientRect().bottom;
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i].getBoundingClientRect().bottom > bottom + 0.5) {
+        kids[i].classList.add('off');
+        break;
+      }
+    }
+  }
+  $('#sessions').addEventListener('scroll', fitSessions);
+  if (window.ResizeObserver) new ResizeObserver(fitSessions).observe($('#sessions'));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSessions);
 
   // Right-click menu on a chat row: archive/unarchive or delete.
   let ctxMenu = null;
@@ -2673,7 +2797,7 @@
     } catch (e) {
       v.error = true;
       clearWaiting(v);
-      addError(v, promptError(e.message));
+      addError(v, promptError(e.message), isConnError(e.message));
     } finally {
       clearWaiting(v);
       v.busyCount -= 1;
@@ -2706,12 +2830,33 @@
         const payload = await ipcTail(v.sid, null, 200, after);
         const rows = (payload.rows || []).filter((r) => r.id > after);
         if (!rows.length) return;
+        stampRids(v, rows);
         after = rows[rows.length - 1].id;
         v.lastRowId = after;
         if (rows.length < 200) return;
       }
     } catch (e) {
       /* cursor stays; next open's refreshFromDb catches up */
+    }
+  }
+
+  // Live messages streamed over ACP have no row id until the turn is committed; match the new
+  // state.db rows back to them by text so "branch from here" works before the chat is reopened.
+  function stampRids(v, rows) {
+    const els = [...v.root.querySelectorAll('.msg:not([data-rid])')];
+    if (!els.length) return;
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    for (const r of rows) {
+      if (r.role !== 'user' && r.role !== 'assistant') continue;
+      let text = r.content || '';
+      if (text.startsWith('[')) {
+        const arr = parseJson(text);
+        if (Array.isArray(arr)) text = arr.map((b) => (b && b.type === 'text' && b.text) || '').join('\n');
+      }
+      const want = norm(text);
+      if (!want) continue;
+      const hit = els.find((x) => !x.dataset.rid && x.classList.contains(r.role) && norm(rawText.get(x)) === want);
+      if (hit) hit.dataset.rid = String(r.id);
     }
   }
 
@@ -2916,18 +3061,43 @@
       `"${String(config.mono || 'JetBrains Mono').replace(/["\\]/g, '')}", "DejaVu Sans Mono", ui-monospace, monospace`
     );
     document.documentElement.style.setProperty('--fs', (Number(config.size) || 15) + 'px');
-    document.body.dataset.theme = config.theme === 'dark' ? 'dark' : 'light';
+    const effTheme = config.theme === 'system' ? osTheme : (THEMES.includes(config.theme) ? config.theme : 'light');
+    document.body.dataset.theme = DARK_THEMES.includes(effTheme) ? 'dark' : 'light';
+    document.body.dataset.palette = effTheme;
     const themeSel = $('#set-theme');
-    if (themeSel) themeSel.value = document.body.dataset.theme;
+    if (themeSel) themeSel.value = config.theme === 'system' || THEMES.includes(config.theme) ? config.theme : 'light';
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
     document.body.classList.toggle('no-dot-ring', config.dotRing === false);
     document.body.classList.toggle('turbo', !!config.turbo);
     document.body.classList.toggle('read-aloud', !!config.readAloud);
+    document.body.classList.toggle('hover-times', config.hoverTimes === true);
+    document.body.dataset.dotMode = dotMode();
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     applyZoom();
+    fitSessions();
   }
   const ZOOM_MIN = 0.5, ZOOM_MAX = 2;
+  // config.dotMode: 'color' | 'mono' | 'work-color' | 'work-mono' | 'off' (the work-* modes
+  // show a dot only for working / needs-attention / unread chats); old boolean monoDots -> 'mono'.
+  const DOT_MODES = ['color', 'mono', 'work-color', 'work-mono', 'off'];
+  function dotMode() {
+    const m = config.dotMode || (config.monoDots === true ? 'mono' : 'color');
+    return DOT_MODES.includes(m) ? m : 'color';
+  }
+  // Unread = a reply landed after the chat was last read; seen timestamps live in config.seen.
+  function markSeen(sid, at) {
+    if (!sid || !at) return false;
+    const m = config.seen || (config.seen = {});
+    if ((Number(m[sid]) || 0) >= at) return false;
+    m[sid] = at;
+    const keys = Object.keys(m);
+    if (keys.length > 500) {
+      keys.sort((a, b) => m[a] - m[b]);
+      for (const k of keys.slice(0, keys.length - 400)) delete m[k];
+    }
+    return true;
+  }
   function applyZoom() {
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((Number(config.zoom) || 1) * 100) / 100));
     config.zoom = z;
@@ -2944,6 +3114,8 @@
     if (persist) saveConfig();
   }
   const MSG_WIDTHS = ['comfortable', 'wide', 'full'];
+  const DARK_THEMES = ['dark', 'midnight', 'forest'];
+  const THEMES = ['light', 'dark', 'paper', 'rose', 'ocean', 'midnight', 'forest'];
 
   const SIDEBAR_MIN = 200, SIDEBAR_MAX = 560;
   function sidebarWidth() {
@@ -2990,13 +3162,15 @@
     $('#set-steer').checked = !!config.steerWhileBusy;
     $('#set-dotring').checked = config.dotRing !== false;
     $('#set-showprovider').checked = config.showProvider !== false;
+    $('#set-hovertimes').checked = config.hoverTimes === true;
+    $('#set-dotmode').value = dotMode();
     $('#set-readaloud').checked = !!config.readAloud;
     $('#readaloud-hint').hidden = true;
     $('#readaloud-download').hidden = true;
     $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
     $('#set-wake').checked = config.wakeWord !== false;
-    $('#set-snow').checked = config.snow !== false;
+    $('#set-effect').value = ['none', 'snow', 'galaxy', 'rain', 'fireflies'].includes(config.effect) ? config.effect : 'snow';
     $('#set-showprojects').checked = config.showProjects !== false;
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
@@ -3108,30 +3282,35 @@
     refreshModelMenuIfOpen();
   };
 
-  // ---------- snow overlay ----------
-  function stopSnow() {
-    cancelAnimationFrame(snowRAF);
-    snowRAF = 0;
-    const cv = $('#snow');
+  // ---------- ambient effect overlay (snow, galaxy, rain, fireflies) ----------
+  function stopFx() {
+    cancelAnimationFrame(fxRAF);
+    fxRAF = 0;
+    const cv = $('#fx');
     if (cv) cv.remove();
-    const t = $('#snow-toggle');
-    if (t) t.hidden = true;
   }
-  function startSnow() {
+  window.__fxBands = (a) => {
+    fxBands = Array.isArray(a) ? a : [];
+  };
+  function startFx() {
     const card = $('#card');
     if (!card) return;
-    if (!config.snow) {
-      stopSnow();
+    const kind = config.effect;
+    send({ cmd: 'fx_audio_stop' });
+    if (!kind || kind === 'none') {
+      stopFx();
       return;
     }
-    let cv = $('#snow');
+    if (kind === 'music') {
+      fxBands = [];
+      send({ cmd: 'fx_audio_start' });
+    }
+    let cv = $('#fx');
     if (!cv) {
       cv = document.createElement('canvas');
-      cv.id = 'snow';
+      cv.id = 'fx';
       card.appendChild(cv);
     }
-    const t = $('#snow-toggle');
-    if (t) t.hidden = false;
     const ctx = cv.getContext('2d');
     let w = 1;
     let h = 1;
@@ -3145,54 +3324,234 @@
       cv.style.height = h + 'px';
     };
     resize();
-    if (snowResize) window.removeEventListener('resize', snowResize);
-    snowResize = resize;
+    if (fxResize) window.removeEventListener('resize', fxResize);
+    fxResize = resize;
     window.addEventListener('resize', resize);
-    const N = Math.min(90, Math.max(30, Math.round(w / 12)));
-    const mk = (init) => ({
-      x: Math.random() * w,
-      y: init ? Math.random() * h : -8,
-      r: 0.9 + Math.random() * 2.1,
-      vy: 0.22 + Math.random() * 0.65,
-      vx: (Math.random() - 0.5) * 0.22,
-      ph: Math.random() * 6.28,
-      sp: 0.008 + Math.random() * 0.02,
-    });
-    const flakes = Array.from({ length: N }, () => mk(true));
     const dark = () => document.body.dataset.theme === 'dark';
-    cancelAnimationFrame(snowRAF);
-    let last = 0;
-    const tick = (ts) => {
-      if (!config.snow || !document.body.contains(cv)) {
-        snowRAF = 0;
-        return;
-      }
-      snowRAF = requestAnimationFrame(tick);
-      if (ts - last < 30) return;
-      last = ts;
-      ctx.clearRect(0, 0, w, h);
-      for (const f of flakes) {
-        f.y += f.vy;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const makers = {
+      snow: (init) => ({ x: Math.random() * w, y: init ? Math.random() * h : -8, r: rnd(0.9, 3), vy: rnd(0.22, 0.87), vx: rnd(-0.11, 0.11), ph: rnd(0, 6.28), sp: rnd(0.008, 0.028) }),
+      galaxy: (init) => ({ x: Math.random() * w, y: init ? Math.random() * h : -8, r: rnd(0.4, 1.7), vy: rnd(0.02, 0.13), vx: rnd(-0.05, 0.05), ph: rnd(0, 6.28), sp: rnd(0.01, 0.05), hue: Math.floor(rnd(0, 360)), big: Math.random() < 0.06 }),
+      rain: (init) => ({ x: Math.random() * w, y: init ? Math.random() * h : rnd(-40, -8), vy: rnd(3.2, 6.8), vx: rnd(0.5, 1.4) }),
+      fireflies: (init) => ({ x: Math.random() * w, y: init ? Math.random() * h : Math.random() * h, r: rnd(1.2, 2.6), vy: rnd(-0.2, 0.2), vx: rnd(-0.2, 0.2), ph: rnd(0, 6.28), sp: rnd(0.012, 0.035) }),
+    };
+    const mk = makers[kind] || makers.snow;
+    const N = Math.min(140, Math.max(24, Math.round(w / (kind === 'fireflies' ? 22 : 9))));
+    const fishCols = ['#f59e0b', '#ef7d6b', '#38a8c9', '#e6c84f', '#a78bfa'];
+    const items = kind === 'aquarium'
+      ? [
+        ...Array.from({ length: 5 }, (_, i) => ({ t: 'fish', x: rnd(0, w), y: rnd(h * 0.15, h * 0.7), sz: rnd(9, 16), dir: Math.random() < 0.5 ? 1 : -1, vx: rnd(0.35, 1), ph: rnd(0, 6.28), sp: rnd(0.03, 0.07), col: fishCols[i % fishCols.length] })),
+        ...Array.from({ length: 20 }, () => ({ t: 'bubble', x: rnd(0, w), y: rnd(0, h), r: rnd(1, 3.2), vy: rnd(0.35, 1.1), ph: rnd(0, 6.28), sp: rnd(0.02, 0.06) })),
+      ]
+      : Array.from({ length: N }, () => mk(true));
+    const steps = {
+      snow(f) {
         f.ph += f.sp;
+        f.y += f.vy;
         f.x += f.vx + Math.sin(f.ph) * 0.28;
         if (f.y > h + 8) Object.assign(f, mk(false));
         if (f.x < -8) f.x = w + 6;
         else if (f.x > w + 8) f.x = -6;
+      },
+      galaxy(f) {
+        f.ph += f.sp;
+        f.y += f.vy;
+        f.x += f.vx;
+        if (f.y > h + 6) Object.assign(f, mk(false));
+        if (f.x < -4) f.x = w + 4;
+        else if (f.x > w + 4) f.x = -4;
+      },
+      rain(f) {
+        f.y += f.vy;
+        f.x -= f.vx;
+        if (f.y > h + 10) Object.assign(f, mk(false));
+        if (f.x < -20) f.x = w + 10;
+      },
+      fireflies(f) {
+        f.ph += f.sp;
+        f.vx = Math.max(-0.4, Math.min(0.4, f.vx + rnd(-0.006, 0.006)));
+        f.vy = Math.max(-0.4, Math.min(0.4, f.vy + rnd(-0.006, 0.006)));
+        f.x += f.vx + Math.sin(f.ph * 1.3) * 0.3;
+        f.y += f.vy + Math.cos(f.ph * 0.9) * 0.25;
+        if (f.x < -10) f.x = w + 8;
+        else if (f.x > w + 10) f.x = -8;
+        if (f.y < -10) f.y = h + 8;
+        else if (f.y > h + 10) f.y = -8;
+      },
+    };
+    const step = steps[kind] || steps.snow;
+    const draws = {
+      snow(f) {
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, 6.283);
         ctx.fillStyle = dark()
           ? `rgba(255,255,255,${0.32 + f.r * 0.14})`
           : `rgba(145,180,232,${0.26 + f.r * 0.13})`;
         ctx.fill();
+      },
+      galaxy(f) {
+        const a = (f.big ? 0.9 : 0.55) * (0.45 + 0.55 * Math.sin(f.ph));
+        const col = dark() ? `hsla(${f.hue},85%,84%,` : `hsla(${f.hue},70%,42%,`;
+        if (f.big) {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r * 3.2, 0, 6.283);
+          ctx.fillStyle = col + (a * 0.14) + ')';
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, 6.283);
+        ctx.fillStyle = col + a + ')';
+        ctx.fill();
+      },
+      rain(f) {
+        ctx.beginPath();
+        ctx.moveTo(f.x, f.y);
+        ctx.lineTo(f.x - f.vx * 3.2, f.y + f.vy * 3.4);
+        ctx.stroke();
+      },
+      fireflies(f) {
+        const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(f.ph));
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r * 3.4, 0, 6.283);
+        ctx.fillStyle = `rgba(255,214,110,${a * 0.16})`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, 6.283);
+        ctx.fillStyle = `rgba(255,224,130,${a})`;
+        ctx.fill();
+      },
+    };
+    const draw = draws[kind] || draws.snow;
+    const drawAquarium = (ts) => {
+      const g = ctx.createLinearGradient(0, h * 0.55, 0, h);
+      g.addColorStop(0, 'rgba(70,160,220,0)');
+      g.addColorStop(1, dark() ? 'rgba(70,160,220,0.12)' : 'rgba(70,160,220,0.08)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = dark() ? 'rgba(70,170,120,0.42)' : 'rgba(50,140,95,0.36)';
+      ctx.lineWidth = 2;
+      const t = ts / 1000;
+      const clumps = Math.max(2, Math.round(w / 240));
+      for (let c = 0; c < clumps; c++) {
+        const bx = ((c + 0.5) / clumps) * w + Math.sin(c * 7.1) * 40;
+        for (let i = 0; i < 4; i++) {
+          const hgt = 34 + ((c * 37 + i * 53) % 45);
+          const sway = Math.sin(t * 1.1 + c + i * 0.7) * 16;
+          ctx.beginPath();
+          ctx.moveTo(bx + i * 7, h + 2);
+          ctx.quadraticCurveTo(bx + i * 7 + sway * 0.4, h - hgt * 0.55, bx + i * 7 + sway, h - hgt);
+          ctx.stroke();
+        }
+      }
+      for (const f of items) {
+        if (f.t === 'fish') {
+          f.ph += f.sp;
+          f.x += f.vx * f.dir;
+          f.y += Math.sin(f.ph) * 0.22;
+          if (f.x < -45) f.dir = 1;
+          else if (f.x > w + 45) f.dir = -1;
+          const wig = Math.sin(f.ph * 6) * 0.35;
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.scale(f.dir, 1);
+          ctx.fillStyle = f.col;
+          ctx.globalAlpha = dark() ? 0.85 : 0.72;
+          ctx.beginPath();
+          ctx.moveTo(-f.sz * 0.8, 0);
+          ctx.lineTo(-f.sz * 1.55, -f.sz * 0.45 + wig * f.sz * 0.4);
+          ctx.lineTo(-f.sz * 1.55, f.sz * 0.45 + wig * f.sz * 0.4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(0, 0, f.sz, f.sz * 0.55, 0, 0, 6.283);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.arc(f.sz * 0.45, -f.sz * 0.12, Math.max(1, f.sz * 0.12), 0, 6.283);
+          ctx.fillStyle = 'rgba(20,30,40,0.75)';
+          ctx.fill();
+          ctx.restore();
+        } else {
+          f.ph += f.sp;
+          f.y -= f.vy;
+          f.x += Math.sin(f.ph) * 0.35;
+          if (f.y < -8) {
+            f.y = h + 8;
+            f.x = rnd(0, w);
+          }
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, 6.283);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = dark() ? 'rgba(190,225,255,0.5)' : 'rgba(70,140,195,0.45)';
+          ctx.stroke();
+        }
       }
     };
-    snowRAF = requestAnimationFrame(tick);
+    const drawMusic = () => {
+      const bands = fxBands;
+      if (!bands.length) return;
+      const gap = Math.max(2, w / 220);
+      const bw = Math.max(2, (w - gap * (FX_BAND_COUNT + 1)) / FX_BAND_COUNT);
+      const maxH = Math.min(86, h * 0.16);
+      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3b82f6';
+      ctx.lineWidth = Math.min(bw, 6);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < FX_BAND_COUNT; i++) {
+        const v = Math.max(0, Math.min(1, bands[i] || 0));
+        if (v < 0.03) continue;
+        const x = gap + (i + 0.5) * (bw + gap);
+        const bh = Math.max(2, v * maxH);
+        ctx.beginPath();
+        ctx.moveTo(x, h - 8 - bh);
+        ctx.lineTo(x, h - 8);
+        ctx.stroke();
+      }
+    };
+    cancelAnimationFrame(fxRAF);
+    let last = 0;
+    const tick = (ts) => {
+      if (config.effect !== kind || !document.body.contains(cv)) {
+        fxRAF = 0;
+        return;
+      }
+      fxRAF = requestAnimationFrame(tick);
+      if (ts - last < 30) return;
+      last = ts;
+      ctx.clearRect(0, 0, w, h);
+      if (kind === 'music') {
+        drawMusic();
+        return;
+      }
+      if (kind === 'aquarium') {
+        drawAquarium(ts);
+        return;
+      }
+      if (kind === 'rain') {
+        ctx.lineWidth = 1;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = dark() ? 'rgba(150,200,255,0.34)' : 'rgba(90,140,210,0.32)';
+      }
+      for (const f of items) {
+        step(f);
+        draw(f);
+      }
+    };
+    fxRAF = requestAnimationFrame(tick);
   }
 
   // ---------- boot ----------
+  window.__osTheme = (t) => {
+    osTheme = t === 'dark' ? 'dark' : 'light';
+    if (config.theme === 'system') {
+      applyConfig();
+      saveConfig(); // lets Rust re-theme the preview pane too
+    }
+  };
   window.__boot = (data) => {
+    osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
     config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
+    if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
@@ -3208,7 +3567,7 @@
     renderSessions();
     updateArchivedToggle();
     updateComposer();
-    startSnow();
+    startFx();
     if (config.readAloud) readAloudCheck(false);
     if (data.error) {
       acpDead = true;
@@ -3268,7 +3627,7 @@
   function applyPvWidth() {
     const z = Number(config.zoom) || 1;
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
-    document.documentElement.style.setProperty('--dot-sz', (Math.round(7 * z) / z) + 'px');
+    document.documentElement.style.setProperty('--dot-sz', (Math.round(5 * z) / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     document.getElementById('app').style.marginLeft = pvState.open ? (pvW / z) + 'px' : '';
@@ -4152,6 +4511,17 @@
     saveConfig();
     updateComposer();
   };
+  $('#set-hovertimes').onchange = (e) => {
+    config.hoverTimes = e.target.checked;
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-dotmode').onchange = (e) => {
+    config.dotMode = e.target.value;
+    applyConfig();
+    saveConfig();
+    renderSessions();
+  };
   $('#set-readaloud').onchange = (e) => {
     if (e.target.checked) {
       readAloudCheck(true);
@@ -4180,15 +4550,10 @@
     applyConfig();
     saveConfig();
   };
-  $('#set-snow').onchange = (e) => {
-    config.snow = e.target.checked;
+  $('#set-effect').onchange = (e) => {
+    config.effect = e.target.value;
     saveConfig();
-    startSnow();
-  };
-  $('#snow-toggle').onclick = () => {
-    config.snow = false;
-    saveConfig();
-    startSnow();
+    startFx();
   };
   $('#set-showprojects').onchange = (e) => {
     config.showProjects = e.target.checked;

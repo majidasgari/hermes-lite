@@ -605,6 +605,79 @@ fn load_config() -> Value {
         .unwrap_or_else(|| json!({ "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light" }))
 }
 
+/// Desktop light/dark preference from the XDG settings portal (org.freedesktop.appearance
+/// color-scheme: 1 = dark, 2 = light; KDE and GNOME both export it).
+fn os_theme() -> &'static str {
+    let out = Command::new("timeout")
+        .args([
+            "2", "gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
+            "--object-path", "/org/freedesktop/portal/desktop",
+            "--method", "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance", "color-scheme",
+        ])
+        .stderr(Stdio::null())
+        .output();
+    match out {
+        Ok(o) => portal_scheme_theme(&String::from_utf8_lossy(&o.stdout)),
+        _ => "light",
+    }
+}
+
+fn portal_scheme_theme(gdbus_out: &str) -> &'static str {
+    if gdbus_out.contains("uint32 1") { "dark" } else { "light" }
+}
+
+/// Config theme value -> concrete theme ("system" follows the desktop preference).
+fn resolved_theme(cfg: &Value) -> &'static str {
+    match cfg["theme"].as_str().unwrap_or("light") {
+        "dark" | "midnight" | "forest" => "dark",
+        "system" => os_theme(),
+        _ => "light",
+    }
+}
+
+/// Forward desktop light/dark changes to `window.__osTheme` (the UI follows them in
+/// config.theme === "system").
+fn watch_os_theme(js_tx: mpsc::Sender<String>) {
+    std::thread::spawn(move || {
+        use std::os::unix::process::CommandExt;
+        extern "C" {
+            fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
+        }
+        let mut cmd = Command::new("gdbus");
+        cmd.args([
+            "monitor", "--session", "--dest", "org.freedesktop.portal.Desktop",
+            "--object-path", "/org/freedesktop/portal/desktop",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null());
+        unsafe {
+            cmd.pre_exec(|| {
+                prctl(1, 15, 0, 0, 0); // die with the app
+                Ok(())
+            });
+        }
+        let Ok(mut child) = cmd.spawn() else { return };
+        let Some(stdout) = child.stdout.take() else { return };
+        let mut last = os_theme().to_string();
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if !line.contains("org.freedesktop.appearance") || !line.contains("color-scheme") {
+                continue;
+            }
+            let t = os_theme().to_string();
+            if t != last {
+                last = t.clone();
+                let js = format!("window.__osTheme && window.__osTheme({:?})", t);
+                if js_tx.send(js).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+}
+
 fn models_cache_path() -> PathBuf {
     home().join(".cache/hermes-lite/models.json")
 }
@@ -1464,6 +1537,118 @@ fn start_preview_bridge(tx: mpsc::Sender<(Value, mpsc::Sender<String>)>) {
     });
 }
 
+// ---------- music-wave overlay: default-sink monitor -> 28 band levels for the UI ----------
+const FX_BANDS: usize = 28;
+const FX_RATE: u32 = 16000;
+const FX_CHUNK: usize = 1024;
+
+static FX_AUDIO_FLAG: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+fn fx_audio_stop() {
+    if let Ok(mut g) = FX_AUDIO_FLAG.lock() {
+        if let Some(f) = g.take() {
+            f.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Per-band level (0..1) for FX_BANDS log-spaced bands of an s16 mono chunk (Goertzel).
+fn fx_band_levels(samples: &[i16]) -> [f32; FX_BANDS] {
+    let n = samples.len() as f32;
+    let mut out = [0f32; FX_BANDS];
+    for (b, slot) in out.iter_mut().enumerate() {
+        let f0 = 60.0 * (6800.0f32 / 60.0).powf(b as f32 / (FX_BANDS - 1) as f32);
+        let w = 2.0 * std::f32::consts::PI * f0 / FX_RATE as f32;
+        let coeff = 2.0 * w.cos();
+        let (mut s1, mut s2) = (0f32, 0f32);
+        for &x in samples {
+            let s = x as f32 / 32768.0 + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        let power = (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0);
+        let amp = power.sqrt() * 2.0 / n;
+        let db = 20.0 * (amp + 1e-6).log10();
+        *slot = ((db + 52.0) / 44.0).clamp(0.0, 1.0);
+    }
+    out
+}
+
+fn fx_audio_start(js_tx: mpsc::Sender<String>) {
+    fx_audio_stop();
+    let flag = Arc::new(AtomicBool::new(false));
+    if let Ok(mut g) = FX_AUDIO_FLAG.lock() {
+        *g = Some(flag.clone());
+    }
+    std::thread::spawn(move || {
+        use std::os::unix::process::CommandExt;
+        extern "C" {
+            fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
+        }
+        let mut cmd = Command::new("parec");
+        cmd.args([
+            "--device=@DEFAULT_MONITOR@",
+            "--format=s16le",
+            &format!("--rate={}", FX_RATE),
+            "--channels=1",
+            "--latency-msec=40",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null());
+        unsafe {
+            cmd.pre_exec(|| {
+                prctl(1, 9, 0, 0, 0); // die with the app (SIGKILL)
+                Ok(())
+            });
+        }
+        let Ok(mut child) = cmd.spawn() else {
+            let _ = js_tx.send("window.__fxBands && window.__fxBands([])".into());
+            return;
+        };
+        let Some(mut out) = child.stdout.take() else {
+            let _ = child.kill();
+            return;
+        };
+        let mut buf = vec![0u8; FX_CHUNK * 2];
+        let mut smooth = [0f32; FX_BANDS];
+        while !flag.load(Ordering::Relaxed) {
+            if out.read_exact(&mut buf).is_err() {
+                break;
+            }
+            let samples: Vec<i16> = buf
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            let rms = (samples
+                .iter()
+                .map(|&s| {
+                    let v = s as f32 / 32768.0;
+                    v * v
+                })
+                .sum::<f32>()
+                / samples.len().max(1) as f32)
+                .sqrt();
+            let vals = fx_band_levels(&samples);
+            for b in 0..FX_BANDS {
+                let v = if rms < 0.003 { 0.0 } else { vals[b] };
+                smooth[b] = if v > smooth[b] {
+                    smooth[b] * 0.35 + v * 0.65
+                } else {
+                    smooth[b] * 0.82 + v * 0.18
+                };
+            }
+            let arr: Vec<String> = smooth.iter().map(|v| format!("{:.3}", v)).collect();
+            let js = format!("window.__fxBands && window.__fxBands([{}])", arr.join(","));
+            if js_tx.send(js).is_err() {
+                break;
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}
+
 fn preview_css(theme: &str) -> String {
     let (card, border) = if theme == "dark" {
         ("#1e1e1e", "#2e2e2e")
@@ -2250,7 +2435,7 @@ fn main() {
         overlay.add(&root);
 
         let pv_css = gtk::CssProvider::new();
-        apply_preview_css(&pv_css, load_config()["theme"].as_str().unwrap_or("light"));
+        apply_preview_css(&pv_css, resolved_theme(&load_config()));
         if let Some(screen) = gdk::Screen::default() {
             gtk::StyleContext::add_provider_for_screen(&screen, &pv_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
@@ -2394,7 +2579,7 @@ fn main() {
                     "config" => {
                         save_config(&msg["config"]);
                         WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
-                        apply_preview_css(&pv_css_ipc, msg["config"]["theme"].as_str().unwrap_or("light"));
+                        apply_preview_css(&pv_css_ipc, resolved_theme(&msg["config"]));
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
                             let mut lf = last_folders.borrow_mut();
@@ -2715,6 +2900,8 @@ fn main() {
                         }
                         eval(&format!("window.__paste && window.__paste({}, {})", id, payload));
                     }
+                    "fx_audio_start" => fx_audio_start(js_tx_ui.clone()),
+                    "fx_audio_stop" => fx_audio_stop(),
                     "notify" => {
                         let title = msg["title"].as_str().unwrap_or("Hermes");
                         let body = msg["body"].as_str().unwrap_or("");
@@ -2732,6 +2919,7 @@ fn main() {
                     "boot" => {
                         let data = json!({
                             "config": load_config(),
+                            "osTheme": os_theme(),
                             "fonts": font_families(),
                             "monofonts": mono_font_families(),
                             "models": load_models_cache(),
@@ -3020,6 +3208,7 @@ fn main() {
             save_config(&cfg);
         }
         start_wake_listener(js_tx_shortcut);
+        watch_os_theme(js_tx.clone());
 
         // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
         let pv_br = pvctl.clone();
@@ -3405,5 +3594,43 @@ mod tests {
         assert_eq!(git_changes_at(&d)["files"].as_array().unwrap().len(), 0);
         assert_eq!(git_changes_at("/definitely/not/a/repo")["ok"], json!(false));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn theme_resolution_follows_config_and_portal_scheme() {
+        assert_eq!(portal_scheme_theme("(<<uint32 1>>,)"), "dark");
+        assert_eq!(portal_scheme_theme("(<<uint32 2>>,)"), "light");
+        assert_eq!(portal_scheme_theme(""), "light");
+        assert_eq!(resolved_theme(&json!({ "theme": "light" })), "light");
+        assert_eq!(resolved_theme(&json!({ "theme": "dark" })), "dark");
+        assert!(matches!(resolved_theme(&json!({ "theme": "system" })), "light" | "dark"));
+        assert_eq!(resolved_theme(&json!({})), "light");
+        assert_eq!(resolved_theme(&json!({ "theme": "midnight" })), "dark");
+        assert_eq!(resolved_theme(&json!({ "theme": "forest" })), "dark");
+        assert_eq!(resolved_theme(&json!({ "theme": "paper" })), "light");
+        assert_eq!(resolved_theme(&json!({ "theme": "bogus" })), "light");
+    }
+
+    #[test]
+    fn fx_band_levels_pick_up_a_tone_and_ignore_silence() {
+        let silent = fx_band_levels(&vec![0i16; FX_CHUNK]);
+        assert!(silent.iter().all(|&v| v == 0.0));
+        let tone: Vec<i16> = (0..FX_CHUNK)
+            .map(|i| {
+                let t = i as f32 / FX_RATE as f32;
+                ((2.0 * std::f32::consts::PI * 1000.0 * t).sin() * 0.5 * 32767.0) as i16
+            })
+            .collect();
+        let lv = fx_band_levels(&tone);
+        // find the band nearest 1 kHz: the loudest band must sit within ~1 bin of it
+        let peak = lv
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+            .map(|(i, _)| i)
+            .unwrap();
+        let expect = (1000.0f32 / 60.0).log(6800.0f32 / 60.0) * (FX_BANDS - 1) as f32;
+        assert!((peak as f32 - expect).abs() <= 1.5, "peak band {} vs {}", peak, expect);
+        assert!(lv[peak] > 0.6, "peak level {}", lv[peak]);
     }
 }
