@@ -1003,13 +1003,13 @@
     return out;
   }
 
-  // Only the tool name is highlighted; the command after «name: » stays plain.
+  // Tool name pill, then the command after «name: » as inline code.
   function toolTitle(title) {
     const s = String(title || 'tool');
     const i = s.indexOf(': ');
     const frag = document.createDocumentFragment();
     if (i < 0) frag.appendChild(el('span', 'tname', s));
-    else frag.append(el('span', 'tname', s.slice(0, i)), s.slice(i + 2));
+    else frag.append(el('span', 'tname', s.slice(0, i)), el('code', 'tcmd', s.slice(i + 2)));
     return frag;
   }
 
