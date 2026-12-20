@@ -282,9 +282,16 @@ body {
   background: var(--bg);
   border-radius: 12px;
   overflow: hidden;
+  isolation: isolate;
   /* frameless window: 1px edge so same-coloured windows stay distinguishable */
   border: 1px solid var(--rim);
 }
+#bg-img { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: center / cover no-repeat; opacity: var(--bg-op, .3); }
+body[data-bg-scope="chat"] #card,
+body[data-bg-scope="chat+side"] #card { background: transparent; }
+body[data-bg-scope="chat+side"] #sidebar,
+body[data-bg-scope="window"] #sidebar,
+body[data-bg-scope="window"] #titlebar { background: none; }
 body.maximized #shell { border-radius: 0; }
 button, select, input, textarea { font-family: inherit; color: inherit; }
 
@@ -322,9 +329,14 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 body[data-theme="dark"] #theme-btn .i-sun { display: block; }
 body[data-theme="dark"] #theme-btn .i-moon { display: none; }
 #preview-btn.active { background: var(--btn); color: var(--text); }
-#tb-logo { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; flex: 0 0 auto; pointer-events: none; filter: brightness(0); }
-body[data-theme="dark"] #tb-logo { filter: brightness(0) invert(1); }
-#tb-title { flex: 1; pointer-events: none; }
+#tb-brand { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+#tb-logo { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; flex: 0 0 auto; pointer-events: none; }
+#tb-title { pointer-events: none; }
+body.hide-logo #tb-logo { display: none; }
+body[data-title-pos="off"] #tb-title { display: none; }
+body[data-title-pos="center"] #titlebar { position: relative; }
+body[data-title-pos="center"] #tb-brand { position: absolute; left: 50%; transform: translateX(-50%); flex: 0 0 auto; white-space: nowrap; }
+body[data-title-pos="center"] #theme-btn, body[data-title-pos="off"] #theme-btn { margin-inline-start: auto; }
 #win-controls { display: flex; height: 100%; direction: ltr; }
 .wc {
   width: 44px;
@@ -391,6 +403,35 @@ body[data-side-tex="stone"] #sidebar {
     repeating-linear-gradient(115deg, rgba(0,0,0,.03) 0 2px, transparent 2px 11px),
     var(--side);
 }
+body[data-side-tex="wood"] #sidebar {
+  background:
+    repeating-linear-gradient(92deg, rgba(120,75,30,.12) 0 3px, transparent 3px 12px, rgba(120,75,30,.06) 12px 16px, transparent 16px 31px),
+    repeating-linear-gradient(88deg, rgba(70,40,15,.06) 0 1px, transparent 1px 19px),
+    linear-gradient(180deg, rgba(255,215,150,.09), rgba(90,50,20,.06)),
+    var(--side);
+}
+body[data-side-tex="leather"] #sidebar {
+  background:
+    repeating-linear-gradient(40deg, rgba(90,50,20,.05) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-40deg, rgba(90,50,20,.035) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, rgba(120,70,30,.05), rgba(0,0,0,.05)),
+    var(--side);
+}
+body[data-side-tex="glass"] #sidebar {
+  background:
+    linear-gradient(120deg, rgba(255,255,255,.45) 0 8%, rgba(255,255,255,.06) 24%, transparent 48%, rgba(190,210,230,.14) 60%, rgba(255,255,255,.30) 84%, transparent 100%),
+    linear-gradient(0deg, rgba(255,255,255,.10), transparent 30%),
+    var(--side);
+}
+body[data-side-tex="velvet"] #sidebar {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,.12), transparent 24%, rgba(255,255,255,.22) 48%, rgba(255,255,255,.06) 62%, transparent 78%, rgba(0,0,0,.12)),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.045) 0 1px, transparent 1px 3px),
+    var(--side);
+}
+/* the custom background image replaces the material when it covers the sidebar */
+body[data-bg-scope="chat+side"] #sidebar,
+body[data-bg-scope="window"] #sidebar { background: none; }
 #side-resizer {
   flex: 0 0 6px;
   margin: 0 -2px;
@@ -980,6 +1021,9 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .set-row select { max-width: 260px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 .set-row input[type="text"] { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 14px; }
 .set-row input[type="range"] { width: 200px; accent-color: var(--accent); }
+.set-row button { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; color: var(--text); cursor: pointer; }
+.set-row button:hover { background: var(--hover); }
+.bg-pick { display: inline-flex; gap: 6px; }
 .set-tabs { display: flex; gap: 4px; margin: -8px 0 14px; border-bottom: 1px solid var(--border); }
 .set-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .set-tab:hover { color: var(--text); }
