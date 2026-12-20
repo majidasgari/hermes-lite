@@ -1154,6 +1154,78 @@ fn set_session_project(sid: &str, project: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
+/// Clean a chat title: strip control and invisible characters, collapse whitespace.
+/// ZWNJ/ZWJ (U+200C/U+200D) stay — they are ordinary Persian orthography — while
+/// the store's own sanitizer drops them; refusing empty and over-long names matches
+/// the store's 100-character limit.
+fn clean_session_title(raw: &str) -> Result<String, String> {
+    let stripped: String = raw
+        .chars()
+        .filter(|c| {
+            let u = *c as u32;
+            !c.is_control()
+                && !matches!(u, 0x200b | 0x200e | 0x200f | 0x2028..=0x202e | 0x2060..=0x2069 | 0xfeff | 0xfff9..=0xfffc)
+        })
+        .collect();
+    let cleaned = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        return Err("empty".into());
+    }
+    if cleaned.chars().count() > 100 {
+        return Err("too_long".into());
+    }
+    Ok(cleaned)
+}
+
+/// Rename a conversation with user provenance (`title_source = 'user'`, so the
+/// auto-titler never overwrites it). Same rules as `hermes sessions rename`
+/// (clean, ≤100 chars, unique) but written straight to state.db like the archive /
+/// project helpers, because the CLI takes seconds to boot and the sidebar should
+/// follow the Enter key at once.
+fn rename_session(sid: &str, raw: &str) -> Result<String, String> {
+    let title = clean_session_title(raw)?;
+    let Ok(conn) = rusqlite::Connection::open(hermes_home().join("state.db")) else {
+        return Err("failed".into());
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    let row = conn.query_row(
+        "SELECT COALESCE(title, ''), COALESCE(hidden, 0) FROM sessions WHERE id = ?1",
+        rusqlite::params![sid],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+    );
+    let Ok((old, hidden)) = row else {
+        return Err("not_found".into());
+    };
+    // The bot's canonical chat is resolved by its exact name; renaming it orphans it.
+    if old == "Bot Chat" && hidden != 0 {
+        return Err("bot".into());
+    }
+    // `sessions.title` is UNIQUE: check first so a clash reports as "taken".
+    let clash: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sessions WHERE title = ?1 AND id != ?2",
+            rusqlite::params![title, sid],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if clash > 0 {
+        return Err("taken".into());
+    }
+    match conn.execute(
+        "UPDATE sessions SET title = ?1, title_source = 'user' WHERE id = ?2",
+        rusqlite::params![title, sid],
+    ) {
+        Ok(n) if n > 0 => Ok(title),
+        Ok(_) => Err("not_found".into()),
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            Err("taken".into())
+        }
+        Err(_) => Err("failed".into()),
+    }
+}
+
 /// Soft-hide / restore a conversation (state.db `sessions.archived`).
 fn set_session_archived(sid: &str, archived: bool) -> bool {
     let Ok(conn) = rusqlite::Connection::open(hermes_home().join("state.db")) else {
@@ -2688,6 +2760,20 @@ fn main() {
                         ok
                     ));
                 }
+                "session_rename" => {
+                    let sid = msg["session"].as_str().unwrap_or("").to_string();
+                    let title = msg["title"].as_str().unwrap_or("").to_string();
+                    let (ok, new_title, error) = match rename_session(&sid, &title) {
+                        Ok(t) => (true, t, String::new()),
+                        Err(code) => (false, String::new(), code),
+                    };
+                    let payload = json!({ "ok": ok, "title": new_title, "error": error }).to_string();
+                    eval(&format!(
+                        "window.__titleRenamed && window.__titleRenamed({}, {})",
+                        serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+                        payload
+                    ));
+                }
                 "session_project" => {
                     let sid = msg["session"].as_str().unwrap_or("").to_string();
                     let project = msg["project"].as_str().filter(|s| !s.is_empty());
@@ -3509,6 +3595,49 @@ mod tests {
         let _ = std::fs::remove_file(dir.join("new.txt"));
         assert_eq!(git_changes_at(&d)["files"].as_array().unwrap().len(), 0);
         assert_eq!(git_changes_at("/definitely/not/a/repo")["ok"], json!(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chat_title_cleaning_keeps_persian_joiners_and_limits_length() {
+        assert_eq!(clean_session_title("  hello   world \n").unwrap(), "hello world");
+        // ZWNJ is ordinary Persian spelling; control and zero-width-space characters go.
+        assert_eq!(clean_session_title("می\u{200c}شود").unwrap(), "می\u{200c}شود");
+        assert_eq!(clean_session_title("a\u{0007}b\u{200b}c").unwrap(), "abc");
+        assert_eq!(clean_session_title(" \t\u{200b} "), Err("empty".into()));
+        assert!(clean_session_title(&"x".repeat(100)).is_ok());
+        assert_eq!(clean_session_title(&"x".repeat(101)), Err("too_long".into()));
+    }
+
+    #[test]
+    fn rename_session_writes_user_title_and_refuses_clashes() {
+        let dir = std::env::temp_dir().join(format!("hl-rename-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let conn = rusqlite::Connection::open(dir.join("state.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, title_source TEXT, hidden INTEGER DEFAULT 0);
+                 CREATE UNIQUE INDEX idx_sessions_title_unique ON sessions(title) WHERE title IS NOT NULL;
+                 INSERT INTO sessions (id, title, title_source) VALUES ('a', 'First', 'llm'), ('b', 'Second', 'derived'), ('c', NULL, NULL);",
+            )
+            .unwrap();
+        }
+        std::env::set_var("HERMES_HOME", &dir);
+        assert_eq!(rename_session("a", "  تماس   جدید "), Ok("تماس جدید".into()));
+        assert_eq!(rename_session("c", "Third "), Ok("Third".into()));
+        assert_eq!(rename_session("a", "Second"), Err("taken".into()));
+        assert_eq!(rename_session("a", "   "), Err("empty".into()));
+        assert_eq!(rename_session("missing", "X"), Err("not_found".into()));
+        assert_eq!(rename_session("a", "First"), Ok("First".into())); // own title is not a clash
+        std::env::remove_var("HERMES_HOME");
+        let conn = rusqlite::Connection::open(dir.join("state.db")).unwrap();
+        let row: (String, String) = conn
+            .query_row("SELECT title, title_source FROM sessions WHERE id = 'a'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("First".to_string(), "user".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

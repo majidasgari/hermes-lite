@@ -24,6 +24,7 @@
   const setAutoDir = (el) => { el.setAttribute('dir', dirOf(el.textContent || '')); return el; };
   const ARROW = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const STOP = '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>';
+  const PEN_ICON = '<svg viewBox="0 0 16 16" width="13" height="13"><path d="M11.2 2.3a1.5 1.5 0 0 1 2.1 2.1L6.2 11.5 3 12.6l1.1-3.2 7.1-7.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
   const KIND_ICON = { execute: '>_', read: '▤', edit: '✎', delete: '⌫', search: '⌕', think: '✻', fetch: '⇣' };
   const MAX_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
   const RESTORE_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="3.6" width="6.4" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M4.2 3.4V2.6a1.2 1.2 0 0 1 1.2-1.2h4a1.2 1.2 0 0 1 1.2 1.2v4a1.2 1.2 0 0 1-1.2 1.2h-.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
@@ -87,6 +88,9 @@
       remove: 'Remove', removeFromQueue: 'Remove from queue', noProjectLower: 'No project', archive: 'Archive', unarchive: 'Unarchive',
       moveToProject: 'Move to project…', deleteChat: 'Delete chat…', deleteTitle: 'Delete this conversation?',
       deleteBody: 'This permanently removes the chat and its messages on this machine.', cancel: 'Cancel', delete: 'Delete',
+      renameChat: 'Rename chat', renameEmpty: 'Title cannot be empty', renameTooLong: 'Title is longer than 100 characters',
+      renameTaken: 'Another chat already has this title', renameNotFound: 'Chat not found',
+      renameBot: 'The bot’s chat cannot be renamed', renameFailed: 'Could not rename the chat',
       searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
       question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
       sudoTitle: 'Enter your sudo password', sudoCommand: 'Command: {cmd}', sudoPlaceholder: 'Password',
@@ -166,6 +170,9 @@
       remove: 'حذف', removeFromQueue: 'حذف از صف', noProjectLower: 'بدون پروژه', archive: 'آرشیو', unarchive: 'خروج از آرشیو',
       moveToProject: 'انتقال به پروژه…', deleteChat: 'حذف گفتگو…', deleteTitle: 'این گفتگو حذف شود؟',
       deleteBody: 'این گفتگو و پیام‌هایش برای همیشه از این رایانه پاک می‌شود.', cancel: 'انصراف', delete: 'حذف',
+      renameChat: 'تغییر نام گفتگو', renameEmpty: 'عنوان نمی‌تواند خالی باشد', renameTooLong: 'عنوان بیشتر از ۱۰۰ نویسه است',
+      renameTaken: 'گفتگوی دیگری همین عنوان را دارد', renameNotFound: 'گفتگو پیدا نشد',
+      renameBot: 'گفتگوی ربات قابل تغییر نام نیست', renameFailed: 'تغییر نام گفتگو انجام نشد',
       searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
       question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
       sudoTitle: 'رمز عبور sudo را وارد کنید', sudoCommand: 'فرمان: {cmd}', sudoPlaceholder: 'رمز عبور',
@@ -1839,6 +1846,9 @@
 
   function renderSessions() {
     const box = $('#sessions');
+    // An open rename field owns its row: the 3 s sessions poll reloads the list and
+    // must not rebuild it under the caret.
+    if (renamingSid) return;
     const keep = box.scrollTop;
     box.textContent = '';
     const visible = sessionsList.filter((s) => {
@@ -1876,6 +1886,17 @@
         : el('span', 'age', ageLabel(s.at));
       row.append(dot, ttl, tail);
       if (s.id) {
+        // Pencil (hover): rename the chat in place, same gesture as the project rows.
+        const pen = el('button', 'rename');
+        pen.type = 'button';
+        pen.title = t('renameChat');
+        pen.setAttribute('aria-label', t('renameChat'));
+        pen.innerHTML = PEN_ICON;
+        pen.onclick = (e) => {
+          e.stopPropagation();
+          startRenameSession(s, row);
+        };
+        row.appendChild(pen);
         row.onclick = () => openSession(s.id);
         row.oncontextmenu = (e) => {
           e.preventDefault();
@@ -1932,8 +1953,10 @@
   if (window.ResizeObserver) new ResizeObserver(fitSessions).observe($('#sessions'));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSessions);
 
-  // Right-click menu on a chat row: archive/unarchive or delete.
+  // Right-click menu on a chat row: rename, archive/unarchive, move, or delete.
   let ctxMenu = null;
+  let renamingSid = null; // chat whose title input is open; the session poll skips rebuilds
+  const renamePending = {}; // sid -> title before the edit, to roll back a refused rename
   function closeCtxMenu() {
     if (ctxMenu) {
       ctxMenu.remove();
@@ -1952,6 +1975,10 @@
       };
       menu.appendChild(b);
     };
+    mk(t('renameChat'), '', () => {
+      const row = $('#sessions').querySelector(`.session[data-sid="${CSS.escape(s.id)}"]`);
+      if (row) startRenameSession(s, row);
+    });
     mk(s.archived ? t('unarchive') : t('archive'), '', () => archiveSession(s, !s.archived));
     mk(t('moveToProject'), '', () => openProjectPicker(s.id));
     mk(t('deleteChat'), 'danger', () => confirmDeleteSession(s));
@@ -1961,6 +1988,68 @@
     menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
     ctxMenu = menu;
   }
+  // Inline title edit in the sidebar: Enter/blur saves, Escape cancels.
+  function startRenameSession(s, row) {
+    if (!s || !s.id || !row || renamingSid) return;
+    const ttl = row.querySelector('.t');
+    if (!ttl) return;
+    const old = s.title || '';
+    const unnamed = !old || old === 'New chat' || old === 'New Conversation';
+    const inp = document.createElement('input');
+    inp.className = 'session-rename';
+    inp.value = unnamed ? '' : old;
+    inp.setAttribute('dir', 'auto');
+    inp.maxLength = 100;
+    inp.placeholder = t('newChatTitle');
+    ttl.replaceWith(inp);
+    renamingSid = s.id;
+    inp.focus();
+    inp.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const title = inp.value.trim();
+      if (save && title && title !== old) {
+        renamePending[s.id] = old;
+        s.title = title;
+        send({ cmd: 'session_rename', session: s.id, title });
+      }
+      if (renamingSid === s.id) renamingSid = null;
+      renderSessions();
+      updateComposer();
+    };
+    inp.onclick = (e) => e.stopPropagation();
+    inp.ondblclick = (e) => e.stopPropagation();
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    };
+    inp.onblur = () => finish(true);
+  }
+  window.__titleRenamed = (sid, res) => {
+    const s = sessionsList.find((x) => x.id === sid);
+    const prev = renamePending[sid];
+    delete renamePending[sid];
+    if (res && res.ok) {
+      if (s && res.title) s.title = res.title;
+    } else {
+      if (s && prev !== undefined) s.title = prev;
+      const code = (res && res.error) || '';
+      const why = {
+        empty: t('renameEmpty'), too_long: t('renameTooLong'), taken: t('renameTaken'),
+        not_found: t('renameNotFound'), bot: t('renameBot'),
+      }[code];
+      setStatus(why || t('renameFailed'));
+    }
+    renderSessions();
+  };
   function archiveSession(s, archived) {
     send({ cmd: 'session_archive', session: s.id, archived });
     s.archived = archived;
@@ -5010,3 +5099,5 @@
   input.focus();
   send({ cmd: 'boot' });
 })();
+
+setTimeout(() => { const b = document.getElementById("preview-btn"); if (b) { document.title = "PROBE clicking"; b.click(); } }, 5000);

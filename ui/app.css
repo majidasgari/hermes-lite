@@ -498,9 +498,37 @@ body.sidebar-collapsed #sidebar, body.sidebar-collapsed #side-resizer { display:
   unicode-bidi: plaintext;
 }
 .session .age { color: var(--muted); font-size: 12px; flex: 0 0 auto; }
+/* Rename-chat pencil: hidden until the row is hovered; it takes the age label's place. */
+.session .rename {
+  display: none;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 5px;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+.session:hover .rename { display: inline-flex; }
+.session .rename:hover { color: var(--text); background: var(--hover); }
+.session .session-rename {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  outline: none;
+}
 /* hover-times setting: the time only appears while hovering its row, title gets the full width */
 body.hover-times .session .age { display: none; }
 body.hover-times .session:hover .age { display: inline; }
+/* While hovered, the pencil replaces the age label (after the hover-times rules so it wins there too). */
+.session:hover .age, body.hover-times .session:hover .age { display: none; }
 /* fitSessions(): a row that would be cut in half at the top of the list stays hidden */
 #sessions > .off { visibility: hidden; }
 /* dot-mode setting: 'mono' = the theme's grey on every chat dot (live states keep their colour),
