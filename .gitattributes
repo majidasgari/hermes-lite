@@ -1,0 +1,8 @@
+# Keep LF line endings in the working tree on Windows: ui/markdown.js is embedded into the
+# binary with include_str! and its fence regexes do not match CRLF input.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.onnx binary
+*.tzf binary
+vendor/tinyasr/tinyasr-cli binary
