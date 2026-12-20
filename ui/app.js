@@ -41,7 +41,7 @@
   // ---------- state ----------
   const I18N = {
     en: {
-      appTitle: 'Hermes Lite by Max.',
+      appTitle: 'Hermes Lite',
       toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
       newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
@@ -66,8 +66,8 @@
       font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
-      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off',
-      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves',
+      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch',
+      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', secColors: 'Colours',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
@@ -89,6 +89,7 @@
       deleteBody: 'This permanently removes the chat and its messages on this machine.', cancel: 'Cancel', delete: 'Delete',
       searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
       question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
+      sudoTitle: 'Enter your sudo password', sudoCommand: 'Command: {cmd}', sudoPlaceholder: 'Password',
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
       attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
       exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
@@ -119,7 +120,7 @@
       launcherFile: 'File', launcherNoIndex: 'No folders configured for file search',
     },
     fa: {
-      appTitle: 'هرمس لایت ساخته شده توسط مکس.',
+      appTitle: 'هرمس لایت',
       toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
       newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
@@ -144,8 +145,8 @@
       font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
-      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال',
-      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی',
+      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره',
+      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', secColors: 'رنگ‌ها',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
@@ -167,6 +168,7 @@
       deleteBody: 'این گفتگو و پیام‌هایش برای همیشه از این رایانه پاک می‌شود.', cancel: 'انصراف', delete: 'حذف',
       searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
       question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
+      sudoTitle: 'رمز عبور sudo را وارد کنید', sudoCommand: 'فرمان: {cmd}', sudoPlaceholder: 'رمز عبور',
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
       attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
       exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
@@ -227,8 +229,8 @@
     document.body.dir = rtl ? 'rtl' : 'ltr';
     document.querySelectorAll('[data-i18n]').forEach((e) => { e.textContent = t(e.dataset.i18n); });
     const tbTitle = document.getElementById('tb-title');
-    if (tbTitle) tbTitle.textContent = t('appTitle');
-    document.title = t('appTitle');
+    if (tbTitle) tbTitle.textContent = config.titleText || t('appTitle');
+    document.title = config.titleText || t('appTitle');
     document.querySelectorAll('[data-i18n-title]').forEach((e) => { e.title = t(e.dataset.i18nTitle); });
     const gd = document.getElementById('gw-dot');
     if (gd) gd.title = gwTitle();
@@ -253,6 +255,7 @@
   let fxRAF = 0;
   let fxResize = null;
   let fxBands = [];
+  let fxSmooth = []; // eased band levels -> the music wave glides instead of jumping per frame
   const FX_BAND_COUNT = 28;
   let sessionsList = [];
   let home = '';
@@ -1000,6 +1003,16 @@
     return out;
   }
 
+  // Tool name pill, then the command after «name: » as inline code.
+  function toolTitle(title) {
+    const s = String(title || 'tool');
+    const i = s.indexOf(': ');
+    const frag = document.createDocumentFragment();
+    if (i < 0) frag.appendChild(el('span', 'tname', s));
+    else frag.append(el('span', 'tname', s.slice(0, i)), el('code', 'tcmd', s.slice(i + 2)));
+    return frag;
+  }
+
   function paintTool(v, row, status) {
     row.glyph.textContent =
       status === 'completed' ? '✓' : status === 'failed' ? '✗' : (KIND_ICON[row.kind] || '●');
@@ -1007,14 +1020,15 @@
     row.body.textContent = '';
     if (row.text) {
       const det = el('details');
-      const sm = el('summary', '', title);
+      const sm = el('summary');
       sm.setAttribute('dir', 'ltr');
+      sm.appendChild(toolTitle(title));
       const pre = el('pre', '', row.text);
       pre.setAttribute('dir', 'ltr');
       det.append(sm, pre);
       row.body.appendChild(det);
     } else {
-      row.body.textContent = title;
+      row.body.appendChild(toolTitle(title));
       row.body.setAttribute('dir', 'ltr');
     }
     if (v.sid === activeId) scrollBottom();
@@ -1339,14 +1353,15 @@
     const body = el('span', 'name');
     if (item.text) {
       const det = el('details');
-      const sm = el('summary', '', item.title || 'tool');
+      const sm = el('summary');
       sm.setAttribute('dir', 'ltr');
+      sm.appendChild(toolTitle(item.title || 'tool'));
       const pre = el('pre', '', item.text);
       pre.setAttribute('dir', 'ltr');
       det.append(sm, pre);
       body.appendChild(det);
     } else {
-      body.textContent = item.title || 'tool';
+      body.appendChild(toolTitle(item.title || 'tool'));
       body.setAttribute('dir', 'ltr');
     }
     const chips = el('div', 'chips');
@@ -1486,6 +1501,11 @@
       if (status.trim()) showWaiting(v, statusText(status));
       return;
     }
+    if (u.sessionUpdate === 'hermes_prompt_closed') {
+      // The gateway withdrew the prompt (timeout, Stop, answered in another window).
+      if (u.prompt === 'sudo' && v.modals) [...v.modals.values()].forEach((close) => close());
+      return;
+    }
     if (u.sessionUpdate !== 'agent_thought_chunk') closeThought(v);
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
@@ -1577,7 +1597,8 @@
 
   function onElicit(msg) {
     const p = msg.params || {};
-    if (config.turbo) {
+    const sudo = !!(p._meta && p._meta.hermes === 'sudo');
+    if (config.turbo && !sudo) {
       // Same as pressing Skip: the agent carries on without a user answer.
       sendRaw({ jsonrpc: '2.0', id: msg.id, result: { action: 'decline' } });
       return;
@@ -1588,17 +1609,31 @@
     const schema = (p.requestedSchema && p.requestedSchema.properties && p.requestedSchema.properties.answer) || { type: 'string' };
     const overlay = el('div', 'modal-backdrop');
     const card = el('div', 'modal');
-    const title = setAutoDir(el('div', 'modal-title', unescapeU(p.message) || t('question')));
+    const title = sudo ? el('div', 'modal-title', t('sudoTitle'))
+      : setAutoDir(el('div', 'modal-title', unescapeU(p.message) || t('question')));
     card.appendChild(title);
     const body = el('div', 'modal-body');
+    if (sudo && p._meta.command) {
+      const cmd = el('div', 'modal-hint', t('sudoCommand').replace('{cmd}', p._meta.command));
+      cmd.dir = 'auto';
+      body.appendChild(cmd);
+    }
     card.appendChild(body);
     const footer = el('div', 'modal-actions');
-    const finish = (result) => {
-      sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+    const close = () => {
       v.pending.delete(msg.id);
       overlay.remove();
+      if (v.modals) v.modals.delete(msg.id);
       renderSessions();
     };
+    const finish = (result) => {
+      sendRaw({ jsonrpc: '2.0', id: msg.id, result });
+      close();
+    };
+    if (sudo) {
+      if (!v.modals) v.modals = new Map();
+      v.modals.set(msg.id, close);  // closed locally when the gateway withdraws the prompt
+    }
     if (Array.isArray(schema.enum)) {
       let selected = null;
       const row = el('div', 'opt-row');
@@ -1641,9 +1676,9 @@
     } else {
       const field = document.createElement('input');
       field.className = 'modal-input';
-      field.type = 'text';
+      field.type = sudo || schema.format === 'password' ? 'password' : 'text';
       field.setAttribute('dir', 'auto');
-      field.placeholder = t('typeAnswer');
+      field.placeholder = sudo ? t('sudoPlaceholder') : t('typeAnswer');
       body.appendChild(field);
       const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
@@ -2212,38 +2247,39 @@
     setTimeout(() => { nameIn.focus(); nameIn.select(); }, 0);
   };
 
-  // Small inline provider marks (no external assets); unknown providers get a coloured initial.
   function escH(x) {
     return String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  // Official provider brand marks (lobe-icons static SVG set, MIT); monochrome marks inherit currentColor.
+  // Each entry: [lower-case match substrings, inner SVG of a 0 0 24 24 viewBox].
+  const PROVIDER_ICONS = [
+    ["anthropic claude", "<path d=\"M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z\" fill=\"#D97757\" fill-rule=\"nonzero\"></path>"],
+    ["openai gpt codex chatgpt whisper dall-e tts-1 o1 o3 o4", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z\"></path></g>"],
+    ["google gemini gemma veo imagen", "<path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"#3186FF\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-0-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-1-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-2-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-0-_R_0_\" x1=\"7\" x2=\"11\" y1=\"15.5\" y2=\"12\"><stop stop-color=\"#08B962\"></stop><stop offset=\"1\" stop-color=\"#08B962\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-1-_R_0_\" x1=\"8\" x2=\"11.5\" y1=\"5.5\" y2=\"11\"><stop stop-color=\"#F94543\"></stop><stop offset=\"1\" stop-color=\"#F94543\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-2-_R_0_\" x1=\"3.5\" x2=\"17.5\" y1=\"13.5\" y2=\"12\"><stop stop-color=\"#FABC12\"></stop><stop offset=\".46\" stop-color=\"#FABC12\" stop-opacity=\"0\"></stop></linearGradient></defs>"],
+    ["deepseek", "<path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path>"],
+    ["xai grok", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M6.469 8.776L16.512 23h-4.464L2.005 8.776H6.47zm-.004 7.9l2.233 3.164L6.467 23H2l4.465-6.324zM22 2.582V23h-3.659V7.764L22 2.582zM22 1l-9.952 14.095-2.233-3.163L17.533 1H22z\"></path></g>"],
+    ["groq", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M12.036 2c-3.853-.035-7 3-7.036 6.781-.035 3.782 3.055 6.872 6.908 6.907h2.42v-2.566h-2.292c-2.407.028-4.38-1.866-4.408-4.23-.029-2.362 1.901-4.298 4.308-4.326h.1c2.407 0 4.358 1.915 4.365 4.278v6.305c0 2.342-1.944 4.25-4.323 4.279a4.375 4.375 0 01-3.033-1.252l-1.851 1.818A7 7 0 0012.029 22h.092c3.803-.056 6.858-3.083 6.879-6.816v-6.5C18.907 4.963 15.817 2 12.036 2z\"></path></g>"],
+    ["mistral", "<path d=\"M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z\" fill=\"gold\"></path><path d=\"M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z\" fill=\"#FFAF00\"></path><path d=\"M3.428 10.258h17.144v3.428H3.428v-3.428z\" fill=\"#FF8205\"></path><path d=\"M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z\" fill=\"#FA500F\"></path><path d=\"M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z\" fill=\"#E10500\"></path>"],
+    ["qwen tongyi", "<path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\" fill=\"#082dff\"></path>"],
+    ["kimi moonshot", "<path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\" fill=\"#1783FF\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\" fill=\"currentColor\"></path>"],
+    ["zhipu glm", "<path d=\"M11.991 23.503a.24.24 0 00-.244.248.24.24 0 00.244.249.24.24 0 00.245-.249.24.24 0 00-.22-.247l-.025-.001zM9.671 5.365a1.697 1.697 0 011.099 2.132l-.071.172-.016.04-.018.054c-.07.16-.104.32-.104.498-.035.71.47 1.279 1.186 1.314h.366c1.309.053 2.338 1.173 2.286 2.523-.052 1.332-1.152 2.38-2.478 2.327h-.174c-.715.018-1.274.64-1.239 1.368 0 .124.018.23.053.337.209.373.54.658.96.8.75.23 1.517-.125 1.9-.782l.018-.035c.402-.64 1.17-.96 1.92-.711.854.284 1.378 1.226 1.099 2.167a1.661 1.661 0 01-2.077 1.102 1.711 1.711 0 01-.907-.711l-.017-.035c-.2-.323-.463-.58-.851-.711l-.056-.018a1.646 1.646 0 00-1.954.746 1.66 1.66 0 01-1.065.764 1.677 1.677 0 01-1.989-1.279c-.209-.906.332-1.83 1.257-2.043a1.51 1.51 0 01.296-.035h.018c.68-.071 1.151-.622 1.116-1.333a1.307 1.307 0 00-.227-.693 2.515 2.515 0 01-.366-1.403 2.39 2.39 0 01.366-1.208c.14-.195.21-.444.227-.693.018-.71-.506-1.261-1.186-1.332l-.07-.018a1.43 1.43 0 01-.299-.07l-.05-.019a1.7 1.7 0 01-1.047-2.114 1.68 1.68 0 012.094-1.101zm-5.575 10.11c.26-.264.639-.367.994-.27.355.096.633.379.728.74.095.362-.007.748-.267 1.013-.402.41-1.053.41-1.455 0a1.062 1.062 0 010-1.482zm14.845-.294c.359-.09.738.024.992.297.254.274.344.665.237 1.025-.107.36-.396.634-.756.718-.551.128-1.1-.22-1.23-.781a1.05 1.05 0 01.757-1.26zm-.064-4.39c.314.32.49.753.49 1.206 0 .452-.176.886-.49 1.206-.315.32-.74.5-1.185.5-.444 0-.87-.18-1.184-.5a1.727 1.727 0 010-2.412 1.654 1.654 0 012.369 0zm-11.243.163c.364.484.447 1.128.218 1.691a1.665 1.665 0 01-2.188.923c-.855-.36-1.26-1.358-.907-2.228a1.68 1.68 0 011.33-1.038c.593-.08 1.183.169 1.547.652zm11.545-4.221c.368 0 .708.2.892.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.892.524c-.568 0-1.03-.47-1.03-1.048 0-.579.462-1.048 1.03-1.048zm-14.358 0c.368 0 .707.2.891.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.891.524c-.569 0-1.03-.47-1.03-1.048 0-.579.461-1.048 1.03-1.048zm10.031-1.475c.925 0 1.675.764 1.675 1.706s-.75 1.705-1.675 1.705-1.674-.763-1.674-1.705c0-.942.75-1.706 1.674-1.706zm-2.626-.684c.362-.082.653-.356.761-.718a1.062 1.062 0 00-.238-1.028 1.017 1.017 0 00-.996-.294c-.547.14-.881.7-.752 1.257.13.558.675.907 1.225.783zm0 16.876c.359-.087.644-.36.75-.72a1.062 1.062 0 00-.237-1.019 1.018 1.018 0 00-.985-.301 1.037 1.037 0 00-.762.717c-.108.361-.017.754.239 1.028.245.263.606.377.953.305l.043-.01zM17.19 3.5a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64a.631.631 0 00-.628.64c0 .355.28.64.628.64zm-10.38 0a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64a.631.631 0 00-.628.64c0 .355.279.64.628.64zm-5.182 7.852a.631.631 0 00-.628.64c0 .354.28.639.628.639a.63.63 0 00.627-.606l.001-.034a.62.62 0 00-.628-.64zm5.182 9.13a.631.631 0 00-.628.64c0 .355.279.64.628.64a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm10.38.018a.631.631 0 00-.628.64c0 .355.28.64.628.64a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64zm5.182-9.148a.631.631 0 00-.628.64c0 .354.279.639.628.639a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm-.384-4.992a.24.24 0 00.244-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249c0 .142.122.249.244.249zM11.991.497a.24.24 0 00.245-.248A.24.24 0 0011.99 0a.24.24 0 00-.244.249c0 .133.108.236.223.247l.021.001zM2.011 6.36a.24.24 0 00.245-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249.24.24 0 00.244.249zm0 11.263a.24.24 0 00-.243.248.24.24 0 00.244.249.24.24 0 00.244-.249.252.252 0 00-.244-.248zm19.995-.018a.24.24 0 00-.245.248.24.24 0 00.245.25.24.24 0 00.244-.25.252.252 0 00-.244-.248z\" fill=\"#3859FF\" fill-rule=\"nonzero\"></path>"],
+    ["minimax", "<defs><linearGradient id=\"lobe-icons-minimax-_R_0_\" x1=\"0%\" x2=\"100.182%\" y1=\"50.057%\" y2=\"50.057%\"><stop offset=\"0%\" stop-color=\"#E2167E\"></stop><stop offset=\"100%\" stop-color=\"#FE603C\"></stop></linearGradient></defs><path d=\"M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z\" fill=\"url(#lobe-icons-minimax-_R_0_)\" fill-rule=\"nonzero\"></path>"],
+    ["ollama", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M7.905 1.09c.216.085.411.225.588.41.295.306.544.744.734 1.263.191.522.315 1.1.362 1.68a5.054 5.054 0 012.049-.636l.051-.004c.87-.07 1.73.087 2.48.474.101.053.2.11.297.17.05-.569.172-1.134.36-1.644.19-.52.439-.957.733-1.264a1.67 1.67 0 01.589-.41c.257-.1.53-.118.796-.042.401.114.745.368 1.016.737.248.337.434.769.561 1.287.23.934.27 2.163.115 3.645l.053.04.026.019c.757.576 1.284 1.397 1.563 2.35.435 1.487.216 3.155-.534 4.088l-.018.021.002.003c.417.762.67 1.567.724 2.4l.002.03c.064 1.065-.2 2.137-.814 3.19l-.007.01.01.024c.472 1.157.62 2.322.438 3.486l-.006.039a.651.651 0 01-.747.536.648.648 0 01-.54-.742c.167-1.033.01-2.069-.48-3.123a.643.643 0 01.04-.617l.004-.006c.604-.924.854-1.83.8-2.72-.046-.779-.325-1.544-.8-2.273a.644.644 0 01.18-.886l.009-.006c.243-.159.467-.565.58-1.12a4.229 4.229 0 00-.095-1.974c-.205-.7-.58-1.284-1.105-1.683-.595-.454-1.383-.673-2.38-.61a.653.653 0 01-.632-.371c-.314-.665-.772-1.141-1.343-1.436a3.288 3.288 0 00-1.772-.332c-1.245.099-2.343.801-2.67 1.686a.652.652 0 01-.61.425c-1.067.002-1.893.252-2.497.703-.522.39-.878.935-1.066 1.588a4.07 4.07 0 00-.068 1.886c.112.558.331 1.02.582 1.269l.008.007c.212.207.257.53.109.785-.36.622-.629 1.549-.673 2.44-.05 1.018.186 1.902.719 2.536l.016.019a.643.643 0 01.095.69c-.576 1.236-.753 2.252-.562 3.052a.652.652 0 01-1.269.298c-.243-1.018-.078-2.184.473-3.498l.014-.035-.008-.012a4.339 4.339 0 01-.598-1.309l-.005-.019a5.764 5.764 0 01-.177-1.785c.044-.91.278-1.842.622-2.59l.012-.026-.002-.002c-.293-.418-.51-.953-.63-1.545l-.005-.024a5.352 5.352 0 01.093-2.49c.262-.915.777-1.701 1.536-2.269.06-.045.123-.09.186-.132-.159-1.493-.119-2.73.112-3.67.127-.518.314-.95.562-1.287.27-.368.614-.622 1.015-.737.266-.076.54-.059.797.042zm4.116 9.09c.936 0 1.8.313 2.446.855.63.527 1.005 1.235 1.005 1.94 0 .888-.406 1.58-1.133 2.022-.62.375-1.451.557-2.403.557-1.009 0-1.871-.259-2.493-.734-.617-.47-.963-1.13-.963-1.845 0-.707.398-1.417 1.056-1.946.668-.537 1.55-.849 2.485-.849zm0 .896a3.07 3.07 0 00-1.916.65c-.461.37-.722.835-.722 1.25 0 .428.21.829.61 1.134.455.347 1.124.548 1.943.548.799 0 1.473-.147 1.932-.426.463-.28.7-.686.7-1.257 0-.423-.246-.89-.683-1.256-.484-.405-1.14-.643-1.864-.643zm.662 1.21l.004.004c.12.151.095.37-.056.49l-.292.23v.446a.375.375 0 01-.376.373.375.375 0 01-.376-.373v-.46l-.271-.218a.347.347 0 01-.052-.49.353.353 0 01.494-.051l.215.172.22-.174a.353.353 0 01.49.051zm-5.04-1.919c.478 0 .867.39.867.871a.87.87 0 01-.868.871.87.87 0 01-.867-.87.87.87 0 01.867-.872zm8.706 0c.48 0 .868.39.868.871a.87.87 0 01-.868.871.87.87 0 01-.867-.87.87.87 0 01.867-.872zM7.44 2.3l-.003.002a.659.659 0 00-.285.238l-.005.006c-.138.189-.258.467-.348.832-.17.692-.216 1.631-.124 2.782.43-.128.899-.208 1.404-.237l.01-.001.019-.034c.046-.082.095-.161.148-.239.123-.771.022-1.692-.253-2.444-.134-.364-.297-.65-.453-.813a.628.628 0 00-.107-.09L7.44 2.3zm9.174.04l-.002.001a.628.628 0 00-.107.09c-.156.163-.32.45-.453.814-.29.794-.387 1.776-.23 2.572l.058.097.008.014h.03a5.184 5.184 0 011.466.212c.086-1.124.038-2.043-.128-2.722-.09-.365-.21-.643-.349-.832l-.004-.006a.659.659 0 00-.285-.239h-.004z\"></path></g>"],
+    ["meta llama", "<path d=\"M6.897 4h-.024l-.031 2.615h.022c1.715 0 3.046 1.357 5.94 6.246l.175.297.012.02 1.62-2.438-.012-.019a48.763 48.763 0 00-1.098-1.716 28.01 28.01 0 00-1.175-1.629C10.413 4.932 8.812 4 6.896 4z\" fill=\"url(#lobe-icons-meta-0-_R_0_)\"></path><path d=\"M6.873 4C4.95 4.01 3.247 5.258 2.02 7.17a4.352 4.352 0 00-.01.017l2.254 1.231.011-.017c.718-1.083 1.61-1.774 2.568-1.785h.021L6.896 4h-.023z\" fill=\"url(#lobe-icons-meta-1-_R_0_)\"></path><path d=\"M2.019 7.17l-.011.017C1.2 8.447.598 9.995.274 11.664l-.005.022 2.534.6.004-.022c.27-1.467.786-2.828 1.456-3.845l.011-.017L2.02 7.17z\" fill=\"url(#lobe-icons-meta-2-_R_0_)\"></path><path d=\"M2.807 12.264l-2.533-.6-.005.022c-.177.918-.267 1.851-.269 2.786v.023l2.598.233v-.023a12.591 12.591 0 01.21-2.44z\" fill=\"url(#lobe-icons-meta-3-_R_0_)\"></path><path d=\"M2.677 15.537a5.462 5.462 0 01-.079-.813v-.022L0 14.468v.024a8.89 8.89 0 00.146 1.652l2.535-.585a4.106 4.106 0 01-.004-.022z\" fill=\"url(#lobe-icons-meta-4-_R_0_)\"></path><path d=\"M3.27 16.89c-.284-.31-.484-.756-.589-1.328l-.004-.021-2.535.585.004.021c.192 1.01.568 1.85 1.106 2.487l.014.017 2.018-1.745a2.106 2.106 0 01-.015-.016z\" fill=\"url(#lobe-icons-meta-5-_R_0_)\"></path><path d=\"M10.78 9.654c-1.528 2.35-2.454 3.825-2.454 3.825-2.035 3.2-2.739 3.917-3.871 3.917a1.545 1.545 0 01-1.186-.508l-2.017 1.744.014.017C2.01 19.518 3.058 20 4.356 20c1.963 0 3.374-.928 5.884-5.33l1.766-3.13a41.283 41.283 0 00-1.227-1.886z\" fill=\"#0082FB\"></path><path d=\"M13.502 5.946l-.016.016c-.4.43-.786.908-1.16 1.416.378.483.768 1.024 1.175 1.63.48-.743.928-1.345 1.367-1.807l.016-.016-1.382-1.24z\" fill=\"url(#lobe-icons-meta-6-_R_0_)\"></path><path d=\"M20.918 5.713C19.853 4.633 18.583 4 17.225 4c-1.432 0-2.637.787-3.723 1.944l-.016.016 1.382 1.24.016-.017c.715-.747 1.408-1.12 2.176-1.12.826 0 1.6.39 2.27 1.075l.015.016 1.589-1.425-.016-.016z\" fill=\"#0082FB\"></path><path d=\"M23.998 14.125c-.06-3.467-1.27-6.566-3.064-8.396l-.016-.016-1.588 1.424.015.016c1.35 1.392 2.277 3.98 2.361 6.971v.023h2.292v-.022z\" fill=\"url(#lobe-icons-meta-7-_R_0_)\"></path><path d=\"M23.998 14.15v-.023h-2.292v.022c.004.14.006.282.006.424 0 .815-.121 1.474-.368 1.95l-.011.022 1.708 1.782.013-.02c.62-.96.946-2.293.946-3.91 0-.083 0-.165-.002-.247z\" fill=\"url(#lobe-icons-meta-8-_R_0_)\"></path><path d=\"M21.344 16.52l-.011.02c-.214.402-.519.67-.917.787l.778 2.462a3.493 3.493 0 00.438-.182 3.558 3.558 0 001.366-1.218l.044-.065.012-.02-1.71-1.784z\" fill=\"url(#lobe-icons-meta-9-_R_0_)\"></path><path d=\"M19.92 17.393c-.262 0-.492-.039-.718-.14l-.798 2.522c.449.153.927.222 1.46.222.492 0 .943-.073 1.352-.215l-.78-2.462c-.167.05-.341.075-.517.073z\" fill=\"url(#lobe-icons-meta-10-_R_0_)\"></path><path d=\"M18.323 16.534l-.014-.017-1.836 1.914.016.017c.637.682 1.246 1.105 1.937 1.337l.797-2.52c-.291-.125-.573-.353-.9-.731z\" fill=\"url(#lobe-icons-meta-11-_R_0_)\"></path><path d=\"M18.309 16.515c-.55-.642-1.232-1.712-2.303-3.44l-1.396-2.336-.011-.02-1.62 2.438.012.02.989 1.668c.959 1.61 1.74 2.774 2.493 3.585l.016.016 1.834-1.914a2.353 2.353 0 01-.014-.017z\" fill=\"url(#lobe-icons-meta-12-_R_0_)\"></path><defs><linearGradient id=\"lobe-icons-meta-0-_R_0_\" x1=\"75.897%\" x2=\"26.312%\" y1=\"89.199%\" y2=\"12.194%\"><stop offset=\".06%\" stop-color=\"#0867DF\"></stop><stop offset=\"45.39%\" stop-color=\"#0668E1\"></stop><stop offset=\"85.91%\" stop-color=\"#0064E0\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-1-_R_0_\" x1=\"21.67%\" x2=\"97.068%\" y1=\"75.874%\" y2=\"23.985%\"><stop offset=\"13.23%\" stop-color=\"#0064DF\"></stop><stop offset=\"99.88%\" stop-color=\"#0064E0\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-2-_R_0_\" x1=\"38.263%\" x2=\"60.895%\" y1=\"89.127%\" y2=\"16.131%\"><stop offset=\"1.47%\" stop-color=\"#0072EC\"></stop><stop offset=\"68.81%\" stop-color=\"#0064DF\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-3-_R_0_\" x1=\"47.032%\" x2=\"52.15%\" y1=\"90.19%\" y2=\"15.745%\"><stop offset=\"7.31%\" stop-color=\"#007CF6\"></stop><stop offset=\"99.43%\" stop-color=\"#0072EC\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-4-_R_0_\" x1=\"52.155%\" x2=\"47.591%\" y1=\"58.301%\" y2=\"37.004%\"><stop offset=\"7.31%\" stop-color=\"#007FF9\"></stop><stop offset=\"100%\" stop-color=\"#007CF6\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-5-_R_0_\" x1=\"37.689%\" x2=\"61.961%\" y1=\"12.502%\" y2=\"63.624%\"><stop offset=\"7.31%\" stop-color=\"#007FF9\"></stop><stop offset=\"100%\" stop-color=\"#0082FB\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-6-_R_0_\" x1=\"34.808%\" x2=\"62.313%\" y1=\"68.859%\" y2=\"23.174%\"><stop offset=\"27.99%\" stop-color=\"#007FF8\"></stop><stop offset=\"91.41%\" stop-color=\"#0082FB\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-7-_R_0_\" x1=\"43.762%\" x2=\"57.602%\" y1=\"6.235%\" y2=\"98.514%\"><stop offset=\"0%\" stop-color=\"#0082FB\"></stop><stop offset=\"99.95%\" stop-color=\"#0081FA\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-8-_R_0_\" x1=\"60.055%\" x2=\"39.88%\" y1=\"4.661%\" y2=\"69.077%\"><stop offset=\"6.19%\" stop-color=\"#0081FA\"></stop><stop offset=\"100%\" stop-color=\"#0080F9\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-9-_R_0_\" x1=\"30.282%\" x2=\"61.081%\" y1=\"59.32%\" y2=\"33.244%\"><stop offset=\"0%\" stop-color=\"#027AF3\"></stop><stop offset=\"100%\" stop-color=\"#0080F9\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-10-_R_0_\" x1=\"20.433%\" x2=\"82.112%\" y1=\"50.001%\" y2=\"50.001%\"><stop offset=\"0%\" stop-color=\"#0377EF\"></stop><stop offset=\"99.94%\" stop-color=\"#0279F1\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-11-_R_0_\" x1=\"40.303%\" x2=\"72.394%\" y1=\"35.298%\" y2=\"57.811%\"><stop offset=\".19%\" stop-color=\"#0471E9\"></stop><stop offset=\"100%\" stop-color=\"#0377EF\"></stop></linearGradient><linearGradient id=\"lobe-icons-meta-12-_R_0_\" x1=\"32.254%\" x2=\"68.003%\" y1=\"19.719%\" y2=\"84.908%\"><stop offset=\"27.65%\" stop-color=\"#0867DF\"></stop><stop offset=\"100%\" stop-color=\"#0471E9\"></stop></linearGradient></defs>"],
+    ["cohere", "<path clip-rule=\"evenodd\" d=\"M8.128 14.099c.592 0 1.77-.033 3.398-.703 1.897-.781 5.672-2.2 8.395-3.656 1.905-1.018 2.74-2.366 2.74-4.18A4.56 4.56 0 0018.1 1H7.549A6.55 6.55 0 001 7.55c0 3.617 2.745 6.549 7.128 6.549z\" fill=\"#39594D\" fill-rule=\"evenodd\"></path><path clip-rule=\"evenodd\" d=\"M9.912 18.61a4.387 4.387 0 012.705-4.052l3.323-1.38c3.361-1.394 7.06 1.076 7.06 4.715a5.104 5.104 0 01-5.105 5.104l-3.597-.001a4.386 4.386 0 01-4.386-4.387z\" fill=\"#D18EE2\" fill-rule=\"evenodd\"></path><path d=\"M4.776 14.962A3.775 3.775 0 001 18.738v.489a3.776 3.776 0 007.551 0v-.49a3.775 3.775 0 00-3.775-3.775z\" fill=\"#FF7759\"></path>"],
+    ["perplexity sonar", "<path d=\"M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0zm-7.257 9.044v7.319l5.946 5.234V14.44l-5.946-5.397zm-1.099-.08l-5.946 5.398v7.235l5.946-5.234V8.965zm8.136 7.58h1.844V8.349H13.46l6.105 5.54v2.655zm-8.982-8.28H2.59v8.195h1.8v-2.576l6.192-5.62zM5.475 2.476v4.71h5.115l-5.115-4.71zm13.219 0l-5.115 4.71h5.115v-4.71z\" fill=\"#22B8CD\" fill-rule=\"nonzero\"></path>"],
+    ["nvidia nemotron", "<path d=\"M10.212 8.976V7.62c.127-.01.256-.017.388-.021 3.596-.117 5.957 3.184 5.957 3.184s-2.548 3.647-5.282 3.647a3.227 3.227 0 01-1.063-.175v-4.109c1.4.174 1.681.812 2.523 2.258l1.873-1.627a4.905 4.905 0 00-3.67-1.846 6.594 6.594 0 00-.729.044m0-4.476v2.025c.13-.01.259-.019.388-.024 5.002-.174 8.261 4.226 8.261 4.226s-3.743 4.69-7.643 4.69c-.338 0-.675-.031-1.007-.092v1.25c.278.038.558.057.838.057 3.629 0 6.253-1.91 8.794-4.169.421.347 2.146 1.193 2.501 1.564-2.416 2.083-8.048 3.763-11.24 3.763-.308 0-.603-.02-.894-.048V19.5H24v-15H10.21zm0 9.756v1.068c-3.356-.616-4.287-4.21-4.287-4.21a7.173 7.173 0 014.287-2.138v1.172h-.005a3.182 3.182 0 00-2.502 1.178s.615 2.276 2.507 2.931m-5.961-3.3c1.436-1.935 3.604-3.148 5.961-3.336V6.523C5.81 6.887 2 10.723 2 10.723s2.158 6.427 8.21 7.015v-1.166C5.77 16 4.25 10.958 4.25 10.958h-.002z\" fill=\"#74B71B\" fill-rule=\"nonzero\"></path>"],
+    ["openrouter", "<path d=\"M18.654 3.87a5.087 5.087 0 110 10.174L23.7 19.09c.64.641.187 1.737-.72 1.737H8.48a8.479 8.479 0 010-16.958h10.175zM8.479 7.26a5.087 5.087 0 100 10.176 5.087 5.087 0 000-10.175z\" fill=\"#C8FF00\"></path>"],
+    ["opencode", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M16 6H8v12h8V6zm4 16H4V2h16v20z\"></path></g>"],
+    ["nous hermes", "<g fill=\"currentColor\" fill-rule=\"evenodd\"><path d=\"M5.938 12.835c.127-.039.285.02.373.143.028.038.036.092.046.14.003.014-.02.033-.04.05-.124-.098-.24-.194-.354-.291-.011-.01-.016-.027-.025-.042zM8.396 9.412c.195-.032.39-.06.588-.05a.54.54 0 01.148.026c.202.071.402.147.601.224.028.01.05.036.075.055l-.013.027a9.203 9.203 0 01-.26-.089c-.115-.038-.213-.077-.315-.098-.25-.05-.25-.046-.292-.014l.574.144c.275.139.55.276.823.417.042.022.09.057.107.098.026.06.063.076.117.072.066-.006.132-.017.213-.027l-.04.086c.051.08.142.02.216.064-.074.13-.247.09-.334.199l.061.074-.12.087c0 .106-.038.168-.306.243l.026.085-.196.042.07.124h-.25l-.007.137c-.081-.01-.161-.018-.244-.027l-.053.123c-.027-.008-.052-.011-.073-.023-.067-.038-.128-.056-.195.006-.019.017-.063.014-.093.008-.026-.006-.05-.029-.07-.042-.11.095-.11.095-.208.003-.057.046-.12.074-.186.011-.063.027-.123-.02-.178-.014-.07.007-.097-.035-.133-.07l-.13.033c-.013-.236-.194-.19-.34-.203.005-.072.05-.092.095-.094a.474.474 0 01.159.022c.164.05.32.12.496.138.203.021.405.029.601-.015.265-.059.52-.149.707-.365.049-.056.083-.127.117-.195.019-.038.02-.084-.02-.116a1.397 1.397 0 00-.382-.217c.024.12-.031.182-.115.221 0 .014-.004.025 0 .03.08.115.084.16-.007.267a1.39 1.39 0 01-.218.211.477.477 0 01-.641-.05 1.36 1.36 0 01-.133-.152c-.078-.107-.076-.108-.033-.236-.165-.08-.128-.226-.104-.364.008-.05.028-.096.049-.163-.04.014-.067.017-.087.032a.897.897 0 00-.316.357c-.007.016-.01.034-.02.047-.012.015-.034.038-.045.035-.02-.006-.037-.027-.05-.045-.008-.012-.007-.032-.012-.057h-.126l.053-.172a14.82 14.82 0 00-.039-.049l.11-.284c-.06.026-.091.044-.124.051-.03.007-.064 0-.095 0 0-.031-.01-.07.004-.092.149-.22.305-.428.593-.476z\"></path><path d=\"M8.06 10.788c-.003-.038-.004-.075.037-.062.016.006.034.048.028.067-.01.04-.038.032-.064-.005z\"></path><path clip-rule=\"evenodd\" d=\"M11.981.009c.226-.012.453-.011.679 0 .247.01.495.024.74.062.401.064.798.157 1.19.273.463.138.92.299 1.356.511a7.31 7.31 0 012.948 2.642c.292.469.536.963.739 1.479.219.556.446 1.11.623 1.683.204.654.329 1.326.458 1.997.097.504.182 1.01.29 1.511.156.722.329 1.44.494 2.16.186.812.4 1.615.63 2.415.102.355.193.713.282 1.072.11.436.202.876.254 1.323.031.278.066.557.073.837a7.56 7.56 0 01-.017.88c-.037.413-.1.818-.226 1.212a5.017 5.017 0 01-.915 1.649l-.13.156.018.023c.043-.023.088-.041.127-.068.2-.138.373-.307.531-.49.4-.46.721-.973.975-1.529a3.59 3.59 0 00.325-1.72c-.024-.424-.097-.834-.3-1.213-.013-.027-.015-.06-.03-.121.05.035.082.048.101.072.107.13.22.258.315.398.33.494.46 1.052.486 1.64a3.75 3.75 0 01-.47 1.97c-.36.655-.887 1.14-1.526 1.506-.193.111-.394.21-.595.308-.157.078-.248.211-.318.365a.522.522 0 00-.033.406.359.359 0 01.013.139c-.005.077-.077.155-.14.162-.054.006-.125-.043-.15-.116a1.206 1.206 0 01-.06-.233c-.04-.314-.155-.6-.308-.87a3.906 3.906 0 00-.73-.91 2.129 2.129 0 00-.897-.524 4.093 4.093 0 00-.692-.131c-.075-.008-.15-.04-.22.01.18.06.363.11.538.18.434.173.82.43 1.18.728.308.255.58.543.794.884.098.155.186.315.227.496.027.123.042.25.067.375.013.062-.002.109-.053.144-.047.033-.122.034-.163-.01a.455.455 0 01-.08-.14c-.03-.073-.038-.159-.078-.225a7.314 7.314 0 00-1.423-1.664c-.16-.137-.329-.26-.537-.323-.376-.114-.753-.203-1.15-.154-.213.025-.427.032-.64.053a1.6 1.6 0 00-.736.278 5.14 5.14 0 00-.834.72c-.329.342-.642.699-.955 1.055-.136.155-.264.319-.314.531a5.227 5.227 0 00-.012.051.096.096 0 01-.09.076h-.31c-.046 0-.082-.048-.072-.094.023-.108.045-.216.07-.324.075-.325.19-.635.368-.917.024-.039.04-.088.104-.08l.01.049.027.077c.28-.435.571-.834.996-1.135.283-.204.584-.378.89-.55a.196.196 0 00-.098-.002c-.162.043-.325.084-.485.134-.402.124-.764.33-1.11.566-.147.1-.298.193-.414.333a7.314 7.314 0 00-1.07 1.767.845.845 0 00-.04.12.075.075 0 01-.072.056h-.494c-.04 0-.062-.051-.036-.082.123-.14.246-.282.377-.415.275-.281.58-.532.777-.884.027-.048.063-.09.095-.135.238-.333.54-.607.818-.902.082-.086.175-.16.26-.24.029-.027.053-.057.079-.085l-.018-.025-.135.041c-.034.017-.07.031-.102.05-.248.144-.494.292-.743.433-.408.23-.825.439-1.209.711-.281.2-.591.358-.889.533-.02.012-.044.015-.08.028-.015-.135.143-.201.108-.336-.033.014-.064.02-.085.038-.111.096-.227.19-.328.296-.148.157-.284.325-.425.488-.125.143-.25.286-.373.431A.153.153 0 019.89 24H8.762a.316.316 0 00.016-.042c.028-.09.085-.172.083-.28-.091-.018-.162.001-.212.077a4.45 4.45 0 00-.136.215c-.01.016-.024.03-.042.03h-.093c-.019 0-.029-.022-.017-.037.071-.088.14-.178.209-.268.001-.002-.006-.012-.012-.024-.014.004-.03.006-.045.013-.176.09-.352.181-.527.274a.363.363 0 01-.168.042H5.202c-.026 0-.039-.036-.019-.053.21-.178.402-.374.558-.605.335-.496.538-1.047.667-1.629.004-.02-.003-.043-.006-.091-.037.048-.059.072-.076.1a1.943 1.943 0 01-.334.415c-.28.258-.59.448-.983.464-.297.012-.588 0-.865-.127-.46-.21-.722-.57-.794-1.072-.025-.17-.017-.171-.182-.219A3.513 3.513 0 011.97 20.6a2.286 2.286 0 01-.808-1.13 3.569 3.569 0 01-.16-1.245c.002-.034.016-.067.024-.1.032.023.046.043.05.066.033.153.059.308.096.46.086.355.257.664.516.92.258.256.571.419.91.532.358.118.717.138 1.07-.016a1.89 1.89 0 00.621-.452c.328-.348.533-.76.648-1.223.009-.034.005-.071.007-.11-.015.006-.026.006-.03.011-.031.05-.064.1-.093.152-.284.502-.679.887-1.196 1.135-.351.17-.718.255-1.11.159a1.607 1.607 0 01-.971-.64 2.006 2.006 0 01-.368-.924 2.903 2.903 0 01.02-.886c.05-.439.466-1.17.742-1.271-.02.063-.035.112-.053.16-.043.116-.097.227-.13.345a1.901 1.901 0 00-.05.82c.033.212.09.416.204.6.147.236.346.407.62.465.11.023.225.014.338.018a.576.576 0 00.386-.131c.164-.128.282-.292.366-.481.168-.375.24-.777.309-1.179.05-.296.093-.594.133-.893.039-.281.071-.563.104-.845.026-.232.048-.464.074-.696.024-.228.052-.455.076-.683.024-.227.047-.455.069-.683.013-.14.022-.28.034-.42l.037-.417c.022-.25.041-.5.065-.748.008-.082-.02-.132-.09-.177a2.46 2.46 0 01-.492-.418c-.1-.109-.188-.228-.282-.342-.035-.042-.056-.097-.116-.118a2.084 2.084 0 00.275.597c.06.092.131.176.196.265.063.086.182.115.234.226-.028.003-.046.01-.06.006a4.74 4.74 0 01-.22-.057 2.71 2.71 0 01-1.287-.819c-.435-.487-.656-1.076-.71-1.723a5.206 5.206 0 01.014-1.06c.072-.602.22-1.186.45-1.745.155-.376.338-.741.526-1.102.205-.393.466-.75.765-1.076.512-.559 1.104-1.024 1.726-1.448.717-.49 1.478-.898 2.277-1.233C8.244.828 8.767.632 9.31.494c.655-.166 1.31-.33 1.982-.415.229-.03.458-.058.688-.07zm-1.847 22.82c-.07.06-.147.111-.207.18-.238.27-.464.549-.668.869l-.044.108a.177.177 0 00.093-.057c.174-.19.351-.378.519-.574.104-.122.195-.255.288-.386.024-.034.03-.08.046-.12l-.027-.02zm1.65-3.695a5.51 5.51 0 00-.653.593l-.37.386a.963.963 0 01-.377.25 1.372 1.372 0 01-.467.09c-.044 0-.087.006-.151.012.028.058.043.097.064.131.15.242.301.482.45.724.136.22.276.438.399.666.068.125.105.267.156.404.077.027.14-.018.202-.048.29-.135.579-.274.867-.412.213-.101.437-.186.636-.31.347-.215.68-.455 1.018-.685.015-.01.026-.028.042-.046-.023-.019-.038-.037-.056-.044-.287-.111-.527-.3-.77-.482a5.319 5.319 0 01-.506-.42 1.757 1.757 0 01-.41-.653c-.019-.049-.045-.095-.075-.156zm-5.847.264c-.06.096-.097.194-.132.293a3.38 3.38 0 01-.555 1.01c-.2.25-.455.412-.762.493-.23.06-.464.076-.7.07-.048-.002-.097.002-.158.005.016.04.021.066.035.085.1.145.23.246.4.295.157.046.316.034.498.023.181-.037.343-.115.485-.234.238-.199.402-.454.536-.732.175-.363.264-.751.342-1.144.01-.053.008-.11.011-.164zm14.945-4.586c.008.029.016.057.027.107.024.155.051.31.072.464.03.219.067.437.078.657.017.344.027.689-.014 1.033-.037.315-.063.633-.116.946a6.153 6.153 0 01-.46 1.518c-.008.018-.01.039-.02.082.047-.03.077-.042.098-.064.085-.083.17-.167.248-.255.271-.305.458-.66.596-1.043.18-.498.228-1.011.145-1.531-.103-.65-.33-1.263-.597-1.881a9.055 9.055 0 00-.024-.055l-.033.022zM5.797 8.29a.26.26 0 00.018.153c.124.251.25.501.379.75.025.049.066.09.03.163-.284.06-.578.119-.88.255.059.038.097.06.132.087.042.032.112.058.09.12-.01.033-.075.048-.117.072.017.01.043.021.067.036.166.102.33.207.447.368.138.192.229.404.188.644-.079.469-.306.85-.69 1.132-.054.04-.106.083-.161.122a.243.243 0 00-.103.245.77.77 0 00.055.195c.083.196.22.35.375.492.083.076.159.164.222.257a.37.37 0 01.025.377c-.023.05-.05.099-.076.148-.03.06-.028.111.022.162.041.042.08.089.112.138.038.058.078.079.147.05a.486.486 0 01.333-.006c.16.046.302.126.444.21.13.077.264.149.4.219.067.035.14.05.219.026.071-.022.124.01.145.076.02.064-.003.108-.074.139-.07.03-.137.063-.209.088-.1.035-.201.073-.314.077-.013-.107.11-.088.127-.159-.206-.126-.643-.145-.801-.034.063.112.035.21-.096.313-.13-.1-.025-.202.002-.3a.209.209 0 00-.249.17c-.015.101.067.216.178.224.108.007.218-.005.326-.012.06-.005.12-.027.199 0-.103.123-.248.127-.357.19.002.05.07.086.019.131-.053.048-.095-.001-.132-.03-.08-.063-.16-.126-.231-.197a.474.474 0 01-.157-.311.52.52 0 00-.043-.172c-.032-.074-.032-.137.033-.19-.018-.03-.028-.053-.045-.072a1.222 1.222 0 01-.196-.369c-.053-.137-.046-.264.048-.381.024-.03.05-.06.064-.095a.664.664 0 00.047-.168c.017-.165-.064-.287-.182-.387-.186-.156-.36-.322-.46-.551-.005-.011-.024-.017-.037-.026-.011.017-.024.027-.025.038-.019.185-.045.37-.052.557-.014.377.058.743.162 1.104.118.41.289.798.488 1.173.267.502.537 1.002.812 1.5.055.098.13.189.208.27.198.202.452.272.724.273.202 0 .404-.006.605-.026.295-.03.59-.073.884-.113.183-.025.365-.057.548-.08.21-.026.38.073.522.21.16.156.305.327.447.5.22.265.397.56.554.867.05.098.07.1.147.03.13-.121.26-.242.394-.36.067-.059.088-.12.067-.213a3.535 3.535 0 01-.085-.796c.002-.157.006-.314.018-.471.015-.224.03-.45.06-.672a59.114 59.114 0 01.362-2.298c.087-.493.182-.984.268-1.477.06-.347.118-.694.162-1.043.034-.273.055-.55.063-.825.011-.332.003-.665.002-.998 0-.077.004-.155-.01-.23-.028-.142-.01-.155-.162-.19a5.826 5.826 0 00-.607-.107c-.146-.018-.207-.053-.221-.19-.006-.049-.025-.098-.041-.146-.009-.025-.024-.048-.046-.09l-.025.264c-.009.096-.029.116-.127.115-.055 0-.11-.008-.164-.008-.476 0-.952-.008-1.426.032-.095.008-.173-.015-.226-.103-.04-.066-.088-.126-.134-.186-.063-.084-.086-.093-.182-.06-.195.068-.388.138-.582.21a2.71 2.71 0 00-.675.394.986.986 0 01-.323.168c-.033.01-.07.008-.127.013.02-.066.024-.114.047-.15.064-.105.135-.205.205-.306.023-.033.049-.063.073-.095l-.015-.023-.201.037c-.146.04-.296.07-.437.122-.148.053-.266.023-.386-.072a3.623 3.623 0 01-.733-.786l-.093-.132zm8.592 8.963l-.147.09c-.22.134-.44.266-.659.402-.093.058-.184.12-.27.188-.085.07-.124.161-.072.272.047.1.093.2.147.294.047.08.124.138.213.147.11.01.228.012.336-.012.217-.05.372-.205.528-.357a.291.291 0 00.087-.308c-.046-.18-.079-.365-.118-.547-.011-.052-.027-.103-.045-.169zm-.257-2.409c-.12.291-.205.597-.325.91-.151.433-.294.87-.435 1.323.036-.01.054-.01.067-.018.261-.16.522-.324.785-.484.054-.033.071-.078.065-.138-.012-.13-.024-.262-.034-.393l-.068-.886c-.008-.103-.02-.206-.029-.31-.009 0-.017-.002-.026-.004zm3.081-8.13l.099.285c.08.231.159.463.24.714l.58 1.952c.187.63.372 1.262.558 1.893.114.382.235.762.343 1.146.072.257.126.519.186.799.044.206.087.413.127.64.034.106.023.226.077.325l.025-.006-.068-.362c-.038-.206-.077-.412-.113-.638-.015-.07-.029-.141-.046-.211-.095-.396-.177-.796-.29-1.187-.196-.685-.413-1.364-.618-2.046-.165-.549-.322-1.1-.488-1.648-.069-.227-.15-.45-.226-.695l-.117-.336c-.037-.107-.075-.216-.115-.322-.04-.106-.084-.21-.127-.314a7.558 7.558 0 01-.027.01zM6.225 14.304c-.063-.001-.115.014-.134.083a.35.35 0 00.41.012 4.533 4.533 0 00-.276-.095zM5.23 11.98c-.026-.027-.057-.048-.075.002-.012.032-.007.07-.01.113.082-.037.082-.037.085-.115zm.062-1.189a.135.135 0 00-.088.056.197.197 0 00-.025.11c.005.152.01.306.026.457a.751.751 0 00.066.218c.061.136.157.167.288.101.055-.027.06-.054.025-.11a4.52 4.52 0 01-.129-.211c-.015-.068-.066-.131-.033-.207.04-.09-.076-.116-.074-.19V10.874c-.003-.038-.006-.087-.056-.083zm-.017-.968a.867.867 0 00-.467.127c-.076.045-.084.07-.05.158.034.087.07.173.115.254.064.117.09.125.21.077a.657.657 0 01.336-.053c.202.022.357.136.504.264l.092.077c.007-.006.014-.013.022-.018-.019-.105-.035-.226-.149-.264-.157-.053-.324-.075-.508-.117l-.24-.005c.24-.169.452-.044.687.009-.063-.115-.153-.147-.23-.193-.082-.05-.17-.092-.25-.144-.06-.037-.12-.08-.072-.172zm10.233.325c-.23-.01-.427.08-.608.211-.034.026-.06.065-.105.117.087.026.15.046.232.065.044-.015.088-.03.13-.046.306-.114.61-.115.904.031.126.063.237.04.366-.005-.02-.031-.03-.054-.045-.071a.986.986 0 00-.448-.273c-.14-.044-.284-.024-.426-.03zM7.99 6.483a.308.308 0 00.002.133c.08.321.156.643.242.962.104.387.27.75.456 1.103.02.037.061.08.098.087a.404.404 0 00.253-.051l-.472-.84c-.23-.448-.405-.92-.579-1.394zM10.397.497c-.2-.008-.405.004-.603.034-.236.035-.47.087-.7.152-.287.08-.569.18-.852.273-.04.013-.074.038-.11.058.028.014.05.018.07.014.287-.068.58-.085.873-.09.134-.002.269.009.402.025.19.024.382.048.57.09.456.104.874.3 1.265.556.464.306.888.66 1.257 1.078.205.232.395.475.56.739.17.274.315.561.449.856.273.601.456 1.232.6 1.876.04.173.07.348.1.524.017.104.065.167.17.19.122.028.2.105.22.251-.003.102-.06.174-.129.24a1.065 1.065 0 00-.268.358.164.164 0 00.083-.039c.08-.086.162-.172.235-.265a.56.56 0 00.13-.333c.009-.05.022-.1.024-.15.007-.124-.017-.15-.143-.168-.025-.004-.049-.014-.073-.015-.082-.007-.125-.063-.137-.131-.033-.198-.004-.355.247-.408.086-.018.174-.03.26-.042.158-.023.315-.053.473-.067.14-.012.19.033.226.167.008.029.018.057.021.087.019.179-.008.225-.141.288-.027.013-.055.024-.078.042a.148.148 0 00-.051.067c-.039.144.073.382.206.445l.673.32c.023.011.05.015.075.023l.018-.026c-.015-.008-.032-.013-.044-.024a2.27 2.27 0 00-.544-.32 4.898 4.898 0 00-.173-.075.203.203 0 01-.126-.191c-.003-.085.045-.154.128-.187l.059-.025c.099-.044.118-.076.112-.187a.384.384 0 00-.008-.063c-.067-.294-.123-.59-.205-.88a9.478 9.478 0 00-.826-2.036 7.465 7.465 0 00-1.39-1.805 4.536 4.536 0 00-1.177-.824 3.656 3.656 0 00-1.016-.328 6.155 6.155 0 00-.712-.074zm6.719 5.955c.01.014.018.028.038.034l-.022-.044-.016.01zM4.103 3.917a.062.062 0 01-.03.012.455.455 0 01-.04.039c-.01.01-.02.02-.045.04l-.363.354c-.088.085-.17.178-.266.253-.284.22-.425.53-.544.855a.132.132 0 00-.007.071c.013.055.033.108.052.168l.074.026c-.017.056-.03.105-.047.152-.058.164-.118.327-.175.491-.005.015.008.036.019.077.08-.175.158-.33.225-.489.228-.544.484-1.074.819-1.561.09-.133.182-.266.283-.401.004-.006.007-.013.022-.03.001-.016.003-.032.015-.04l.008-.017zm12.976 2.408a.023.023 0 01.009.019.073.073 0 00-.006.01.188.188 0 00.007.02l.018.022c.002-.007.007-.016.005-.021-.003-.01-.012-.018-.02-.038a1.331 1.331 0 01-.013-.012zM4.199 4.48c-.003.004-.008.008-.027.014-.005.013-.011.025-.031.047a2.085 2.085 0 01-.124.167c-.048.07-.116.055-.181.041-.134-.028-.228.016-.287.143-.089.187-.187.37-.273.56-.049.108-.11.216-.118.36.081.003.154.007.228.008h.228a2.563 2.563 0 01-.079.264c-.01.052-.022.103-.033.155l.02.004c.018-.046.037-.092.067-.153.066-.142.13-.285.2-.426.02-.04.034-.1.116-.092 0 .043.004.084 0 .124-.005.045-.017.09-.028.143.141.043.086.174.115.269.102-.022.104-.195.248-.144v.205l.017.002.439-1.059c-.13 0-.246-.02-.358.033-.024.011-.058-.001-.108-.004.075-.15.139-.278.211-.417a.128.128 0 01.025-.036c0-.015-.001-.03.008-.038l.006-.02c-.005.006-.01.011-.028.017-.004.012-.009.024-.026.045a.085.085 0 01-.032.033c-.123.157-.09.164-.258.106-.079-.027-.078-.028-.047-.144.028-.046.056-.093.098-.15 0-.016-.001-.032.007-.042L4.2 4.48zm2.073-.67c-.003.006-.007.011-.027.016-.094.125-.194.246-.28.377-.155.238-.301.481-.451.723-.14.224-.345.368-.575.481-.017.008-.04.006-.079.011.012-.059.016-.109.033-.153a6.076 6.076 0 01.229-.518l-.007-.02a.138.138 0 01-.035.025c-.028.05-.055.1-.093.164-.26.424-.443.817-.442.95.024.004.048.011.073.013.177.013.188.007.26-.165.03-.07.077-.12.147-.15l.175-.07c.044-.018.085-.057.146-.032.003.05-.01.11.014.145.042.062.044.125.047.193.002.049.017.098.026.147.029-.034.039-.065.05-.097.142-.39.277-.782.428-1.17.1-.256.22-.504.33-.756.013-.03.013-.067.03-.092V3.81zm3.987-.34c0 .045.01.084.021.123.042.16.094.318.124.48.024.133.023.27.028.406 0 .033-.019.067-.032.11-.094-.058-.047-.158-.106-.215h-.125c-.015.072-.01.152-.046.2-.066.085-.155.154-.236.227-.043.038-.078.018-.103-.025l-.046-.087c-.065.035-.117.069-.172.093-.116.051-.235.095-.35.147-.085.038-.09.053-.07.147.014.075.034.148.047.223.013.072.05.109.123.124.233.05.462.115.657.265.058-.102.058-.102.168-.151.03-.014.06-.03.092-.042.08-.03.115-.017.15.06.023.048.041.098.066.158.06-.14-.042-.267.017-.416.157.18.24.39.375.567a.235.235 0 00.022-.098c.002-.124 0-.247.002-.371 0-.034.013-.067.02-.1l.032-.003c.11.155.13.354.226.52a3.036 3.036 0 00-.01-.392c-.004-.045 0-.074.05-.088.08.036.116.14.215.158-.03-.275-.423-1.137-.798-1.635-.114-.127-.2-.28-.34-.386zm-2.667.696c-.019.034-.03.05-.037.067-.061.185-.125.37-.18.556-.031.105-.087.169-.195.19-.09.019-.178.052-.268.073-.038.009-.089.015-.118-.003-.024-.016-.025-.069-.036-.106-.064.076-.082.087-.17.047-.133-.062-.262-.135-.393-.201-.048-.025-.093-.063-.17-.03-.043.12-.091.25-.137.382-.099.28-.087.242.095.453.046.048.102.03.154.023.054-.009.106-.03.16-.036.13-.013.26-.08.367-.015.204-.064.387-.122.571-.178.05-.015.089.005.114.054.022.042.034.093.082.121.038-.056-.013-.128.063-.178l.14.241-.042-1.46zm.278.358c-.096-.01-.107.01-.11.108-.002.038-.003.078.002.115.03.2.099.386.174.57.002.006.012.01.022.015l.078-.05c.052.036.081.088.153.088.205-.002.41.014.616.012.099-.001.158.042.205.12.018.03.024.077.088.066l-.08-.394c-.05-.195-.085-.395-.172-.589-.057.057-.114.068-.18.046a.72.72 0 00-.135-.028c-.22-.028-.44-.059-.66-.08zm10.254-1.727c.089.163.155.316.139.491-.016.168.026.342-.044.516-.047-.033-.088-.082-.112-.075-.117.035-.164-.057-.227-.115a4.772 4.772 0 01-.286-.29l-.104-.113a4.856 4.856 0 01-.023.019c.035.046.07.093.11.156.04.064.084.127.122.193.034.058.065.118.031.205-.082-.01-.164-.019-.246-.032-.06-.01-.101 0-.124.07-.031.098-.037.096-.15.09.02.042.036.08.057.116.041.074.03.138-.03.196-.06.06-.118.122-.178.181a.175.175 0 01-.185.046c-.222-.061-.447-.113-.67-.174-.032-.009-.063-.04-.086-.068-.03-.04-.052-.087-.08-.13-.044-.07-.09-.138-.136-.207a.18.18 0 00-.014.105c.012.127.03.253.035.38.005.1-.024.12-.121.104-.104-.017-.206-.04-.31-.058-.064-.012-.131-.028-.202.03l.081.208c.09 0 .166-.01.237.002a.819.819 0 01.458.251c.078.083.154.168.241.26l.018-.005c-.004-.006-.008-.013-.01-.04.014-.056-.062-.118.018-.178.031.03.064.057.088.09.058.078.111.159.169.257l.089.141.024-.013a2093.819 2093.819 0 01-.427-.934c.055.007.083.007.108.016.193.07.385.142.577.216.074.028.147.06.219.094.062.028.112.018.157-.033.05-.056.102-.112.154-.167.05-.051.095-.046.132.014.016.025.026.053.04.08.071.138.143.277.217.433l.159.308.025-.011c-.044-.106-.07-.218-.138-.334-.057-.182-.168-.346-.206-.545.136.034.362.326.567.732l.057.074.018-.011a1.563 1.563 0 01-.052-.127c-.046-.145-.097-.29-.136-.436-.022-.083-.036-.173.022-.26l.109.058-.026-.207.027-.016c.022.02.05.036.065.06.073.108.143.22.215.33.01.016.029.029.043.043-.036-.217-.2-.38-.229-.626l.155.112c.014-.166.012-.319.042-.465.032-.158-.023-.297-.063-.445.024.004.036.006.055.025.092.124.183.249.277.371.02.027.05.047.069.087l.04.063.019-.015a.293.293 0 01-.053-.082 27.922 27.922 0 01-.332-.49c-.221-.311-.363-.467-.485-.521zm-6.57.327c-.003.161.092.275.069.415l-.368.087c.09.139.032.237-.052.331-.05.057-.092.122-.143.178-.037.04-.046.078-.018.126l.16.275c.029.048.072.066.128.064.076-.003.152 0 .228-.001.116-.003.216.022.275.137.006.014.02.024.044.052.004-.059-.003-.098.01-.13.016-.04.04-.099.072-.108.084-.023.173-.024.26-.03.013-.001.027.018.04.029l.071.065c.019-.11-.082-.198-.024-.31l.126.04c-.026-.123-.07-.245-.071-.366 0-.123.051-.243.115-.36.107.062.16.156.234.253.183.265.36.533.494.834.165-.078.27.068.407.088-.003-.106-.133-.441-.197-.492a.142.142 0 00-.102-.028c-.06.011-.119.039-.191.063-.025-.039-.056-.078-.077-.122a3.936 3.936 0 00-.473-.783c-.076-.094-.16-.182-.228-.26l-.391.285c-.049.035-.094.03-.132-.017l-.169-.207c-.025-.03-.053-.059-.097-.108z\"></path></g>"],
+    ["hugging", "<path d=\"M2.25 11.535c0-3.407 1.847-6.554 4.844-8.258a9.822 9.822 0 019.687 0c2.997 1.704 4.844 4.851 4.844 8.258 0 5.266-4.337 9.535-9.687 9.535S2.25 16.8 2.25 11.535z\" fill=\"#FF9D0B\"></path><path d=\"M11.938 20.086c4.797 0 8.687-3.829 8.687-8.551 0-4.722-3.89-8.55-8.687-8.55-4.798 0-8.688 3.828-8.688 8.55 0 4.722 3.89 8.55 8.688 8.55z\" fill=\"#FFD21E\"></path><path d=\"M11.875 15.113c2.457 0 3.25-2.156 3.25-3.263 0-.576-.393-.394-1.023-.089-.582.283-1.365.675-2.224.675-1.798 0-3.25-1.693-3.25-.586 0 1.107.79 3.263 3.25 3.263h-.003z\" fill=\"#FF323D\"></path><path d=\"M14.76 9.21c.32.108.445.753.767.585.447-.233.707-.708.659-1.204a1.235 1.235 0 00-.879-1.059 1.262 1.262 0 00-1.33.394c-.322.384-.377.92-.14 1.36.153.283.638-.177.925-.079l-.002.003zm-5.887 0c-.32.108-.448.753-.768.585a1.226 1.226 0 01-.658-1.204c.048-.495.395-.913.878-1.059a1.262 1.262 0 011.33.394c.322.384.377.92.14 1.36-.152.283-.64-.177-.925-.079l.003.003zm1.12 5.34a2.166 2.166 0 011.325-1.106c.07-.02.144.06.219.171l.192.306c.069.1.139.175.209.175.074 0 .15-.074.223-.172l.205-.302c.08-.11.157-.188.234-.165.537.168.986.536 1.25 1.026.932-.724 1.275-1.905 1.275-2.633 0-.508-.306-.426-.81-.19l-.616.296c-.52.24-1.148.48-1.824.48-.676 0-1.302-.24-1.823-.48l-.589-.283c-.52-.248-.838-.342-.838.177 0 .703.32 1.831 1.187 2.56l.18.14z\" fill=\"#3A3B45\"></path><path d=\"M17.812 10.366a.806.806 0 00.813-.8c0-.441-.364-.8-.813-.8a.806.806 0 00-.812.8c0 .442.364.8.812.8zm-11.624 0a.806.806 0 00.812-.8c0-.441-.364-.8-.812-.8a.806.806 0 00-.813.8c0 .442.364.8.813.8zM4.515 13.073c-.405 0-.765.162-1.017.46a1.455 1.455 0 00-.333.925 1.801 1.801 0 00-.485-.074c-.387 0-.737.146-.985.409a1.41 1.41 0 00-.2 1.722 1.302 1.302 0 00-.447.694c-.06.222-.12.69.2 1.166a1.267 1.267 0 00-.093 1.236c.238.533.81.958 1.89 1.405l.24.096c.768.3 1.473.492 1.478.494.89.243 1.808.375 2.732.394 1.465 0 2.513-.443 3.115-1.314.93-1.342.842-2.575-.274-3.763l-.151-.154c-.692-.684-1.155-1.69-1.25-1.912-.195-.655-.71-1.383-1.562-1.383-.46.007-.889.233-1.15.605-.25-.31-.495-.553-.715-.694a1.87 1.87 0 00-.993-.312zm14.97 0c.405 0 .767.162 1.017.46.216.262.333.588.333.925.158-.047.322-.071.487-.074.388 0 .738.146.985.409a1.41 1.41 0 01.2 1.722c.22.178.377.422.445.694.06.222.12.69-.2 1.166.244.37.279.836.093 1.236-.238.533-.81.958-1.889 1.405l-.239.096c-.77.3-1.475.492-1.48.494-.89.243-1.808.375-2.732.394-1.465 0-2.513-.443-3.115-1.314-.93-1.342-.842-2.575.274-3.763l.151-.154c.695-.684 1.157-1.69 1.252-1.912.195-.655.708-1.383 1.56-1.383.46.007.889.233 1.15.605.25-.31.495-.553.718-.694.244-.162.523-.265.814-.3l.176-.012z\" fill=\"#FF9D0B\"></path><path d=\"M9.785 20.132c.688-.994.638-1.74-.305-2.667-.945-.928-1.495-2.288-1.495-2.288s-.205-.788-.672-.714c-.468.074-.81 1.25.17 1.971.977.721-.195 1.21-.573.534-.375-.677-1.405-2.416-1.94-2.751-.532-.332-.907-.148-.782.541.125.687 2.357 2.35 2.14 2.707-.218.362-.983-.42-.983-.42S2.953 14.9 2.43 15.46c-.52.558.398 1.026 1.7 1.803 1.308.778 1.41.985 1.225 1.28-.187.295-3.07-2.1-3.34-1.083-.27 1.011 2.943 1.304 2.745 2.006-.2.7-2.265-1.324-2.685-.537-.425.79 2.913 1.718 2.94 1.725 1.075.276 3.813.859 4.77-.522zm4.432 0c-.687-.994-.64-1.74.305-2.667.943-.928 1.493-2.288 1.493-2.288s.205-.788.675-.714c.465.074.807 1.25-.17 1.971-.98.721.195 1.21.57.534.377-.677 1.407-2.416 1.94-2.751.532-.332.91-.148.782.541-.125.687-2.355 2.35-2.137 2.707.215.362.98-.42.98-.42S21.05 14.9 21.57 15.46c.52.558-.395 1.026-1.7 1.803-1.308.778-1.408.985-1.225 1.28.187.295 3.07-2.1 3.34-1.083.27 1.011-2.94 1.304-2.743 2.006.2.7 2.263-1.324 2.685-.537.423.79-2.912 1.718-2.94 1.725-1.077.276-3.815.859-4.77-.522z\" fill=\"#FFD21E\"></path>"],
+  ];
   function providerIcon(provider) {
     const p = String(provider || '').toLowerCase();
-    if (p.includes('google') || p.includes('gemini')) {
-      return '<svg viewBox="0 0 16 16"><path d="M8 1.2l1.55 4.35 4.35 1.55-4.35 1.55L8 13l-1.55-4.35L2.1 7.1l4.35-1.55z" fill="#8ab4f8"/><path d="M8 4.6l.8 1.7 1.7.8-1.7.8L8 11.4l-.8-1.7-1.7-.8 1.7-.8z" fill="#9b72cb"/></svg>';
-    }
-    if (p.includes('anthropic') || p.includes('claude')) {
-      return '<svg viewBox="0 0 16 16"><path d="M6.9 2h2.2l4.4 12h-2.2l-1-2.9H4.7l-1 2.9H1.5L6.9 2zm.2 3.6L6 9.3h2.4L7.1 5.6z" fill="#d97757"/></svg>';
-    }
-    if (p.includes('openai') || p.includes('gpt') || p.includes('codex')) {
-      return '<svg viewBox="0 0 16 16"><path d="M8 1.4a3 3 0 0 1 2.9 2.2 3 3 0 0 1 2.6 4.4 3 3 0 0 1-4 3.6A3 3 0 0 1 5 13.7a3 3 0 0 1-2.6-4.5 3 3 0 0 1 1.6-5.6A3 3 0 0 1 8 1.4zm0 4.1a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="#10a37f"/></svg>';
-    }
-    if (p.includes('deepseek')) {
-      return '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="#4d6bfe"/><path d="M4.7 9.2c1 .9 2.1 1.3 3.3 1.3s2.3-.4 3.3-1.3" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round"/><circle cx="6.1" cy="6.7" r=".8" fill="#fff"/></svg>';
-    }
-    if (p.includes('nous') || p.includes('hermes')) {
-      return '<svg viewBox="0 0 16 16"><path d="M1.2 14C2.8 6.8 5.4 2 8 2s5.2 4.8 6.8 12h-2.6C11 9.6 9.5 7.2 8 7.2S5 9.6 3.8 14H1.2z" fill="#8b5cf6"/></svg>';
-    }
-    if (p.includes('openrouter')) {
-      return '<svg viewBox="0 0 16 16"><path d="M2 4h4l2 4-2 4H2l2-4-2-4zm6 0h4l2 4-2 4h-2l2-4-2-4h-2z" fill="#6467f2"/></svg>';
-    }
-    if (p.includes('xai') || p.includes('grok')) {
-      return '<svg viewBox="0 0 16 16"><path d="M2 2h3l3 4 3-4h3l-4.6 6L14 14h-3l-3-4-3 4H2l4.6-6L2 2z" fill="currentColor"/></svg>';
-    }
-    if (p.includes('mistral')) {
-      return '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="#fa520f"/><path d="M4 11V6h2v2h1V6h2v2h1V6h2v5" stroke="#ffd800" stroke-width="1.3" fill="none"/></svg>';
-    }
-    if (p.includes('avalai')) {
-      return '<svg viewBox="0 0 16 16"><path d="M8 1.5l2 4.5 4.5 2-4.5 2L8 14.5 6 10 1.5 8 6 5.5z" fill="#12b5a6"/></svg>';
+    for (const [keys, inner] of PROVIDER_ICONS) {
+      if (keys.split(' ').some((k) => p.includes(k))) {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true">' + inner + '</svg>';
+      }
     }
     const colors = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#ef4444', '#6366f1'];
     let h = 0;
@@ -2251,6 +2287,7 @@
     const letter = ((provider || '?').trim().charAt(0) || '?').toUpperCase();
     return `<span class="pl-letter" style="background:${colors[h % colors.length]}">${escH(letter)}</span>`;
   }
+
 
   // ---------- model picker ----------
   function setModels(v, models) {
@@ -2360,7 +2397,7 @@
         mn.textContent = raw;
       }
       setAutoDir(mn);
-      const prov = sep > 0 ? raw.slice(0, sep) : '';
+      const prov = sep > 0 ? raw.slice(0, sep) : raw;
       const head = el('div', 'mhead');
       const ico = el('span', 'mico');
       ico.innerHTML = providerIcon(prov);
@@ -2478,8 +2515,18 @@
   }
 
   window.__picked = (paths) => {
+    if (bgPickPending) {
+      bgPickPending = false;
+      if (paths && paths[0]) {
+        config.bgImage = paths[0];
+        saveConfig();
+        applyConfig();
+      }
+      return;
+    }
     for (const p of paths || []) addAttachment(p);
   };
+  let bgPickPending = false;
 
   // ---------- actions ----------
   function closeSidebar() {
@@ -2514,6 +2561,10 @@
     closeModelMenu();
     closeSidebar();
     activeId = sid;
+    if (config.lastSession !== sid) {
+      config.lastSession = sid;
+      saveConfig();
+    }
     renderSessions();
     showView(v);
     renderQueue(v);
@@ -2595,6 +2646,10 @@
       v.sid = sid;
       views.set(sid, v);
       activeId = sid;
+      if (config.lastSession !== sid) {
+        config.lastSession = sid;
+        saveConfig();
+      }
       if (drafts['']) {
         drafts[sid] = drafts[''];
         delete drafts[''];
@@ -3051,6 +3106,55 @@
   }
 
   // ---------- settings ----------
+  // User-picked accent overrides the theme's --accent and the primary (send) button colour.
+  function applyAccent() {
+    const acc = /^#[0-9a-fA-F]{6}$/.test(config.accent || '') ? config.accent : '';
+    if (!acc) {
+      for (const name of ['--accent', '--send', '--send-fg', '--accent-sel'])
+        document.body.style.removeProperty(name);
+      syncAccentDots();
+      return;
+    }
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(acc.slice(i, i + 2), 16));
+    const fg = 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? '#141414' : '#ffffff';
+    document.body.style.setProperty('--accent', acc);
+    document.body.style.setProperty('--send', acc);
+    document.body.style.setProperty('--send-fg', fg);
+    document.body.style.setProperty('--accent-sel', `color-mix(in srgb, ${acc} 20%, transparent)`);
+    syncAccentDots();
+  }
+  function accentDots() {
+    return [...document.querySelectorAll('#accent-swatches .accent-dot[data-color]')];
+  }
+  // Ring the chosen swatch (or the custom dot) and paint the custom dot with the live accent.
+  function syncAccentDots() {
+    const cur = /^#[0-9a-fA-F]{6}$/.test(config.accent || '') ? config.accent.toLowerCase() : '';
+    let matched = false;
+    for (const b of accentDots()) {
+      const on = b.dataset.color.toLowerCase() === cur;
+      b.classList.toggle('on', on);
+      matched = matched || on;
+    }
+    const custom = $('#set-accent-custom');
+    if (!custom) return;
+    custom.classList.toggle('on', !!cur && !matched);
+    const v = cur || accentInputValue();
+    custom.style.background = v;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
+    custom.style.color = 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? '#141414' : '#ffffff';
+  }
+  function accentInputValue() {
+    return /^#[0-9a-fA-F]{6}$/.test(config.accent || '')
+      ? config.accent
+      : (getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#2b2e34');
+  }
+  function waterColor() {
+    return /^#[0-9a-fA-F]{6}$/.test(config.waterColor || '') ? config.waterColor : '#60a5fa';
+  }
+  function waterRgba(a) {
+    const h = waterColor();
+    return `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
+  }
   function applyConfig() {
     document.documentElement.style.setProperty(
       '--font',
@@ -3064,6 +3168,13 @@
     const effTheme = config.theme === 'system' ? osTheme : (THEMES.includes(config.theme) ? config.theme : 'light');
     document.body.dataset.theme = DARK_THEMES.includes(effTheme) ? 'dark' : 'light';
     document.body.dataset.palette = effTheme;
+    applyAccent();
+    const wdot = $('#set-water-dot');
+    if (wdot) {
+      wdot.style.background = waterColor();
+      const wi = $('#set-water');
+      if (wi) wi.value = waterColor();
+    }
     const themeSel = $('#set-theme');
     if (themeSel) themeSel.value = config.theme === 'system' || THEMES.includes(config.theme) ? config.theme : 'light';
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
@@ -3072,6 +3183,14 @@
     document.body.classList.toggle('read-aloud', !!config.readAloud);
     document.body.classList.toggle('hover-times', config.hoverTimes === true);
     document.body.dataset.dotMode = dotMode();
+    document.body.dataset.sideTex = SIDETEXES.includes(config.sideTex) ? config.sideTex : '';
+    const stSel = $('#set-sidetex');
+    if (stSel) stSel.value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
+    document.body.classList.toggle('hide-logo', config.titleLogo === false);
+    document.body.dataset.titlePos = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
+    const tpSel = $('#set-titlepos');
+    if (tpSel) tpSel.value = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
+    applyBg();
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     applyZoom();
@@ -3081,6 +3200,19 @@
   // config.dotMode: 'color' | 'mono' | 'work-color' | 'work-mono' | 'off' (the work-* modes
   // show a dot only for working / needs-attention / unread chats); old boolean monoDots -> 'mono'.
   const DOT_MODES = ['color', 'mono', 'work-color', 'work-mono', 'off'];
+  const SIDETEXES = ['metal', 'paper', 'fabric', 'stone', 'wood', 'leather', 'glass', 'velvet'];
+  const TITLE_POS = ['start', 'center', 'off'];
+  const BG_SCOPES = ['chat', 'chat+side', 'window'];
+  function bgOpacity() {
+    return Math.min(100, Math.max(1, Number(config.bgOpacity) || 30));
+  }
+  function applyBg() {
+    const bg = config.bgImage || '';
+    const el = document.getElementById('bg-img');
+    if (el) el.style.backgroundImage = bg ? `url("${bg.replace(/["\\]/g, '\\$&')}")` : '';
+    document.body.dataset.bgScope = bg && BG_SCOPES.includes(config.bgScope) ? config.bgScope : (bg ? 'chat' : '');
+    document.documentElement.style.setProperty('--bg-op', String(bgOpacity() / 100));
+  }
   function dotMode() {
     const m = config.dotMode || (config.monoDots === true ? 'mono' : 'color');
     return DOT_MODES.includes(m) ? m : 'color';
@@ -3163,6 +3295,7 @@
     $('#set-dotring').checked = config.dotRing !== false;
     $('#set-showprovider').checked = config.showProvider !== false;
     $('#set-hovertimes').checked = config.hoverTimes === true;
+    $('#set-resume').checked = config.resumeLast !== false;
     $('#set-dotmode').value = dotMode();
     $('#set-readaloud').checked = !!config.readAloud;
     $('#readaloud-hint').hidden = true;
@@ -3170,21 +3303,29 @@
     $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
     $('#set-wake').checked = config.wakeWord !== false;
-    $('#set-effect').value = ['none', 'snow', 'galaxy', 'rain', 'fireflies'].includes(config.effect) ? config.effect : 'snow';
+    $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
+    $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
+    $('#set-titlepos').value = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
+    $('#set-titlelogo').checked = config.titleLogo !== false;
+    $('#set-titletext').value = config.titleText || '';
+    $('#set-bgop').value = bgOpacity();
+    $('#set-bgop-val').textContent = bgOpacity() + '%';
+    $('#set-bgscope').value = BG_SCOPES.includes(config.bgScope) ? config.bgScope : 'chat';
     $('#set-showprojects').checked = config.showProjects !== false;
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
     $('#set-name').value = config.name || '';
-    showSetTab('general');
+    $('#set-accent').value = accentInputValue();
+    $('#set-water').value = waterColor();
+    $('#set-water-dot').style.background = waterColor();
+    showSetTab('appearance');
     fillColorSettings();
     closeModelMenu();
   }
 
   function showSetTab(name) {
     document.querySelectorAll('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.setTab === name));
-    $('#set-pane-general').hidden = name !== 'general';
-    $('#set-pane-colors').hidden = name !== 'colors';
-    $('#set-pane-launcher').hidden = name !== 'launcher';
+    document.querySelectorAll('.set-pane').forEach((p) => { p.hidden = p.id !== 'set-pane-' + name; });
     if (name === 'launcher') renderLauncherFolders();
   }
 
@@ -3301,8 +3442,9 @@
       stopFx();
       return;
     }
-    if (kind === 'music') {
+    if (kind === 'music' || kind === 'musicWater') {
       fxBands = [];
+      fxSmooth = [];
       send({ cmd: 'fx_audio_start' });
     }
     let cv = $('#fx');
@@ -3487,25 +3629,122 @@
         }
       }
     };
-    const drawMusic = () => {
+    const drawMusic = (ts, water) => {
       const bands = fxBands;
       if (!bands.length) return;
-      const gap = Math.max(2, w / 220);
-      const bw = Math.max(2, (w - gap * (FX_BAND_COUNT + 1)) / FX_BAND_COUNT);
-      const maxH = Math.min(86, h * 0.16);
-      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3b82f6';
-      ctx.lineWidth = Math.min(bw, 6);
-      ctx.lineCap = 'round';
-      for (let i = 0; i < FX_BAND_COUNT; i++) {
+      const n = FX_BAND_COUNT;
+      const GATE = 0.05; // below this there is no audio at all: the wave shows nothing
+      if (fxSmooth.length !== n) fxSmooth = Array(n).fill(0);
+      const live = bands.some((b) => (b || 0) > GATE);
+      for (let i = 0; i < n; i++) {
         const v = Math.max(0, Math.min(1, bands[i] || 0));
-        if (v < 0.03) continue;
-        const x = gap + (i + 0.5) * (bw + gap);
-        const bh = Math.max(2, v * maxH);
-        ctx.beginPath();
-        ctx.moveTo(x, h - 8 - bh);
-        ctx.lineTo(x, h - 8);
-        ctx.stroke();
+        if (live) fxSmooth[i] += (v - fxSmooth[i]) * 0.22;
+        else fxSmooth[i] *= 0.55; // audio stopped: fade out in a couple of frames
       }
+      if (Math.max(...fxSmooth) <= GATE) { fxSmooth = Array(n).fill(0); return; }
+      const cy = h / 2; // baseline in the middle; the line swings above and below it
+      const maxH = Math.min(56, h * 0.085);
+      const phase = ts * 0.0022; // slow drift so a held note keeps dancing
+      const x = (i) => (i / (n - 1)) * w;
+      const y = (i) => cy + Math.sin(i * 0.85 + phase) * fxSmooth[i] * maxH;
+      const col = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8a8d91';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (water) { // faint blue water hanging below the wave surface, fading out downwards
+        const grad = ctx.createLinearGradient(0, cy - maxH, 0, h);
+        grad.addColorStop(0, waterRgba(0.16));
+        grad.addColorStop(0.45, waterRgba(0.06));
+        grad.addColorStop(1, waterRgba(0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, y(0));
+        for (let i = 1; i < n - 1; i++) {
+          ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+        }
+        ctx.lineTo(w, y(n - 1));
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.22; // the zero line: faint baseline under the wave
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(w, cy);
+      ctx.stroke();
+      ctx.globalAlpha = 0.5;
+      // one continuous wave across the full width; quiet bands just rest on the zero line
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+    let tideLv = [];
+    let pourTilt = 0;
+    const drawTide = (ts, pour) => {
+      const RISE = pour ? 30 : 24;
+      const HOLD = pour ? 1 : 0;
+      const FALL = pour ? 8 : 8;
+      const T = RISE + HOLD + FALL + 1;
+      const t = ((ts / 1000) % T + T) % T;
+      const ease = (u) => u * u * (3 - 2 * u);
+      const level = t < RISE ? ease(t / RISE) : t < RISE + HOLD ? 1 : t < RISE + HOLD + FALL ? 1 - ease((t - RISE - HOLD) / FALL) : 0;
+      if (level <= 0.001) return;
+      const n = 72;
+      const cy = h * (1 - level); // water surface rises from the bottom to the top of the card
+      const maxH = Math.min(20, h * 0.03);
+      const phase = ts * 0.0045;
+      const x = (i) => (i / (n - 1)) * w;
+      // random per-band amplitudes: chaotic ripples, no repeating pattern
+      if (tideLv.length !== n) tideLv = Array.from({ length: n }, () => 0.25 + Math.random() * 0.7);
+      for (let i = 0; i < n; i++) tideLv[i] += (0.25 + Math.random() * 0.75 - tideLv[i]) * 0.09;
+      // random tilt: the container rocks by an unpredictable amount and direction
+      if (pour) pourTilt = Math.max(-1, Math.min(1, pourTilt * 0.99 + (Math.random() * 2 - 1) * 0.05));
+      const y = (i) => cy + (pour ? pourTilt * h * 0.1 * Math.min(1, level * 4) * (x(i) / w - 0.5) * 2 : 0) + (Math.sin(i * 0.9 + phase) * 0.6 + Math.sin(i * 2.3 - phase * 1.7) * 0.4) * tideLv[i] * maxH;
+      const grad = ctx.createLinearGradient(0, cy - maxH, 0, h);
+      grad.addColorStop(0, waterRgba(0.16));
+      grad.addColorStop(0.45, waterRgba(0.06));
+      grad.addColorStop(1, waterRgba(0));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8a8d91';
+      ctx.lineWidth = 1.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y(0));
+      for (let i = 1; i < n - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
+      }
+      ctx.lineTo(w, y(n - 1));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+    const drawFullWater = () => { // static tint: exactly the look of the jug completely full
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, waterRgba(0.16));
+      grad.addColorStop(0.45, waterRgba(0.06));
+      grad.addColorStop(1, waterRgba(0));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
     };
     cancelAnimationFrame(fxRAF);
     let last = 0;
@@ -3518,8 +3757,16 @@
       if (ts - last < 30) return;
       last = ts;
       ctx.clearRect(0, 0, w, h);
-      if (kind === 'music') {
-        drawMusic();
+      if (kind === 'music' || kind === 'musicWater') {
+        drawMusic(ts, kind === 'musicWater');
+        return;
+      }
+      if (kind === 'tide' || kind === 'pour') {
+        drawTide(ts, kind === 'pour');
+        return;
+      }
+      if (kind === 'water') {
+        drawFullWater();
         return;
       }
       if (kind === 'aquarium') {
@@ -3579,6 +3826,10 @@
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, elicitation: { form: {} } },
         clientInfo: { name: 'hermes-lite', version: '0.1' },
       }).catch(() => {});
+      if (config.resumeLast !== false) {
+        const last = sessionsList.find((s) => s.id === config.lastSession) || sessionsList[0];
+        if (last) openSession(last.id);
+      }
     }
   };
 
@@ -3627,10 +3878,15 @@
   function applyPvWidth() {
     const z = Number(config.zoom) || 1;
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
-    document.documentElement.style.setProperty('--dot-sz', (Math.round(5 * z) / z) + 'px');
+    // Dot, gap and ring border are all whole device px and the same parity, so the ring centres.
+    const dotPx = Math.round(5 * z), edgePx = Math.max(1, Math.round(z));
+    document.documentElement.style.setProperty('--dot-sz', (dotPx / z) + 'px');
+    document.documentElement.style.setProperty('--dot-ring-in', (2 * edgePx / z) + 'px');
+    document.documentElement.style.setProperty('--dot-ring-bw', (edgePx / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
-    document.getElementById('app').style.marginLeft = pvState.open ? (pvW / z) + 'px' : '';
+    // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
+    document.getElementById('app').style.marginInlineEnd = pvState.open ? (pvW / z) + 'px' : '';
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
@@ -3946,9 +4202,10 @@
       if (e.button !== 0) return;
       e.preventDefault();
       const startX = e.clientX, startW = pvW;
+      const dir = document.documentElement.dir === 'rtl' ? 1 : -1; // the pane's inner edge faces the drag
       document.body.classList.add('pv-dragging');
       const move = (ev) => {
-        pvW = Math.round(Math.min(760, Math.max(280, startW + (ev.clientX - startX))));
+        pvW = Math.round(Math.min(760, Math.max(280, startW + dir * (ev.clientX - startX))));
         config.previewWidth = pvW;
         applyPvWidth();
         send({ cmd: 'pv_width', width: pvW });
@@ -4516,6 +4773,10 @@
     applyConfig();
     saveConfig();
   };
+  $('#set-resume').onchange = (e) => {
+    config.resumeLast = e.target.checked;
+    saveConfig();
+  };
   $('#set-dotmode').onchange = (e) => {
     config.dotMode = e.target.value;
     applyConfig();
@@ -4554,6 +4815,76 @@
     config.effect = e.target.value;
     saveConfig();
     startFx();
+  };
+  $('#set-sidetex').onchange = (e) => {
+    config.sideTex = e.target.value === 'none' ? '' : e.target.value;
+    saveConfig();
+    applyConfig();
+  };
+  $('#set-titlepos').onchange = (e) => {
+    config.titlePos = e.target.value;
+    saveConfig();
+    applyConfig();
+  };
+  $('#set-titlelogo').onchange = (e) => {
+    config.titleLogo = e.target.checked;
+    saveConfig();
+    applyConfig();
+  };
+  $('#set-titletext').onchange = (e) => {
+    config.titleText = e.target.value.trim();
+    saveConfig();
+    applyLang();
+  };
+  $('#set-bgpick').onclick = () => {
+    bgPickPending = true;
+    send({ cmd: 'pick_images' });
+  };
+  $('#set-bgclear').onclick = () => {
+    delete config.bgImage;
+    saveConfig();
+    applyConfig();
+  };
+  $('#set-bgop').oninput = (e) => {
+    config.bgOpacity = Number(e.target.value);
+    $('#set-bgop-val').textContent = bgOpacity() + '%';
+    applyBg();
+  };
+  $('#set-bgop').onchange = saveConfig;
+  $('#set-bgscope').onchange = (e) => {
+    config.bgScope = e.target.value;
+    saveConfig();
+    applyConfig();
+  };
+  accentDots().forEach((b) => {
+    b.onclick = () => {
+      config.accent = b.dataset.color;
+      applyAccent();
+      $('#set-accent').value = accentInputValue();
+      saveConfig();
+    };
+  });
+  $('#set-accent').oninput = (e) => {
+    config.accent = e.target.value;
+    applyAccent();
+  };
+  $('#set-accent').onchange = saveConfig;
+  $('#set-accent-reset').onclick = () => {
+    delete config.accent;
+    applyAccent();
+    $('#set-accent').value = accentInputValue();
+    saveConfig();
+  };
+  $('#set-water').oninput = (e) => {
+    config.waterColor = e.target.value;
+    const d = $('#set-water-dot');
+    if (d) d.style.background = config.waterColor;
+  };
+  $('#set-water').onchange = saveConfig;
+  $('#set-water-reset').onclick = () => {
+    delete config.waterColor;
+    applyConfig();
+    saveConfig();
   };
   $('#set-showprojects').onchange = (e) => {
     config.showProjects = e.target.checked;

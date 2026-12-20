@@ -39,10 +39,21 @@ written in Rust. Linux and Windows.
 - Per-block automatic text direction: the first strong character of each block picks LTR or RTL
   (Persian/Arabic/Hebrew → RTL, otherwise LTR); code blocks, inline code and terminal commands
   always stay LTR. The interface itself is available in English and Persian (full RTL layout).
-- Adjustable UI font, code (monospace) font, font size, light/dark theme and message width
-  (Comfortable / Wide / Full) — stored in `~/.config/hermes-lite/config.json`. Settings → General
-  also toggles the ring around chat status dots, the provider name next to the model, read-aloud
-  (see below), queued-prompt steering and the wake-word listener.
+- Adjustable UI font, code (monospace) font, font size, message width (Comfortable / Wide /
+  Full), light/dark + extra themes (book paper, rose, ocean, midnight, forest, or follow the
+  system theme), an accent colour, ambient background effects (snow, galaxy, rain, fireflies,
+  aquarium, music waves, tide, pouring water, full water) and sidebar materials (brushed metal,
+  paper, fabric, marble, wood, leather, glass, velvet) — stored in
+  `~/.config/hermes-lite/config.json`.
+- **Custom background image** (Settings → Appearance): pick any image file to show behind the
+  UI, set its opacity (1–100%) and choose where it shows — chat only, chat + chat list, or the
+  whole window including the header. The image sits over the theme background so text stays
+  readable, and replacing the sidebar with the image temporarily hides its material.
+- **Header options** (Settings → Appearance): hide the logo, put the title in the centre (the
+  logo follows it), hide the title entirely, or replace its text with your own.
+- Settings → General also toggles the ring around chat status dots, the provider name next to
+  the model, read-aloud (see below), queued-prompt steering, the wake-word listener and
+  "Reopen the last chat on launch".
 - Syntax-coloured code (fences and inline, also inside "Thinking" blocks) in a configurable
   monospace font, for python, rust, js/ts, sh, json, sql, go, c-like, html/xml and css.
 - Long chats open instantly from `state.db`: only the last 24 messages are read and rendered,
@@ -92,7 +103,8 @@ written in Rust. Linux and Windows.
 - Background "Self-improvement review" summaries from Hermes show as a purple sparkle row.
 - Model list is cached in `~/.cache/hermes-lite/models.json` (primed in the background from
   Hermes' local inventory when missing/stale) so the picker opens instantly; the provider
-  name is muted in both the composer label and the picker.
+  name is muted in both the composer label and the picker, and the provider's brand mark
+  (lobe-icons SVG set, MIT; monochrome marks follow the theme colour) is drawn next to it.
 - Chats open instantly from `state.db` and attach in the background (no transcript replay);
   a turn streaming in another surface shows live in the DB-rendered view.
 - Needs `patches/hermes-acp-bridge.patch` applied to `~/.hermes/hermes-agent` (forwards

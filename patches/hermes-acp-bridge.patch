@@ -1,18 +1,28 @@
 diff --git a/acp_adapter/gateway_server.py b/acp_adapter/gateway_server.py
-index a1fdfb7155..8e75837b65 100644
+index a1fdfb7155..81946d161b 100644
 --- a/acp_adapter/gateway_server.py
 +++ b/acp_adapter/gateway_server.py
-@@ -122,6 +122,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ 
+ import asyncio
+ from contextlib import suppress
++import json
+ import logging
+ import os
+ import uuid
+@@ -122,6 +123,11 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          # Session -> the owner's latest usage dict (``session.usage`` / ``session.stats``).
          self._usage = {}
          self._background = set()
 +        self._skip_replay: set[str] = set()  # hermes-lite: session/load with _meta.hermesLite.skipReplay
 +        self._lite_sessions: set[str] = set()  # hermes-lite caches the model list itself: skip discovery
 +        self._new_skip_models = False  # hermes-lite: session/new with _meta.hermesLite.skipModels
++        # gateway server->client prompt id (``srq-…``) -> (session_id, task) while its card is open.
++        self._server_prompts = {}
  
      def on_connect(self, conn):
          self._conn = conn
-@@ -132,10 +135,19 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -132,10 +138,19 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
      def _observe_client_message(self, event):
          """``initialize``'s raw capabilities (the SDK's typed model drops ``elicitation``)."""
          message = getattr(event, "message", None)
@@ -36,7 +46,7 @@ index a1fdfb7155..8e75837b65 100644
  
      async def initialize(self, **kwargs):
          from hermes_cli import __version__
-@@ -269,6 +281,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -269,6 +284,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
              self._changed.notify_all()
  
      async def new_session(self, cwd, mcp_servers=None, **kwargs):
@@ -44,7 +54,7 @@ index a1fdfb7155..8e75837b65 100644
          client = await self._client()
          descriptor = await client.rpc("runtime.describe")
          if ("acp" not in descriptor.get("session_create", {}).get("sources", [])
-@@ -286,6 +299,8 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -286,6 +302,8 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
                      "edit_approval_policy": "ask"}, **flags)
          session_id = snapshot["session_id"]
          await self._adopt(session_id, snapshot)
@@ -53,7 +63,7 @@ index a1fdfb7155..8e75837b65 100644
          if mcp_servers:
              self._editor_mcp[session_id] = {
                  "mcp_servers": [s.model_dump(by_alias=True) for s in mcp_servers]}
-@@ -304,7 +319,10 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -304,7 +322,10 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          title = info.get("title")
          if isinstance(title, str) and title.strip():
              self._titles[session_id] = title
@@ -65,7 +75,7 @@ index a1fdfb7155..8e75837b65 100644
          meta = await asyncio.to_thread(provenance_meta, self._home, editor_id, session_id)
          mode = self._modes.setdefault(session_id, session_modes(info).current_mode_id)
          options = await session_config_options(self._gateway, session_id, models, info, mode)
-@@ -382,7 +400,11 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -382,7 +403,11 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          if 'editor' in resume_params:
              self._editor_mcp[session_id] = resume_params['editor']
          from acp_adapter.server import _history_replay_updates
@@ -78,7 +88,7 @@ index a1fdfb7155..8e75837b65 100644
              # The editor replays the live transcript in stored order, as main's ACP did; archived rows
              # (summarized away by a compression) are display-only.
              live = sorted((m for m in snapshot["messages"] if not m.get("archived")), key=lambda m: m.get("row_id") or 0)
-@@ -447,6 +469,19 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -447,6 +472,19 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
  
      async def cancel(self, session_id, **kwargs):
          session_id = self._aliases.get(session_id, session_id)
@@ -98,7 +108,7 @@ index a1fdfb7155..8e75837b65 100644
          if session_id not in self._snapshots:
              raise GatewayClientError("not_found")
          admission_id = self._admissions.get(session_id)
-@@ -463,15 +498,22 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -463,15 +501,22 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          info = await client.rpc('session.info', session_id=session_id)
          # The owner binds the child's editor servers under the child's own scope: these, or else a
          # copy of the parent's.
@@ -124,10 +134,24 @@ index a1fdfb7155..8e75837b65 100644
          self._mutations.acknowledge(session_id, 'branch', payload)
          info = self._snapshots[child].get('info') or await client.rpc('session.info', session_id=child)
          await self._request_live_reasoning(client, child)
-@@ -973,6 +1015,47 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+@@ -948,6 +993,10 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+                 if isinstance(frame, tuple):  # a post-ack recovery (``_after_ack``), behind every frame so far
+                     await self._recover(*frame)
+                     continue
++                if isinstance(frame, dict) and str(frame.get("id", "")).startswith("srq-"):
++                    # A local viewer's server->client prompt (the masked sudo password): not a session event.
++                    self._server_request(frame)
++                    continue
+                 event = frame.get("params", {})
+                 sid = event.get("session_id")
+                 snapshot = self._snapshots.get(sid)
+@@ -973,6 +1022,50 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
          kind, payload = event.get("type"), event.get("payload", {})
          sid, editor_id = event["session_id"], self._editor_id(event["session_id"])
          aid = event.get("admission_id")
++        if kind == "request.cancel":
++            await self._cancel_server_prompt(sid, payload)
++            return
 +        if kind in {"status.update", "thinking.delta"}:
 +            # hermes-lite: the live wait/retry line ("⏳ waiting on provider — retrying in 5s")
 +            # and lifecycle status, forwarded as a chunk tagged _meta.hermes=status so the
@@ -172,3 +196,78 @@ index a1fdfb7155..8e75837b65 100644
          if kind in {"session.info", "session.updated", "session.usage", "session.tools_changed"}:
              await self._project_session_state(kind, sid, editor_id, payload, event)
              return
+@@ -1168,6 +1261,74 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
+                                                    or task.result() is not True):
+             del self._permissions[key]
+ 
++    def _server_request(self, frame):
++        """Answer the gateway's masked sudo password prompt through the editor's form card.
++
++        The gateway sends ``sudo`` as a server->client request (``srq-…``) to every viewer of the
++        session and blocks the terminal tool until one answers with its ``{value}``. A viewer that
++        cannot show a password form declines at once, so the gateway does not wait out its deadline.
++        """
++        method, params = frame.get("method"), frame.get("params") or {}
++        sid = params.get("session_id")
++        if method != "sudo" or sid not in self._snapshots or self._conn is None or not self._form_elicitation:
++            self._spawn_server_reply(frame["id"], error={"code": -32601, "message": f"cannot answer {method}"})
++            return
++        task = asyncio.create_task(self._ask_sudo(frame, sid, self._conn))
++        self._server_prompts[frame["id"]] = (sid, task)
++        self._background.add(task)
++        task.add_done_callback(self._background.discard)
++        task.add_done_callback(lambda _: self._server_prompts.pop(frame["id"], None))
++
++    def _spawn_server_reply(self, request_id, **answer):
++        task = asyncio.create_task(self._reply_server_request(request_id, **answer))
++        self._background.add(task)
++        task.add_done_callback(self._background.discard)
++
++    async def _ask_sudo(self, frame, sid, conn):
++        from acp_adapter.elicitation import ELICITATION_METHOD, elicited_answer
++        command = str((frame.get("params") or {}).get("command") or "")
++        params = {
++            "sessionId": self._editor_id(sid), "mode": "form",
++            "message": f"sudo password required: {command}" if command else "sudo password required",
++            "requestedSchema": {"type": "object", "required": ["answer"],
++                                "properties": {"answer": {"type": "string", "format": "password"}}},
++            "_meta": {"hermes": "sudo", "command": command},
++        }
++        try:
++            answer = elicited_answer(await conn._conn.send_request(ELICITATION_METHOD, params))
++        except asyncio.CancelledError:
++            raise
++        except Exception:
++            logger.info("ACP sudo prompt failed", exc_info=True)
++            answer = None
++        if answer is None:
++            await self._reply_server_request(frame["id"], error={"code": -32601, "message": "sudo prompt unanswered"})
++        else:
++            await self._reply_server_request(frame["id"], result={"value": answer})
++
++    async def _reply_server_request(self, request_id, *, result=None, error=None):
++        """JSON-RPC response frame for one server->client request, on the viewer's gateway socket."""
++        if self._gateway is None:
++            return
++        frame = json.dumps({"jsonrpc": "2.0", "id": request_id,
++                            **({"error": error} if error is not None else {"result": result or {}})})
++        try:
++            await self._gateway.websocket.send(frame)
++        except Exception:
++            logger.debug("server request reply %s failed", request_id, exc_info=True)
++
++    async def _cancel_server_prompt(self, session_id, payload):
++        """Close a masked prompt the gateway withdrew (timeout, interrupt, answered elsewhere)."""
++        entry = self._server_prompts.get(payload.get("id"))
++        if payload.get("method") != "sudo" or entry is None:
++            return
++        entry[1].cancel()
++        if self._conn:
++            with suppress(Exception):  # display only: the gateway already settled the prompt
++                await self._conn._conn.send_notification("session/update", {
++                    "sessionId": self._editor_id(session_id),
++                    "update": {"sessionUpdate": "hermes_prompt_closed", "prompt": "sudo"}})
++
+     async def _answer_clarify(self, session_id, prompt):
+         from acp.schema import AllowedOutcome
+         from acp_adapter.elicitation import (

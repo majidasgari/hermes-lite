@@ -1789,6 +1789,8 @@ struct PvState {
     next_id: u64,
     width: i32,
     open: bool,
+    /// RTL UI (Persian): the pane sits on the left, like the GTK overlay did; LTR: right edge.
+    rtl: bool,
 }
 
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
@@ -1820,10 +1822,10 @@ fn tab_caption(url: &str) -> String {
 impl PreviewCtl {
     /// Pane rectangle in logical coordinates relative to the main window's client area.
     fn pane_rect(&self) -> wry::Rect {
-        let width = self.st.borrow().width;
-        let (_, ch) = self.win.client_size();
+        let (width, rtl) = { let s = self.st.borrow(); (s.width, s.rtl) };
+        let (cw, ch) = self.win.client_size();
         let s = self.win.scale();
-        let x = 10.0 / s;
+        let x = if rtl { 10.0 / s } else { ((cw as f64 - (width as f64 - 14.0) - 10.0) / s).max(0.0) };
         let y = 120.0 / s;
         let w = ((width as f64 - 14.0) / s).max(120.0);
         let h = ((ch as f64 - 130.0) / s).max(120.0);
@@ -1909,6 +1911,12 @@ impl PreviewCtl {
         self.st.borrow_mut().width = w;
         self.sync_content();
         self.sync_chat();
+    }
+    /// Mirror the pane to the window's right edge in LTR, leaving it on the left in RTL
+    /// (the sidebar sits on the inline-start edge, so the pane takes the opposite one).
+    fn set_side(&self, rtl: bool) {
+        self.st.borrow_mut().rtl = rtl;
+        self.sync_content();
     }
     fn select(&self, id: u64) {
         let found = { let s = self.st.borrow(); s.tabs.iter().any(|t| t.id == id) };
@@ -2063,11 +2071,12 @@ impl PreviewCtl {
             let t = s.tabs.iter().find(|t| t.id == s.active)?;
             if t.kind != "web" || t.view.is_none() { return None; }
         }
-        let (_, ch) = self.win.client_size();
+        let (cw, ch) = self.win.client_size();
         let sc = self.win.scale();
-        let width = self.st.borrow().width;
+        let (width, rtl) = { let s = self.st.borrow(); (s.width, s.rtl) };
         let (ox, oy) = winui::client_origin(self.win.hwnd());
-        let x = ox + (10.0 * sc) as i32;
+        let left = if rtl { 10.0 } else { (cw as f64 - (width as f64 - 14.0) - 10.0).max(0.0) };
+        let x = ox + (left * sc) as i32;
         let y = oy + (120.0 * sc) as i32;
         let w = (((width - 14) as f64) * sc) as i32;
         let h = (((ch as f64) - 130.0) * sc) as i32;
@@ -2462,7 +2471,8 @@ fn main() {
 
     let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).clamp(280, 760);
     let (popup_tx, popup_rx) = mpsc::channel::<String>();
-    let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false }));
+    let init_rtl = load_config()["lang"].as_str() == Some("fa");
+    let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, rtl: init_rtl }));
     let pvctl = PreviewCtl {
         st: pv_state,
         win,
@@ -2566,6 +2576,7 @@ fn main() {
                 "config" => {
                     save_config(&msg["config"]);
                     WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
+                    pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                     let folders = folders_from_config(&msg["config"]);
                     let changed = {
                         let mut lf = last_folders.borrow_mut();
