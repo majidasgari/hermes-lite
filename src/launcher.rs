@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use crate::platform::{self, fold_text, DesktopApp};
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+    crate::home()
 }
 
 fn cache_dir() -> PathBuf {
@@ -50,7 +50,7 @@ pub fn indexed_count() -> usize {
 pub fn start_reindex(folders: Vec<String>) {
     let folders: Vec<String> = folders
         .into_iter()
-        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .map(|s| s.trim().trim_end_matches(['/', '\\']).to_string())
         .filter(|s| !s.is_empty())
         .collect();
     {

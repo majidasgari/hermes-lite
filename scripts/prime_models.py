@@ -8,10 +8,27 @@ import os
 import sys
 
 HOME = os.path.expanduser("~")
-sys.path.insert(0, os.path.join(HOME, ".hermes", "hermes-agent"))
+
+
+def hermes_home():
+    env = os.environ.get("HERMES_HOME", "").strip()
+    if env:
+        return env
+    local = os.environ.get("LOCALAPPDATA", "")
+    if os.name == "nt" and local:
+        cand = os.path.join(local, "hermes")
+        if os.path.isfile(os.path.join(cand, "config.yaml")):
+            return cand
+    return os.path.join(HOME, ".hermes")
+
+
+HH = hermes_home()
+for p in (os.path.join(HH, "hermes-agent"), os.path.join(HH, ".hermes", "hermes-agent")):
+    if os.path.isdir(p):
+        sys.path.insert(0, p)
 try:
     import yaml
-    cfg = yaml.safe_load(open(os.path.join(HOME, ".hermes", "config.yaml")))
+    cfg = yaml.safe_load(open(os.path.join(HH, "config.yaml"), encoding="utf-8"))
     mdl = cfg.get("model") or {}
     info = {
         "model": mdl.get("default") or "",

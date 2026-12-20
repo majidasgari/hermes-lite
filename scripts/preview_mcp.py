@@ -12,17 +12,39 @@ import socket
 import sys
 
 SOCK = os.environ.get("HERMES_LITE_PREVIEW_SOCK") or os.path.expanduser("~/.cache/hermes-lite/preview.sock")
+# Windows builds of hermes-lite serve the bridge on a localhost TCP port and write it here.
+PORT_FILE = os.environ.get("HERMES_LITE_PREVIEW_PORT_FILE") or ""
 HANDSHAKE_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
 
+def _bridge_target():
+    """("tcp", port) when a port file exists (hermes-lite on Windows), else ("unix", path)."""
+    if PORT_FILE:
+        try:
+            with open(PORT_FILE, "r", encoding="utf-8") as fh:
+                return ("tcp", int(fh.read().strip()))
+        except (OSError, ValueError):
+            pass
+    if os.name == "nt":
+        raise RuntimeError(
+            "hermes-lite preview pane is not running (no bridge port file at %s)" % PORT_FILE)
+    return ("unix", SOCK)
+
+
 def bridge(method, params=None, timeout=60):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    kind, target = _bridge_target()
+    if kind == "tcp":
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        where = "127.0.0.1:%d" % target
+    else:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        where = target
     s.settimeout(timeout)
     try:
-        s.connect(SOCK)
+        s.connect(("127.0.0.1", target) if kind == "tcp" else target)
     except OSError as exc:
         raise RuntimeError(
-            "hermes-lite preview pane is not running (no bridge socket at %s)" % SOCK) from exc
+            "hermes-lite preview pane is not running (no bridge at %s)" % where) from exc
     s.sendall((json.dumps({"method": method, "params": params or {}}) + "\n").encode())
     buf = b""
     while not buf.endswith(b"\n"):
@@ -36,6 +58,14 @@ def bridge(method, params=None, timeout=60):
     return json.loads(buf.decode())
 
 
+def file_url(path):
+    import pathlib
+    try:
+        return pathlib.Path(os.path.abspath(path)).as_uri()
+    except ValueError:
+        return "file://" + os.path.abspath(path).replace("\\", "/")
+
+
 def normalize_target(raw):
     v = (raw or "").strip().strip("`").strip()
     if not v:
@@ -44,13 +74,13 @@ def normalize_target(raw):
     if low.startswith(("http://", "https://", "file://")):
         return v
     if v.startswith(("/", "./", "../", "~")):
-        return "file://" + os.path.abspath(os.path.expanduser(v))
+        return file_url(os.path.expanduser(v))
     if v.startswith("localhost") or v.startswith("127.0.0.1") or v.startswith("0.0.0.0"):
         return "http://" + v
     if "." in v.split("/")[0] and " " not in v:
         return "https://" + v
     if os.path.exists(v):
-        return "file://" + os.path.abspath(v)
+        return file_url(v)
     return v
 
 

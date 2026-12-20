@@ -5,15 +5,34 @@ edition = "2021"
 description = "Lightweight Antigravity-style desktop UI for Hermes Agent (ACP)"
 
 [dependencies]
-gtk = "0.19"
-cairo-rs = { version = "0.22", features = ["png"] }
-webkit2gtk = "3.1"
-wry = "0.58"
+wry = { version = "0.58", features = ["devtools"] }
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 serde_json = "1"
 base64 = "0.22"
 rusqlite = { version = "0.44", features = ["bundled"] }
-ksni = { version = "0.3", features = ["blocking"] }
-libc = "0.2"
+arboard = "3"
+rfd = "0.18"
+png = "0.18"
+cpal = "0.18"
+
+[build-dependencies]
+png = "0.18"
 
 [profile.release]
 opt-level = 2

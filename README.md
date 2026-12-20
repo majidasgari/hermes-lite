@@ -1,7 +1,7 @@
 # hermes-lite
 
 A lightweight, Antigravity-styled desktop chat client for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
-written in Rust. Linux only.
+written in Rust. Linux and Windows.
 
 - Rust does only the plumbing: spawns `hermes acp`, pipes JSON-RPC lines
   to/from the web UI, reads the session list from `state.db`, and serves settings, fonts,
@@ -186,12 +186,61 @@ written in Rust. Linux only.
   GTK + KGlobalAccel via `gdbus`); Windows/macOS implementations go next to the `#[cfg]`
   branches.
 
+### Windows
+
+The Windows port keeps the same Rust plumbing and the same embedded HTML UI; only the OS
+layer is replaced (`src/winui.rs`, `src/audio.rs`, `src/platform.rs`):
+
+- **Window + webview**: raw Win32 frameless window (`WS_THICKFRAME` + `WM_NCCALCSIZE` for
+  snap/shadow/resize, DWM rounded corners, transparent client area for the HTML shell's
+  rounded corners) hosting WebView2 through `wry`. Titlebar drag and the eight resize edges
+  send `WM_NCLBUTTONDOWN` with the native hit-test codes.
+- **Tray icon** (Shell_NotifyIcon): left click toggles the window, right click opens
+  «نمایش / خروج». Closing the window hides to the tray; «خروج» really quits. If a second
+  instance starts, it terminates the older one first (its `hermes acp` child exits on stdin
+  EOF) instead of handing activation over.
+- **Global shortcuts** (`RegisterHotKey`, hidden message-only window): `Win+H` show (falls
+  back to `Ctrl+Alt+H` when Windows 11's voice-typing owns `Win+H`), `Ctrl+Alt+Space`
+  launcher, `Win+Shift+H` voice.
+- **Preview pane**: every preview tab is its own WebView2 child window positioned over the
+  pane rectangle (`left 10, top 120, width pvW-14, bottom 10`, physical pixels — the same
+  geometry the GTK overlay used). `drive_preview screenshot` captures the visible pane region
+  from the screen (WebView2 has no full-page snapshot through wry); the rest of the preview
+  tools (`open/tabs/read/act/script/close`) are complete.
+- **Preview bridge**: the MCP shim (`scripts/preview_mcp.py`) talks to the app over
+  `127.0.0.1:<ephemeral port>`; the port is written to `~/.cache/hermes-lite/preview.port`
+  and passed to the shim through `HERMES_LITE_PREVIEW_PORT_FILE`.
+- **Launcher**: Start Menu `.lnk` files resolved through `IShellLinkW`, icons extracted with
+  `SHGetFileInfoW` + PNG encoding, files opened with `ShellExecuteW` / `explorer.exe`, power
+  actions via `shutdown.exe` / `rundll32`, fonts read from the Windows font registry keys.
+- **Audio**: `cpal` (WASAPI) replaces `arecord`/`parec`; the default input device is
+  converted to 16 kHz mono s16 for voice commands, the wake-word listener and the
+  ambient music overlay (Windows uses the microphone as the input source instead of a
+  loopback monitor).
+- **Hermes lookup**: `hermes.exe` is found under `%LOCALAPPDATA%\hermes\bin` (or
+  `HERMES_EXE`), Hermes data (`state.db`, `projects.db`, `gateway.pid`, `config.yaml`) is
+  read from `%LOCALAPPDATA%\hermes` (or `HERMES_HOME`); app config/cache dirs stay under
+  `%USERPROFILE%\.config\hermes-lite` and `%USERPROFILE%\.cache\hermes-lite`.
+- **Notifications**: tray balloon (`Shell_NotifyIcon` NIF_INFO) instead of `notify-send`;
+  `paste_image` uses `arboard` + PNG encoding; file pickers use the native Windows dialogs
+  (`rfd`).
+- **Voice engine**: the vendored `vendor/tinyasr/tinyasr-cli` is a Linux ELF and cannot run
+  on Windows. The model and Silero VAD are still unpacked from the binary; drop a Windows
+  build named `tinyasr-cli.exe` next to `hermes-lite.exe` (or into
+  `%USERPROFILE%\.local\share\hermes-lite\tinyasr\`) and voice commands / wake word start
+  working (otherwise the voice controls report the engine as unavailable).
+
 ## Requirements
 
 - `hermes` on `PATH` (configured with a model/provider, as for the desktop app).
-- `arecord` (alsa-utils) on `PATH` for voice commands.
+- `arecord` (alsa-utils) on `PATH` for voice commands (Linux).
 - Build deps: `./scripts/install-deps.sh` (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, …).
 - Rust toolchain (`cargo`).
+- **Windows**: Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and current
+  Windows 10), a Rust GNU toolchain with MinGW gcc for the bundled SQLite build (e.g.
+  `rustup` + WinLibs, both via winget: `Rustlang.Rustup`,
+  `BrechtSanders.WinLibs.POSIX.UCRT`), or an MSVC toolchain. `WebView2Loader.dll` must sit
+  next to `hermes-lite.exe` (the install script copies it).
 
 ## Build & install
 
@@ -203,11 +252,27 @@ hermes-lite               # or: cargo run --release
 The `.desktop` entry is `ac.najm.hermes-lite.desktop` with `Icon=hermes-lite`, so the taskbar
 and app launcher use `assets/icon.svg` / `assets/icon.png`.
 
+### Windows build & install
+
+```powershell
+cargo build --release
+# the exe needs the WebView2 loader next to it:
+copy "$env:USERPROFILE\.cargo\registry\src\index.crates.io-*\webview2-com-sys-*\x64\WebView2Loader.dll" target\release\
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+`scripts/install.ps1` copies `hermes-lite.exe`, `WebView2Loader.dll` (and `tinyasr-cli.exe`
+if you have a Windows engine build) into `%LOCALAPPDATA%\Programs\hermes-lite`, generates
+`hermes-lite.ico` from `assets/icon.png` and creates the **Hermes Lite** Start Menu shortcut.
+`build.rs` embeds the same icon into the exe with `windres` when the MinGW toolchain is used.
+
 ## Files
 
 ```
-src/main.rs       GTK window, ACP child process pump, IPC (config, fonts, sessions, images, snapshots)
-src/platform.rs   OS integration: XDG desktop apps, GTK icons, KGlobalAccel shortcuts, open-with
+src/main.rs       window glue, ACP child process pump, IPC (config, fonts, sessions, images, snapshots)
+src/winui.rs      (Windows) Win32 window + message loop, tray icon, clipboard, PNG icons, screen capture
+src/audio.rs      (Windows) microphone capture via cpal/WASAPI -> 16 kHz mono s16 / WAV recorder
+src/platform.rs   OS integration: desktop apps, icons, shortcuts, open-with, theme, fonts
 src/launcher.rs   Launcher search: app matching + SQLite file-name index over configured folders
 ui/index.html     layout: title bar, sidebar, chat card, composer, settings, resize handles
 ui/app.css        Antigravity-like palette, layout, responsive drawer
