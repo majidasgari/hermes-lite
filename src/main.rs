@@ -2221,6 +2221,77 @@ struct TimerEntry {
     f: Box<dyn FnMut() -> bool>,
 }
 
+/// Preview-pane commands coming from the chat UI over IPC. They are queued and executed on
+/// the UI-thread timer loop, never inside the WebView2 IPC callback: creating a preview
+/// WebView2 (environment + controller) there runs wry's `wait_with_pump` nested message loop
+/// inside the chat webview's WebMessageReceived handler, which wedges the WebView2 runtime
+/// (the button click froze the whole window). Same reason the MCP bridge calls are timed.
+fn is_preview_cmd(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "preview_toggle" | "pv_navigate" | "pv_files_tab" | "pv_git_tab" | "pv_new_tab"
+            | "pv_select_tab" | "pv_close_tab" | "pv_close_pane" | "pv_width" | "pv_width_done"
+            | "ds_ask"
+    )
+}
+
+fn run_preview_cmd(pv: &PreviewCtl, timers: &Timers, js_tx: &mpsc::Sender<String>, msg: &Value) {
+    match msg["cmd"].as_str().unwrap_or("") {
+        "preview_toggle" => pv.toggle(),
+        "pv_navigate" => {
+            let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+            if !url.is_empty() {
+                if let Some(id) = pv.active_id() {
+                    pv.load_tab(id, &url);
+                    pv.show();
+                } else {
+                    pv.open_url(&url, true);
+                }
+            }
+        }
+        "pv_files_tab" => pv.open_kind_tab("files"),
+        "pv_git_tab" => pv.open_kind_tab("git"),
+        "pv_new_tab" => {
+            let id = pv.add_tab("about:blank");
+            pv.select(id);
+            pv.show();
+        }
+        "pv_select_tab" => {
+            if let Some(id) = msg["tab"].as_u64() {
+                pv.select(id);
+                pv.show();
+            }
+        }
+        "pv_close_tab" => {
+            if let Some(id) = msg["tab"].as_u64() {
+                pv.close_tab(id);
+            }
+        }
+        "pv_close_pane" => pv.hide(),
+        "pv_width" => {
+            if let Some(w) = msg["width"].as_i64() {
+                pv.set_width(w as i32);
+            }
+        }
+        "pv_width_done" => pv.save_width(),
+        "ds_ask" => {
+            let id = msg["id"].as_u64().unwrap_or(0);
+            let sid = msg["sid"].as_str().unwrap_or("").to_string();
+            let orig = msg["orig"].as_str().unwrap_or("").to_string();
+            let question = msg["text"].as_str().unwrap_or("").to_string();
+            let tx = js_tx.clone();
+            ask_deepseek(pv, timers, &question, &orig, &sid, move |payload| {
+                let _ = tx.send(format!(
+                    "window.__dsAnswer && window.__dsAnswer({}, {})",
+                    id,
+                    serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())
+                ));
+            });
+        }
+        _ => {}
+    }
+}
+
 #[derive(Clone)]
 struct Timers(Rc<RefCell<Vec<TimerEntry>>>);
 
@@ -2567,6 +2638,8 @@ fn main() {
     let win_ipc = win;
     let js_tx_ipc = js_tx_ui.clone();
     let preview_mcp_ipc = preview_mcp.clone();
+    let pv_queue: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
+    let pv_queue_ipc = pv_queue.clone();
     // Active voice recording (WASAPI capture -> wav file).
     let voice_rec: Rc<RefCell<Option<audio::WavRecorder>>> = Rc::new(RefCell::new(None));
     // Mana read-aloud helper stdin (started lazily by ensure_mana_tts).
@@ -2575,7 +2648,6 @@ fn main() {
     let initial_folders = folders_from_config(&load_config());
     let last_folders = Rc::new(RefCell::new(initial_folders.clone()));
     let js_tx_shortcut = js_tx_ui.clone();
-    let timers_ipc = timers.clone();
     launcher::start_reindex(initial_folders);
 
     let view = WebViewBuilder::new()
@@ -2589,58 +2661,12 @@ fn main() {
                     let _ = view.evaluate_script(js);
                 }
             };
+            // Preview work must not run inside this webview callback (see run_preview_cmd).
+            if is_preview_cmd(msg["cmd"].as_str().unwrap_or("")) {
+                pv_queue_ipc.borrow_mut().push(msg);
+                return;
+            }
             match msg["cmd"].as_str().unwrap_or("") {
-                "preview_toggle" => pv_ipc.toggle(),
-                "pv_navigate" => {
-                    let url = normalize_url(msg["url"].as_str().unwrap_or(""));
-                    if !url.is_empty() {
-                        if let Some(id) = pv_ipc.active_id() {
-                            pv_ipc.load_tab(id, &url);
-                            pv_ipc.show();
-                        } else {
-                            pv_ipc.open_url(&url, true);
-                        }
-                    }
-                }
-                "pv_files_tab" => pv_ipc.open_kind_tab("files"),
-                "pv_git_tab" => pv_ipc.open_kind_tab("git"),
-                "pv_new_tab" => {
-                    let id = pv_ipc.add_tab("about:blank");
-                    pv_ipc.select(id);
-                    pv_ipc.show();
-                }
-                "pv_select_tab" => {
-                    if let Some(id) = msg["tab"].as_u64() {
-                        pv_ipc.select(id);
-                        pv_ipc.show();
-                    }
-                }
-                "pv_close_tab" => {
-                    if let Some(id) = msg["tab"].as_u64() {
-                        pv_ipc.close_tab(id);
-                    }
-                }
-                "pv_close_pane" => pv_ipc.hide(),
-                "pv_width" => {
-                    if let Some(w) = msg["width"].as_i64() {
-                        pv_ipc.set_width(w as i32);
-                    }
-                }
-                "pv_width_done" => pv_ipc.save_width(),
-                "ds_ask" => {
-                    let id = msg["id"].as_u64().unwrap_or(0);
-                    let sid = msg["sid"].as_str().unwrap_or("").to_string();
-                    let orig = msg["orig"].as_str().unwrap_or("").to_string();
-                    let question = msg["text"].as_str().unwrap_or("").to_string();
-                    let tx = js_tx_ipc.clone();
-                    ask_deepseek(&pv_ipc, &timers_ipc, &question, &orig, &sid, move |payload| {
-                        let _ = tx.send(format!(
-                            "window.__dsAnswer && window.__dsAnswer({}, {})",
-                            id,
-                            serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())
-                        ));
-                    });
-                }
                 "acp" => {
                     if let Some(child_in) = &child_in_ipc {
                         let line = msg["line"].as_str().unwrap_or("");
@@ -3249,6 +3275,22 @@ fn main() {
             if let Some(view) = &*pump_view.borrow() {
                 let _ = view.evaluate_script(&batch);
             }
+        }
+        true
+    });
+
+    // 1b) Preview-pane commands queued by the chat UI's IPC handler.
+    let pvq = pv_queue.clone();
+    let pv_cmd_ctl = pvctl.clone();
+    let pv_cmd_timers = timers.clone();
+    let js_tx_pv = js_tx_ui.clone();
+    timers.add(Duration::from_millis(16), move || {
+        let pending: Vec<Value> = {
+            let mut q = pvq.borrow_mut();
+            std::mem::take(&mut *q)
+        };
+        for m in pending {
+            run_preview_cmd(&pv_cmd_ctl, &pv_cmd_timers, &js_tx_pv, &m);
         }
         true
     });
