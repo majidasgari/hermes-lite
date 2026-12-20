@@ -13,7 +13,7 @@ assert(py.includes('<span class="t-k">def</span>'), 'keyword highlighted');
 assert(py.includes('<span class="t-k">return</span>'), 'second keyword highlighted');
 assert(py.includes('<span class="t-s">"hi"</span>'), 'string highlighted');
 assert(py.includes('<span class="t-c"># note</span>'), 'comment highlighted');
-assert(py.includes('<pre><code>'), 'code fence rendered');
+assert(py.includes('<pre dir="ltr"><code dir="ltr">'), 'code fence rendered');
 
 const inline = md('use `fn main(a, 3)` here');
 assert(inline.includes('<code class="ic">'), 'inline code rendered');
