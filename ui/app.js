@@ -5100,4 +5100,3 @@
   send({ cmd: 'boot' });
 })();
 
-setTimeout(() => { const b = document.getElementById("preview-btn"); if (b) { document.title = "PROBE clicking"; b.click(); } }, 5000);

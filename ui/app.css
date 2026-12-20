@@ -303,7 +303,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   align-items: center;
   gap: 8px;
   justify-content: space-between;
-  padding-left: 16px;
+  padding-right: 16px;
   background: var(--side);
   color: var(--side-text);
   font-size: 13px;
@@ -338,6 +338,8 @@ body[data-title-pos="center"] #titlebar { position: relative; }
 body[data-title-pos="center"] #tb-brand { position: absolute; left: 50%; transform: translateX(-50%); flex: 0 0 auto; white-space: nowrap; }
 body[data-title-pos="center"] #theme-btn, body[data-title-pos="off"] #theme-btn { margin-inline-start: auto; }
 #win-controls { display: flex; height: 100%; direction: ltr; }
+/* LTR (English) mirrors the RTL order: close sits in the outer corner, as in Persian */
+html:not([dir="rtl"]) #win-controls { flex-direction: row-reverse; }
 .wc {
   width: 44px;
   border: 0;
