@@ -730,6 +730,7 @@ fn ensure_mana_tts(
     }
     let Ok(mut child) = Command::new(py)
         .arg(&script)
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1003,6 +1004,7 @@ fn git_out(path: &str, args: &[&str]) -> Option<String> {
         .arg(path)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     if out.status.success() {
@@ -1054,6 +1056,7 @@ fn git_run(path: &str, args: &[&str]) -> Option<String> {
         .arg(path)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     if out.status.success() {
@@ -1127,6 +1130,7 @@ fn git_diff(root: &str, rel: &str, untracked: bool) -> Option<String> {
             .arg("/dev/null")
             .arg(rel)
             .env("GIT_TERMINAL_PROMPT", "0")
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .ok()?;
         if out.status.code() == Some(1) || out.status.success() {

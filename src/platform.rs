@@ -429,11 +429,14 @@ pub fn file_url(path: &str) -> String {
 
 /// Open a launcher file hit: `default`, `firefox`, `chrome` or `folder`.
 pub fn open_path(path: &str, action: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     match action {
         "firefox" | "chrome" => {
             if let Some(bin) = browser_exe(action) {
                 let _ = Command::new(bin)
                     .arg(file_url(path))
+                    .creation_flags(CREATE_NO_WINDOW)
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -475,6 +478,8 @@ pub fn run_shell(cmd: &str) {
 
 /// KRunner-style power action; returns false for an unknown action.
 pub fn power_action(action: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let args: Vec<&str> = match action {
         "lock" => vec!["rundll32.exe", "user32.dll,LockWorkStation"],
         "suspend" => vec!["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
@@ -485,6 +490,7 @@ pub fn power_action(action: &str) -> bool {
     };
     Command::new(args[0])
         .args(&args[1..])
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
