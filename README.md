@@ -70,10 +70,30 @@ written in Rust. Linux only.
 - Prompts sent while a turn is running are queued client-side and shown in a queued strip
   above the composer (with remove ×), then dispatched in order; Settings has a
   "Send immediately while replying (steer)" option that sends `/steer` to the live turn instead.
-- **Preview pane (in-app browser)**: the globe button in the composer toggles it and its
-  header holds an editable URL bar (type any address, Enter navigates, sessions persist);
-  it is also a side WebKitGTK view Hermes opens and drives with its
-  preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
+- **Running terminals & queue popover**: the terminal button in the composer row opens a
+  popover listing queued prompts and background terminal jobs Hermes is running (read from
+  `~/.hermes/processes.json`, alive checked against the kernel start time).
+- **Hermes Browser (مرورگر هرمس / «هرمس براوزر»)**: the preview pane is the in-app browser
+  (globe button in the composer / split-panes button in the titlebar). Its header is
+  always two rows: row 1 has the icon buttons (back, reload, bookmark star, new tab, project
+  files, close) and row 2 has the rounded URL bar beside the tab button (narrow) or tab
+  pills (wide). The URL bar is Firefox-style two-tone: host in strong ink, scheme/path muted;
+  clicking swaps in the editable input (Enter navigates, Ctrl+Enter appends `.com`, sessions
+  persist). Web pages follow Hermes Lite's light/dark theme live: GtkSettings' prefer-dark
+  flag is synced with the app theme so `prefers-color-scheme` and the page backdrop match
+  dark/light, and open tabs update when the theme changes. When the pane is narrow (< 480px)
+  the tab pills collapse into a Chrome-mobile-style tab sheet: a count button in the tab row
+  opens a page of tab cards (`#pv-tabsheet`) with page-preview thumbnails, close × and a New
+  tab card. New tabs show **bookmarks as cards** (star button in the header adds/removes the
+  current page; persisted in `~/.local/share/hermes-lite/bookmarks.json`; each card shows a
+  cached preview thumbnail of the page if it was loaded before, stored by URL hash in
+  `~/.local/share/hermes-lite/thumbs/`). A **saved session** option (Settings → General,
+  `savedSession`, on by default) persists open tabs, the active tab and pane visibility in
+  `~/.local/share/hermes-lite/session.json` and reloads them at launch. The address bar
+  suggests **browsing history** once you start typing: prefix match against URL, host/path
+  and page title (↑/↓ + Enter; history in `~/.local/share/hermes-lite/history.json`, one
+  entry per URL, 500 max). It is also a side WebKitGTK view
+  Hermes opens and drives with its preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
   (elements/click/hover/type/press/scroll/back/forward/reload, `screenshot` returning the
   pane image, `script` for arbitrary JS with DOM access and awaited promises). The tools
   arrive through an editor-MCP shim (`scripts/preview_mcp.py`) that hermes-lite passes in
@@ -246,7 +266,9 @@ tests/check.js    node tests/check.js
   clarify questions (same as Skip), so a turn runs to its end without waiting for clicks.
 - Opening a session uses `session/load`; the same session is not reloaded when switching
   back within the app (its view is kept in memory).
-- New files/dirs: config in `~/.config/hermes-lite/`, icon cache in `~/.local/share/hermes-lite/`,
+- New files/dirs: config in `~/.config/hermes-lite/`, icon cache and browser state
+  (`history.json`, `bookmarks.json`, `session.json`, `thumbs/`) in
+  `~/.local/share/hermes-lite/`,
   preview bridge socket in `~/.cache/hermes-lite/preview.sock` (0600), installed MCP shim
   at `~/.local/share/hermes-lite/preview_mcp.py`, unpacked read-aloud helper at
   `~/.cache/hermes-lite/mana_tts.py` and the Hermes-chat → DeepSeek-chat map at

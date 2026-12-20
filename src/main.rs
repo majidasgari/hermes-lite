@@ -3,7 +3,8 @@
 // serve config, fonts, images, file snapshots and the sidebar's session list.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{hash_map::DefaultHasher, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -99,6 +100,8 @@ fn transcribe_voice(wav: &std::path::Path) -> Value {
 // the window comes up and a voice command starts (the Meta+Shift+H path in the UI).
 
 static WAKE_ENABLED: AtomicBool = AtomicBool::new(false);
+/// "saved session" option: persist restored tabs while enabled (config `savedSession`).
+static SAVE_SESSION_ENABLED: AtomicBool = AtomicBool::new(true);
 static VOICE_RECORDING: AtomicBool = AtomicBool::new(false);
 
 const WAKE_FRAME_SAMPLES: usize = 1600; // 100 ms at 16 kHz
@@ -569,6 +572,50 @@ mod voice_tests {
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+/// A tracked background process is alive if its pid exists and (when recorded) the kernel start
+/// time matches — pid reuse otherwise shows an unrelated process as the terminal.
+fn proc_alive(pid: i64, host_start: Option<i64>) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    let Some(end) = stat.rfind(')') else { return false };
+    let Some(want) = host_start else { return true };
+    stat[end + 2..]
+        .split_whitespace()
+        .nth(19)
+        .and_then(|v| v.parse::<i64>().ok())
+        .map(|got| got == want)
+        .unwrap_or(true)
+}
+
+/// Running background terminals from Hermes' process registry checkpoint (written by the
+/// terminal tool for every background=true job).
+fn bg_processes() -> Value {
+    let raw = std::fs::read_to_string(home().join(".hermes/processes.json")).unwrap_or_default();
+    let arr: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+    let mut items: Vec<Value> = arr
+        .into_iter()
+        .filter_map(|p| {
+            let pid = p["pid"].as_i64().unwrap_or(0);
+            let started = p["started_at"].as_f64().unwrap_or(0.0);
+            if !proc_alive(pid, p["host_start_time"].as_i64()) {
+                return None;
+            }
+            Some(json!({
+                "id": p["session_id"],
+                "session": p["owner_task_id"],
+                "cmd": p["command"],
+                "cwd": p["cwd"],
+                "pid": pid,
+                "started": started,
+            }))
+        })
+        .collect();
+    items.sort_by(|a, b| b["started"].as_f64().partial_cmp(&a["started"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+    Value::Array(items)
 }
 
 /// Hermes gateway (backend) liveness from its pid file + /proc cmdline.
@@ -1668,6 +1715,19 @@ fn apply_preview_css(provider: &gtk::CssProvider, theme: &str) {
     let _ = provider.load_from_data(preview_css(theme).as_bytes());
 }
 
+/// WebKitGTK decides prefers-color-scheme from GtkSettings' prefer-dark flag; align it with
+/// Hermes Lite's theme so web pages in Hermes Browser follow the app's light/dark setting.
+fn apply_native_dark(dark: bool) {
+    if let Some(s) = gtk::Settings::default() {
+        s.set_gtk_application_prefer_dark_theme(dark);
+    }
+}
+
+fn preview_bg(dark: bool) -> gdk::RGBA {
+    gdk::RGBA::parse(if dark { "#1e1e1e" } else { "#ffffff" })
+        .unwrap_or_else(|_| gdk::RGBA::new(1.0, 1.0, 1.0, 1.0))
+}
+
 /// Bare address typed by the user -> absolute URL (same rules as preview_mcp.py's normalize_target).
 fn normalize_url(raw: &str) -> String {
     let v = raw.trim();
@@ -1809,6 +1869,9 @@ struct PvState {
     next_id: u64,
     width: i32,
     open: bool,
+    /// True while an HTML overlay (tab sheet / address suggestions) covers the pane, so the
+    /// native WebKit view is hidden and those HTML layers are actually visible/clickable.
+    overlay: bool,
 }
 
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
@@ -1835,23 +1898,261 @@ fn tab_caption(url: &str) -> String {
     if host.is_empty() { url.to_string() } else { host.to_string() }
 }
 
+const HISTORY_MAX: usize = 500;
+
+fn preview_history_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/history.json")
+}
+
+/// Browsing history: newest first, one entry per URL ({url, title, ts}), capped at HISTORY_MAX.
+fn history_load() -> Vec<Value> {
+    std::fs::read_to_string(preview_history_path()).ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn history_save(entries: &[Value]) {
+    let p = preview_history_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(entries) {
+        let tmp = p.with_extension("json.tmp");
+        // Atomic replace so a crash mid-write never truncates the history file.
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+/// Move an entry to the front (updating its title), or insert it; cap the list.
+fn history_upsert(entries: &mut Vec<Value>, url: &str, title: &str) {
+    if url.is_empty() || url == "about:blank" { return; }
+    entries.retain(|e| e["url"].as_str() != Some(url));
+    let title = if title.trim().is_empty() { tab_caption(url) } else { title.trim().to_string() };
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0);
+    entries.insert(0, json!({ "url": url, "title": title, "ts": ts }));
+    entries.truncate(HISTORY_MAX);
+}
+
+fn history_record(url: &str, title: &str) {
+    if url.is_empty() || url == "about:blank" { return; }
+    let mut entries = history_load();
+    history_upsert(&mut entries, url, title);
+    history_save(&entries);
+}
+
+fn bookmarks_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/bookmarks.json")
+}
+
+const BOOKMARKS_MAX: usize = 200;
+
+/// Bookmarks: newest first, one per URL ({url, title, ts}), capped at BOOKMARKS_MAX.
+fn bookmarks_load() -> Vec<Value> {
+    std::fs::read_to_string(bookmarks_path()).ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn bookmarks_save(entries: &[Value]) {
+    let p = bookmarks_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(entries) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn bookmarks_contains(entries: &[Value], url: &str) -> bool {
+    entries.iter().any(|e| e["url"].as_str() == Some(url))
+}
+
+/// Add the URL to the front (or remove it if already there). Returns true if now bookmarked.
+fn bookmarks_toggle(entries: &mut Vec<Value>, url: &str, title: &str) -> bool {
+    if url.is_empty() || url == "about:blank" { return false; }
+    if let Some(pos) = entries.iter().position(|e| e["url"].as_str() == Some(url)) {
+        entries.remove(pos);
+        return false;
+    }
+    let title = if title.trim().is_empty() { tab_caption(url) } else { title.trim().to_string() };
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0);
+    entries.insert(0, json!({ "url": url, "title": title, "ts": ts }));
+    entries.truncate(BOOKMARKS_MAX);
+    true
+}
+
+fn bookmarks_remove(entries: &mut Vec<Value>, url: &str) -> bool {
+    let before = entries.len();
+    entries.retain(|e| e["url"].as_str() != Some(url));
+    entries.len() != before
+}
+
+fn preview_session_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/session.json")
+}
+
+fn session_load() -> Option<Value> {
+    std::fs::read_to_string(preview_session_path()).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+}
+
+fn session_save(v: &Value) {
+    let p = preview_session_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(v) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn thumb_path(url: &str) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    home().join(format!(".local/share/hermes-lite/thumbs/{:016x}.png", h.finish()))
+}
+
+/// Scale a snapshot surface down to max_w pixels wide and encode it as PNG.
+fn downscale_surface_png(surface: &cairo::Surface, max_w: i32) -> Option<Vec<u8>> {
+    let mapped = surface.map_to_image(None).ok()?;
+    let (w, h) = (mapped.width(), mapped.height());
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let tw = w.min(max_w).max(1);
+    let th = ((h as f64) * (tw as f64) / (w as f64)).round().max(1.0) as i32;
+    let target = cairo::ImageSurface::create(cairo::Format::ARgb32, tw, th).ok()?;
+    let ctx = cairo::Context::new(&target).ok()?;
+    ctx.scale(tw as f64 / w as f64, th as f64 / h as f64);
+    ctx.set_source_surface(&*mapped, 0.0, 0.0).ok()?;
+    ctx.paint().ok()?;
+    let mut png = Vec::new();
+    target.write_to_png(&mut png).ok()?;
+    Some(png)
+}
+
+/// Cache a small preview of a loaded page for the bookmarks home cards (by URL hash).
+fn save_thumbnail(wv: &webkit2gtk::WebView, url: &str) {
+    let wv = wv.clone();
+    let url = url.to_string();
+    wv.snapshot(
+        webkit2gtk::SnapshotRegion::Visible,
+        webkit2gtk::SnapshotOptions::empty(),
+        None::<&gtk::gio::Cancellable>,
+        move |res| {
+            let Ok(surface) = res else { return; };
+            let Some(png) = downscale_surface_png(&surface, 320) else { return; };
+            let path = thumb_path(&url);
+            if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+            let tmp = path.with_extension("png.tmp");
+            // Atomic replace so a half-written thumbnail never renders as a broken image.
+            if std::fs::write(&tmp, png).is_ok() { let _ = std::fs::rename(tmp, path); }
+        },
+    );
+}
+
+fn thumbnail_data_url(url: &str) -> String {
+    let Ok(bytes) = std::fs::read(thumb_path(url)) else { return String::new(); };
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+/// Prefix suggestions: match the typed text against the URL (with or without scheme/www),
+/// the host+path, or the page title. An empty query returns the most recent entries.
+fn history_matches(entries: &[Value], query: &str, limit: usize) -> Vec<Value> {
+    let q = query.trim().to_lowercase();
+    let mut out = Vec::new();
+    for e in entries {
+        let url = e["url"].as_str().unwrap_or("");
+        let title = e["title"].as_str().unwrap_or("");
+        let hit = if q.is_empty() {
+            true
+        } else {
+            let ul = url.to_lowercase();
+            let stripped = ul.strip_prefix("https://").or_else(|| ul.strip_prefix("http://")).unwrap_or(&ul);
+            let bare = stripped.strip_prefix("www.").unwrap_or(stripped);
+            ul.starts_with(&q) || stripped.starts_with(&q) || bare.starts_with(&q)
+                || title.to_lowercase().starts_with(&q)
+        };
+        if hit {
+            out.push(e.clone());
+            if out.len() >= limit { break; }
+        }
+    }
+    out
+}
+
 impl PreviewCtl {
     fn push_state(&self) {
         let payload = {
             let s = self.st.borrow();
+            let bms = bookmarks_load();
             let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
                 "id": t.id,
                 "kind": t.kind,
                 "url": t.url.borrow().clone(),
                 "title": t.title.borrow().clone(),
                 "active": t.id == s.active,
+                "can_back": t.kind == "web" && t.wv.can_go_back(),
+                "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
             })).collect();
-            json!({ "open": s.open, "width": s.width, "active": s.active, "tabs": tabs })
+            json!({ "open": s.open, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms })
         };
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(&format!(
                 "window.__previewState && window.__previewState({})", payload
             ));
+            // Persist the open tabs for the next launch (only once the UI is attached, so the
+            // startup restore over a half-built tab list never overwrites the saved session).
+            self.save_session();
+        }
+    }
+    fn save_session(&self) {
+        if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
+        let s = self.st.borrow();
+        let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+        let mut tabs = Vec::new();
+        let mut active = 0usize;
+        for (i, t) in s.tabs.iter().enumerate() {
+            let url = t.url.borrow().clone();
+            if t.kind == "web" && (url.is_empty() || url == "about:blank") {
+                continue;
+            }
+            if i <= active_idx { active = tabs.len(); }
+            tabs.push(json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone() }));
+        }
+        if tabs.is_empty() { active = 0; }
+        session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
+    }
+    /// "saved session" option: reload the previous session's tabs at launch (config
+    /// `savedSession: false` disables it).
+    fn restore_session(&self) {
+        let cfg = load_config();
+        let enabled = cfg["savedSession"].as_bool().unwrap_or(true);
+        SAVE_SESSION_ENABLED.store(enabled, Ordering::Relaxed);
+        if !enabled { return; }
+        let Some(saved) = session_load() else { return };
+        let tabs = saved["tabs"].as_array().cloned().unwrap_or_default();
+        let saved_open = saved["open"].as_bool().unwrap_or(false);
+        let want_active = saved["active"].as_u64().unwrap_or(0) as usize;
+        let mut ids = Vec::new();
+        for t in tabs {
+            let kind = t["kind"].as_str().unwrap_or("web");
+            let url = t["url"].as_str().unwrap_or("");
+            let id = match kind {
+                "files" => self.add_tab_kind("", "files"),
+                "git" => self.add_tab_kind("", "git"),
+                _ => {
+                    if url.is_empty() || url == "about:blank" { continue; }
+                    self.add_tab(url)
+                }
+            };
+            ids.push(id);
+        }
+        if ids.is_empty() { return; }
+        let active = ids.get(want_active.min(ids.len() - 1)).copied().unwrap_or(ids[0]);
+        self.select(active);
+        if saved_open {
+            self.show();
+        } else {
+            self.push_state();
         }
     }
     fn sync_chat(&self) {
@@ -1865,18 +2166,33 @@ impl PreviewCtl {
             let _ = chat.evaluate_script("window.__previewSave && window.__previewSave()");
         }
     }
-    /// The GTK stack only carries web pages; built-in panel tabs are HTML in the chat webview.
+    /// The GTK stack only carries loaded web pages; built-in panels AND the blank new-tab
+    /// bookmarks start page are HTML in the chat webview.
     fn sync_content(&self) {
-        let (open, web) = {
+        let (open, web, active_wrap) = {
             let s = self.st.borrow();
-            let web = s.tabs.iter().find(|t| t.id == s.active).map(|t| t.kind == "web").unwrap_or(false);
-            (s.open, web)
+            let active = s.tabs.iter().find(|t| t.id == s.active);
+            let web = active.map(|t| {
+                let u = t.url.borrow();
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay
+            }).unwrap_or(false);
+            (s.open, web, active.map(|t| t.wrap.clone()))
         };
         if open && web {
+            // show_all() on the hidden stack can surface the wrong child; re-select the active
+            // tab's page AFTER showing (a new blank tab navigated from the bookmarks home
+            // otherwise stayed hidden while the previous tab's page remained on screen).
             self.host.show_all();
+            if let Some(w) = active_wrap {
+                self.stack.set_visible_child(&w);
+            }
         } else {
             self.host.hide();
         }
+    }
+    fn set_overlay(&self, overlay: bool) {
+        self.st.borrow_mut().overlay = overlay;
+        self.sync_content();
     }
     fn show(&self) {
         self.host.set_no_show_all(false);
@@ -1887,7 +2203,11 @@ impl PreviewCtl {
     }
     fn hide(&self) {
         self.host.hide();
-        self.st.borrow_mut().open = false;
+        {
+            let mut s = self.st.borrow_mut();
+            s.open = false;
+            s.overlay = false;
+        }
         self.sync_chat();
         self.push_state();
     }
@@ -1921,6 +2241,15 @@ impl PreviewCtl {
         self.host.set_margin_start(if rtl { 10 } else { 0 });
         self.host.set_margin_end(if rtl { 0 } else { 10 });
     }
+    /// Match every open page's backdrop to the app light/dark theme (also avoids a white
+    /// flash before a dark page paints).
+    fn set_tabs_background(&self, dark: bool) {
+        let bg = preview_bg(dark);
+        let s = self.st.borrow();
+        for t in &s.tabs {
+            t.wv.set_background_color(&bg);
+        }
+    }
     fn select(&self, id: u64) {
         let found = {
             let s = self.st.borrow();
@@ -1928,7 +2257,11 @@ impl PreviewCtl {
         };
         let Some(wrap) = found else { return };
         self.stack.set_visible_child(&wrap);
-        self.st.borrow_mut().active = id;
+        {
+            let mut s = self.st.borrow_mut();
+            s.active = id;
+            s.overlay = false;
+        }
         self.sync_content();
         self.push_state();
     }
@@ -1972,20 +2305,41 @@ impl PreviewCtl {
                 if title_load.borrow().is_empty() {
                     *title_load.borrow_mut() = tab_caption(&u);
                 }
+                let t_now = title_load.borrow().clone();
+                history_record(&u, &t_now);
                 ctl_load.push_state();
             })
             .build_gtk(&wrap)
             .expect("failed to create preview webview");
         let wv = pv.webview();
+        let dark_bg = gtk::Settings::default().map(|s| s.is_gtk_application_prefer_dark_theme()).unwrap_or(false);
+        wv.set_background_color(&preview_bg(dark_bg));
         // Page <title> gives nicer tab labels than the URL host once the page loads.
         let title_t = title_rc.clone();
+        let url_t = url_rc.clone();
         let ctl_t = self.clone();
         wv.connect_title_notify(move |w| {
             let t = w.title().map(|s| s.to_string()).unwrap_or_default();
             if !t.is_empty() {
-                *title_t.borrow_mut() = t;
+                *title_t.borrow_mut() = t.clone();
+                let u = url_t.borrow().clone();
+                if kind == "web" {
+                    history_record(&u, &t);
+                }
                 ctl_t.push_state();
             }
+        });
+        // Cache a small preview after each finished load for the bookmarks home cards.
+        wv.connect_load_changed(move |view, ev| {
+            if !matches!(ev, webkit2gtk::LoadEvent::Finished) { return; }
+            let view = view.clone();
+            // Let the page paint its first frame before snapshotting.
+            gtk::glib::timeout_add_local_once(Duration::from_millis(900), move || {
+                if let Some(u) = view.uri() {
+                    let u = u.to_string();
+                    if !u.is_empty() && u != "about:blank" { save_thumbnail(&view, &u); }
+                }
+            });
         });
         self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc });
         if !url.is_empty() && url != "about:blank" {
@@ -2008,6 +2362,41 @@ impl PreviewCtl {
         }
         self.push_state();
         self.sync_content();
+    }
+    /// History navigation for a web tab (panel tabs are HTML and never touch WebKit).
+    fn nav_tab(&self, tab: Option<u64>, action: &str) -> Result<(), String> {
+        self.with_tab(tab, |t| {
+            if t.kind != "web" {
+                return Ok(());
+            }
+            let r = match action {
+                "back" => t.view.go_back(),
+                "forward" => t.view.go_forward(),
+                _ => t.view.reload(),
+            };
+            r.map_err(|e| e.to_string())
+        })
+        .unwrap_or_else(|| Err("no preview tab".into()))
+    }
+    fn toggle_bookmark(&self) {
+        let info = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active && t.kind == "web")
+                .map(|t| (t.url.borrow().clone(), t.title.borrow().clone()))
+        };
+        let Some((url, title)) = info else { return };
+        if url.is_empty() || url == "about:blank" { return; }
+        let mut bms = bookmarks_load();
+        bookmarks_toggle(&mut bms, &url, &title);
+        bookmarks_save(&bms);
+        self.push_state();
+    }
+    fn remove_bookmark(&self, url: &str) {
+        let mut bms = bookmarks_load();
+        if bookmarks_remove(&mut bms, url) {
+            bookmarks_save(&bms);
+            self.push_state();
+        }
     }
     fn close_tab(&self, id: u64) {
         let info = {
@@ -2050,6 +2439,7 @@ impl PreviewCtl {
             "url": t.url.borrow().clone(),
             "title": t.title.borrow().clone(),
             "active": t.id == s.active,
+            "can_back": t.kind == "web" && t.wv.can_go_back(),
         })).collect();
         json!({ "tabs": tabs, "active": s.active })
     }
@@ -2443,6 +2833,7 @@ fn main() {
 
         let pv_css = gtk::CssProvider::new();
         apply_preview_css(&pv_css, resolved_theme(&load_config()));
+        apply_native_dark(resolved_theme(&load_config()) == "dark");
         if let Some(screen) = gdk::Screen::default() {
             gtk::StyleContext::add_provider_for_screen(&screen, &pv_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
@@ -2480,7 +2871,7 @@ fn main() {
         pv_host.set_margin_bottom(10);
 
         let (popup_tx, popup_rx) = mpsc::channel::<String>();
-        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false }));
+        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, overlay: false }));
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
@@ -2494,6 +2885,7 @@ fn main() {
             },
         };
         pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
+        pvctl.restore_session();
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
         let child_in = child_in.clone();
@@ -2542,6 +2934,34 @@ fn main() {
                         pv_ipc.select(id);
                         pv_ipc.show();
                     }
+                    "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
+                    "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
+                    "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
+                    "pv_bookmark_toggle" => pv_ipc.toggle_bookmark(),
+                    "pv_bookmark_remove" => {
+                        if let Some(u) = msg["url"].as_str() {
+                            pv_ipc.remove_bookmark(u);
+                        }
+                    }
+                    "pv_thumb" => {
+                        let url = msg["url"].as_str().unwrap_or("");
+                        let data = thumbnail_data_url(url);
+                        eval(&format!(
+                            "window.__pvThumb && window.__pvThumb({}, {})",
+                            serde_json::to_string(url).unwrap(),
+                            serde_json::to_string(&data).unwrap()
+                        ));
+                    }
+                    "pv_history" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let query = msg["query"].as_str().unwrap_or("");
+                        let limit = msg["limit"].as_u64().unwrap_or(8).clamp(1, 30) as usize;
+                        let items = history_matches(&history_load(), query, limit);
+                        eval(&format!(
+                            "window.__pvHistory && window.__pvHistory({id}, {})",
+                            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+                        ));
+                    }
                     "pv_select_tab" => {
                         if let Some(id) = msg["tab"].as_u64() {
                             pv_ipc.select(id);
@@ -2585,7 +3005,11 @@ fn main() {
                     "config" => {
                         save_config(&msg["config"]);
                         WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
+                        SAVE_SESSION_ENABLED.store(msg["config"]["savedSession"].as_bool().unwrap_or(true), Ordering::Relaxed);
+                        let theme_dark = resolved_theme(&msg["config"]) == "dark";
                         apply_preview_css(&pv_css_ipc, resolved_theme(&msg["config"]));
+                        apply_native_dark(theme_dark);
+                        pv_ipc.set_tabs_background(theme_dark);
                         pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
@@ -2772,6 +3196,13 @@ fn main() {
                         let up = gateway_up();
                         eval(&format!("window.__gatewayStatus && window.__gatewayStatus({up})"));
                     }
+                    "bg_procs" => {
+                        let list = bg_processes();
+                        eval(&format!(
+                            "window.__bgProcs && window.__bgProcs({})",
+                            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                        ));
+                    }
                     "gateway_restart" => {
                         // Same command the Hermes desktop's restart button runs; it hands the
                         // restart to systemd and exits, so wait on its own thread to reap it.
@@ -2938,6 +3369,9 @@ fn main() {
                             "error": boot_error.clone(),
                         });
                         eval(&format!("window.__boot && window.__boot({})", data));
+                        // A session restored before the chat page existed is pushed now.
+                        pv_ipc.push_state();
+                        pv_ipc.sync_chat();
                         start_model_primer(js_tx_ui.clone());
                     }
                     "win" => match msg["action"].as_str().unwrap_or("") {
@@ -3616,6 +4050,57 @@ mod tests {
         assert_eq!(resolved_theme(&json!({ "theme": "forest" })), "dark");
         assert_eq!(resolved_theme(&json!({ "theme": "paper" })), "light");
         assert_eq!(resolved_theme(&json!({ "theme": "bogus" })), "light");
+    }
+
+    #[test]
+    fn history_prefix_suggestions_dedupe_and_cap() {
+        let mut v: Vec<Value> = Vec::new();
+        history_upsert(&mut v, "https://example.com/a", "Example A");
+        history_upsert(&mut v, "https://www.najm.ac/team", "Najm Team");
+        history_upsert(&mut v, "https://example.com/a", "Example A2");
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0]["url"], json!("https://example.com/a"));
+        assert_eq!(v[0]["title"], json!("Example A2"));
+        assert_eq!(history_matches(&v, "exam", 8).len(), 1);
+        assert_eq!(history_matches(&v, "https://ex", 8).len(), 1);
+        assert_eq!(history_matches(&v, "najm", 8).len(), 1);
+        assert_eq!(history_matches(&v, "www.najm", 8).len(), 1);
+        assert_eq!(history_matches(&v, "Example", 8).len(), 1);
+        assert_eq!(history_matches(&v, "tea", 8).len(), 0);
+        assert_eq!(history_matches(&v, "", 1).len(), 1);
+        for i in 0..(HISTORY_MAX + 5) { history_upsert(&mut v, &format!("https://s{i}.example/"), "T"); }
+        assert_eq!(v.len(), HISTORY_MAX);
+    }
+
+    #[test]
+    fn bookmarks_toggle_adds_removes_and_caps() {
+        let mut v: Vec<Value> = Vec::new();
+        assert!(bookmarks_toggle(&mut v, "https://a.example/", "A"));
+        assert!(bookmarks_contains(&v, "https://a.example/"));
+        assert!(!bookmarks_toggle(&mut v, "https://a.example/", "A"));
+        assert!(!bookmarks_contains(&v, "https://a.example/"));
+        assert!(!bookmarks_toggle(&mut v, "about:blank", ""));
+        assert!(v.is_empty());
+        for i in 0..(BOOKMARKS_MAX + 3) {
+            bookmarks_toggle(&mut v, &format!("https://b{i}.example/"), "B");
+        }
+        assert_eq!(v.len(), BOOKMARKS_MAX);
+        assert!(bookmarks_remove(&mut v, "https://b5.example/"));
+        assert!(!bookmarks_remove(&mut v, "https://b5.example/"));
+        assert!(!bookmarks_contains(&v, "https://b5.example/"));
+    }
+
+    #[test]
+    fn thumbnail_downscale_keeps_aspect_and_is_png() {
+        let src = cairo::ImageSurface::create(cairo::Format::ARgb32, 100, 50).unwrap();
+        let ctx = cairo::Context::new(&src).unwrap();
+        ctx.set_source_rgb(1.0, 0.0, 0.0);
+        ctx.paint().unwrap();
+        let png = downscale_surface_png(src.as_ref(), 40).unwrap();
+        assert_eq!(png_size(&png), (40, 20));
+        assert!(downscale_surface_png(src.as_ref(), 400).is_some());
+        assert_ne!(thumb_path("https://a.example/"), thumb_path("https://b.example/"));
+        assert_eq!(thumb_path("https://a.example/"), thumb_path("https://a.example/"));
     }
 
     #[test]

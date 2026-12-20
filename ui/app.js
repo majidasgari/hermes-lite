@@ -47,10 +47,16 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close preview', newTab: 'New tab',
+      closePreview: 'Close Hermes Browser', newTab: 'New tab', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
+      bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
+      bookmarksEmpty: 'No bookmarks yet — open a page and press the star to save it here.',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
+      steerQueued: '⏩ Steer queued for the active turn: {text}',
+      procTitle: 'Running terminals & queue', procProcs: 'Running terminals', procQueue: 'Queue',
+      procNone: 'No terminals running', procQueueEmpty: 'Queue is empty',
+      procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
-      webPreview: 'Web preview',
+      webPreview: 'Hermes Browser',
       filesTab: 'Files', filesBack: 'Back', filesEmpty: 'This folder is empty',
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
       filesTruncated: 'Showing the first {n} entries', filesHidden: 'Show hidden files', filesBroken: 'Broken link',
@@ -66,7 +72,7 @@
       font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
-      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch',
+      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch', savedSessionSetting: 'Restore Hermes Browser tabs from the last session',
       effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', secColors: 'Colours',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
@@ -126,10 +132,16 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید',
+      closePreview: 'بستن مرورگر هرمس', newTab: 'زبانهٔ جدید', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
+      bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
+      bookmarksEmpty: 'هنوز بوکمارکی نداری — صفحه‌ای را باز کن و روی ستاره بزن تا اینجا کارتی شود.',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
+      steerQueued: '⏩ راهنمایی برای نوبت فعال در صف قرار گرفت: {text}',
+      procTitle: 'ترمینال‌های در حال اجرا و صف', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
+      procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است',
+      procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
-      webPreview: 'پیش‌نمایش وب',
+      webPreview: 'مرورگر هرمس',
       filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesEmpty: 'این پوشه خالی است',
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
       filesTruncated: 'فقط {n} مورد اول نمایش داده شد', filesHidden: 'نمایش فایل‌های مخفی', filesBroken: 'پیوند شکسته',
@@ -145,7 +157,7 @@
       font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
-      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره',
+      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره', savedSessionSetting: 'بازگردانی تب‌های مرورگر هرمس از سشن قبل',
       effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', secColors: 'رنگ‌ها',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
@@ -964,7 +976,7 @@
     if (!cur || cur.timer) return;
     cur.timer = setTimeout(() => {
       cur.timer = 0;
-      cur.el.innerHTML = window.renderMarkdown(cur.text);
+      cur.el.innerHTML = mdHtml(cur.text);
       applyDir(cur.el);
       hydrateImages(cur.el);
       scrollIfActive(v);
@@ -1327,7 +1339,7 @@
       const wrap = el('div', 'msg assistant');
       if (item.rid) wrap.dataset.rid = item.rid;
       const md = el('div', 'md');
-      md.innerHTML = window.renderMarkdown(item.text);
+      md.innerHTML = mdHtml(item.text);
       applyDir(md);
       hydrateImages(md);
       wrap.appendChild(md);
@@ -1342,7 +1354,7 @@
       box.open = !config.autoCollapseThinking;
       box.appendChild(el('summary', '', t('thinking')));
       const body = el('div', 'body md');
-      body.innerHTML = window.renderMarkdown(item.text);
+      body.innerHTML = mdHtml(item.text);
       applyDir(body);
       hydrateImages(body);
       box.appendChild(body);
@@ -2684,6 +2696,11 @@
     }
   }
 
+  function mdHtml(text) {
+    const s = String(text || '');
+    return window.renderMarkdown(s.replace(/^⏩ Steer queued for the active turn: ([\s\S]*)$/, (_, rest) => t('steerQueued').replace('{text}', rest)));
+  }
+
   function queueLabels(files) {
     return (files || []).map((f) => '🖼 ' + (f.name || (f.path || '').split('/').pop())).join(' ');
   }
@@ -2714,6 +2731,129 @@
       row.append(qtxt, x);
       box.appendChild(row);
     });
+    renderProcMenu();
+  }
+
+  // Running background terminals (Hermes process registry) + queued prompts, in one popover
+  // on the composer (the terminal button).
+  let bgProcs = [];
+  function fmtUptime(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    if (sec < 60) return sec + 's';
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + 'm';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  function closeProcMenu() {
+    const m = $('#proc-menu');
+    if (m) m.hidden = true;
+  }
+  function renderProcMenu() {
+    const menu = $('#proc-menu');
+    if (!menu || menu.hidden) return;
+    menu.textContent = '';
+    const v = activeId ? views.get(activeId) : null;
+    const q = (v && v.sid === activeId && v.queued) || [];
+    menu.appendChild(el('div', 'proc-head', t('procQueue') + (q.length ? ` (${q.length})` : '')));
+    if (!q.length) menu.appendChild(el('div', 'proc-empty', t('procQueueEmpty')));
+    q.forEach((item, i) => {
+      const row = el('div', 'proc-row');
+      const qt = el('span', 'qt', item.text + (item.files && item.files.length ? ' ' + queueLabels(item.files) : ''));
+      applyDir(qt);
+      const x = el('button', 'qx', '×');
+      x.title = t('removeFromQueue');
+      x.onclick = (e) => {
+        e.stopPropagation();
+        v.queued.splice(i, 1);
+        renderQueue(v);
+        renderProcMenu();
+      };
+      row.append(qt, x);
+      menu.appendChild(row);
+    });
+    menu.appendChild(el('div', 'proc-head', t('procProcs') + (bgProcs.length ? ` (${bgProcs.length})` : '')));
+    if (!bgProcs.length) menu.appendChild(el('div', 'proc-empty', t('procNone')));
+    const now = Date.now() / 1000;
+    for (const p of bgProcs) {
+      const row = el('div', 'proc-row');
+      row.appendChild(el('span', 'proc-dot'));
+      const info = el('div', 'proc-info');
+      const cmd = el('div', 'proc-cmd', p.cmd || '');
+      cmd.title = p.cmd || '';
+      const dir = (p.cwd || '').split('/').filter(Boolean).pop() || '';
+      const meta = el('div', 'proc-meta', [dir, p.started ? fmtUptime(now - p.started) : ''].filter(Boolean).join(' · '));
+      info.append(cmd, meta);
+      row.appendChild(info);
+      if (p.session) {
+        row.classList.add('proc-click');
+        row.onclick = () => openProcView(p);
+      }
+      menu.appendChild(row);
+    }
+  }
+  window.__bgProcs = (items) => {
+    bgProcs = items || [];
+    renderProcMenu();
+  };
+  function toggleProcMenu() {
+    const m = $('#proc-menu');
+    if (!m || !m.hidden) {
+      closeProcMenu();
+      return;
+    }
+    closeModelMenu();
+    m.hidden = false;
+    renderProcMenu();
+    send({ cmd: 'bg_procs' });
+  }
+
+  // Live output of one running background terminal: the gateway's process.list tail
+  // (ACP bridge, _hermes_lite/process_output), refreshed every second while open.
+  let procView = null;
+  function closeProcView() {
+    if (procView) clearInterval(procView.timer);
+    procView = null;
+    const view = $('#proc-view');
+    if (view && !view.hidden) {
+      view.hidden = true;
+      $('#chat').hidden = false;
+    }
+  }
+  async function refreshProcOutput() {
+    if (!procView) return;
+    const p = procView.p;
+    try {
+      const r = await rpc('_hermes_lite/process_output', { sessionId: p.session, processId: p.id });
+      if (!procView || procView.p !== p) return;
+      const out = $('#proc-out');
+      if (!r.ok) {
+        $('#proc-view-meta').textContent = [p.cmd, r.error || ''].filter(Boolean).join('  ·  ');
+        return;
+      }
+      $('#proc-view-meta').textContent = [r.command || p.cmd, r.status || '', r.exit_code != null ? 'exit ' + r.exit_code : '']
+        .filter(Boolean).join('  ·  ');
+      const stick = !procView.loaded || out.scrollTop + out.clientHeight >= out.scrollHeight - 40;
+      const text = r.output_tail || t('procNoOutput');
+      if (out.textContent !== text) {
+        out.textContent = text;
+        if (stick) out.scrollTop = out.scrollHeight;
+      }
+      procView.loaded = true;
+    } catch (e) {
+      $('#proc-view-meta').textContent = [p.cmd, (e && e.message) || e].filter(Boolean).join('  ·  ');
+    }
+  }
+  function openProcView(p) {
+    closeProcMenu();
+    closeProcView();
+    $('#chat').hidden = true;
+    $('#settings').hidden = true;
+    $('#proc-view').hidden = false;
+    procView = { p, timer: 0, loaded: false };
+    $('#proc-view-meta').textContent = p.cmd || '';
+    $('#proc-out').textContent = t('procLoading');
+    refreshProcOutput();
+    procView.timer = setInterval(refreshProcOutput, 1000);
   }
 
   // Only a message that starts with "?" / "؟" goes to DeepSeek's free web chat (logged in in the
@@ -2751,7 +2891,7 @@
     if (res && res.ok) {
       const ans = String(res.text || '');
       rawText.set(wrap, ans);
-      md.innerHTML = window.renderMarkdown(ans);
+      md.innerHTML = mdHtml(ans);
       applyDir(md);
       hydrateImages(md);
       markFinalSpeak(v.root);
@@ -3283,6 +3423,7 @@
   }
 
   function showSettings() {
+    closeProcView();
     $('#chat').hidden = true;
     $('#settings').hidden = false;
     $('#set-size-val').textContent = config.size + 'px';
@@ -3296,6 +3437,7 @@
     $('#set-showprovider').checked = config.showProvider !== false;
     $('#set-hovertimes').checked = config.hoverTimes === true;
     $('#set-resume').checked = config.resumeLast !== false;
+    $('#set-saved-tabs').checked = config.savedSession !== false;
     $('#set-dotmode').value = dotMode();
     $('#set-readaloud').checked = !!config.readAloud;
     $('#readaloud-hint').hidden = true;
@@ -3869,12 +4011,18 @@
   };
   $('#settings-btn').onclick = showSettings;
   $('#settings-close').onclick = hideSettings;
+  $('#proc-view-close').onclick = closeProcView;
   $('#attach').onclick = () => {
     if (!acpDead) send({ cmd: 'pick_images' });
+  };
+  $('#proc-btn').onclick = (e) => {
+    e.stopPropagation();
+    toggleProcMenu();
   };
   // ---------- preview browser chrome (HTML; pages are GTK WebKit behind it) ----------
   let pvW = Math.min(760, Math.max(280, Number(config.previewWidth) || 360));
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
+  let pvActiveSeen = 0, pvOverlaySent = false;
   function applyPvWidth() {
     const z = Number(config.zoom) || 1;
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
@@ -3884,6 +4032,12 @@
     document.documentElement.style.setProperty('--dot-ring-in', (2 * edgePx / z) + 'px');
     document.documentElement.style.setProperty('--dot-ring-bw', (edgePx / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
+    document.body.classList.toggle('pv-open', !!pvState.open);
+    // Narrow panes get Chrome-mobile style tabs: one count button opening a tab sheet.
+    const narrow = pvW < 480;
+    const chrome = document.getElementById('pv-chrome');
+    if (chrome) chrome.classList.toggle('narrow', narrow);
+    if (!narrow || !pvState.open) closeTabSheet();
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
     document.getElementById('app').style.marginInlineEnd = pvState.open ? (pvW / z) + 'px' : '';
@@ -4104,28 +4258,67 @@
       body.appendChild(row);
     }
   }
+  // Firefox-style two-tone address: host in strong ink, scheme + path muted (shown while
+  // not editing; focus swaps in the plain input for editing).
+  function setAddressView(url) {
+    const wrap = $('#pv-urlwrap');
+    const view = $('#pv-urlview');
+    const addr = $('#pv-address');
+    if (!wrap || !view) return;
+    const show = !!url && document.activeElement !== addr;
+    wrap.classList.toggle('viewing', show);
+    view.textContent = '';
+    if (!show) return;
+    let scheme = '', rest = url;
+    const m = /^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i.exec(rest);
+    if (m) { scheme = m[1]; rest = m[2]; }
+    const slash = rest.indexOf('/');
+    const host = slash >= 0 ? rest.slice(0, slash) : rest;
+    const tail = slash >= 0 ? rest.slice(slash) : '';
+    const add = (cls, text) => {
+      if (!text) return;
+      view.appendChild(el('span', cls, text));
+    };
+    if (scheme) add('pv-url-scheme', scheme);
+    if (/^www\./i.test(host)) {
+      add('pv-url-scheme', host.slice(0, 4));
+      add('pv-url-host', host.slice(4));
+    } else {
+      add('pv-url-host', host);
+    }
+    add('pv-url-path', tail);
+  }
   function renderPvChrome() {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open;
+    if (!open) { closeTabSheet(); closeSuggest(); }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
     const kind = open && active ? active.kind || 'web' : '';
     const filesMode = kind === 'files';
     const gitMode = kind === 'git';
+    const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
-    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode);
-    $('#pv-address').hidden = filesMode || gitMode;
+    $('#pv-bookmarks').hidden = !newTabMode;
+    if (filesMode || gitMode) { closeTabSheet(); closeSuggest(); }
+    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode);
+    $('#pv-urlwrap').hidden = filesMode || gitMode;
     $('#pv-path').hidden = !filesMode && !gitMode;
+    $('#pv-back').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-reload').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-star').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
+    $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
     for (const tab of pvState.tabs || []) {
       const item = el('div', 'pv-tab' + (tab.active ? ' active' : ''));
       item.title = tab.url || '';
-      const label = el('span', 'pv-tab-label', tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || 'New tab'));
+      const label = el('span', 'pv-tab-label', tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab')));
       const close = el('button', 'pv-tab-close', '×');
       item.appendChild(label);
       item.appendChild(close);
@@ -4133,10 +4326,16 @@
       close.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_close_tab', tab: tab.id }); };
       box.appendChild(item);
     }
+    $('#pv-tabcount-n').textContent = String((pvState.tabs || []).length);
+    if (pvSheetOpen) renderTabSheet();
+    const activeKey = active ? active.id : 0;
+    const activeChanged = activeKey !== pvActiveSeen;
+    pvActiveSeen = activeKey;
     const addr = $('#pv-address');
-    if (document.activeElement !== addr) {
+    if (document.activeElement !== addr || activeChanged) {
       addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
     }
+    setAddressView(addr.value);
     applyPvWidth();
     if (filesMode) {
       filesFollowRoot();
@@ -4144,7 +4343,180 @@
     } else if (gitMode) {
       if (changesFor !== currentProjectId() || !changesData) refreshChanges(true);
       renderGitPanel();
+    } else if (newTabMode) {
+      renderBookmarksPanel();
     }
+  }
+  // Address-bar history suggestions: prefix match on visited URLs/titles; empty focus lists recent.
+  let pvSuggests = [], pvSuggestIdx = -1, pvHistSeq = 0, pvHistTimer = 0, pvSuggestShown = false;
+  function closeSuggest() {
+    clearTimeout(pvHistTimer);
+    pvHistSeq++;
+    pvSuggests = []; pvSuggestIdx = -1;
+    pvSuggestShown = false;
+    const box = $('#pv-suggest');
+    if (box) { box.hidden = true; box.textContent = ''; }
+    syncOverlay();
+  }
+  function highlightSuggest() {
+    const rows = document.querySelectorAll('#pv-suggest .pv-sg');
+    rows.forEach((r, i) => r.classList.toggle('on', i === pvSuggestIdx));
+    const on = rows[pvSuggestIdx];
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function chooseSuggest(i) {
+    const s = pvSuggests[i];
+    if (!s) return;
+    const addr = $('#pv-address');
+    addr.value = s.url || '';
+    closeSuggest();
+    send({ cmd: 'pv_navigate', url: s.url });
+    addr.blur();
+  }
+  function renderSuggest(items) {
+    const box = $('#pv-suggest');
+    if (!box) return;
+    pvSuggests = (items || []).filter((s) => s && s.url);
+    pvSuggestIdx = -1;
+    box.textContent = '';
+    if (!pvSuggests.length || $('#pv-urlwrap').hidden) {
+      box.hidden = true;
+      pvSuggestShown = false;
+      syncOverlay();
+      return;
+    }
+    pvSuggests.forEach((s, i) => {
+      const row = el('div', 'pv-sg');
+      const title = el('span', 'pv-sg-title', s.title || s.url);
+      title.dir = 'auto';
+      const url = el('span', 'pv-sg-url', (s.url || '').replace(/^https?:\/\//, ''));
+      url.dir = 'ltr';
+      row.append(title, url);
+      row.title = s.url || '';
+      row.onmousedown = (e) => { e.preventDefault(); chooseSuggest(i); };
+      box.appendChild(row);
+    });
+    box.hidden = false;
+    pvSuggestShown = true;
+    syncOverlay();
+  }
+  window.__pvHistory = (id, items) => {
+    if (id !== pvHistSeq) return;
+    renderSuggest(items);
+  };
+  function requestSuggestions(q) {
+    clearTimeout(pvHistTimer);
+    const id = ++pvHistSeq;
+    pvHistTimer = setTimeout(() => send({ cmd: 'pv_history', id, query: q, limit: 8 }), 110);
+  }
+  // Bookmarks start page: cards with cached page previews (thumbs from earlier loads).
+  let pvThumbs = {};
+  window.__pvThumb = (url, data) => {
+    if (!url || !data) return;
+    pvThumbs[url] = data;
+    document.querySelectorAll('.pv-thumb-card').forEach((c) => {
+      if (c.dataset.bmUrl !== url) return;
+      const th = c.querySelector('.pv-bm-thumb');
+      if (th) th.style.backgroundImage = `url("${data}")`;
+    });
+  };
+  function renderBookmarksPanel() {
+    const panel = $('#pv-bookmarks');
+    if (!panel || panel.hidden) return;
+    const list = $('#pb-list');
+    list.textContent = '';
+    const bms = pvState.bookmarks || [];
+    $('#pb-count').textContent = bms.length ? String(bms.length) : '';
+    if (!bms.length) {
+      list.appendChild(el('div', 'pb-empty', t('bookmarksEmpty')));
+      return;
+    }
+    for (const bm of bms) {
+      const url = bm.url || '';
+      const card = el('div', 'pv-sheet-tab pv-thumb-card pv-bm-card');
+      card.title = url;
+      card.dataset.bmUrl = url;
+      const thumb = el('div', 'pv-bm-thumb');
+      if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+      else send({ cmd: 'pv_thumb', url });
+      const meta = el('div', 'pv-bm-meta');
+      const title = el('div', 'pv-sheet-title', bm.title || url);
+      title.dir = 'auto';
+      const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+      const sub = el('div', 'pv-sheet-url', host);
+      sub.dir = 'ltr';
+      meta.append(title, sub);
+      const rm = el('button', 'pv-sheet-close', '×');
+      rm.title = t('bookmarkRemove');
+      card.append(thumb, meta, rm);
+      card.onclick = () => { closeTabSheet(); closeSuggest(); send({ cmd: 'pv_navigate', url }); };
+      rm.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_bookmark_remove', url }); };
+      list.appendChild(card);
+    }
+  }
+  // Narrow-pane tab sheet (Chrome-mobile style): a page of tab cards instead of a pill row.
+  let pvSheetOpen = false;
+  /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
+  function syncOverlay() {
+    const want = pvSheetOpen || pvSuggestShown;
+    if (want === pvOverlaySent) return;
+    pvOverlaySent = want;
+    send({ cmd: 'pv_overlay', over: want });
+  }
+  function closeTabSheet() {
+    if (!pvSheetOpen) return;
+    pvSheetOpen = false;
+    const sh = $('#pv-tabsheet');
+    if (sh) sh.hidden = true;
+    const tc = $('#pv-tabcount');
+    if (tc) tc.classList.remove('on');
+    syncOverlay();
+  }
+  function renderTabSheet() {
+    const list = $('#pv-sheet-list');
+    if (!list) return;
+    list.textContent = '';
+    const tabs = pvState.tabs || [];
+    $('#pv-sheet-count').textContent = String(tabs.length);
+    for (const tab of tabs) {
+      const card = el('div', 'pv-sheet-tab pv-thumb-card' + (tab.active ? ' active' : ''));
+      const url = tab.kind === 'web' && tab.url && tab.url !== 'about:blank' ? tab.url : '';
+      card.title = url;
+      card.dataset.bmUrl = url;
+      const thumb = el('div', 'pv-bm-thumb');
+      if (url) {
+        if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+        else send({ cmd: 'pv_thumb', url });
+      }
+      const label = tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab'));
+      const title = el('div', 'pv-sheet-title', label);
+      title.dir = 'auto';
+      const host = url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab'));
+      const sub = el('div', 'pv-sheet-url', host);
+      sub.dir = 'ltr';
+      const meta = el('div', 'pv-bm-meta');
+      meta.append(title, sub);
+      const close = el('button', 'pv-sheet-close', '×');
+      close.title = t('closeTab');
+      card.append(thumb, meta, close);
+      card.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+      close.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_close_tab', tab: tab.id }); };
+      list.appendChild(card);
+    }
+    const add = el('button', 'pv-sheet-tab pv-sheet-new');
+    const plus = el('span', 'pv-sheet-plus');
+    plus.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>';
+    add.appendChild(plus);
+    add.appendChild(el('span', 'pv-sheet-newlabel', t('newTab')));
+    add.onclick = () => {
+      closeTabSheet();
+      const addr = $('#pv-address');
+      addr.value = '';
+      setAddressView('');
+      send({ cmd: 'pv_new_tab' });
+      setTimeout(() => addr.focus(), 60);
+    };
+    list.appendChild(add);
   }
   window.__previewState = (state) => {
     pvState = state || pvState;
@@ -4162,10 +4534,24 @@
   $('#preview-btn').onclick = () => send({ cmd: 'preview_toggle' });
   $('#pv-pane-close').onclick = () => send({ cmd: 'pv_close_pane' });
   $('#pv-newtab').onclick = () => {
+    const addr = $('#pv-address');
+    addr.value = '';
+    setAddressView('');
     send({ cmd: 'pv_new_tab' });
-    setTimeout(() => $('#pv-address').focus(), 60);
+    setTimeout(() => addr.focus(), 60);
   };
   $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
+  $('#pv-star').onclick = () => send({ cmd: 'pv_bookmark_toggle' });
+  $('#pv-back').onclick = () => send({ cmd: 'pv_back' });
+  $('#pv-reload').onclick = () => send({ cmd: 'pv_reload' });
+  $('#pv-tabcount').onclick = () => {
+    if (pvSheetOpen) { closeTabSheet(); return; }
+    pvSheetOpen = true;
+    $('#pv-tabsheet').hidden = false;
+    $('#pv-tabcount').classList.add('on');
+    renderTabSheet();
+    syncOverlay();
+  };
   $('#changes-btn').onclick = () => {
     refreshChanges(true);
     send({ cmd: 'pv_git_tab' });
@@ -4187,12 +4573,54 @@
     pvFiles.showHidden = !pvFiles.showHidden;
     if (pvFiles.path) filesOpenDir(pvFiles.path);
   };
-  $('#pv-address').addEventListener('focus', (e) => e.target.select());
+  $('#pv-urlwrap').addEventListener('mousedown', (e) => {
+    const addr = $('#pv-address');
+    if (e.target === addr) return;
+    e.preventDefault();
+    $('#pv-urlwrap').classList.remove('viewing');
+    addr.focus();
+  });
+  $('#pv-address').addEventListener('focus', (e) => {
+    e.target.select();
+    closeSuggest();
+    setAddressView(e.target.value);
+  });
+  $('#pv-address').addEventListener('input', (e) => {
+    const q = e.target.value.trim();
+    if (!q) { closeSuggest(); return; }
+    requestSuggestions(q);
+  });
+  $('#pv-address').addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement !== $('#pv-address')) {
+        closeSuggest();
+        setAddressView($('#pv-address').value);
+      }
+    }, 150);
+  });
   $('#pv-address').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && pvSuggests.length) {
+      e.preventDefault();
+      pvSuggestIdx = Math.min(pvSuggests.length - 1, pvSuggestIdx + 1);
+      highlightSuggest();
+      return;
+    }
+    if (e.key === 'ArrowUp' && pvSuggests.length) {
+      e.preventDefault();
+      pvSuggestIdx = Math.max(-1, pvSuggestIdx - 1);
+      highlightSuggest();
+      return;
+    }
+    if (e.key === 'Escape') { closeSuggest(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
-      const url = $('#pv-address').value.trim();
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl && pvSuggestIdx >= 0 && pvSuggests[pvSuggestIdx]) { chooseSuggest(pvSuggestIdx); return; }
+      let url = $('#pv-address').value.trim();
+      // Ctrl+Enter completes a bare name with .com (like browsers do).
+      if (ctrl && url && !/\.com$/i.test(url)) url += '.com';
       if (url) send({ cmd: 'pv_navigate', url });
+      closeSuggest();
       $('#pv-address').blur();
     }
   });
@@ -4675,6 +5103,7 @@
     if (!e.target.closest('#model-wrap')) closeModelMenu();
     if (!e.target.closest('#effort-wrap')) closeEffortMenu();
     if (!e.target.closest('#branch-wrap')) closeBranchMenu();
+    if (!e.target.closest('#proc-wrap')) closeProcMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
@@ -4775,6 +5204,10 @@
   };
   $('#set-resume').onchange = (e) => {
     config.resumeLast = e.target.checked;
+    saveConfig();
+  };
+  $('#set-saved-tabs').onchange = (e) => {
+    config.savedSession = e.target.checked;
     saveConfig();
   };
   $('#set-dotmode').onchange = (e) => {

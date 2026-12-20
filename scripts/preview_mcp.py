@@ -57,7 +57,7 @@ def normalize_target(raw):
 PREVIEW_TOOL = {
     "name": "desktop_preview",
     "description": (
-        "Control the hermes-lite preview pane: a tabbed in-app browser beside the chat. "
+        "Hermes Browser (هرمس براوزر) — control hermes-lite's tabbed in-app browser beside the chat. "
         "Tabs keep their own page/state; one is active at a time. "
         "open: show a URL in the active tab (or a new tab with new_tab=true); bare domains, "
         "localhost dev servers and file paths are fine. "
@@ -87,7 +87,7 @@ PREVIEW_TOOL = {
 DRIVE_TOOL = {
     "name": "drive_preview",
     "description": (
-        "Interact with the hermes-lite preview pane (the page desktop_preview opens): "
+        "Interact with Hermes Browser (هرمس براوزر) — the page desktop_preview opens: "
         "log in, fill forms, click through flows, read the DOM. "
         "ALWAYS start with action='elements' — it inventories clickable/typable things as refs "
         "('btn-3') with role/label/value; act by ref, not guessed selectors. Refs die on "
