@@ -294,7 +294,10 @@ fn wake_transcribe(pcm: &[i16]) -> Option<String> {
     if !out.status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    // Last transcript heard by the wake listener — the only way to see why a phrase missed.
+    let _ = std::fs::write(home().join(".cache/hermes-lite/wake-last.txt"), &text);
+    Some(text)
 }
 
 /// Consume raw 16 kHz mono PCM while `keep_going()`, cut utterances on silence and pass a
