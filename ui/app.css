@@ -1584,17 +1584,22 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   border-radius: 14px; background: var(--input-bg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-reload, #pv-tabcount, #pv-star {
+#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-reload, #pv-tabcount, #pv-star, #pv-undock {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--side-text); font-size: 16px; cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
 #pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover, #pv-back:hover:not(:disabled),
-#pv-reload:hover, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover { background: var(--hover); color: var(--text); }
+#pv-reload:hover, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover { background: var(--hover); color: var(--text); }
 #pv-back:disabled { opacity: 0.35; cursor: default; }
 #pv-star.on { color: var(--text); }
 #pv-star.on svg { fill: currentColor; }
 #pv-back[hidden], #pv-reload[hidden] { display: none; }
+#pv-status {
+  font-size: 11px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 46%;
+}
+#pv-status[hidden] { display: none; }
 html[dir="rtl"] #pv-back svg { transform: scaleX(-1); }
 #pv-tabs-row { display: flex; align-items: center; gap: 6px; min-height: 28px; direction: ltr; }
 #pv-tabs-row #pv-urlwrap { flex: 1 1 auto; }

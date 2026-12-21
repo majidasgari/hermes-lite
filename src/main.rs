@@ -117,8 +117,23 @@ fn frame_rms(frame: &[i16]) -> f64 {
     (frame.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / frame.len() as f64).sqrt()
 }
 
-fn wake_loud(frame: &[i16]) -> bool {
-    frame_rms(frame) > WAKE_LOUD_RMS
+/// Follow the mic's own noise floor: a hot input gain (PipeWire 100% = +20 dB puts the
+/// floor near 1500) would hold a fixed 200 gate permanently "loud", so no utterance ever
+/// ends. Fast down, slow up so speech doesn't lift the floor while a steady hiss gets tracked.
+fn wake_floor(floor: f64, rms: f64) -> f64 {
+    if floor <= 0.0 || rms < floor {
+        rms
+    } else {
+        floor + (rms - floor) * 0.002
+    }
+}
+
+fn wake_loud_rms(rms: f64, floor: f64) -> bool {
+    rms > (floor * 3.0).max(WAKE_LOUD_RMS)
+}
+
+fn wake_loud(frame: &[i16], floor: f64) -> bool {
+    wake_loud_rms(frame_rms(frame), floor)
 }
 
 /// Lowercase one word with Arabic letters folded to Persian ones.
@@ -295,13 +310,16 @@ fn scan_audio<R: Read>(
     let mut seg: Vec<i16> = Vec::new();
     let mut pre: Vec<i16> = Vec::new(); // 0.3 s before the onset: low-energy first syllables
     let mut quiet = 0u32;
+    let mut floor = 0.0f64;
     let mut heard = false;
     while keep_going() {
         if r.read_exact(&mut raw).is_err() {
             break;
         }
         let frame: Vec<i16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-        if wake_loud(&frame) {
+        let rms = frame_rms(&frame);
+        floor = wake_floor(floor, rms);
+        if wake_loud_rms(rms, floor) {
             if seg.is_empty() {
                 seg.extend_from_slice(&pre);
                 pre.clear();
@@ -463,9 +481,14 @@ mod voice_tests {
 
     #[test]
     fn wake_energy_separates_quiet_from_speech() {
-        assert!(!wake_loud(&vec![30i16; WAKE_FRAME_SAMPLES]));
-        assert!(wake_loud(&vec![1200i16; WAKE_FRAME_SAMPLES]));
-        assert!(!wake_loud(&[]));
+        assert!(!wake_loud(&vec![30i16; WAKE_FRAME_SAMPLES], 27.0));
+        assert!(wake_loud(&vec![1200i16; WAKE_FRAME_SAMPLES], 27.0));
+        assert!(!wake_loud(&[], 27.0));
+        // A hot mic gain lifts the floor: steady hiss must stay quiet, speech above it still fires.
+        assert!(!wake_loud(&vec![1500i16; WAKE_FRAME_SAMPLES], 1500.0));
+        assert!(wake_loud(&vec![9000i16; WAKE_FRAME_SAMPLES], 1500.0));
+        assert_eq!(wake_floor(1500.0, 30.0), 30.0);
+        assert!(wake_floor(30.0, 1500.0) > 30.0 && wake_floor(30.0, 1500.0) < 33.0);
     }
 
     #[test]
@@ -1861,6 +1884,8 @@ struct PvTab {
     wrap: gtk::Box,
     url: Rc<RefCell<String>>,
     title: Rc<RefCell<String>>,
+    /// Load phase shown in the chrome: "" | "connecting" | "redirecting" | "loading" | "failed".
+    status: Rc<RefCell<String>>,
 }
 
 struct PvState {
@@ -1869,9 +1894,21 @@ struct PvState {
     next_id: u64,
     width: i32,
     open: bool,
+    /// True while the browser lives in its own top-level window instead of the chat pane.
+    undocked: bool,
     /// True while an HTML overlay (tab sheet / address suggestions) covers the pane, so the
     /// native WebKit view is hidden and those HTML layers are actually visible/clickable.
     overlay: bool,
+}
+
+/// Widgets of the detached ("undocked") browser window; `host` is reparented into `root`.
+#[derive(Clone)]
+struct UndockWin {
+    win: gtk::ApplicationWindow,
+    root: gtk::Box,
+    back: gtk::Button,
+    entry: gtk::Entry,
+    tabs: gtk::Box,
 }
 
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
@@ -1882,6 +1919,9 @@ struct PreviewCtl {
     st: Rc<RefCell<PvState>>,
     host: gtk::EventBox,
     stack: gtk::Stack,
+    overlay: gtk::Overlay,
+    window: gtk::ApplicationWindow,
+    undock: Rc<RefCell<Option<UndockWin>>>,
     chat: Rc<RefCell<Option<wry::WebView>>>,
     popups: mpsc::Sender<String>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
@@ -2089,11 +2129,12 @@ impl PreviewCtl {
                 "kind": t.kind,
                 "url": t.url.borrow().clone(),
                 "title": t.title.borrow().clone(),
+                "status": t.status.borrow().clone(),
                 "active": t.id == s.active,
                 "can_back": t.kind == "web" && t.wv.can_go_back(),
                 "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
             })).collect();
-            json!({ "open": s.open, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms })
+            json!({ "open": s.open && !s.undocked, "undocked": s.undocked, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms })
         };
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(&format!(
@@ -2103,6 +2144,7 @@ impl PreviewCtl {
             // startup restore over a half-built tab list never overwrites the saved session).
             self.save_session();
         }
+        self.refresh_undock();
     }
     fn save_session(&self) {
         if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
@@ -2156,7 +2198,7 @@ impl PreviewCtl {
         }
     }
     fn sync_chat(&self) {
-        let (open, width) = { let s = self.st.borrow(); (s.open, s.width) };
+        let (open, width) = { let s = self.st.borrow(); (s.open && !s.undocked, s.width) };
         if let Some(chat) = &*self.chat.borrow() {
             set_chat_preview_space(chat, open, width);
         }
@@ -2169,16 +2211,16 @@ impl PreviewCtl {
     /// The GTK stack only carries loaded web pages; built-in panels AND the blank new-tab
     /// bookmarks start page are HTML in the chat webview.
     fn sync_content(&self) {
-        let (open, web, active_wrap) = {
+        let (open, undocked, web, active_wrap) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
             let web = active.map(|t| {
                 let u = t.url.borrow();
-                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && (s.undocked || !s.overlay)
             }).unwrap_or(false);
-            (s.open, web, active.map(|t| t.wrap.clone()))
+            (s.open, s.undocked, web, active.map(|t| t.wrap.clone()))
         };
-        if open && web {
+        if (open || undocked) && web {
             // show_all() on the hidden stack can surface the wrong child; re-select the active
             // tab's page AFTER showing (a new blank tab navigated from the bookmarks home
             // otherwise stayed hidden while the previous tab's page remained on screen).
@@ -2202,6 +2244,10 @@ impl PreviewCtl {
         self.push_state();
     }
     fn hide(&self) {
+        if let Some(ui) = self.undock.borrow_mut().take() {
+            self.restore_host(&ui);
+            ui.win.close();
+        }
         self.host.hide();
         {
             let mut s = self.st.borrow_mut();
@@ -2211,7 +2257,130 @@ impl PreviewCtl {
         self.sync_chat();
         self.push_state();
     }
+    /// Move the browser's WebKit host into a detached top-level window. Only real web
+    /// pages travel (the files/git panels are HTML in the chat view and stay docked).
+    fn undock(&self) {
+        if self.undock.borrow().is_some() { return; }
+        let target = { let s = self.st.borrow();
+            let is_page = |t: &PvTab| { let u = t.url.borrow(); t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" };
+            s.tabs.iter().find(|t| t.id == s.active && is_page(t)).map(|t| t.id)
+                .or_else(|| s.tabs.iter().find(|t| is_page(t)).map(|t| t.id))
+        };
+        let Some(target) = target else { return; };
+        let Some(app) = self.window.application() else { return; };
+        let win = gtk::ApplicationWindow::builder()
+            .application(&app).title("Hermes Browser").default_width(1000).default_height(760).build();
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        bar.set_margin_start(6); bar.set_margin_end(6); bar.set_margin_top(6); bar.set_margin_bottom(4);
+        let back = gtk::Button::with_label("←");
+        let reload = gtk::Button::with_label("⟳");
+        let entry = gtk::Entry::new();
+        entry.set_hexpand(true);
+        entry.set_placeholder_text(Some("https://…"));
+        let dock_btn = gtk::Button::with_label(if load_config()["lang"].as_str() == Some("fa") { "داک" } else { "Dock" });
+        bar.pack_start(&back, false, false, 0);
+        bar.pack_start(&reload, false, false, 0);
+        bar.pack_start(&entry, true, true, 0);
+        bar.pack_start(&dock_btn, false, false, 0);
+        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        tabs.set_margin_start(6); tabs.set_margin_end(6); tabs.set_margin_bottom(4);
+        root.pack_start(&bar, false, false, 0);
+        root.pack_start(&tabs, false, false, 0);
+        // Reparent the one host that already carries every tab's WebKit view.
+        self.overlay.remove(&self.host);
+        self.host.set_margin_top(0); self.host.set_margin_bottom(0);
+        self.host.set_margin_start(0); self.host.set_margin_end(0);
+        self.host.set_halign(gtk::Align::Fill); self.host.set_valign(gtk::Align::Fill);
+        self.host.set_size_request(-1, -1);
+        root.pack_start(&self.host, true, true, 0);
+        win.add(&root);
+        { let pv = self.clone(); entry.connect_activate(move |e| {
+            let url = normalize_url(&e.text());
+            if !url.is_empty() {
+                if let Some(id) = pv.active_id() { pv.load_tab(id, &url); }
+            }
+        }); }
+        { let pv = self.clone(); back.connect_clicked(move |_| { let _ = pv.nav_tab(None, "back"); }); }
+        { let pv = self.clone(); reload.connect_clicked(move |_| { let _ = pv.nav_tab(None, "reload"); }); }
+        { let pv = self.clone(); dock_btn.connect_clicked(move |_| { pv.dock(); }); }
+        { let pv = self.clone(); win.connect_delete_event(move |_, _| {
+            // Closing the detached window closes the browser pane.
+            if let Some(ui) = pv.undock.borrow_mut().take() {
+                pv.restore_host(&ui);
+                pv.st.borrow_mut().open = false;
+                pv.sync_content();
+                pv.sync_chat();
+                pv.push_state();
+            }
+            gtk::glib::Propagation::Proceed
+        }); }
+        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), root, back, entry, tabs });
+        self.st.borrow_mut().undocked = true;
+        self.st.borrow_mut().open = true;
+        self.select(target);
+        win.show_all();
+        self.sync_content();
+        self.sync_chat();
+        self.push_state();
+    }
+    /// Put the WebKit host back into the chat window's overlay and undo the undock geometry.
+    fn restore_host(&self, ui: &UndockWin) {
+        ui.root.remove(&self.host);
+        self.overlay.add_overlay(&self.host);
+        self.host.set_valign(gtk::Align::Fill);
+        self.host.set_margin_top(120);
+        self.host.set_margin_bottom(10);
+        self.st.borrow_mut().undocked = false;
+        self.set_side(load_config()["lang"].as_str() == Some("fa"));
+        let w = self.st.borrow().width;
+        self.set_width(w);
+    }
+    /// Bring the detached browser back into the chat pane.
+    fn dock(&self) {
+        let Some(ui) = self.undock.borrow_mut().take() else { return; };
+        self.restore_host(&ui);
+        ui.win.close();
+        self.sync_content();
+        self.sync_chat();
+        self.push_state();
+    }
+    /// Keep the detached window's title, address bar and tab strip in sync with PvState.
+    fn refresh_undock(&self) {
+        let Some(ui) = self.undock.borrow().clone() else { return; };
+        let (title, url, can_back, active, tabs) = { let s = self.st.borrow();
+            let a = s.tabs.iter().find(|t| t.id == s.active);
+            let title = a.map(|t| t.title.borrow().clone()).unwrap_or_default();
+            let url = a.map(|t| t.url.borrow().clone()).unwrap_or_default();
+            let can_back = a.map(|t| t.kind == "web" && t.wv.can_go_back()).unwrap_or(false);
+            let tabs: Vec<(u64, String, String)> = s.tabs.iter()
+                .filter(|t| { let u = t.url.borrow(); t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" })
+                .map(|t| (t.id, t.title.borrow().clone(), t.url.borrow().clone())).collect();
+            (title, url, can_back, s.active, tabs)
+        };
+        ui.win.set_title(if title.is_empty() { "Hermes Browser" } else { &title });
+        if !ui.entry.has_focus() {
+            let u = if url == "about:blank" { "" } else { url.as_str() };
+            if ui.entry.text().as_str() != u { ui.entry.set_text(u); }
+        }
+        ui.back.set_sensitive(can_back);
+        for c in ui.tabs.children() { ui.tabs.remove(&c); }
+        for (id, t, u) in tabs {
+            let label = if t.is_empty() { tab_caption(&u) } else { t };
+            let b = gtk::Button::with_label(&label);
+            if id == active { b.set_widget_name("pv-tab-active"); }
+            let pv = self.clone();
+            b.connect_clicked(move |_| { pv.select(id); });
+            ui.tabs.pack_start(&b, false, false, 0);
+            b.show_all();
+        }
+    }
     fn toggle(&self) {
+        if self.st.borrow().undocked {
+            self.dock();
+            self.show();
+            return;
+        }
         let open = self.st.borrow().open;
         if open {
             self.hide();
@@ -2230,13 +2399,14 @@ impl PreviewCtl {
     }
     fn set_width(&self, w: i32) {
         let w = w.clamp(280, 760);
-        self.st.borrow_mut().width = w;
-        self.host.set_size_request(w - 14, -1);
+        let undocked = { let mut s = self.st.borrow_mut(); s.width = w; s.undocked };
+        if !undocked { self.host.set_size_request(w - 14, -1); }
         self.sync_chat();
     }
     /// Mirror the pane to the window's right edge in LTR, leaving it on the left in RTL
     /// (the sidebar sits on the inline-start edge, so the pane takes the opposite one).
     fn set_side(&self, rtl: bool) {
+        if self.st.borrow().undocked { return; }
         self.host.set_halign(if rtl { gtk::Align::Start } else { gtk::Align::End });
         self.host.set_margin_start(if rtl { 10 } else { 0 });
         self.host.set_margin_end(if rtl { 0 } else { 10 });
@@ -2267,6 +2437,7 @@ impl PreviewCtl {
     }
     /// Select the existing tab of a built-in panel kind ("files" / "git"), or add one, and open the pane on it.
     fn open_kind_tab(&self, kind: &'static str) {
+        if self.st.borrow().undocked { self.dock(); }
         let existing = { let s = self.st.borrow(); s.tabs.iter().find(|t| t.kind == kind).map(|t| t.id) };
         let id = existing.unwrap_or_else(|| self.add_tab_kind("", kind));
         self.select(id);
@@ -2291,6 +2462,7 @@ impl PreviewCtl {
         let ctl_load = self.clone();
         let url_load = url_rc.clone();
         let title_load = title_rc.clone();
+        let status_rc = Rc::new(RefCell::new(String::new()));
         let mut ctx = self.ctx.borrow_mut();
         let pv = WebViewBuilder::new_with_web_context(&mut ctx)
             .with_visible(true)
@@ -2341,7 +2513,33 @@ impl PreviewCtl {
                 }
             });
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc });
+        // Load phase for the chrome's status text (main-frame events only).
+        let status_l = status_rc.clone();
+        let ctl_l = self.clone();
+        wv.connect_load_changed(move |_, ev| {
+            let next = match ev {
+                webkit2gtk::LoadEvent::Started => "connecting",
+                webkit2gtk::LoadEvent::Redirected => "redirecting",
+                webkit2gtk::LoadEvent::Committed => "loading",
+                webkit2gtk::LoadEvent::Finished => "",
+                _ => return,
+            };
+            {
+                let mut s = status_l.borrow_mut();
+                // A failed load also ends with Finished: keep the error until the next navigation.
+                if s.as_str() == next || (next.is_empty() && s.as_str() == "failed") { return; }
+                *s = next.to_string();
+            }
+            ctl_l.push_state();
+        });
+        let status_f = status_rc.clone();
+        let ctl_f = self.clone();
+        wv.connect_load_failed(move |_, _, _, _| {
+            *status_f.borrow_mut() = "failed".into();
+            ctl_f.push_state();
+            false
+        });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc });
         if !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -2721,8 +2919,19 @@ fn main() {
     // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
     std::env::set_var("GDK_BACKEND", "x11");
     // WebKitGTK's DMA-BUF path renders blank on several Wayland/NVIDIA stacks.
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    // Use the SHM renderer, not WEBKIT_DISABLE_DMABUF_RENDERER: disabling it
+    // leaves AcceleratedBackingStore null, and WebKitGTK 2.52 segfaults when
+    // any page enters accelerated compositing (e.g. opencode.ai/console).
+    if std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_none()
+        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+    {
+        std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+    }
+    // WebKitGTK's GStreamer GL video sink gives blank canvas frames and stalls
+    // off-screen videos here (hCaptcha renders its challenge from a hidden WebM
+    // via canvas.drawImage); the software sink keeps page rendering on GPU.
+    if std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_none() {
+        std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
     }
     // libatk-bridge's spi_register_object_to_path null-derefs when the AT-SPI bus is
     // reachable but does not reply (stale at-spi-bus), crashing the app at startup.
@@ -2871,11 +3080,14 @@ fn main() {
         pv_host.set_margin_bottom(10);
 
         let (popup_tx, popup_rx) = mpsc::channel::<String>();
-        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, overlay: false }));
+        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, overlay: false }));
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
             stack: pv_stack,
+            overlay: overlay.clone(),
+            window: window.clone(),
+            undock: Rc::new(RefCell::new(None)),
             chat: webview.clone(),
             popups: popup_tx,
             ctx: {
@@ -2974,6 +3186,7 @@ fn main() {
                         }
                     }
                     "pv_close_pane" => pv_ipc.hide(),
+                    "pv_undock" => pv_ipc.undock(),
                     "pv_width" => {
                         if let Some(w) = msg["width"].as_i64() {
                             pv_ipc.set_width(w as i32);

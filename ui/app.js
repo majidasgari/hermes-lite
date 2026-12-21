@@ -47,8 +47,9 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close Hermes Browser', newTab: 'New tab', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
+      closePreview: 'Close Hermes Browser', undock: 'Undock browser', newTab: 'New tab', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
       bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
+      pvConnecting: 'Connecting…', pvRedirecting: 'Redirecting…', pvLoading: 'Loading…', pvFailed: 'Connection failed',
       bookmarksEmpty: 'No bookmarks yet — open a page and press the star to save it here.',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       steerQueued: '⏩ Steer queued for the active turn: {text}',
@@ -132,8 +133,9 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن مرورگر هرمس', newTab: 'زبانهٔ جدید', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
+      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', newTab: 'زبانهٔ جدید', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
       bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
+      pvConnecting: 'در حال اتصال…', pvRedirecting: 'در حال هدایت…', pvLoading: 'در حال بارگذاری…', pvFailed: 'اتصال ناموفق',
       bookmarksEmpty: 'هنوز بوکمارکی نداری — صفحه‌ای را باز کن و روی ستاره بزن تا اینجا کارتی شود.',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       steerQueued: '⏩ راهنمایی برای نوبت فعال در صف قرار گرفت: {text}',
@@ -252,6 +254,7 @@
     renderSessions();
     renderQueue(activeId ? views.get(activeId) : null);
     updateComposer();
+    renderPvChrome();
   }
   let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
@@ -4310,8 +4313,13 @@
     $('#pv-back').hidden = filesMode || gitMode || newTabMode;
     $('#pv-reload').hidden = filesMode || gitMode || newTabMode;
     $('#pv-star').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-undock').hidden = filesMode || gitMode || newTabMode;
     $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
     $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
+    const stKey = active && active.kind === 'web' ? active.status : '';
+    const stLabel = stKey ? { connecting: 'pvConnecting', redirecting: 'pvRedirecting', loading: 'pvLoading', failed: 'pvFailed' }[stKey] : '';
+    $('#pv-status').hidden = !stLabel;
+    $('#pv-status').textContent = stLabel ? t(stLabel) : '';
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
@@ -4458,7 +4466,7 @@
   let pvSheetOpen = false;
   /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
   function syncOverlay() {
-    const want = pvSheetOpen || pvSuggestShown;
+    const want = pvSheetOpen || pvSuggestShown || !launcherBackdrop.hidden;
     if (want === pvOverlaySent) return;
     pvOverlaySent = want;
     send({ cmd: 'pv_overlay', over: want });
@@ -4541,6 +4549,7 @@
     setTimeout(() => addr.focus(), 60);
   };
   $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
+  $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
   $('#pv-star').onclick = () => send({ cmd: 'pv_bookmark_toggle' });
   $('#pv-back').onclick = () => send({ cmd: 'pv_back' });
   $('#pv-reload').onclick = () => send({ cmd: 'pv_reload' });
@@ -4755,6 +4764,7 @@
   function openLauncher() {
     hideSettings();
     launcherBackdrop.hidden = false;
+    syncOverlay();
     launcherInput.value = '';
     launchState.req = 0;
     launchState.sel = 0;
@@ -4768,6 +4778,7 @@
   function closeLauncher() {
     launcherBackdrop.hidden = true;
     clearTimeout(launchState.timer);
+    syncOverlay();
   }
   function requestLauncher(q) {
     launchState.lastQuery = q;
