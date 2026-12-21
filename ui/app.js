@@ -54,7 +54,7 @@
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       steerQueued: '⏩ Steer queued for the active turn: {text}',
       procTitle: 'Running terminals & queue', procProcs: 'Running terminals', procQueue: 'Queue',
-      procNone: 'No terminals running', procQueueEmpty: 'Queue is empty',
+      procNone: 'No terminals running', procQueueEmpty: 'Queue is empty', procCurrent: 'This chat',
       procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Hermes Browser',
@@ -140,7 +140,7 @@
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       steerQueued: '⏩ راهنمایی برای نوبت فعال در صف قرار گرفت: {text}',
       procTitle: 'ترمینال‌های در حال اجرا و صف', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
-      procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است',
+      procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است', procCurrent: 'همین گفتگو',
       procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'مرورگر هرمس',
@@ -2784,7 +2784,12 @@
       const cmd = el('div', 'proc-cmd', p.cmd || '');
       cmd.title = p.cmd || '';
       const dir = (p.cwd || '').split('/').filter(Boolean).pop() || '';
-      const meta = el('div', 'proc-meta', [dir, p.started ? fmtUptime(now - p.started) : ''].filter(Boolean).join(' · '));
+      const bits = [dir, p.started ? fmtUptime(now - p.started) : ''].filter(Boolean);
+      const cur = !!p.session && p.session === activeId;
+      if (cur) row.classList.add('proc-cur');
+      const meta = el('div', 'proc-meta');
+      if (cur) meta.appendChild(el('span', 'proc-cur-tag', t('procCurrent')));
+      if (bits.length) meta.appendChild(document.createTextNode((cur ? ' · ' : '') + bits.join(' · ')));
       info.append(cmd, meta);
       row.appendChild(info);
       if (p.session) {
@@ -3301,7 +3306,7 @@
   function applyConfig() {
     document.documentElement.style.setProperty(
       '--font',
-      `"${String(config.font).replace(/["\\]/g, '')}", "Noto Sans Arabic", "Google Sans Flex", Inter, sans-serif`
+      `"${String(config.font).replace(/["\\]/g, '')}", "Noto Sans Arabic", "Noto Sans", "Google Sans Flex", Inter, sans-serif`
     );
     document.documentElement.style.setProperty(
       '--mono',
@@ -3942,7 +3947,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
@@ -4036,11 +4041,6 @@
     document.documentElement.style.setProperty('--dot-ring-bw', (edgePx / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
     document.body.classList.toggle('pv-open', !!pvState.open);
-    // Narrow panes get Chrome-mobile style tabs: one count button opening a tab sheet.
-    const narrow = pvW < 480;
-    const chrome = document.getElementById('pv-chrome');
-    if (chrome) chrome.classList.toggle('narrow', narrow);
-    if (!narrow || !pvState.open) closeTabSheet();
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
     document.getElementById('app').style.marginInlineEnd = pvState.open ? (pvW / z) + 'px' : '';

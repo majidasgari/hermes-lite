@@ -1,5 +1,5 @@
 :root {
-  --font: "Inter", "Noto Sans Arabic", "Google Sans Flex", "DejaVu Sans", sans-serif;
+  --font: "Noto Sans Arabic", "Noto Sans", "Inter", "Google Sans Flex", "DejaVu Sans", sans-serif;
   --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
   --fs: 15px;
 }
@@ -1357,6 +1357,7 @@ body.pv-open #proc-menu { inset-inline-end: calc(var(--pv-w) * var(--pv-inv) + 1
 .proc-info { flex: 1; min-width: 0; direction: ltr; text-align: left; user-select: text; }
 .proc-cmd { font-family: var(--mono); font-size: 11.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .proc-meta { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.proc-cur-tag { display: inline-block; font-size: 10px; line-height: 1.6; color: var(--dot-busy); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
 
 /* ---------- projects ---------- */
 #projects-head {
@@ -1543,7 +1544,7 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   inset-inline-end: 10px; /* opposite edge to the sidebar: left in RTL, right in LTR */
   top: 46px;
   width: calc(var(--pv-w, 360px) - 14px);
-  height: 74px;
+  height: 104px; /* 3 rows: tab strip, address, buttons */
   z-index: 45;
   background: var(--card);
   border: 1px solid var(--border);
@@ -1554,10 +1555,10 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   flex-direction: column;
   gap: 4px;
 }
-#pv-head-row { display: flex; align-items: center; gap: 5px; height: 26px; }
+#pv-head-row { order: 3; display: flex; align-items: center; gap: 5px; height: 26px; }
 #pv-pane-close { margin-inline-start: auto; }
 #pv-urlwrap {
-  position: relative; flex: 1; min-width: 0; height: 28px; border-radius: 14px;
+  position: relative; order: 2; flex: 0 0 auto; min-width: 0; height: 28px; border-radius: 14px;
   border: 1px solid var(--border); background: var(--input-bg);
   display: flex; align-items: center; padding: 0 12px; direction: ltr;
   transition: border-color .15s ease, box-shadow .15s ease;
@@ -1579,7 +1580,7 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   font: inherit; font-size: 12.5px; padding: 0 12px; direction: ltr; text-align: left; outline: none;
 }
 #pv-path {
-  flex: 1; min-width: 0; height: 28px; line-height: 26px; padding: 0 11px;
+  order: 2; flex: 0 0 auto; min-width: 0; height: 28px; line-height: 26px; padding: 0 11px;
   font-size: 12px; color: var(--side-text); direction: ltr; text-align: left;
   border-radius: 14px; background: var(--input-bg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1601,14 +1602,11 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 }
 #pv-status[hidden] { display: none; }
 html[dir="rtl"] #pv-back svg { transform: scaleX(-1); }
-#pv-tabs-row { display: flex; align-items: center; gap: 6px; min-height: 28px; direction: ltr; }
-#pv-tabs-row #pv-urlwrap { flex: 1 1 auto; }
-#pv-tabs-row #pv-path { flex: 1 1 auto; }
-#pv-tabs { display: flex; align-items: center; gap: 2px; flex: 0 1 42%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#pv-tabs-row { display: contents; }
+#pv-tabs { order: 1; display: flex; align-items: center; gap: 2px; direction: ltr; height: 26px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #pv-tabs::-webkit-scrollbar { display: none; }
 #pv-tabcount { display: none; width: auto; height: 28px; gap: 5px; padding: 0 9px; border-radius: 14px; font-size: 11.5px; font-weight: 600; flex: 0 0 auto; }
-#pv-chrome.narrow #pv-tabs { display: none; }
-#pv-chrome.narrow #pv-tabcount { display: inline-flex; }
+/* Chrome rows: tab strip on top, address under it, action buttons at the bottom. */
 .pv-tab {
   display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto;
   height: 24px; padding: 0 2px 0 7px; border-radius: 7px; font-size: 12px;
@@ -1641,7 +1639,7 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
 #pv-files, #pv-git, #pv-bookmarks {
   position: fixed;
   inset-inline-end: 10px;
-  top: 110px;
+  top: 140px;
   bottom: 10px;
   width: calc(var(--pv-w, 360px) - 14px);
   z-index: 44;
@@ -1656,7 +1654,7 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
 #pv-tabsheet {
   position: fixed;
   inset-inline-end: 10px;
-  top: 120px;
+  top: 150px;
   bottom: 10px;
   width: calc(var(--pv-w, 360px) - 14px);
   z-index: 46;
@@ -1722,7 +1720,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 #pv-suggest {
   position: fixed;
   inset-inline-end: 10px;
-  top: 114px;
+  top: 144px;
   width: calc(var(--pv-w, 360px) - 14px);
   z-index: 48;
   display: flex;
@@ -1945,3 +1943,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .lrole, .lbadge, .lage { font-size: 10.5px; font-weight: 400; color: var(--muted); margin-inline-start: 6px; }
 .lbadge { border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; }
 .lsub mark { background: color-mix(in srgb, var(--dot-ask) 35%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
+/* WebKitGTK paints «،» over the space of a nowrap + overflow:hidden line in Google Sans 18pt;
+   2px of vertical padding (cancelled by the margin) restores the space. */
+.session .t, .proj .pname, #project-name, .proj-item .pn, .pv-tab-label, .lname, .lsub,
+.sres .st b, .lf-path { padding-block: 2px; margin-block: -2px; }

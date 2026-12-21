@@ -1295,7 +1295,8 @@ fn save_geometry(w: &gtk::ApplicationWindow) {
 }
 
 fn font_families() -> Vec<String> {
-    fc_families(&[":", "family"])
+    // UI text is Persian: a family without Arabic glyphs silently falls back for it.
+    fc_families(&[":lang=fa", "family"])
 }
 
 fn mono_font_families() -> Vec<String> {
@@ -2332,7 +2333,7 @@ impl PreviewCtl {
         ui.root.remove(&self.host);
         self.overlay.add_overlay(&self.host);
         self.host.set_valign(gtk::Align::Fill);
-        self.host.set_margin_top(120);
+        self.host.set_margin_top(150);
         self.host.set_margin_bottom(10);
         self.st.borrow_mut().undocked = false;
         self.set_side(load_config()["lang"].as_str() == Some("fa"));
@@ -3053,7 +3054,7 @@ fn main() {
         // ---- preview pane: tabbed in-app browser laid over the left strip of the chat.
         // The browser chrome (address bar, tabs, close/resize) is HTML in the chat UI so
         // mouse input goes through the same path as the rest of the app; here we only
-        // stack the WebKit pages below it (top offset 110 = titlebar 36 + chrome 64 + 10). ----
+        // stack the WebKit pages below it (top offset 150 = titlebar 36 + chrome 104 + 10). ----
         let eval_waits: Arc<Mutex<Vec<EvalWait>>> = Arc::new(Mutex::new(Vec::new()));
         let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
 
@@ -3079,7 +3080,7 @@ fn main() {
         pv_side.pack_start(&pv_card, true, true, 0);
         overlay.add_overlay(&pv_host);
         pv_host.set_valign(gtk::Align::Fill);
-        pv_host.set_margin_top(120);
+        pv_host.set_margin_top(150);
         pv_host.set_margin_bottom(10);
 
         let (popup_tx, popup_rx) = mpsc::channel::<String>();
