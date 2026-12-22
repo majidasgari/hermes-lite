@@ -309,7 +309,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   font-size: 13px;
   font-weight: 500;
 }
-#tb-menu, #preview-btn, #search-btn, #theme-btn, #proc-btn, #gw-dot {
+#tb-menu, #float-btn, #preview-btn, #search-btn, #theme-btn, #proc-btn, #gw-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -322,7 +322,8 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   color: var(--side-text);
   cursor: pointer;
 }
-#tb-menu:hover, #preview-btn:hover, #search-btn:hover, #theme-btn:hover, #proc-btn:hover, #gw-dot:hover { background: var(--hover); color: var(--text); }
+#tb-menu:hover, #float-btn:hover, #preview-btn:hover, #search-btn:hover, #theme-btn:hover, #proc-btn:hover, #gw-dot:hover { background: var(--hover); color: var(--text); }
+#float-btn.on { background: var(--btn); color: var(--text); }
 #gw-dot .gw-led { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
 #gw-dot.up .gw-led { background: #22c55e; }
 #theme-btn .i-sun { display: none; }
@@ -1040,6 +1041,7 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .set-row em { color: var(--muted); font-style: normal; font-size: 12.5px; }
 .set-row select { max-width: 260px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 .set-row input[type="text"] { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 14px; }
+.set-row textarea { width: 340px; max-width: 55%; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
 .set-row input[type="range"] { width: 200px; accent-color: var(--accent); }
 .set-row button { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; color: var(--text); cursor: pointer; }
 .set-row button:hover { background: var(--hover); }
@@ -1053,7 +1055,7 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 .set-inline { display: flex; align-items: center; gap: 8px; }
 .set-row input[type="color"] { width: 46px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: none; cursor: pointer; }
 .accent-swatches { display: inline-flex; align-items: center; gap: 7px; }
-.set-row button.accent-dot { position: relative; width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--c); flex: 0 0 auto; }
+.set-row .accent-dot { position: relative; width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--c); flex: 0 0 auto; }
 .accent-dot.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }
 .accent-dot.custom { background: var(--accent); display: inline-flex; align-items: center; justify-content: center; border: 1px dashed var(--border); color: #fff; }
 .accent-dot.custom input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 50%; opacity: 0; cursor: pointer; }
@@ -1067,32 +1069,46 @@ body[data-msg-width="full"] #composer-wrap { max-width: none; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------- narrow window: sidebar floats over the chat ---------- */
+/* ---------- floating sidebar: narrow window, or the header toggle on any width ----------
+   Collapsed it stays as a slim rail (new chat + settings), like the portal's icon rail. */
+body.sidebar-floating #sidebar {
+  position: fixed;
+  top: 36px;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  width: var(--side-rail, 46px);
+  padding: 10px 6px;
+  overflow: hidden;
+  transition: width 0.18s ease;
+  background: var(--side);
+  border-inline-end: 1px solid var(--border);
+}
+body.sidebar-floating.sidebar-open #sidebar {
+  width: var(--sidebar-w, 272px);
+  padding: 10px;
+  box-shadow: 0 0 34px rgba(0, 0, 0, 0.22);
+  background: var(--bg);
+  border-inline-end: 0;
+}
+body.sidebar-floating:not(.sidebar-open) #sidebar > :not(#new-chat):not(#settings-btn) { display: none; }
+body.sidebar-floating:not(.sidebar-open) #new-chat { width: 32px; padding: 0; justify-content: center; gap: 0; }
+body.sidebar-floating:not(.sidebar-open) #new-chat span { display: none; }
+body.sidebar-floating:not(.sidebar-open) #settings-btn { width: 32px; margin: auto 0 0; padding: 9px 8px; justify-content: center; }
+body.sidebar-floating:not(.sidebar-open) #settings-btn span { display: none; }
+body.sidebar-floating #side-resizer { display: none; }
+body.sidebar-floating.sidebar-open #backdrop {
+  display: block;
+  position: fixed;
+  top: 36px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  background: rgba(0, 0, 0, 0.18);
+}
+/* Edge peek: hovering the collapsed floating rail slides the sidebar full width open. */
 @media (max-width: 760px) {
-  #sidebar {
-    position: fixed;
-    top: 36px;
-    bottom: 0;
-    left: 0;
-    z-index: 30;
-    width: 272px;
-    transform: translateX(-112%);
-    transition: transform 0.18s ease;
-    box-shadow: 0 0 34px rgba(0, 0, 0, 0.22);
-    background: var(--bg);
-  }
-  body.sidebar-open #sidebar { transform: none; }
-  #side-resizer { display: none; }
-  body.sidebar-open #backdrop {
-    display: block;
-    position: fixed;
-    top: 36px;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 25;
-    background: rgba(0, 0, 0, 0.18);
-  }
   #tb-title { display: none; }
   #main { padding-left: 10px; }
   .msg { padding: 0 14px; }
@@ -1521,9 +1537,8 @@ html[dir="rtl"] #model-menu, html[dir="rtl"] #effort-menu, html[dir="rtl"] #bran
 html[dir="rtl"] pre, html[dir="rtl"] code { direction: ltr; text-align: left; unicode-bidi: isolate; }
 html[dir="rtl"] .msg.assistant .msg-copy { right: auto; left: 2px; }
 html[dir="rtl"] .msg.user .msg-copy { left: auto; right: 2px; }
+html[dir="rtl"] body.sidebar-floating #sidebar { left: auto; right: 0; }
 @media (max-width: 760px) {
-  html[dir="rtl"] #sidebar { left: auto; right: 0; transform: translateX(112%); }
-  html[dir="rtl"] body.sidebar-open #sidebar { transform: none; }
   html[dir="rtl"] #main { padding-left: 10px; padding-right: 4px; }
 }
 
@@ -1541,9 +1556,9 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
 #pv-chrome {
   position: fixed;
-  inset-inline-end: 10px; /* opposite edge to the sidebar: left in RTL, right in LTR */
+  inset-inline-end: calc(10px + var(--pv-vstrip, 0px)); /* opposite edge to the sidebar: left in RTL, right in LTR */
   top: 46px;
-  width: calc(var(--pv-w, 360px) - 14px);
+  width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   height: 104px; /* 3 rows: tab strip, address, buttons */
   z-index: 45;
   background: var(--card);
@@ -1555,8 +1570,21 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   flex-direction: column;
   gap: 4px;
 }
+#pv-chrome.prompt { height: 134px; }
+/* Save-password row inside the chrome (Rust grows the WebKit host by the same 30px). */
+#pv-credsave { order: 4; display: flex; align-items: center; gap: 6px; height: 26px; }
+#pv-credsave[hidden] { display: none; }
+#pv-credsave-text {
+  flex: 1; min-width: 0; font-size: 11.5px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext;
+}
+#pv-credsave button {
+  border: 0; border-radius: 7px; padding: 0 9px; height: 22px; flex: 0 0 auto;
+  font: inherit; font-size: 11.5px; cursor: pointer; background: var(--btn); color: var(--text);
+}
+#pv-credsave button:hover { background: var(--hover); }
+#pv-credsave-yes { font-weight: 600; }
 #pv-head-row { order: 3; display: flex; align-items: center; gap: 5px; height: 26px; }
-#pv-pane-close { margin-inline-start: auto; }
 #pv-urlwrap {
   position: relative; order: 2; flex: 0 0 auto; min-width: 0; height: 28px; border-radius: 14px;
   border: 1px solid var(--border); background: var(--input-bg);
@@ -1570,7 +1598,7 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   direction: ltr; text-align: left; cursor: text;
 }
-#pv-urlview .pv-url-host { color: var(--text); font-weight: 500; }
+#pv-urlview .pv-url-host { color: var(--text); font-weight: 600; }
 #pv-urlview .pv-url-scheme, #pv-urlview .pv-url-path { color: var(--muted); }
 #pv-urlwrap.viewing #pv-address { opacity: 0; pointer-events: none; }
 #pv-urlwrap:not(.viewing) #pv-urlview { display: none; }
@@ -1580,18 +1608,32 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
   font: inherit; font-size: 12.5px; padding: 0 12px; direction: ltr; text-align: left; outline: none;
 }
 #pv-path {
-  order: 2; flex: 0 0 auto; min-width: 0; height: 28px; line-height: 26px; padding: 0 11px;
-  font-size: 12px; color: var(--side-text); direction: ltr; text-align: left;
-  border-radius: 14px; background: var(--input-bg);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  order: 2; flex: 0 0 auto; align-self: stretch; min-width: 0; width: 100%; height: 28px;
+  box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 12px;
+  color: var(--side-text); direction: ltr; text-align: left; outline: none;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--input-bg);
+  text-overflow: ellipsis;
 }
-#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-reload, #pv-tabcount, #pv-star, #pv-undock {
+#pv-path:not([readonly]):hover { border-color: var(--muted); }
+#pv-path:focus { border-color: var(--text); box-shadow: 0 0 0 2px var(--hover); color: var(--text); }
+#pv-path[readonly] { cursor: default; }
+#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-reload, #pv-history-btn, #pv-tabcount, #pv-star, #pv-undock,
+#pv-creds-btn, #pv-vertical-btn, #pv-fill, #pv-fs,
+#pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--side-text); font-size: 16px; cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
 #pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover, #pv-back:hover:not(:disabled),
-#pv-reload:hover, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover { background: var(--hover); color: var(--text); }
+#pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover,
+#pv-creds-btn:hover, #pv-creds-btn.on, #pv-vertical-btn:hover, #pv-vertical-btn.on,
+#pv-fill:hover, #pv-fill.on, #pv-fs:hover,
+#pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover { background: var(--hover); color: var(--text); }
+#pv-fill.on { background: var(--btn); color: var(--text); }
+/* The whole-pane close is circled so it cannot be mistaken for a tab's ×. */
+#pv-pane-close { border: 1px solid var(--border); border-radius: 50%; }
+#pv-pane-close:hover { border-color: var(--muted); }
+#pf-v-details.on, #pf-v-thumbs.on, #pf-v-columns.on, #pv-history-btn.on { background: var(--btn); color: var(--text); }
 #pv-back:disabled { opacity: 0.35; cursor: default; }
 #pv-star.on { color: var(--text); }
 #pv-star.on svg { fill: currentColor; }
@@ -1602,18 +1644,39 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 }
 #pv-status[hidden] { display: none; }
 html[dir="rtl"] #pv-back svg { transform: scaleX(-1); }
-#pv-tabs-row { display: contents; }
-#pv-tabs { order: 1; display: flex; align-items: center; gap: 2px; direction: ltr; height: 26px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#pv-tabs-row { order: 1; display: flex; align-items: center; gap: 4px; direction: ltr; height: 26px; }
+#pv-tabs { flex: 1 1 auto; display: flex; align-items: center; gap: 3px; direction: ltr; height: 26px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #pv-tabs::-webkit-scrollbar { display: none; }
-#pv-tabcount { display: none; width: auto; height: 28px; gap: 5px; padding: 0 9px; border-radius: 14px; font-size: 11.5px; font-weight: 600; flex: 0 0 auto; }
+#pv-tabcount { display: none; width: auto; height: 26px; gap: 5px; padding: 0 9px; border-radius: 13px; font-size: 11.5px; font-weight: 600; flex: 0 0 auto;
+  background: var(--input-bg); border: 1px solid var(--border); }
+#pv-chrome.narrow #pv-tabs { display: none; }
+#pv-chrome.narrow #pv-tabcount { display: inline-flex; flex: 0 0 auto; margin-inline-start: auto; }
 /* Chrome rows: tab strip on top, address under it, action buttons at the bottom. */
 .pv-tab {
-  display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto;
-  height: 24px; padding: 0 2px 0 7px; border-radius: 7px; font-size: 12px;
-  color: var(--side-text); cursor: pointer; max-width: 150px;
+  display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  height: 24px; padding: 0 2px 0 5px; border-radius: 8px; font-size: 12px;
+  color: var(--muted); cursor: pointer; max-width: 150px;
+  border: 1px solid transparent;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
-.pv-tab:hover { background: var(--hover); }
-.pv-tab.active { background: var(--btn); color: var(--text); }
+.pv-tab:hover { background: var(--hover); color: var(--text); }
+/* Raised pill for the current tab: lighter surface + hairline + soft lift, like a modern tab strip. */
+.pv-tab.active {
+  background: var(--input-bg); border-color: var(--border); color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+body[data-theme="dark"] .pv-tab.active { box-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+/* Pinned tabs keep only the favicon, like Chrome, and have no close button. */
+.pv-tab.pinned { padding: 0 4px; max-width: none; }
+.pv-tab-fav {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; flex: 0 0 auto; overflow: hidden;
+}
+.pv-tab-fav img { width: 16px; height: 16px; object-fit: contain; }
+.pv-tab-fav.letter {
+  font-size: 10px; font-weight: 700; border-radius: 5px; color: var(--text);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
 .pv-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
 .pv-tab-close {
   width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent;
@@ -1636,12 +1699,12 @@ html[dir="rtl"] #pv-back svg { transform: scaleX(-1); }
 body.pv-dragging { cursor: ew-resize; user-select: none; }
 
 /* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
-#pv-files, #pv-git, #pv-bookmarks {
+#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds {
   position: fixed;
-  inset-inline-end: 10px;
+  inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
   top: 140px;
   bottom: 10px;
-  width: calc(var(--pv-w, 360px) - 14px);
+  width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   z-index: 44;
   display: flex;
   flex-direction: column;
@@ -1649,14 +1712,95 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   border-radius: 0 0 12px 12px;
   overflow: hidden;
 }
+#pv-history, #pv-creds { z-index: 46; }
+/* The save-password row adds 30px to the chrome; the panels follow. */
+body.pv-prompt #pv-files, body.pv-prompt #pv-git, body.pv-prompt #pv-bookmarks,
+body.pv-prompt #pv-history, body.pv-prompt #pv-creds { top: 170px; }
+body.pv-prompt #pv-tabsheet { top: 180px; }
+body.pv-prompt #pv-suggest { top: 174px; }
+#pc-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--side-text);
+}
+#pc-count { font-size: 11px; font-weight: 400; color: var(--muted); }
+#pc-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.pc-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; }
+.pc-row:hover { background: var(--hover); }
+.pc-host {
+  font-size: 12px; color: var(--text); min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pc-user {
+  font-size: 11px; color: var(--muted); flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pc-rm {
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; flex: 0 0 auto;
+  background: transparent; color: var(--muted); font-size: 13px; line-height: 1; cursor: pointer;
+}
+.pc-rm:hover { background: var(--hover); color: var(--text); }
+/* Vertical tab strip: favicon-only column on the pane's outer edge; hovering expands it
+   over the page (native host hidden via pv_overlay) with the full tab titles. */
+#pv-vtabs {
+  position: fixed;
+  inset-inline-end: 10px;
+  top: 46px;
+  bottom: 10px;
+  width: 34px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 2px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  transition: width 0.14s ease;
+}
+#pv-vtabs.open {
+  width: min(320px, calc(100vw - 20px));
+  padding: 5px 4px;
+  align-items: stretch;
+}
+#pv-vtabs::-webkit-scrollbar { display: none; }
+#pv-vtabs[hidden] { display: none; }
+#pv-chrome.vertical #pv-tabs { display: none; }
+.pv-vtab {
+  position: relative;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; flex: 0 0 auto;
+  background: transparent; color: var(--side-text); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.pv-vtab:hover { background: var(--hover); color: var(--text); }
+.pv-vtab.active {
+  background: var(--input-bg); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.pv-vtab.pinned::after {
+  content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
+  width: 4px; height: 4px; border-radius: 50%; background: var(--muted);
+}
+#pv-vtabs.open .pv-vtab {
+  width: 100%; height: auto; min-height: 28px;
+  justify-content: flex-start; gap: 8px; padding: 3px 4px; text-align: start;
+}
+.pv-vtab-title {
+  display: none; flex: 1; min-width: 0; font-size: 12px; line-height: 1.35;
+  white-space: normal; overflow-wrap: anywhere; text-align: start;
+}
+#pv-vtabs.open .pv-vtab-title { display: block; }
 #pv-chrome.flat { border-color: transparent; }
 /* Narrow-pane tab sheet: a full page of tab cards, like Chrome on a phone. */
 #pv-tabsheet {
   position: fixed;
-  inset-inline-end: 10px;
+  inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
   top: 150px;
   bottom: 10px;
-  width: calc(var(--pv-w, 360px) - 14px);
+  width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   z-index: 46;
   display: flex;
   flex-direction: column;
@@ -1716,12 +1860,53 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pv-thumb-card .pv-sheet-title, html[dir="ltr"] .pv-thumb-card .pv-sheet-title { padding-left: 0; padding-right: 0; }
 .pv-thumb-card .pv-sheet-close { background: rgba(0, 0, 0, 0.42); color: #fff; }
 .pv-thumb-card .pv-sheet-close:hover { background: rgba(0, 0, 0, 0.65); color: #fff; }
+/* History panel: one row per visited page (reuses the .pv-sg suggestion rows) + pager. */
+#ph-head { justify-content: flex-start; gap: 8px; }
+#ph-head #ph-count { margin-inline-start: auto; }
+#ph-head #ph-close { width: 22px; height: 22px; font-size: 14px; }
+#ph-list {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+#ph-list { direction: ltr; }
+#ph-list .pv-sg { flex: 0 0 auto; }
+/* Row layout lives under #ph-list so it beats the later base `.pv-sg` column rule. */
+#ph-list .ph-row { flex-direction: row; align-items: center; gap: 8px; text-align: left; }
+#ph-list .ph-row-text { display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; flex: 1; }
+/* Stretch gives the spans the column's width, so nowrap + overflow:hidden ellipsises them. */
+#ph-list .ph-row-text > * { min-width: 0; max-width: 100%; }
+#ph-list .pv-sg-title { text-align: left; }
+#ph-pager {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 6px 8px 8px; border-top: 1px solid var(--border);
+  font-size: 11.5px; color: var(--muted); direction: ltr;
+}
+#ph-pager button {
+  border: 0; background: transparent; color: var(--text); font: inherit;
+  padding: 3px 9px; border-radius: 7px; cursor: pointer;
+}
+#ph-pager button:hover:not(:disabled) { background: var(--hover); }
+#ph-pager button:disabled { opacity: 0.35; cursor: default; }
+/* Tab-strip right-click menu (History / Reopen closed tab). */
+#pv-ctx {
+  position: fixed; z-index: 60; min-width: 150px; padding: 4px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 9px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+}
+#pv-ctx[hidden] { display: none; }
+.pv-ctx-item {
+  border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px;
+  text-align: start; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+}
+.pv-ctx-item:hover:not(:disabled) { background: var(--hover); }
+.pv-ctx-item:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
 /* Address-bar history suggestions (prefix matches / recent on empty focus). */
 #pv-suggest {
   position: fixed;
-  inset-inline-end: 10px;
+  inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
   top: 144px;
-  width: calc(var(--pv-w, 360px) - 14px);
+  width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   z-index: 48;
   display: flex;
   flex-direction: column;
@@ -1743,25 +1928,51 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pv-sg-title { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pv-sg-url { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
-#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-tabsheet, #pv-suggest, #preview-resizer { zoom: var(--pv-inv, 1); }
-#pf-head, #pg-head {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px 6px 6px;
-}
-#pf-back, #pg-back, #pf-hidden {
-  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px;
+#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-vtabs, #pv-tabsheet, #pv-suggest, #pv-ctx, #preview-resizer { zoom: var(--pv-inv, 1); }
+/* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.
+   The vertical tab strip keeps its column on the outer edge; the chat is hidden behind it. */
+body.pv-fill #app { visibility: hidden; }
+body.pv-fill #pv-chrome { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); top: 36px; width: auto; border-radius: 0; border-top: 0; border-inline: 0; }
+body.pv-fill #pv-files, body.pv-fill #pv-git, body.pv-fill #pv-bookmarks,
+body.pv-fill #pv-history, body.pv-fill #pv-creds { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; bottom: 0; border-radius: 0; }
+body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; top: 140px; bottom: 0; border-radius: 0; }
+body.pv-fill #pv-suggest { inset-inline-start: 12px; inset-inline-end: calc(12px + var(--pv-vstrip, 0px)); width: auto; top: 134px; }
+body.pv-fill #pv-vtabs { inset-inline-end: 0; top: 36px; bottom: 0; border-radius: 0; }
+body.pv-fill #preview-resizer { display: none; }
+body.pv-fill #proc-menu { inset-inline-end: 14px; }
+body.pv-fill.pv-prompt #pv-tabsheet { top: 170px; }
+body.pv-fill.pv-prompt #pv-suggest { top: 164px; }
+/* Vertical tabs: the tab row has no tabs, so its buttons move into the bottom button
+   row (two rows instead of three); every HTML layer and the WebKit host move up 30px. */
+#pv-chrome.vertical { height: 74px; }
+#pv-chrome.vertical.prompt { height: 104px; }
+#pv-chrome.vertical #pv-tabs-row { display: none; }
+#pv-chrome.vertical #pv-tabcount { display: none; }
+#pv-chrome.vertical #pv-head-row { overflow-x: auto; scrollbar-width: none; }
+#pv-chrome.vertical #pv-head-row::-webkit-scrollbar { display: none; }
+body.pv-vertical #pv-files, body.pv-vertical #pv-git, body.pv-vertical #pv-bookmarks,
+body.pv-vertical #pv-history, body.pv-vertical #pv-creds { top: 110px; }
+body.pv-vertical #pv-tabsheet { top: 120px; }
+body.pv-vertical #pv-suggest { top: 114px; }
+body.pv-vertical.pv-prompt #pv-files, body.pv-vertical.pv-prompt #pv-git,
+body.pv-vertical.pv-prompt #pv-bookmarks, body.pv-vertical.pv-prompt #pv-history,
+body.pv-vertical.pv-prompt #pv-creds { top: 140px; }
+body.pv-vertical.pv-prompt #pv-tabsheet { top: 150px; }
+body.pv-vertical.pv-prompt #pv-suggest { top: 144px; }
+body.pv-fill.pv-vertical #pv-tabsheet { top: 110px; }
+body.pv-fill.pv-vertical #pv-suggest { top: 104px; }
+body.pv-fill.pv-vertical.pv-prompt #pv-tabsheet { top: 140px; }
+body.pv-fill.pv-vertical.pv-prompt #pv-suggest { top: 134px; }
+#pf-back, #pg-back, #pf-hidden, #pf-up {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--side-text); cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
   flex: 0 0 auto;
 }
-#pf-back:hover:not(:disabled), #pg-back:hover:not(:disabled), #pf-hidden:hover { background: var(--hover); color: var(--text); }
-#pf-back:disabled, #pg-back:disabled { opacity: 0.35; cursor: default; }
+#pf-back:hover:not(:disabled), #pg-back:hover:not(:disabled), #pf-hidden:hover, #pf-up:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+#pf-back:disabled, #pg-back:disabled, #pf-up:disabled { opacity: 0.35; cursor: default; }
 #pf-hidden.on { background: var(--btn); color: var(--text); }
-#pf-title, #pg-title {
-  flex: 1; min-width: 0; font-size: 12px; color: var(--side-text);
-  direction: ltr; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-#pf-body, #pg-body { flex: 1; min-height: 0; overflow: auto; direction: ltr; }
+#pf-body, #pg-body { flex: 1; min-height: 0; overflow: auto; direction: ltr; padding-top: 4px; }
 .pg-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; font-size: 12.5px; }
 .pg-row:hover { background: var(--hover); }
 .pg-path { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; direction: ltr; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1769,6 +1980,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pg-add { color: var(--diff-add); }
 .pg-del { color: var(--diff-del); }
 #pg-mode { display: flex; gap: 8px; flex: 0 0 auto; }
+#pf-views { display: flex; gap: 2px; flex: 0 0 auto; }
 #pg-mode button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; padding: 2px 3px; cursor: pointer; }
 #pg-mode button:hover { color: var(--text); }
 #pg-mode button.on { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
@@ -1781,6 +1993,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pf-row { display: flex; align-items: center; gap: 7px; padding: 5px 10px; cursor: pointer; font-size: 13px; }
 .pf-row:hover { background: var(--hover); }
 .pf-ico { flex: 0 0 auto; display: inline-flex; color: var(--muted); }
+.pf-ipic { display: block; width: 18px; height: 18px; }
 .pf-row.dir .pf-ico { color: var(--ic-fg); }
 .pf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-row.link .pf-name { flex: 0 1 auto; }
@@ -1789,8 +2002,33 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pf-row.broken .pf-name { color: var(--muted); text-decoration: line-through; }
-.pf-size { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+.pf-size { flex: 0 0 auto; width: 64px; text-align: right; font-size: 11px; color: var(--muted); }
+.pf-date { flex: 0 0 auto; width: 112px; text-align: left; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pf-dhead { color: var(--muted); font-size: 11px; cursor: default; padding-top: 3px; padding-bottom: 4px; border-bottom: 1px solid var(--border2); }
+.pf-dhead:hover { background: none; }
+.pf-row.sel { background: var(--btn); }
 .pf-empty { padding: 14px 12px; font-size: 12.5px; color: var(--muted); }
+/* thumbnails view */
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 8px; align-content: start; }
+.pf-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px; border-radius: 9px; cursor: pointer; }
+.pf-card:hover { background: var(--hover); }
+.pf-thumb {
+  position: relative; height: 78px; border-radius: 8px; overflow: hidden;
+  background: var(--input-bg); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; color: var(--muted);
+}
+.pf-card.dir .pf-thumb { color: var(--ic-fg); }
+.pf-thumb svg { width: 26px; height: 26px; }
+.pf-thumb .pf-ipic { width: 34px; height: 34px; }
+.pf-timg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pf-card-name { font-size: 11.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-card-sub { font-size: 10.5px; color: var(--muted); }
+/* columns view */
+#pf-body.pf-cols-mode { overflow: hidden; padding-top: 0; }
+.pf-cols { display: flex; height: 100%; overflow-x: auto; align-items: stretch; }
+.pf-col { flex: 0 0 176px; min-width: 0; height: 100%; overflow-y: auto; padding: 4px 0; border-right: 1px solid var(--border2); }
+.pf-col:last-child { border-right: 0; }
+.pf-col .pf-row { padding: 4px 8px; gap: 6px; font-size: 12.5px; }
 .pf-code {
   display: flex; min-width: min-content;
   font-family: var(--mono); font-size: 12px; line-height: 1.55; direction: ltr;
@@ -1815,6 +2053,59 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
   white-space: pre; user-select: none;
 }
 .pf-ltx { flex: 1 1 auto; padding: 0 10px 0 10px; white-space: pre; }
+
+/* image viewer + folder gallery strip */
+#pf-body.pf-img-mode { display: flex; flex-direction: column; overflow: hidden; }
+.pf-imgwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px; }
+.pf-img { width: 100%; height: 100%; object-fit: contain; }
+.pf-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 32px; height: 32px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  opacity: 0.85; cursor: pointer;
+}
+.pf-nav:hover { opacity: 1; background: var(--btn); }
+.pf-nav.prev { left: 12px; }
+.pf-nav.next { right: 12px; }
+.pf-gallery {
+  flex: 0 0 auto; display: flex; gap: 6px; overflow-x: auto; padding: 8px;
+  border-top: 1px solid var(--border2);
+}
+.pf-gitem {
+  flex: 0 0 auto; width: 64px; height: 48px; object-fit: cover; border-radius: 6px;
+  cursor: pointer; border: 2px solid transparent; opacity: 0.8;
+}
+.pf-gitem:hover { opacity: 1; }
+.pf-gitem.sel { border-color: var(--accent); opacity: 1; }
+
+/* clickable MEDIA: output-file chip in a message */
+.md-file {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+  margin: 4px 0; padding: 6px 11px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); color: var(--text); font-size: 12.5px; cursor: pointer;
+  direction: ltr; text-align: left;
+}
+.md-file:hover { background: var(--hover); }
+.md-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.md-file svg { flex: 0 0 auto; width: 14px; height: 14px; color: var(--muted); }
+.md-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* file viewers: PDF/EPUB iframe, media, markdown, HTML, archive listing, text */
+#pf-body.pf-frame-mode { display: flex; flex-direction: column; overflow: hidden; }
+.pf-frame-wrap { flex: 1 1 auto; min-height: 0; display: flex; }
+.pf-frame { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: transparent; }
+#pf-body.pf-media-mode { display: flex; flex-direction: column; overflow: auto; }
+.pf-mediawrap { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.pf-video { width: 100%; max-height: 100%; background: #000; border-radius: 8px; }
+.pf-audio { width: 100%; }
+.pf-md { padding: 8px 12px 16px; font-size: 13px; overflow-wrap: anywhere; }
+.pf-toggle { display: flex; gap: 6px; padding: 4px 10px 2px; flex: 0 0 auto; }
+.pf-toggle button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; padding: 2px 3px; cursor: pointer; }
+.pf-toggle button:hover { color: var(--text); }
+.pf-toggle button.on { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.pf-arch-head { padding: 6px 12px 4px; font-size: 11px; color: var(--muted); }
+.pf-arch-row { cursor: default; }
 
 /* ---------- message search (Spotlight-style) ---------- */
 #search-modal {

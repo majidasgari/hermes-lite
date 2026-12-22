@@ -93,10 +93,9 @@ DRIVE_TOOL = {
         "('btn-3') with role/label/value; act by ref, not guessed selectors. Refs die on "
         "navigation (you'll be told they're stale — call elements again). "
         "Actions: elements, click, hover, type (submit=true also presses Enter), press, scroll, "
-        "back, forward, reload, screenshot (returns the pane image), "
-        "script (run arbitrary JS with full DOM access; promises are awaited; the value is "
-        "JSON-serialized — use it for anything the other actions don't cover). "
-        "Page text only: desktop_preview action=read."
+        "back, forward, reload, screenshot (returns the pane image). "
+        "DOM only — there is no script/eval action, so a page's cookies and sessions are not "
+        "reachable through this tool. Page text only: desktop_preview action=read."
     ),
     "inputSchema": {
         "type": "object",
@@ -104,7 +103,7 @@ DRIVE_TOOL = {
             "action": {
                 "type": "string",
                 "enum": ["elements", "click", "hover", "type", "press", "scroll",
-                         "back", "forward", "reload", "screenshot", "script"],
+                         "back", "forward", "reload", "screenshot"],
                 "description": "Start with 'elements'.",
             },
             "ref": {"type": "string", "description": "Element ref from an earlier elements call."},
@@ -116,7 +115,6 @@ DRIVE_TOOL = {
             "to": {"type": "string", "enum": ["top", "bottom"], "description": "scroll: jump to top/bottom."},
             "max": {"type": "integer", "description": "elements: cap the inventory."},
             "full": {"type": "boolean", "description": "screenshot: capture the full document."},
-            "code": {"type": "string", "description": "script: JavaScript to evaluate in the page."},
             "tab": {"type": "integer", "description": "Which preview tab to act on (id from desktop_preview action='tabs'); default: the active tab."},
         },
         "required": ["action"],
@@ -179,12 +177,7 @@ def call_tool(name, args):
             blocks = [{"type": "image", "data": res.get("png", ""), "mimeType": "image/png"},
                       {"type": "text", "text": json.dumps(meta, ensure_ascii=False)}]
             return blocks, False
-        if action == "script":
-            code = args.get("code")
-            if not isinstance(code, str) or not code.strip():
-                return text_content({"success": False, "error": "script needs code"}), True
-            r = bridge("script", {"code": code, "tab": tab}, timeout=90)
-        elif action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload"):
+        if action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload"):
             payload = {"action": action}
             for key in ("ref", "selector", "text", "submit", "key", "amount", "to", "max"):
                 if args.get(key) is not None:

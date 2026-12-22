@@ -11,8 +11,8 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -31,6 +31,7 @@ const CSS: &str = include_str!("../ui/app.css");
 const APP_JS: &str = include_str!("../ui/app.js");
 const MD_JS: &str = include_str!("../ui/markdown.js");
 const COLOR_JS: &str = include_str!("../ui/session-color.js");
+const PURE_JS: &str = include_str!("../ui/pure-icons.js");
 
 const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
@@ -678,6 +679,179 @@ fn load_config() -> Value {
         .unwrap_or_else(|| json!({ "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light" }))
 }
 
+// ---------- routing proxy (xray) ----------
+// Local HTTP proxy 127.0.0.1:PROXY_PORT run as the systemd user unit `hermes-proxy`:
+// Iran + the user's own list go direct, everything else through the upstream proxy
+// (Max's VPN). The in-app browser and the gateway's LLM traffic both point here.
+const PROXY_PORT: u16 = 10990;
+
+fn proxy_config_file() -> PathBuf {
+    home().join(".config/hermes-lite/proxy.json")
+}
+
+fn proxy_geo_dir() -> PathBuf {
+    home().join(".local/share/hermes-lite/geo")
+}
+
+fn proxy_unit_file() -> PathBuf {
+    home().join(".config/systemd/user/hermes-proxy.service")
+}
+
+fn xray_bin() -> PathBuf {
+    let local = home().join(".local/bin/xray");
+    if local.exists() { local } else { PathBuf::from("xray") }
+}
+
+/// xray reads geoip.dat/geosite.dat from XRAY_LOCATION_ASSET; borrow v2rayN's copies once
+/// instead of downloading (Iran direct = geoip:ir + geosite:category-ir).
+fn ensure_geo_assets() -> Result<(), String> {
+    let dir = proxy_geo_dir();
+    let missing: Vec<&str> = ["geoip.dat", "geosite.dat"]
+        .iter()
+        .copied()
+        .filter(|f| !dir.join(f).exists())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let src = home().join(".local/share/v2rayN/bin");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for f in missing {
+        std::fs::copy(src.join(f), dir.join(f)).map_err(|e| format!("{f}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// "socks5://127.0.0.1:10808" (or a bare host:port) -> xray outbound; empty = no upstream.
+fn upstream_outbound(url: &str) -> Option<Value> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match url.split_once("://") {
+        Some((s, r)) => (s.to_ascii_lowercase(), r),
+        None => ("socks".to_string(), url),
+    };
+    let (host, port) = rest.trim_end_matches('/').rsplit_once(':')?;
+    let port: u16 = port.parse().ok()?;
+    if host.trim().is_empty() {
+        return None;
+    }
+    let proto = if scheme.starts_with("http") { "http" } else { "socks" };
+    Some(json!({"tag": "vpn", "protocol": proto, "settings": {"servers": [{"address": host.trim(), "port": port}]}}))
+}
+
+/// One entry per line: a domain ("example.com" -> domain:example.com), a v2ray rule
+/// token (domain:/full:/keyword:/geosite:/geoip:), or a CIDR/IP.
+fn split_direct(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut domains, mut ips) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let low = l.to_ascii_lowercase();
+        if ["domain:", "full:", "keyword:", "regexp:", "geosite:"].iter().any(|p| low.starts_with(p)) {
+            domains.push(l.to_string());
+        } else if low.starts_with("geoip:") {
+            ips.push(l.to_string());
+        } else if l.contains('/') || l.contains(':') || l.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            ips.push(l.to_string());
+        } else {
+            domains.push(format!("domain:{l}"));
+        }
+    }
+    (domains, ips)
+}
+
+fn build_proxy_config(cfg: &Value) -> Value {
+    let upstream = cfg["proxyUpstream"].as_str().unwrap_or("");
+    let (cdoms, cips) = split_direct(cfg["proxyDirect"].as_str().unwrap_or(""));
+    let up = upstream_outbound(upstream);
+    let has_up = up.is_some();
+    let mut outbounds = Vec::new();
+    if let Some(up) = up {
+        outbounds.push(up);
+    }
+    outbounds.push(json!({"tag": "direct", "protocol": "freedom"}));
+    let mut rules = Vec::new();
+    if !cdoms.is_empty() {
+        rules.push(json!({"type": "field", "domain": cdoms, "outboundTag": "direct"}));
+    }
+    if !cips.is_empty() {
+        rules.push(json!({"type": "field", "ip": cips, "outboundTag": "direct"}));
+    }
+    // Iranian ISPs answer filtered domains with a 10.10.34.x sinkhole; trusting that answer
+    // would send the site "direct" to a dead IP (and geoip:private would match it anyway).
+    if has_up {
+        rules.push(json!({"type": "field", "ip": ["10.10.34.0/24"], "outboundTag": "vpn"}));
+    }
+    if cfg["proxyIran"].as_bool().unwrap_or(true) {
+        rules.push(json!({"type": "field", "domain": ["geosite:category-ir"], "outboundTag": "direct"}));
+        rules.push(json!({"type": "field", "ip": ["geoip:ir"], "outboundTag": "direct"}));
+    }
+    rules.push(json!({"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"}));
+    json!({
+        "log": {"loglevel": "warning"},
+        "inbounds": [{"tag": "in", "listen": "127.0.0.1", "port": PROXY_PORT, "protocol": "http", "settings": {}}],
+        "outbounds": outbounds,
+        "routing": {"domainStrategy": "IPIfNonMatch", "rules": rules}
+    })
+}
+
+/// Write proxy.json + the systemd unit and restart the service. Skipped when the generated
+/// config is identical (the UI saves the whole config object on every unrelated change).
+fn apply_proxy(cfg: &Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(&build_proxy_config(cfg)).unwrap();
+    let file = proxy_config_file();
+    let unit = proxy_unit_file();
+    let old = std::fs::read_to_string(&file).ok();
+    if old.as_deref() == Some(text.as_str()) && unit.exists() {
+        return Ok(());
+    }
+    ensure_geo_assets()?;
+    std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&file, &text).map_err(|e| e.to_string())?;
+    let test = Command::new(xray_bin())
+        .args(["run", "-test", "-config"])
+        .arg(&file)
+        .env("XRAY_LOCATION_ASSET", proxy_geo_dir())
+        .output();
+    if !matches!(&test, Ok(o) if o.status.success()) {
+        // Keep the last working rules; the running service must not lose its config.
+        match &old {
+            Some(o) => { let _ = std::fs::write(&file, o); }
+            None => { let _ = std::fs::remove_file(&file); }
+        }
+        let raw = match test {
+            Ok(o) => format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+            Err(e) => e.to_string(),
+        };
+        let tail = raw.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("invalid config");
+        return Err(format!("xray: {}", tail.trim()));
+    }
+    std::fs::create_dir_all(unit.parent().unwrap()).map_err(|e| e.to_string())?;
+    let unit_txt = format!(
+        "[Unit]\nDescription=Hermes routing proxy (hermes-lite)\nAfter=network-online.target\n\n[Service]\nType=simple\nEnvironment=XRAY_LOCATION_ASSET={}\nExecStart={} run -config {}\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
+        proxy_geo_dir().display(),
+        xray_bin().display(),
+        file.display()
+    );
+    std::fs::write(&unit, unit_txt).map_err(|e| e.to_string())?;
+    for args in [&["--user", "daemon-reload"][..], &["--user", "enable", "hermes-proxy"][..], &["--user", "restart", "hermes-proxy"][..]] {
+        let out = Command::new("systemctl").args(args).output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("systemctl {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    }
+    Ok(())
+}
+
+/// Only the proxy keys; everything else in config.json re-saves on unrelated actions.
+fn proxy_sig(cfg: &Value) -> String {
+    json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"]]).to_string()
+}
+
 /// Desktop light/dark preference from the XDG settings portal (org.freedesktop.appearance
 /// color-scheme: 1 = dark, 2 = light; KDE and GNOME both export it).
 fn os_theme() -> &'static str {
@@ -1278,8 +1452,17 @@ fn geometry_visible(x: i32, y: i32, w: i32) -> bool {
 }
 
 fn save_geometry(w: &gtk::ApplicationWindow) {
-    // shortcut: only the restored (unmaximized) rectangle is kept; maximized state is not restored.
+    let path = geometry_path();
     if w.is_maximized() {
+        // Maximized: keep the last normal rect on disk and only record the flag.
+        let mut v = std::fs::read_to_string(&path).ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or_else(|| json!({}));
+        v["max"] = json!(true);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, v.to_string());
         return;
     }
     let (x, y) = w.position();
@@ -1287,11 +1470,10 @@ fn save_geometry(w: &gtk::ApplicationWindow) {
     if ww < 400 || hh < 300 {
         return;
     }
-    let path = geometry_path();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh}).to_string());
+    let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh, "max": false}).to_string());
 }
 
 fn font_families() -> Vec<String> {
@@ -1541,6 +1723,23 @@ fn mime_for(path: &str) -> &'static str {
         "webp" => "image/webp",
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "pdf" => "application/pdf",
+        "epub" => "application/epub+zip",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "ogv" => "video/ogg",
+        "avi" => "video/x-msvideo",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -1734,6 +1933,7 @@ fn preview_css(theme: &str) -> String {
 #pv-side {{ padding: 0; }}
 #pv-card {{ background-color: {card}; border: 1px solid {border}; border-top: none;
             border-radius: 0 0 12px 12px; }}
+#pv-card.plain {{ border: none; border-radius: 0; }}
 "#
     )
 }
@@ -1755,9 +1955,31 @@ fn preview_bg(dark: bool) -> gdk::RGBA {
         .unwrap_or_else(|_| gdk::RGBA::new(1.0, 1.0, 1.0, 1.0))
 }
 
+/// Search engines offered in Settings (`config.searchEngine`); key -> URL prefix.
+const SEARCH_ENGINES: [(&str, &str); 5] = [
+    ("google", "https://www.google.com/search?q="),
+    ("duckduckgo", "https://duckduckgo.com/?q="),
+    ("bing", "https://www.bing.com/search?q="),
+    ("brave", "https://search.brave.com/search?q="),
+    ("yandex", "https://yandex.com/search/?text="),
+];
+
+fn search_url(query: &str, engine: &str) -> String {
+    let base = SEARCH_ENGINES
+        .iter()
+        .find(|(k, _)| *k == engine)
+        .map(|(_, u)| *u)
+        .unwrap_or(SEARCH_ENGINES[0].1);
+    format!("{base}{}", launcher::percent_encode(query))
+}
+
 /// Bare address typed by the user -> absolute URL (same rules as preview_mcp.py's normalize_target).
+/// Anything that is not a URL becomes a search for the configured default engine.
 fn normalize_url(raw: &str) -> String {
     let v = raw.trim();
+    if v.is_empty() {
+        return String::new();
+    }
     let low = v.to_lowercase();
     if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") {
         v.to_string()
@@ -1772,7 +1994,8 @@ fn normalize_url(raw: &str) -> String {
     } else if v.contains('.') && !v.contains(' ') {
         format!("https://{v}")
     } else {
-        v.to_string()
+        let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
+        search_url(v, &engine)
     }
 }
 
@@ -1787,7 +2010,7 @@ fn files_listing(path: &str, hidden: bool) -> Value {
         Ok(rd) => rd,
         Err(_) => return json!({ "ok": false, "error": "cannot read this folder" }),
     };
-    let mut entries: Vec<(bool, String, u64, Option<String>, bool)> = Vec::new();
+    let mut entries: Vec<(bool, String, u64, Option<String>, bool, u64)> = Vec::new();
     let mut truncated = false;
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -1796,12 +2019,17 @@ fn files_listing(path: &str, hidden: bool) -> Value {
         let meta = std::fs::metadata(e.path()).ok();
         let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
         let size = if is_dir { 0 } else { meta.as_ref().map(|m| m.len()).unwrap_or(0) };
+        let mtime = meta.as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let link = if is_link {
             Some(std::fs::read_link(e.path()).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default())
         } else {
             None
         };
-        entries.push((is_dir, name, size, link, is_link && meta.is_none()));
+        entries.push((is_dir, name, size, link, is_link && meta.is_none(), mtime));
     }
     entries.sort_by_key(|(is_dir, name, ..)| (!*is_dir, name.to_lowercase()));
     if entries.len() > FILES_MAX_ENTRIES {
@@ -1809,8 +2037,8 @@ fn files_listing(path: &str, hidden: bool) -> Value {
         truncated = true;
     }
     let list: Vec<Value> = entries.into_iter()
-        .map(|(dir, name, size, link, broken)| {
-            let mut v = json!({ "name": name, "dir": dir, "size": size, "symlink": link.is_some(), "broken": broken });
+        .map(|(dir, name, size, link, broken, mtime)| {
+            let mut v = json!({ "name": name, "dir": dir, "size": size, "symlink": link.is_some(), "broken": broken, "mtime": mtime });
             if let Some(t) = link {
                 v["link"] = json!(t);
             }
@@ -1825,6 +2053,427 @@ fn files_listing(path: &str, hidden: bool) -> Value {
         "entries": list,
         "truncated": truncated,
     })
+}
+
+// ---------- preview file server: viewers (PDF/EPUB), media streaming, archive listing ----------
+// The viewer libraries live in vendor/viewer/ (packed into viewer.tar by build.rs and embedded),
+// so a preview iframe can import them from the same origin that streams the local file.
+
+const VIEWER_TAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/viewer.tar"));
+
+/// Embedded viewer tar: relative path -> (offset, length) inside VIEWER_TAR.
+fn viewer_assets() -> &'static HashMap<String, (usize, usize)> {
+    static MAP: OnceLock<HashMap<String, (usize, usize)>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut m = HashMap::new();
+        let mut off = 0usize;
+        while off + 512 <= VIEWER_TAR.len() {
+            let h = &VIEWER_TAR[off..off + 512];
+            if h[0] == 0 {
+                break;
+            }
+            let name_end = h[..100].iter().position(|&b| b == 0).unwrap_or(100);
+            let name = String::from_utf8_lossy(&h[..name_end]).trim_start_matches("./").to_string();
+            let size_s = String::from_utf8_lossy(&h[124..136])
+                .trim_matches(|c: char| c == '\0' || c == ' ')
+                .to_string();
+            let size = usize::from_str_radix(&size_s, 8).unwrap_or(0);
+            let start = off + 512;
+            if !name.is_empty() && start + size <= VIEWER_TAR.len() {
+                m.insert(name, (start, size));
+            }
+            off = start + (size + 511) / 512 * 512;
+        }
+        m
+    })
+}
+
+fn viewer_mime(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "wasm" => "application/wasm",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+static FILE_SRV: OnceLock<(u16, String)> = OnceLock::new();
+
+/// Loopback HTTP server (random port + token) that serves local files (with byte ranges) and
+/// the embedded viewer assets. Started on first use, lives for the process lifetime.
+fn file_server() -> &'static (u16, String) {
+    FILE_SRV.get_or_init(|| {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind preview file server");
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let token = format!(
+            "{:x}{:x}",
+            (nanos as u64) ^ (std::process::id() as u64).wrapping_mul(0x9e3779b97f4a7c15),
+            (nanos >> 64) as u64
+        );
+        let tok = token.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let tok = tok.clone();
+                std::thread::spawn(move || handle_http(stream, &tok));
+            }
+        });
+        (port, token)
+    })
+}
+
+fn file_url_for(path: &str) -> String {
+    let (port, tok) = file_server();
+    format!(
+        "http://127.0.0.1:{port}/f?t={tok}&p={}",
+        crate::launcher::percent_encode(path)
+    )
+}
+
+fn http_404(stream: &mut std::net::TcpStream) {
+    use std::io::Write;
+    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+}
+
+/// Atomic write for the markdown editor: temp file in the same folder, keep the original mode,
+/// then rename over the target (never truncates the live file on failure).
+fn save_file(path: &str, text: &[u8]) -> Result<(), String> {
+    let p = PathBuf::from(path);
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".into());
+    }
+    let tmp = p.with_file_name(format!(
+        ".{}.hl-tmp-{}",
+        p.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
+        std::process::id()
+    ));
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    std::fs::rename(&tmp, &p).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+fn handle_http(mut stream: std::net::TcpStream, token: &str) {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut buf = [0u8; 8192];
+    let n = match stream.read(&mut buf) {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+    let mut lines = req.lines();
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    let mut range = String::new();
+    let mut content_length = 0usize;
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            if k.eq_ignore_ascii_case("range") {
+                range = v.trim().to_string();
+            } else if k.eq_ignore_ascii_case("content-length") {
+                content_length = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let head_only = method == "HEAD";
+    let (path_part, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut q: HashMap<&str, &str> = HashMap::new();
+    for kv in query.split('&') {
+        if let Some((k, v)) = kv.split_once('=') {
+            q.insert(k, v);
+        }
+    }
+    if method == "POST" && path_part == "/s" {
+        if q.get("t").copied().unwrap_or("") != token {
+            return http_404(&mut stream);
+        }
+        if content_length > 64 * 1024 * 1024 {
+            return http_404(&mut stream);
+        }
+        let head_end = req.find("\r\n\r\n").map(|i| i + 4).unwrap_or(n);
+        let mut body: Vec<u8> = buf[head_end.min(n)..n].to_vec();
+        while body.len() < content_length {
+            let mut more = [0u8; 16384];
+            match stream.read(&mut more) {
+                Ok(0) => break,
+                Ok(k) => body.extend_from_slice(&more[..k]),
+                Err(_) => break,
+            }
+        }
+        body.truncate(content_length);
+        let path = pct_decode(q.get("p").copied().unwrap_or(""));
+        let payload = match save_file(&path, &body) {
+            Ok(()) => json!({ "ok": true }),
+            Err(e) => json!({ "ok": false, "error": e }),
+        };
+        let text = payload.to_string();
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            text.len()
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        let _ = stream.write_all(text.as_bytes());
+        return;
+    }
+    if method != "GET" && method != "HEAD" {
+        let _ = stream
+            .write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    if let Some(rel) = path_part.strip_prefix("/v/") {
+        let rel = pct_decode(rel);
+        let Some(&(off, len)) = viewer_assets().get(&rel) else {
+            return http_404(&mut stream);
+        };
+        let body = &VIEWER_TAR[off..off + len];
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            viewer_mime(&rel),
+            len
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        if !head_only {
+            let _ = stream.write_all(body);
+        }
+        return;
+    }
+    if path_part == "/f" {
+        if q.get("t").copied().unwrap_or("") != token {
+            return http_404(&mut stream);
+        }
+        let path = pct_decode(q.get("p").copied().unwrap_or(""));
+        let Ok(mut f) = std::fs::File::open(&path) else {
+            return http_404(&mut stream);
+        };
+        let Ok(meta) = f.metadata() else {
+            return http_404(&mut stream);
+        };
+        if !meta.is_file() {
+            return http_404(&mut stream);
+        }
+        let size = meta.len();
+        let (mut start, mut end) = (0u64, size.saturating_sub(1));
+        let mut status = "200 OK";
+        let mut extra = String::new();
+        if let Some(spec) = range.strip_prefix("bytes=") {
+            if let Some((a, b)) = spec.split_once('-') {
+                let parsed = if a.is_empty() {
+                    b.parse::<u64>()
+                        .ok()
+                        .map(|suf| (size.saturating_sub(suf), size.saturating_sub(1)))
+                } else {
+                    let s = a.parse::<u64>().unwrap_or(size);
+                    let e = if b.is_empty() {
+                        size.saturating_sub(1)
+                    } else {
+                        b.parse::<u64>().unwrap_or(size.saturating_sub(1)).min(size.saturating_sub(1))
+                    };
+                    Some((s, e))
+                };
+                if let Some((s, e)) = parsed {
+                    if s <= e && s < size {
+                        start = s;
+                        end = e;
+                        status = "206 Partial Content";
+                        extra = format!("Content-Range: bytes {start}-{end}/{size}\r\n");
+                    }
+                }
+            }
+        }
+        let len = if size == 0 || end < start { 0 } else { end - start + 1 };
+        let hdr = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\n{extra}Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            mime_for(&path)
+        );
+        if stream.write_all(hdr.as_bytes()).is_err() {
+            return;
+        }
+        if head_only {
+            return;
+        }
+        if f.seek(SeekFrom::Start(start)).is_err() {
+            return;
+        }
+        let mut left = len;
+        let mut chunk = [0u8; 65536];
+        while left > 0 {
+            let want = left.min(chunk.len() as u64) as usize;
+            match f.read(&mut chunk[..want]) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if stream.write_all(&chunk[..n]).is_err() {
+                        break;
+                    }
+                    left -= n as u64;
+                }
+                Err(_) => break,
+            }
+        }
+        return;
+    }
+    http_404(&mut stream);
+}
+
+/// Prepare a video WebKit cannot demux/decode: remux the streams into MP4 (fast, lossless)
+/// or transcode to H.264/AAC when copying fails. Cached per path+size+mtime.
+fn video_prepare(path: &str) -> Value {
+    let (size, mtime) = std::fs::metadata(path)
+        .ok()
+        .map(|m| {
+            (
+                m.len(),
+                m.modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+            )
+        })
+        .unwrap_or((0, 0));
+    let mut h = DefaultHasher::new();
+    path.hash(&mut h);
+    size.hash(&mut h);
+    mtime.hash(&mut h);
+    let key = format!("{:016x}", h.finish());
+    let dir = home().join(".cache/hermes-lite/video-cache");
+    let _ = std::fs::create_dir_all(&dir);
+    let out = dir.join(format!("{key}.mp4"));
+    if !out.exists() {
+        let tmp = dir.join(format!("{key}.part.mp4"));
+        let _ = std::fs::remove_file(&tmp);
+        let run = |args: &[&str]| {
+            Command::new("ffmpeg")
+                .args(["-y", "-nostdin", "-v", "error", "-i", path])
+                .args(args)
+                .arg(&tmp)
+                .status()
+                .ok()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+        let mut ok = run(&["-c", "copy", "-movflags", "+faststart"]);
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            ok = run(&[
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+            ]);
+        }
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return json!({ "ok": false, "error": "ffmpeg failed" });
+        }
+        let _ = std::fs::rename(&tmp, &out);
+    }
+    json!({ "ok": true, "url": file_url_for(&out.to_string_lossy()) })
+}
+
+const ARCHIVE_PREVIEW_MAX: usize = 500;
+
+/// Archive preview: list the members with the system `7z` (same binary max-file-manager uses),
+/// capped like its preview panel. Runs in a worker thread: callers spawn it.
+fn list_archive(path: &str) -> Value {
+    let out = Command::new("7z")
+        .args(["l", "-slt", "-p-", "--", path])
+        .output()
+        .or_else(|_| Command::new("7za").args(["l", "-slt", "-p-", "--", path]).output());
+    let out = match out {
+        Ok(o) => o,
+        Err(_) => return json!({ "ok": false, "error": "7z is not installed" }),
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let format = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Type = ").map(|s| s.trim().to_string()))
+        .unwrap_or_default();
+    let mut entries: Vec<(String, u64, bool)> = Vec::new();
+    let mut cur: Option<(String, u64, bool)> = None;
+    let mut header_done = false;
+    for line in text.lines() {
+        let line = line.trim_end();
+        let Some((k, v)) = line.split_once(" = ") else {
+            continue;
+        };
+        if k == "Path" {
+            if let Some(e) = cur.take() {
+                entries.push(e);
+            }
+            if !header_done {
+                // the first block describes the archive itself, not a member
+                header_done = true;
+                cur = None;
+            } else {
+                cur = Some((v.to_string(), 0, false));
+            }
+        } else if let Some(c) = cur.as_mut() {
+            if k == "Size" {
+                c.1 = v.parse().unwrap_or(0);
+            } else if k == "Folder" {
+                if v.trim() == "+" {
+                    c.2 = true;
+                }
+            } else if k == "Attributes" && v.trim_start().to_ascii_uppercase().starts_with('D') {
+                c.2 = true;
+            }
+        }
+    }
+    if let Some(e) = cur.take() {
+        entries.push(e);
+    }
+    let base = path.rsplit('/').next().unwrap_or("");
+    entries.retain(|(name, _, _)| name != base && name != path);
+    let count = entries.len();
+    let capped = count > ARCHIVE_PREVIEW_MAX;
+    let list: Vec<Value> = entries
+        .into_iter()
+        .take(ARCHIVE_PREVIEW_MAX)
+        .map(|(name, size, dir)| json!({ "name": name, "size": size, "dir": dir }))
+        .collect();
+    let ok = out.status.success();
+    let err = if ok {
+        String::new()
+    } else {
+        text.lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("7z failed")
+            .trim()
+            .to_string()
+    };
+    json!({ "ok": ok, "format": format, "entries": list, "count": count, "capped": capped, "error": err })
 }
 
 /// Reserve/restore the left strip of the chat UI (below its titlebar) for the overlaid pane.
@@ -1867,16 +2516,6 @@ fn read_result_json(out: &str, start: usize, count: usize) -> String {
     }}).to_string()
 }
 
-static EVAL_SEQ: AtomicU64 = AtomicU64::new(1);
-
-/// One `drive_preview action=script` waiting for the page to publish `window.__hlEvals[id]`.
-struct EvalWait {
-    id: String,
-    tab: u64,
-    reply: mpsc::Sender<String>,
-    deadline: std::time::Instant,
-}
-
 /// One browser tab in the preview pane (its own WebKit view inside the GtkStack).
 /// `kind` is "web" or a built-in panel ("files", "git") whose UI lives in the chat
 /// webview: the GTK stack is hidden for those and they never navigate their WebKit view.
@@ -1890,6 +2529,10 @@ struct PvTab {
     title: Rc<RefCell<String>>,
     /// Load phase shown in the chrome: "" | "connecting" | "redirecting" | "loading" | "failed".
     status: Rc<RefCell<String>>,
+    /// Pinned tabs stay compact at the start of the strip (like Chrome) and persist.
+    pinned: bool,
+    /// PNG data URL of the page favicon, filled lazily from the WebKit view.
+    favicon: Rc<RefCell<String>>,
 }
 
 struct PvState {
@@ -1900,19 +2543,48 @@ struct PvState {
     open: bool,
     /// True while the browser lives in its own top-level window instead of the chat pane.
     undocked: bool,
+    /// True while the docked browser fills the whole chat window instead of the side strip.
+    fill: bool,
     /// True while an HTML overlay (tab sheet / address suggestions) covers the pane, so the
     /// native WebKit view is hidden and those HTML layers are actually visible/clickable.
     overlay: bool,
+    /// UI direction, for the pane's outer edge geometry.
+    rtl: bool,
+    /// Vertical tab strip (favicon column) instead of the horizontal tab row.
+    vertical: bool,
+    /// Login captured from a page submit and waiting for the user's Save/Never answer.
+    pending_cred: Option<Value>,
 }
 
-/// Widgets of the detached ("undocked") browser window; `host` is reparented into `root`.
-#[derive(Clone)]
-struct UndockWin {
-    win: gtk::ApplicationWindow,
-    root: gtk::Box,
-    back: gtk::Button,
-    entry: gtk::Entry,
-    tabs: gtk::Box,
+/// Width of the vertical tab strip in the chat UI; the WebKit host is inset by it.
+const PV_VSTRIP: i32 = 34;
+/// Top of the WebKit host below the titlebar: 36 titlebar + chrome + 10 gap. The chrome is
+/// 104px, or 74px with vertical tabs (its button row folds next to the address row), plus
+/// 30px while the save-password row shows.
+const PV_TOP: i32 = 150;
+fn pv_top(vertical: bool, prompt: bool) -> i32 {
+    PV_TOP - if vertical { 30 } else { 0 } + if prompt { 30 } else { 0 }
+}
+
+/// Browser shortcuts Ctrl+T (new tab), Ctrl+L (address bar) and Ctrl+W (close tab). Matched
+/// on the physical keycode so they also fire on the Persian layout, where T/L/W type other glyphs.
+fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<u8> {
+    let m = ev.state();
+    if !m.contains(gdk::ModifierType::CONTROL_MASK)
+        || m.intersects(gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::MOD1_MASK)
+    {
+        return None;
+    }
+    match ev.hardware_keycode() {
+        28 => Some(b't'),
+        46 => Some(b'l'),
+        25 => Some(b'w'),
+        _ => None,
+    }
+}
+
+fn is_fullscreen(w: &gtk::ApplicationWindow) -> bool {
+    w.window().map(|g| g.state().contains(gdk::WindowState::FULLSCREEN)).unwrap_or(false)
 }
 
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
@@ -1925,7 +2597,6 @@ struct PreviewCtl {
     stack: gtk::Stack,
     overlay: gtk::Overlay,
     window: gtk::ApplicationWindow,
-    undock: Rc<RefCell<Option<UndockWin>>>,
     chat: Rc<RefCell<Option<wry::WebView>>>,
     popups: mpsc::Sender<String>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
@@ -2030,6 +2701,339 @@ fn bookmarks_remove(entries: &mut Vec<Value>, url: &str) -> bool {
     entries.len() != before
 }
 
+fn passwords_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/passwords.json")
+}
+
+/// Saved logins: [{host, username, password, ts}], one entry per host+username.
+/// The file is plain JSON (0600) so it works without a keyring — same trust model as a
+/// browser profile without a master password.
+fn passwords_load() -> Vec<Value> {
+    std::fs::read_to_string(passwords_path()).ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn passwords_save(entries: &[Value]) {
+    let p = passwords_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(entries) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::rename(tmp, p);
+        }
+    }
+}
+
+/// Host key for credential matching: lowercase host without `www.` (no port, no userinfo).
+fn url_host(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_lowercase();
+    host.strip_prefix("www.").unwrap_or(&host).to_string()
+}
+
+/// A preview page may only speak about its OWN host: `window.ipc` is reachable from every
+/// page, so the host it claims is untrusted input and must match the tab's real URL.
+fn ipc_host_trusted(tab_host: &str, claimed: &str) -> bool {
+    if tab_host.is_empty() || claimed.is_empty() { return false; }
+    url_host(&format!("https://{}", claimed)) == tab_host
+}
+
+/// Favicon URLs a page may report: a plain image URL or an inline image, nothing else.
+fn ipc_icon_ok(href: &str) -> bool {
+    let h = href.trim();
+    if h.starts_with("data:image/") { return true; }
+    matches!(h.split(':').next().unwrap_or("").to_ascii_lowercase().as_str(), "http" | "https")
+}
+
+/// Owner-only permissions on the existing browser profile: WebKit's cookie jar is a plain
+/// text file (old installs created it 0664); new files get 0600 from the 0077 umask.
+fn lock_down_profile() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = home().join(".local/share/hermes-lite");
+    for (path, mode) in [(root.clone(), 0o700), (root.join("webdata"), 0o700), (root.join("webdata/cookies"), 0o600)] {
+        if path.exists() {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
+        }
+    }
+}
+
+const COOKIE_KEY_PY: &str = include_str!("../scripts/cookie_key.py");
+
+/// The live cookie jar lives in RAM while the app runs ($XDG_RUNTIME_DIR is tmpfs); only the
+/// gpg-encrypted snapshot touches the persistent disk.
+fn cookie_runtime_dir() -> PathBuf {
+    let base = std::env::var("XDG_RUNTIME_DIR").map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join(format!("hermes-lite-{}", unsafe { libc::getuid() })));
+    base.join("hermes-lite")
+}
+fn cookie_jar_file() -> PathBuf { cookie_runtime_dir().join("cookies.txt") }
+fn cookie_enc_file() -> PathBuf { home().join(".local/share/hermes-lite/webdata/cookies.enc") }
+fn cookie_legacy_file() -> PathBuf { home().join(".local/share/hermes-lite/webdata/cookies") }
+
+fn chmod600(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+}
+
+/// Hex key in the OS secret service (org.freedesktop.secrets → KWallet/keyring), generated and
+/// stored on first use; None when no secret service is reachable.
+fn cookie_key() -> Option<String> {
+    let helper = home().join(".cache/hermes-lite/cookie_key.py");
+    if std::fs::read_to_string(&helper).ok().as_deref() != Some(COOKIE_KEY_PY) {
+        std::fs::create_dir_all(helper.parent()?).ok()?;
+        std::fs::write(&helper, COOKIE_KEY_PY).ok()?;
+    }
+    let get = || -> Option<String> {
+        let out = Command::new("/usr/bin/python3").arg(&helper).arg("get").output().ok()?;
+        let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (key.len() == 64 && key.chars().all(|c| c.is_ascii_hexdigit())).then_some(key)
+    };
+    if let Some(key) = get() { return Some(key); }
+    let mut raw = [0u8; 32];
+    std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut raw).ok()?;
+    let key: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let mut child = Command::new("/usr/bin/python3").arg(&helper).arg("set")
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+    child.stdin.take()?.write_all(key.as_bytes()).ok()?;
+    if !child.wait().ok()?.success() { return None; }
+    (get().as_deref() == Some(key.as_str())).then_some(key)
+}
+
+/// gpg symmetric round-trip, passphrase on stdin (never in argv).
+fn gpg_cookie(input: &Path, output: &Path, key: &str, encrypt: bool) -> bool {
+    let mut cmd = Command::new("gpg");
+    cmd.args(["--batch", "--yes", "--quiet", "--pinentry-mode", "loopback", "--passphrase-fd", "0"]);
+    if encrypt { cmd.args(["--symmetric", "--cipher-algo", "AES256", "--output"]); }
+    else { cmd.arg("--decrypt").arg("--output"); }
+    cmd.arg(output).arg(input).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    let Ok(mut child) = cmd.spawn() else { return false; };
+    if child.stdin.take().map(|mut s| s.write_all(format!("{key}\n").as_bytes()).is_err()).unwrap_or(true) {
+        let _ = child.wait();
+        return false;
+    }
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Encrypt the live (RAM) cookie jar to `webdata/cookies.enc` (atomic, 0600). Without a key or
+/// gpg it falls back to a 0600 plaintext copy so logins survive a restart instead of vanishing.
+fn snapshot_cookie_jar() {
+    let src = cookie_jar_file();
+    if !src.exists() { return; }
+    let enc = cookie_enc_file();
+    if let Some(parent) = enc.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Some(key) = cookie_key() {
+        let tmp = enc.with_extension("enc.tmp");
+        if gpg_cookie(&src, &tmp, &key, true) {
+            chmod600(&tmp);
+            if std::fs::rename(&tmp, &enc).is_ok() { return; }
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let legacy = cookie_legacy_file();
+    if std::fs::copy(&src, &legacy).is_ok() { chmod600(&legacy); }
+}
+
+/// Before any webview loads: decrypt `cookies.enc` (or migrate the old plaintext
+/// `webdata/cookies`) into the RAM cookie jar and drop the plaintext from disk.
+fn prepare_cookie_jar() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = cookie_runtime_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    let jar = cookie_jar_file();
+    if jar.exists() { return; }
+    let enc = cookie_enc_file();
+    if enc.exists() {
+        if let Some(key) = cookie_key() {
+            if gpg_cookie(&enc, &jar, &key, false) { chmod600(&jar); return; }
+            let _ = std::fs::remove_file(&jar);
+        }
+    }
+    let legacy = cookie_legacy_file();
+    if legacy.exists() && std::fs::copy(&legacy, &jar).is_ok() {
+        chmod600(&jar);
+        let _ = std::fs::remove_file(&legacy);
+    }
+}
+
+/// Point a WebContext's cookie storage at the RAM cookie jar, once per context.
+fn cookie_storage_once(ctx: &webkit2gtk::WebContext) {
+    use gtk::glib::translate::ToGlibPtr;
+    static SEEN: OnceLock<Mutex<std::collections::HashSet<usize>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
+    if !seen.lock().unwrap().insert(raw as usize) { return; }
+    if let Some(cm) = webkit2gtk::WebContextExt::cookie_manager(ctx) {
+        webkit2gtk::CookieManagerExt::set_persistent_storage(&cm, &cookie_jar_file().to_string_lossy(), webkit2gtk::CookiePersistentStorage::Text);
+    }
+}
+
+/// Plain downloads land in ~/Downloads under a path-safe, de-duplicated name.
+fn download_dest(suggested: &str) -> PathBuf {
+    let base = suggested.rsplit('/').next().unwrap_or("").trim().trim_start_matches('.');
+    let name = if base.is_empty() { "download".to_string() } else { base.to_string() };
+    let dir = home().join("Downloads");
+    let _ = std::fs::create_dir_all(&dir);
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
+        _ => (name.clone(), String::new()),
+    };
+    let mut cand = dir.join(&name);
+    let mut n = 1;
+    while cand.exists() {
+        cand = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    cand
+}
+
+/// Desktop notification through notify-send (best effort, never blocks the UI).
+fn notify(title: &str, body: &str) {
+    let (t, b) = (title.to_string(), body.to_string());
+    std::thread::spawn(move || {
+        let _ = Command::new("notify-send").args(["-a", "Hermes Browser", "--", &t, &b]).status();
+    });
+}
+
+/// Per-session permission decisions, keyed "host\0kind".
+fn permission_memory() -> &'static Mutex<std::collections::HashMap<String, bool>> {
+    static MEM: OnceLock<Mutex<std::collections::HashMap<String, bool>>> = OnceLock::new();
+    MEM.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Answer a page permission request: remembered decision, else a modal question (deny is the
+/// default). WebKit emits this on the GTK main thread. Unknown permission kinds are denied.
+fn ask_permission(req: &webkit2gtk::PermissionRequest, host: &str) {
+    use gtk::glib::prelude::Cast;
+    use webkit2gtk::PermissionRequestExt;
+    let kind = if let Some(um) = req.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>() {
+        use webkit2gtk::UserMediaPermissionRequestExt;
+        match (um.is_for_audio_device(), um.is_for_video_device()) {
+            (true, true) => "میکروفون و دوربین",
+            (false, true) => "دوربین",
+            (true, false) => "میکروفون",
+            _ => "دستگاه رسانه‌ای",
+        }
+    } else if req.is::<webkit2gtk::GeolocationPermissionRequest>() {
+        "موقعیت مکانی"
+    } else if req.is::<webkit2gtk::NotificationPermissionRequest>() {
+        "اعلان‌ها"
+    } else if req.is::<webkit2gtk::PointerLockPermissionRequest>() {
+        "قفل نشانگر ماوس"
+    } else {
+        req.deny();
+        return;
+    };
+    let key = format!("{host}\0{kind}");
+    if let Some(&allow) = permission_memory().lock().unwrap().get(&key) {
+        if allow { req.allow(); } else { req.deny(); }
+        return;
+    }
+    let dlg = gtk::MessageDialog::new(None::<&gtk::Window>, gtk::DialogFlags::MODAL,
+        gtk::MessageType::Question, gtk::ButtonsType::None,
+        &format!("سایت {host} اجازه‌ی دسترسی به {kind} را می‌خواهد."));
+    dlg.set_title("هرمس براوزر");
+    dlg.add_button("اجازه", gtk::ResponseType::Yes);
+    dlg.add_button("رد کردن", gtk::ResponseType::No);
+    dlg.set_default_response(gtk::ResponseType::No);
+    let req = req.clone();
+    dlg.connect_response(move |d, resp| {
+        let allow = resp == gtk::ResponseType::Yes;
+        permission_memory().lock().unwrap().insert(key.clone(), allow);
+        if allow { req.allow(); } else { req.deny(); }
+        d.close();
+    });
+    dlg.show_all();
+}
+
+fn passwords_match<'a>(entries: &'a [Value], host: &str) -> Option<&'a Value> {
+    entries.iter().find(|e| e["host"].as_str() == Some(host))
+}
+
+fn passwords_upsert(entries: &mut Vec<Value>, host: &str, username: &str, password: &str) {
+    entries.retain(|e| !(e["host"].as_str() == Some(host) && e["username"].as_str() == Some(username)));
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0);
+    entries.insert(0, json!({ "host": host, "username": username, "password": password, "ts": ts }));
+}
+
+fn passwords_remove(entries: &mut Vec<Value>, host: &str, username: &str) -> bool {
+    let before = entries.len();
+    entries.retain(|e| !(e["host"].as_str() == Some(host) && e["username"].as_str() == Some(username)));
+    entries.len() != before
+}
+
+/// Credentials as the chat UI may see them: never the passwords themselves.
+fn passwords_public(entries: &[Value]) -> Vec<Value> {
+    entries.iter().map(|e| json!({ "host": e["host"], "username": e["username"] })).collect()
+}
+
+/// Injected into each loaded page: installs the login-capture listener once and fills the
+/// saved login into an empty login form. Runs inside the page, so passwords never reach the UI.
+fn cred_script(cred: Option<&Value>) -> String {
+    let cred_js = match cred {
+        Some(c) => json!({ "u": c["username"].as_str().unwrap_or(""), "p": c["password"].as_str().unwrap_or("") }).to_string(),
+        None => "null".into(),
+    };
+    format!(r#"(function(){{
+  const c = {cred};
+  const vis = (e) => e && e.offsetParent !== null;
+  const pwField = () => [...document.querySelectorAll('input[type=password]')].find(vis) || null;
+  const userField = (pw) => {{
+    const form = pw.form || pw.closest('form') || document;
+    return form.querySelector('input[type=email],input[type=text],input[name*=user i],input[name*=email i],input[name*=login i],input[autocomplete=username]')
+      || [...form.querySelectorAll('input:not([type=password]):not([type=hidden])')].find(vis) || null;
+  }};
+  if (!window.__hlCredInit) {{
+    window.__hlCredInit = true;
+    const send = () => {{
+      const pw = pwField(); if (!pw || !pw.value) return;
+      const un = userField(pw);
+      window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'cred_found', host: location.hostname, username: un ? un.value : '', password: pw.value }}));
+    }};
+    document.addEventListener('submit', send, true);
+    document.addEventListener('keydown', (e) => {{ if (e.key === 'Enter' && e.target && e.target.type === 'password') send(); }}, true);
+    document.addEventListener('click', (e) => {{
+      const b = e.target && e.target.closest && e.target.closest('button,input[type=submit]');
+      const f = b && b.closest('form');
+      if (f && [...f.querySelectorAll('input[type=password]')].some(vis)) send();
+    }}, true);
+  }}
+  if (!window.__hlIcon) {{
+    window.__hlIcon = true;
+    const link = [...document.querySelectorAll('link[rel]')].find(l => /(^| )icon( |$)/i.test(l.rel) && !/apple/i.test(l.rel) && l.href)
+      || document.querySelector('link[rel="apple-touch-icon"]');
+    const href = link && link.href ? link.href : location.origin + '/favicon.ico';
+    window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'icon', host: location.hostname, href: href }}));
+  }}
+  if (c) {{
+    const pw = pwField();
+    if (pw && !pw.value) {{
+      const un = userField(pw);
+      const set = (el, v) => {{
+        if (!el) return;
+        const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        if (d && d.set) d.set.call(el, v); else el.value = v;
+        el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+        el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+      }};
+      if (un && !un.value) set(un, c.u);
+      set(pw, c.p);
+    }}
+  }}
+}})();"#, cred = cred_js)
+}
+
+/// A favicon surface as a PNG data URL for the tab strip.
+fn surface_png_data_url(surface: &cairo::Surface) -> String {
+    let mut png = Vec::new();
+    if surface.write_to_png(&mut png).is_err() { return String::new(); }
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png))
+}
+
 fn preview_session_path() -> PathBuf {
     home().join(".local/share/hermes-lite/session.json")
 }
@@ -2123,23 +3127,83 @@ fn history_matches(entries: &[Value], query: &str, limit: usize) -> Vec<Value> {
     out
 }
 
+/// One page of history for the history panel: newest first, 0-based `page`.
+fn history_page(entries: &[Value], page: usize, limit: usize) -> Value {
+    let limit = limit.clamp(1, 100);
+    let start = page.saturating_mul(limit);
+    let items: Vec<Value> = entries.iter().skip(start).take(limit).cloned().collect();
+    json!({ "page": page, "limit": limit, "total": entries.len(), "items": items })
+}
+
+fn favicons_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/favicons.json")
+}
+
+/// Per-host favicon PNG data URLs — the WebKit favicon database is in-memory only, so the
+/// history panel can only draw icons for hosts visited in this process unless we keep them.
+fn favicons_load() -> HashMap<String, String> {
+    std::fs::read_to_string(favicons_path()).ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn favicons_save(map: &HashMap<String, String>) {
+    let p = favicons_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(map) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn favicon_store(url: &str, data: &str) {
+    let host = url_host(url);
+    if host.is_empty() || data.is_empty() { return; }
+    let mut m = favicons_load();
+    if m.get(&host).map(String::as_str) == Some(data) { return; }
+    m.insert(host, data.to_string());
+    favicons_save(&m);
+}
+
 impl PreviewCtl {
     fn push_state(&self) {
         let payload = {
             let s = self.st.borrow();
             let bms = bookmarks_load();
-            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
-                "id": t.id,
-                "kind": t.kind,
-                "url": t.url.borrow().clone(),
-                "title": t.title.borrow().clone(),
-                "status": t.status.borrow().clone(),
-                "active": t.id == s.active,
-                "can_back": t.kind == "web" && t.wv.can_go_back(),
-                "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
-            })).collect();
-            json!({ "open": s.open && !s.undocked, "undocked": s.undocked, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms })
+            let creds = passwords_public(&passwords_load());
+            let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
+            let tabs: Vec<Value> = s.tabs.iter().map(|t| {
+                let fav = {
+                    let mut f = t.favicon.borrow_mut();
+                    if t.kind == "web" {
+                        // WebKit's own icon wins; the harvested <link rel=icon> URL is only the
+                        // fallback for sites whose icon WebKit ignores (SVG).
+                        if let Some(surface) = t.wv.favicon() {
+                            let d = surface_png_data_url(&surface);
+                            if !d.is_empty() && *f != d {
+                                *f = d;
+                                favicon_store(&t.url.borrow(), f.as_str());
+                            }
+                        }
+                    }
+                    (*f).clone()
+                };
+                json!({
+                    "id": t.id,
+                    "kind": t.kind,
+                    "url": t.url.borrow().clone(),
+                    "title": t.title.borrow().clone(),
+                    "status": t.status.borrow().clone(),
+                    "active": t.id == s.active,
+                    "can_back": t.kind == "web" && t.wv.can_go_back(),
+                    "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
+                    "pinned": t.pinned,
+                    "favicon": fav,
+                })
+            }).collect();
+            json!({ "open": s.open && !s.undocked, "undocked": s.undocked, "fill": s.fill, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms, "creds": creds, "pendingCred": pending })
         };
+        self.sync_host_top();
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(&format!(
                 "window.__previewState && window.__previewState({})", payload
@@ -2148,7 +3212,113 @@ impl PreviewCtl {
             // startup restore over a half-built tab list never overwrites the saved session).
             self.save_session();
         }
-        self.refresh_undock();
+    }
+    /// The save-password row grows the HTML chrome by 30px; the WebKit host follows.
+    /// In fill mode the chrome sits flush under the titlebar (10px higher) so the page spans
+    /// the whole window with no gap at the top.
+    fn sync_host_top(&self) {
+        let (undocked, prompt, fill, vertical) = {
+            let s = self.st.borrow();
+            (s.undocked, s.pending_cred.is_some(), s.fill, s.vertical)
+        };
+        if undocked { return; }
+        self.host.set_margin_top(pv_top(vertical, prompt) - if fill { 10 } else { 0 });
+    }
+    fn new_tab(&self) {
+        let id = self.add_tab("about:blank");
+        self.select(id);
+        self.show();
+    }
+    /// Ctrl+W: close the active tab (its `close_tab` hides the pane when it was the last one).
+    fn close_active_tab(&self) {
+        if !self.st.borrow().open { return; }
+        if let Some(id) = self.active_id() { self.close_tab(id); }
+    }
+    /// Ctrl+L: open the browser if needed and put keyboard focus on the address bar, selected.
+    fn focus_address(&self) {
+        if self.active_id().is_none() {
+            let id = self.add_tab("about:blank");
+            self.select(id);
+        }
+        self.show();
+        if let Some(chat) = &*self.chat.borrow() {
+            chat.webview().grab_focus();
+            let _ = chat.evaluate_script("window.__focusAddress && window.__focusAddress()");
+        }
+    }
+    fn set_pinned(&self, id: u64, pinned: bool) {
+        let found = {
+            let mut s = self.st.borrow_mut();
+            match s.tabs.iter_mut().find(|t| t.id == id) {
+                Some(t) => { t.pinned = pinned; true }
+                None => false,
+            }
+        };
+        if found { self.push_state(); }
+    }
+    /// A page reported its `<link rel=icon>`; keep it as the tab icon only while WebKit has
+    /// none of its own (SVG icons never show up through `WebView::favicon`).
+    fn tab_icon(&self, host: &str, href: &str) {
+        let host = url_host(&format!("https://{}", host));
+        if host.is_empty() || href.is_empty() { return; }
+        let mut changed = false;
+        {
+            let s = self.st.borrow();
+            for t in &s.tabs {
+                if t.kind == "web" && url_host(&t.url.borrow()) == host {
+                    let mut f = t.favicon.borrow_mut();
+                    if f.is_empty() {
+                        *f = href.to_string();
+                        favicon_store(&t.url.borrow(), f.as_str());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed { self.push_state(); }
+    }
+    fn cred_found(&self, host: &str, username: &str, password: &str) {
+        let host = url_host(&format!("https://{}", host));
+        if host.is_empty() || password.is_empty() { return; }
+        let same = passwords_load().iter().any(|e| {
+            e["host"].as_str() == Some(host.as_str())
+                && e["username"].as_str() == Some(username)
+                && e["password"].as_str() == Some(password)
+        });
+        {
+            let mut s = self.st.borrow_mut();
+            if same {
+                s.pending_cred = None;
+            } else {
+                s.pending_cred = Some(json!({ "host": host, "username": username, "password": password }));
+            }
+        }
+        self.push_state();
+    }
+    fn cred_save(&self) {
+        let pending = self.st.borrow_mut().pending_cred.take();
+        if let Some(p) = pending {
+            let mut entries = passwords_load();
+            passwords_upsert(
+                &mut entries,
+                p["host"].as_str().unwrap_or(""),
+                p["username"].as_str().unwrap_or(""),
+                p["password"].as_str().unwrap_or(""),
+            );
+            passwords_save(&entries);
+        }
+        self.push_state();
+    }
+    fn cred_dismiss(&self) {
+        self.st.borrow_mut().pending_cred = None;
+        self.push_state();
+    }
+    fn cred_delete(&self, host: &str, username: &str) {
+        let mut entries = passwords_load();
+        if passwords_remove(&mut entries, host, username) {
+            passwords_save(&entries);
+        }
+        self.push_state();
     }
     fn save_session(&self) {
         if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
@@ -2162,7 +3332,7 @@ impl PreviewCtl {
                 continue;
             }
             if i <= active_idx { active = tabs.len(); }
-            tabs.push(json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone() }));
+            tabs.push(json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned }));
         }
         if tabs.is_empty() { active = 0; }
         session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
@@ -2190,6 +3360,7 @@ impl PreviewCtl {
                     self.add_tab(url)
                 }
             };
+            if t["pinned"].as_bool().unwrap_or(false) { self.set_pinned(id, true); }
             ids.push(id);
         }
         if ids.is_empty() { return; }
@@ -2248,143 +3419,18 @@ impl PreviewCtl {
         self.push_state();
     }
     fn hide(&self) {
-        if let Some(ui) = self.undock.borrow_mut().take() {
-            self.restore_host(&ui);
-            ui.win.close();
-        }
         self.host.hide();
         {
             let mut s = self.st.borrow_mut();
             s.open = false;
             s.overlay = false;
+            s.fill = false;
         }
+        self.apply_geometry();
         self.sync_chat();
         self.push_state();
-    }
-    /// Move the browser's WebKit host into a detached top-level window. Only real web
-    /// pages travel (the files/git panels are HTML in the chat view and stay docked).
-    fn undock(&self) {
-        if self.undock.borrow().is_some() { return; }
-        let target = { let s = self.st.borrow();
-            let is_page = |t: &PvTab| { let u = t.url.borrow(); t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" };
-            s.tabs.iter().find(|t| t.id == s.active && is_page(t)).map(|t| t.id)
-                .or_else(|| s.tabs.iter().find(|t| is_page(t)).map(|t| t.id))
-        };
-        let Some(target) = target else { return; };
-        let Some(app) = self.window.application() else { return; };
-        let win = gtk::ApplicationWindow::builder()
-            .application(&app).title("Hermes Browser").default_width(1000).default_height(760).build();
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        bar.set_margin_start(6); bar.set_margin_end(6); bar.set_margin_top(6); bar.set_margin_bottom(4);
-        let back = gtk::Button::with_label("←");
-        let reload = gtk::Button::with_label("⟳");
-        let entry = gtk::Entry::new();
-        entry.set_hexpand(true);
-        entry.set_placeholder_text(Some("https://…"));
-        let dock_btn = gtk::Button::with_label(if load_config()["lang"].as_str() == Some("fa") { "داک" } else { "Dock" });
-        bar.pack_start(&back, false, false, 0);
-        bar.pack_start(&reload, false, false, 0);
-        bar.pack_start(&entry, true, true, 0);
-        bar.pack_start(&dock_btn, false, false, 0);
-        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        tabs.set_margin_start(6); tabs.set_margin_end(6); tabs.set_margin_bottom(4);
-        root.pack_start(&bar, false, false, 0);
-        root.pack_start(&tabs, false, false, 0);
-        // Reparent the one host that already carries every tab's WebKit view.
-        self.overlay.remove(&self.host);
-        self.host.set_margin_top(0); self.host.set_margin_bottom(0);
-        self.host.set_margin_start(0); self.host.set_margin_end(0);
-        self.host.set_halign(gtk::Align::Fill); self.host.set_valign(gtk::Align::Fill);
-        self.host.set_size_request(-1, -1);
-        root.pack_start(&self.host, true, true, 0);
-        win.add(&root);
-        { let pv = self.clone(); entry.connect_activate(move |e| {
-            let url = normalize_url(&e.text());
-            if !url.is_empty() {
-                if let Some(id) = pv.active_id() { pv.load_tab(id, &url); }
-            }
-        }); }
-        { let pv = self.clone(); back.connect_clicked(move |_| { let _ = pv.nav_tab(None, "back"); }); }
-        { let pv = self.clone(); reload.connect_clicked(move |_| { let _ = pv.nav_tab(None, "reload"); }); }
-        { let pv = self.clone(); dock_btn.connect_clicked(move |_| { pv.dock(); }); }
-        { let pv = self.clone(); win.connect_delete_event(move |_, _| {
-            // Closing the detached window closes the browser pane.
-            if let Some(ui) = pv.undock.borrow_mut().take() {
-                pv.restore_host(&ui);
-                pv.st.borrow_mut().open = false;
-                pv.sync_content();
-                pv.sync_chat();
-                pv.push_state();
-            }
-            gtk::glib::Propagation::Proceed
-        }); }
-        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), root, back, entry, tabs });
-        self.st.borrow_mut().undocked = true;
-        self.st.borrow_mut().open = true;
-        self.select(target);
-        win.show_all();
-        self.sync_content();
-        self.sync_chat();
-        self.push_state();
-    }
-    /// Put the WebKit host back into the chat window's overlay and undo the undock geometry.
-    fn restore_host(&self, ui: &UndockWin) {
-        ui.root.remove(&self.host);
-        self.overlay.add_overlay(&self.host);
-        self.host.set_valign(gtk::Align::Fill);
-        self.host.set_margin_top(150);
-        self.host.set_margin_bottom(10);
-        self.st.borrow_mut().undocked = false;
-        self.set_side(load_config()["lang"].as_str() == Some("fa"));
-        let w = self.st.borrow().width;
-        self.set_width(w);
-    }
-    /// Bring the detached browser back into the chat pane.
-    fn dock(&self) {
-        let Some(ui) = self.undock.borrow_mut().take() else { return; };
-        self.restore_host(&ui);
-        ui.win.close();
-        self.sync_content();
-        self.sync_chat();
-        self.push_state();
-    }
-    /// Keep the detached window's title, address bar and tab strip in sync with PvState.
-    fn refresh_undock(&self) {
-        let Some(ui) = self.undock.borrow().clone() else { return; };
-        let (title, url, can_back, active, tabs) = { let s = self.st.borrow();
-            let a = s.tabs.iter().find(|t| t.id == s.active);
-            let title = a.map(|t| t.title.borrow().clone()).unwrap_or_default();
-            let url = a.map(|t| t.url.borrow().clone()).unwrap_or_default();
-            let can_back = a.map(|t| t.kind == "web" && t.wv.can_go_back()).unwrap_or(false);
-            let tabs: Vec<(u64, String, String)> = s.tabs.iter()
-                .filter(|t| { let u = t.url.borrow(); t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" })
-                .map(|t| (t.id, t.title.borrow().clone(), t.url.borrow().clone())).collect();
-            (title, url, can_back, s.active, tabs)
-        };
-        ui.win.set_title(if title.is_empty() { "Hermes Browser" } else { &title });
-        if !ui.entry.has_focus() {
-            let u = if url == "about:blank" { "" } else { url.as_str() };
-            if ui.entry.text().as_str() != u { ui.entry.set_text(u); }
-        }
-        ui.back.set_sensitive(can_back);
-        for c in ui.tabs.children() { ui.tabs.remove(&c); }
-        for (id, t, u) in tabs {
-            let label = if t.is_empty() { tab_caption(&u) } else { t };
-            let b = gtk::Button::with_label(&label);
-            if id == active { b.set_widget_name("pv-tab-active"); }
-            let pv = self.clone();
-            b.connect_clicked(move |_| { pv.select(id); });
-            ui.tabs.pack_start(&b, false, false, 0);
-            b.show_all();
-        }
     }
     fn toggle(&self) {
-        if self.st.borrow().undocked {
-            self.dock();
-            self.show();
-            return;
-        }
         let open = self.st.borrow().open;
         if open {
             self.hide();
@@ -2402,18 +3448,66 @@ impl PreviewCtl {
         if s.tabs.is_empty() { None } else { Some(s.active) }
     }
     fn set_width(&self, w: i32) {
-        let w = w.clamp(280, 760);
-        let undocked = { let mut s = self.st.borrow_mut(); s.width = w; s.undocked };
-        if !undocked { self.host.set_size_request(w - 14, -1); }
+        let w = w.max(280);
+        self.st.borrow_mut().width = w;
+        self.apply_geometry();
         self.sync_chat();
     }
-    /// Mirror the pane to the window's right edge in LTR, leaving it on the left in RTL
-    /// (the sidebar sits on the inline-start edge, so the pane takes the opposite one).
+    /// Pane geometry for the native WebKit host: mirror the pane to the window's right edge
+    /// in LTR, leaving it on the left in RTL (the sidebar sits on the inline-start edge, so the
+    /// pane takes the opposite one), and inset it by the vertical tab strip when that is on.
+    /// In fill mode the host covers the whole window edge to edge under the chrome.
+    fn apply_geometry(&self) {
+        let (w, undocked, rtl, vertical, fill) = {
+            let s = self.st.borrow();
+            (s.width, s.undocked, s.rtl, s.vertical, s.fill)
+        };
+        if undocked { return; }
+        if let Some(card) = self.stack.parent() {
+            let sc = card.style_context();
+            if fill { sc.add_class("plain"); } else { sc.remove_class("plain"); }
+        }
+        if fill {
+            // Full window: the page spans edge to edge; the vertical tab strip keeps its column.
+            self.host.set_size_request(-1, -1);
+            self.host.set_halign(gtk::Align::Fill);
+            self.host.set_margin_bottom(0);
+            self.stack.set_margin_start(0); self.stack.set_margin_end(0);
+            self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
+            let strip = if vertical { PV_VSTRIP } else { 0 };
+            self.host.set_margin_start(if rtl { strip } else { 0 });
+            self.host.set_margin_end(if rtl { 0 } else { strip });
+            return;
+        }
+        self.stack.set_margin_start(4); self.stack.set_margin_end(4);
+        self.stack.set_margin_top(2); self.stack.set_margin_bottom(4);
+        self.host.set_margin_bottom(10);
+        let strip = if vertical { PV_VSTRIP } else { 0 };
+        self.host.set_size_request(w - 14 - strip, -1);
+        self.host.set_halign(if rtl { gtk::Align::Start } else { gtk::Align::End });
+        let outer = 10 + strip;
+        self.host.set_margin_start(if rtl { outer } else { 0 });
+        self.host.set_margin_end(if rtl { 0 } else { outer });
+    }
+    /// Dock the browser across the whole chat window, or back to the side strip.
+    fn toggle_fill(&self) {
+        if self.st.borrow().undocked { return; }
+        let fill = !self.st.borrow().fill;
+        self.st.borrow_mut().fill = fill;
+        self.apply_geometry();
+        self.sync_chat();
+        self.push_state();
+    }
     fn set_side(&self, rtl: bool) {
         if self.st.borrow().undocked { return; }
-        self.host.set_halign(if rtl { gtk::Align::Start } else { gtk::Align::End });
-        self.host.set_margin_start(if rtl { 10 } else { 0 });
-        self.host.set_margin_end(if rtl { 0 } else { 10 });
+        self.st.borrow_mut().rtl = rtl;
+        self.apply_geometry();
+    }
+    fn set_vertical(&self, on: bool) {
+        if self.st.borrow().vertical == on { return; }
+        self.st.borrow_mut().vertical = on;
+        self.apply_geometry();
+        self.push_state();
     }
     /// Match every open page's backdrop to the app light/dark theme (also avoids a white
     /// flash before a dark page paints).
@@ -2441,7 +3535,6 @@ impl PreviewCtl {
     }
     /// Select the existing tab of a built-in panel kind ("files" / "git"), or add one, and open the pane on it.
     fn open_kind_tab(&self, kind: &'static str) {
-        if self.st.borrow().undocked { self.dock(); }
         let existing = { let s = self.st.borrow(); s.tabs.iter().find(|t| t.kind == kind).map(|t| t.id) };
         let id = existing.unwrap_or_else(|| self.add_tab_kind("", kind));
         self.select(id);
@@ -2467,10 +3560,37 @@ impl PreviewCtl {
         let url_load = url_rc.clone();
         let title_load = title_rc.clone();
         let status_rc = Rc::new(RefCell::new(String::new()));
+        let favicon_rc = Rc::new(RefCell::new(String::new()));
+        let ctl_ipc = self.clone();
+        let url_ipc = url_rc.clone();
         let mut ctx = self.ctx.borrow_mut();
-        let pv = WebViewBuilder::new_with_web_context(&mut ctx)
+        let first_tab = !COOKIE_STORAGE_SET.swap(true, Ordering::Relaxed);
+        let mut builder = WebViewBuilder::new_with_web_context(&mut ctx)
+            .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
+                host: "127.0.0.1".into(),
+                port: PROXY_PORT.to_string(),
+            }))
             .with_visible(true)
             .with_devtools(true)
+            .with_ipc_handler(move |req: wry::http::Request<String>| {
+                if kind != "web" { return; }
+                let Ok(v) = serde_json::from_str::<Value>(req.body()) else { return; };
+                let tab_host = url_host(&url_ipc.borrow());
+                let claimed = v["host"].as_str().unwrap_or("");
+                if !ipc_host_trusted(&tab_host, claimed) { return; }
+                if v["cmd"].as_str() == Some("cred_found") {
+                    ctl_ipc.cred_found(
+                        claimed,
+                        v["username"].as_str().unwrap_or(""),
+                        v["password"].as_str().unwrap_or(""),
+                    );
+                } else if v["cmd"].as_str() == Some("icon") {
+                    // WebKit's own favicon misses SVG icons (common today); the page reports its
+                    // <link rel=icon> so the tab strip can still show the real site icon.
+                    let href = v["href"].as_str().unwrap_or("");
+                    if ipc_icon_ok(href) { ctl_ipc.tab_icon(claimed, href); }
+                }
+            })
             .with_new_window_req_handler(move |u, _| {
                 let _ = popups.send(u);
                 wry::NewWindowResponse::Deny
@@ -2484,12 +3604,54 @@ impl PreviewCtl {
                 let t_now = title_load.borrow().clone();
                 history_record(&u, &t_now);
                 ctl_load.push_state();
-            })
-            .build_gtk(&wrap)
-            .expect("failed to create preview webview");
+            });
+        // wry always registers a download handler on the shared context, so the destination is
+        // set through its API (once — a second registration would stack handlers).
+        if first_tab {
+            builder = builder
+                .with_download_started_handler(|_uri, dest| {
+                    let name = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    *dest = download_dest(&name);
+                    true
+                })
+                .with_download_completed_handler(|_uri, path, ok| {
+                    let name = path.as_ref().and_then(|p| p.file_name())
+                        .map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    if ok { notify("دانلود تمام شد", &name); } else { notify("دانلود ناموفق", &name); }
+                });
+        }
+        let pv = builder.build_gtk(&wrap).expect("failed to create preview webview");
         let wv = pv.webview();
+        // Cookie jar → RAM (tmpfs), once per WebContext (the undocked window has its own).
+        if let Some(ctx) = wv.context() {
+            cookie_storage_once(&ctx);
+        }
+        // Page permissions: ask (remembered per session), deny by default.
+        let url_perm = url_rc.clone();
+        wv.connect_permission_request(move |_wv, req| {
+            ask_permission(req, &url_host(&url_perm.borrow()));
+            true
+        });
+        // Web Notifications → desktop notification.
+        wv.connect_show_notification(|_wv, n| {
+            let title = webkit2gtk::NotificationExt::title(n).map(|s| s.to_string()).unwrap_or_default();
+            let body = webkit2gtk::NotificationExt::body(n).map(|s| s.to_string()).unwrap_or_default();
+            notify(&title, &body);
+            true
+        });
+        // WebKit only fetches page favicons once the context has a favicon database directory.
+        if !FAVICON_DB_SET.swap(true, Ordering::Relaxed) {
+            if let Some(ctx) = wv.context() {
+                let dir = home().join(".local/share/hermes-lite/webdata/favicons");
+                let _ = std::fs::create_dir_all(&dir);
+                webkit2gtk::WebContextExt::set_favicon_database_directory(&ctx, Some(&dir.to_string_lossy()));
+            }
+        }
         let dark_bg = gtk::Settings::default().map(|s| s.is_gtk_application_prefer_dark_theme()).unwrap_or(false);
         wv.set_background_color(&preview_bg(dark_bg));
+        // Favicon changes arrive after the page paints; the state push pulls it off the view.
+        let ctl_fav = self.clone();
+        wv.connect_favicon_notify(move |_| ctl_fav.push_state());
         // Page <title> gives nicer tab labels than the URL host once the page loads.
         let title_t = title_rc.clone();
         let url_t = url_rc.clone();
@@ -2520,7 +3682,7 @@ impl PreviewCtl {
         // Load phase for the chrome's status text (main-frame events only).
         let status_l = status_rc.clone();
         let ctl_l = self.clone();
-        wv.connect_load_changed(move |_, ev| {
+        wv.connect_load_changed(move |view, ev| {
             let next = match ev {
                 webkit2gtk::LoadEvent::Started => "connecting",
                 webkit2gtk::LoadEvent::Redirected => "redirecting",
@@ -2528,6 +3690,13 @@ impl PreviewCtl {
                 webkit2gtk::LoadEvent::Finished => "",
                 _ => return,
             };
+            // After each finished load, install the login-capture script and fill a saved login.
+            if next.is_empty() {
+                if let Some(u) = view.uri() {
+                    let cred = passwords_match(&passwords_load(), &url_host(&u)).cloned();
+                    view.run_javascript(&cred_script(cred.as_ref()), None::<&gtk::gio::Cancellable>, |_| {});
+                }
+            }
             {
                 let mut s = status_l.borrow_mut();
                 // A failed load also ends with Finished: keep the error until the next navigation.
@@ -2543,7 +3712,7 @@ impl PreviewCtl {
             ctl_f.push_state();
             false
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc });
         if !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -2654,6 +3823,8 @@ impl PreviewCtl {
 }
 
 static DS_BUSY: AtomicBool = AtomicBool::new(false);
+static FAVICON_DB_SET: AtomicBool = AtomicBool::new(false);
+static COOKIE_STORAGE_SET: AtomicBool = AtomicBool::new(false);
 
 /// Persist a DeepSeek-web Q&A as ordinary user/assistant rows so the chat survives a reopen.
 fn save_web_turn(sid: &str, user_text: &str, answer: &str) {
@@ -2919,6 +4090,11 @@ fn kill_older_instances() {
 
 fn main() {
     kill_older_instances();
+    // Everything the app writes (WebKit's plain-text cookie jar, caches, config) is private:
+    // 0077 makes every file/dir created by this process (and its WebKit children) owner-only.
+    unsafe { libc::umask(0o077); }
+    lock_down_profile();
+    prepare_cookie_jar();
     // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
     // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
     std::env::set_var("GDK_BACKEND", "x11");
@@ -2984,6 +4160,7 @@ fn main() {
         .replace("/*__CSS__*/", CSS)
         .replace("/*__COLOR__*/", COLOR_JS)
         .replace("/*__MD__*/", MD_JS)
+        .replace("/*__PURE__*/", PURE_JS)
         .replace("/*__APP__*/", APP_JS);
 
     let js_tx_ui = js_tx.clone();
@@ -3029,6 +4206,7 @@ fn main() {
         if let Some(icon) = icon_path() {
             let _ = window.set_icon_from_file(icon);
         }
+        let mut start_maximized = false;
         if let Some(g) = std::fs::read_to_string(geometry_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             if let (Some(x), Some(y), Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
                 let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
@@ -3037,6 +4215,7 @@ fn main() {
                     window.move_(x, y);
                 }
             }
+            start_maximized = g["max"].as_bool().unwrap_or(false);
         }
 
         let overlay = gtk::Overlay::new();
@@ -3055,10 +4234,9 @@ fn main() {
         // The browser chrome (address bar, tabs, close/resize) is HTML in the chat UI so
         // mouse input goes through the same path as the rest of the app; here we only
         // stack the WebKit pages below it (top offset 150 = titlebar 36 + chrome 104 + 10). ----
-        let eval_waits: Arc<Mutex<Vec<EvalWait>>> = Arc::new(Mutex::new(Vec::new()));
         let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
 
-        let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).clamp(280, 760);
+        let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
         let pv_side = gtk::Box::new(gtk::Orientation::Vertical, 0);
         pv_side.set_widget_name("pv-side");
         let pv_host = gtk::EventBox::new();
@@ -3080,18 +4258,20 @@ fn main() {
         pv_side.pack_start(&pv_card, true, true, 0);
         overlay.add_overlay(&pv_host);
         pv_host.set_valign(gtk::Align::Fill);
-        pv_host.set_margin_top(150);
+        pv_host.set_margin_top(pv_top(load_config()["pvVertical"].as_bool().unwrap_or(false), false));
         pv_host.set_margin_bottom(10);
 
         let (popup_tx, popup_rx) = mpsc::channel::<String>();
-        let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, overlay: false }));
+        let pv_state = Rc::new(RefCell::new(PvState {
+            tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
+            rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
+        }));
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
             stack: pv_stack,
             overlay: overlay.clone(),
             window: window.clone(),
-            undock: Rc::new(RefCell::new(None)),
             chat: webview.clone(),
             popups: popup_tx,
             ctx: {
@@ -3102,6 +4282,35 @@ fn main() {
         };
         pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
         pvctl.restore_session();
+        { let pv = pvctl.clone(); window.connect_key_press_event(move |_, ev| {
+            match ev.keyval() {
+                gdk::keys::constants::F11 => {
+                    if is_fullscreen(&pv.window) { pv.window.unfullscreen(); } else { pv.window.fullscreen(); }
+                    return gtk::glib::Propagation::Stop;
+                }
+                gdk::keys::constants::Escape if is_fullscreen(&pv.window) => {
+                    pv.window.unfullscreen();
+                    return gtk::glib::Propagation::Stop;
+                }
+                _ => {}
+            }
+            match pv_key_shortcut(ev) {
+                Some(k) => {
+                    match k {
+                        b't' => { pv.new_tab(); pv.focus_address(); }
+                        b'l' => pv.focus_address(),
+                        _ => pv.close_active_tab(),
+                    }
+                    gtk::glib::Propagation::Stop
+                }
+                None => gtk::glib::Propagation::Proceed,
+            }
+        }); }
+        let last_proxy = Rc::new(RefCell::new(proxy_sig(&load_config())));
+        {
+            let cfg0 = load_config();
+            std::thread::spawn(move || { let _ = apply_proxy(&cfg0); });
+        }
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
         let child_in = child_in.clone();
@@ -3144,12 +4353,19 @@ fn main() {
                         }
                     }
                     "pv_files_tab" => pv_ipc.open_kind_tab("files"),
-                    "pv_git_tab" => pv_ipc.open_kind_tab("git"),
-                    "pv_new_tab" => {
-                        let id = pv_ipc.add_tab("about:blank");
-                        pv_ipc.select(id);
-                        pv_ipc.show();
+                    "pv_open_file" => {
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        if !path.is_empty() {
+                            pv_ipc.open_kind_tab("files");
+                            let js = format!(
+                                "window.__filesOpenPath && window.__filesOpenPath({})",
+                                serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
+                            );
+                            eval(&js);
+                        }
                     }
+                    "pv_git_tab" => pv_ipc.open_kind_tab("git"),
+                    "pv_new_tab" => pv_ipc.new_tab(),
                     "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
                     "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
                     "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
@@ -3178,6 +4394,23 @@ fn main() {
                             serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
                         ));
                     }
+                    "pv_history_page" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let page = msg["page"].as_u64().unwrap_or(0) as usize;
+                        let limit = msg["limit"].as_u64().unwrap_or(25) as usize;
+                        let mut data = history_page(&history_load(), page, limit);
+                        let favs = favicons_load();
+                        if let Some(items) = data["items"].as_array_mut() {
+                            for it in items {
+                                let u = it["url"].as_str().unwrap_or("");
+                                it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
+                            }
+                        }
+                        eval(&format!(
+                            "window.__pvHistoryPage && window.__pvHistoryPage({id}, {})",
+                            serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                        ));
+                    }
                     "pv_select_tab" => {
                         if let Some(id) = msg["tab"].as_u64() {
                             pv_ipc.select(id);
@@ -3189,8 +4422,21 @@ fn main() {
                             pv_ipc.close_tab(id);
                         }
                     }
+                    "pv_pin_tab" => {
+                        if let Some(id) = msg["tab"].as_u64() {
+                            pv_ipc.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
+                        }
+                    }
+                    "pv_cred_save" => pv_ipc.cred_save(),
+                    "pv_cred_dismiss" => pv_ipc.cred_dismiss(),
+                    "pv_cred_delete" => {
+                        pv_ipc.cred_delete(
+                            msg["host"].as_str().unwrap_or(""),
+                            msg["username"].as_str().unwrap_or(""),
+                        );
+                    }
                     "pv_close_pane" => pv_ipc.hide(),
-                    "pv_undock" => pv_ipc.undock(),
+                    "pv_fill" => pv_ipc.toggle_fill(),
                     "pv_width" => {
                         if let Some(w) = msg["width"].as_i64() {
                             pv_ipc.set_width(w as i32);
@@ -3228,6 +4474,7 @@ fn main() {
                         apply_native_dark(theme_dark);
                         pv_ipc.set_tabs_background(theme_dark);
                         pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
+                        pv_ipc.set_vertical(msg["config"]["pvVertical"].as_bool().unwrap_or(false));
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
                             let mut lf = last_folders.borrow_mut();
@@ -3240,6 +4487,28 @@ fn main() {
                         };
                         if changed {
                             launcher::start_reindex(folders);
+                        }
+                        let psig = proxy_sig(&msg["config"]);
+                        let proxy_changed = {
+                            let mut lp = last_proxy.borrow_mut();
+                            if *lp != psig {
+                                *lp = psig;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if proxy_changed {
+                            let tx = js_tx_ui.clone();
+                            let cfg = msg["config"].clone();
+                            std::thread::spawn(move || {
+                                if let Err(e) = apply_proxy(&cfg) {
+                                    let _ = tx.send(format!(
+                                        "window.__proxyError && window.__proxyError({})",
+                                        serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                                    ));
+                                }
+                            });
                         }
                     }
                     "launcher_search" => {
@@ -3606,6 +4875,9 @@ fn main() {
                             }
                         }
                         "close" => win.close(),
+                        "full" => {
+                            if is_fullscreen(&win) { win.unfullscreen(); } else { win.fullscreen(); }
+                        }
                         _ => {}
                     },
                     "drag" => {
@@ -3723,6 +4995,38 @@ fn main() {
                             let payload = files_listing(&path, hidden);
                             let _ = tx.send(format!(
                                 "window.__filesList && window.__filesList({}, {})", id, payload
+                            ));
+                        });
+                    }
+                    "file_url" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("");
+                        let (port, _) = file_server();
+                        let payload = json!({
+                            "url": file_url_for(path),
+                            "base": format!("http://127.0.0.1:{port}")
+                        });
+                        eval(&format!("window.__fileUrl && window.__fileUrl({}, {})", id, payload));
+                    }
+                    "file_archive" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = list_archive(&path);
+                            let _ = tx.send(format!(
+                                "window.__fileArchive && window.__fileArchive({}, {})", id, payload
+                            ));
+                        });
+                    }
+                    "video_prepare" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = video_prepare(&path);
+                            let _ = tx.send(format!(
+                                "window.__videoPrepare && window.__videoPrepare({}, {})", id, payload
                             ));
                         });
                     }
@@ -3872,7 +5176,6 @@ fn main() {
         let pv_br = pvctl.clone();
         let popup_rx = Rc::new(RefCell::new(popup_rx));
         let bridge_rx = bridge_rx.clone();
-        let eval_waits_br = eval_waits.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
             // Popup windows (window.open / target=_blank) open as new preview tabs.
             let popup_urls: Vec<String> = popup_rx.borrow_mut().try_iter().collect();
@@ -3992,29 +5295,6 @@ fn main() {
                             let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
                         }
                     }
-                    "script" => {
-                        let code = params["code"].as_str().unwrap_or("").to_string();
-                        let res = pv_br.with_tab(tab, |t| {
-                            let id = format!("e{}", EVAL_SEQ.fetch_add(1, Ordering::Relaxed));
-                            // Expression first (`document.title`, `await fetch(...)`); anything else
-                            // runs as an async function body, so `await` and `return` both work.
-                            let js = format!(
-                                "window.__hlEvals = window.__hlEvals || {{}}; (async () => {{ let o; try {{ let fn = null; try {{ fn = new Function('return (' + {code} + ')'); }} catch (e) {{}} const r = fn ? await fn() : await new (Object.getPrototypeOf(async function(){{}}).constructor)({code})(); let s; try {{ s = JSON.stringify(r); }} catch (e) {{ s = JSON.stringify(String(r)); }} if (s === undefined) s = 'null'; o = {{ ok: true, json: s }}; }} catch (e) {{ o = {{ ok: false, error: String((e && e.stack) || e) }}; }} window.__hlEvals[{id}] = o; }})();",
-                                code = serde_json::to_string(&code).unwrap(),
-                                id = serde_json::to_string(&id).unwrap(),
-                            );
-                            let _ = t.view.evaluate_script(&js);
-                            eval_waits_br.lock().unwrap().push(EvalWait {
-                                id,
-                                tab: t.id,
-                                reply: reply.clone(),
-                                deadline: std::time::Instant::now() + Duration::from_secs(90),
-                            });
-                        });
-                        if res.is_none() {
-                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
-                        }
-                    }
                     "screenshot" => {
                         let full = params["full"].as_bool().unwrap_or(false);
                         let res = pv_br.with_tab(tab, |t| {
@@ -4069,60 +5349,39 @@ fn main() {
             gtk::glib::ControlFlow::Continue
         });
 
-        let eval_waits_p = eval_waits.clone();
-        let pv_poll = pvctl.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(60), move || {
-            let pending: Vec<(String, u64)> = {
-                let list = eval_waits_p.lock().unwrap();
-                list.iter().map(|w| (w.id.clone(), w.tab)).collect()
-            };
-            for (id, tab_id) in pending {
-                let id_check = id.clone();
-                let js = format!(
-                    "(window.__hlEvals && window.__hlEvals[{id}]) || null",
-                    id = serde_json::to_string(&id).unwrap()
-                );
-                let waits = eval_waits_p.clone();
-                let called = pv_poll.with_tab(Some(tab_id), |t| {
-                    let _ = t.view.evaluate_script_with_callback(&js, move |out| {
-                        let Ok(v) = serde_json::from_str::<Value>(out.trim()) else { return; };
-                        if v.is_null() {
-                            return;
-                        }
-                        let mut list = waits.lock().unwrap();
-                        let Some(pos) = list.iter().position(|w| w.id == id) else { return; };
-                        let w = list.remove(pos);
-                        let resp = if v["ok"].as_bool().unwrap_or(false) {
-                            let inner: Value = v["json"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
-                            json!({ "ok": true, "result": { "success": true, "result": inner } }).to_string()
-                        } else {
-                            json!({ "ok": true, "result": { "success": false, "error": v["error"].as_str().unwrap_or("script error") } }).to_string()
-                        };
-                        let _ = w.reply.send(resp);
-                    });
-                });
-                if called.is_none() {
-                    let mut list = eval_waits_p.lock().unwrap();
-                    if let Some(pos) = list.iter().position(|w| w.id == id_check) {
-                        let w = list.remove(pos);
-                        let _ = w.reply.send(json!({ "ok": false, "error": "preview tab was closed" }).to_string());
+        // Save geometry as it changes, not only on a clean close: a killed/restarted process
+        // (SIGTERM) must not lose size, position or the maximized flag. 700 ms debounce keeps
+        // resize drags from writing on every frame and lets the WM finish the maximize state.
+        let geo_pending = Rc::new(std::cell::Cell::new(false));
+        let schedule_save = {
+            let w = window.clone();
+            let pending = geo_pending.clone();
+            Rc::new(move || {
+                if pending.get() {
+                    return;
+                }
+                pending.set(true);
+                let w = w.clone();
+                let pending = pending.clone();
+                gtk::glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                    pending.set(false);
+                    if w.is_mapped() && w.window().map_or(false, |g| !g.state().contains(gdk::WindowState::ICONIFIED)) {
+                        save_geometry(&w);
                     }
-                }
-            }
-            let now = std::time::Instant::now();
-            eval_waits_p.lock().unwrap().retain(|w| {
-                if w.deadline > now {
-                    true
-                } else {
-                    let _ = w.reply.send(json!({ "ok": false, "error": "script timed out" }).to_string());
-                    false
-                }
+                });
+            })
+        };
+        {
+            let s = schedule_save.clone();
+            window.connect_configure_event(move |_, _| {
+                s();
+                false
             });
-            gtk::glib::ControlFlow::Continue
-        });
+        }
 
         // Keep the custom titlebar's maximize button in sync with the window.
         let state_view = webview.clone();
+        let state_save = schedule_save.clone();
         window.connect_window_state_event(move |w, _| {
             if let Some(view) = &*state_view.borrow() {
                 let _ = view.evaluate_script(&format!(
@@ -4130,6 +5389,7 @@ fn main() {
                     w.is_maximized()
                 ));
             }
+            state_save();
             gtk::glib::Propagation::Proceed
         });
 
@@ -4169,11 +5429,31 @@ fn main() {
             gtk::glib::ControlFlow::Continue
         });
 
+        // Cookie jar: the RAM copy is encrypted to webdata/cookies.enc whenever it changes.
+        let last_snap = Rc::new(std::cell::Cell::new((0u64, 0u64)));
+        gtk::glib::timeout_add_local(Duration::from_secs(5), move || {
+            if let Ok(md) = std::fs::metadata(cookie_jar_file()) {
+                let mtime = md.modified().ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs()).unwrap_or(0);
+                let stamp = (md.len(), mtime);
+                if stamp != last_snap.get() {
+                    last_snap.set(stamp);
+                    std::thread::spawn(snapshot_cookie_jar);
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+
         window.show_all();
         window.present();
+        if start_maximized {
+            window.maximize();
+        }
     });
 
     let _ = app.run();
+    snapshot_cookie_jar();
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
     }
@@ -4182,6 +5462,134 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewer_assets_and_file_server_serve_ranges() {
+        let map = viewer_assets();
+        assert!(map.contains_key("viewer.html"));
+        let (off, len) = map.get("viewer.html").unwrap();
+        assert!(String::from_utf8_lossy(&VIEWER_TAR[*off..*off + *len]).contains("body.epub #pdf"));
+        assert!(map.contains_key("viewer.js"));
+        assert!(map.contains_key("pdf/embedpdf.js"));
+        assert!(map.contains_key("epub/view.js"));
+        assert_eq!(pct_decode("a%20b%2Fc"), "a b/c");
+        let (port, tok) = file_server();
+        let path = std::env::temp_dir().join(format!("hl-viewer-test-{}.txt", std::process::id()));
+        std::fs::write(&path, b"0123456789").unwrap();
+        let url = file_url_for(&path.to_string_lossy());
+        assert!(url.contains(&format!("127.0.0.1:{port}/f?t={tok}&")));
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        let req = format!(
+            "GET /f?t={tok}&p={} HTTP/1.1\r\nHost: x\r\nRange: bytes=2-4\r\n\r\n",
+            crate::launcher::percent_encode(&path.to_string_lossy())
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut buf = String::new();
+        s.read_to_string(&mut buf).unwrap();
+        assert!(buf.starts_with("HTTP/1.1 206"), "{buf}");
+        assert!(buf.contains("Content-Range: bytes 2-4/10"), "{buf}");
+        assert!(buf.ends_with("234"), "{buf}");
+        let mut s2 = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        s2.write_all(b"GET /v/viewer.html HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut page = String::new();
+        s2.read_to_string(&mut page).unwrap();
+        assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+        assert!(page.contains("<script type=\"module\""));
+        // a wrong token must not open files
+        let mut s3 = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        s3.write_all(format!("GET /f?t=nope&p={} HTTP/1.1\r\nHost: x\r\n\r\n", crate::launcher::percent_encode(&path.to_string_lossy())).as_bytes()).unwrap();
+        let mut denied = String::new();
+        s3.read_to_string(&mut denied).unwrap();
+        assert!(denied.starts_with("HTTP/1.1 404"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn video_prepare_makes_a_playable_mp4() {
+        if Command::new("ffmpeg").arg("-version").output().map(|o| !o.status.success()).unwrap_or(true) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("hl-video-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("in.mkv");
+        let made = Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "0.4"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"])
+            .arg(&src)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(made, "fixture video");
+        let v = video_prepare(&src.to_string_lossy());
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let url = v["url"].as_str().unwrap();
+        let (port, tok) = file_server();
+        assert!(url.starts_with(&format!("http://127.0.0.1:{port}/f?t={tok}&")));
+        // second call reuses the cache entry
+        let again = video_prepare(&src.to_string_lossy());
+        assert_eq!(again["url"], v["url"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_server_save_posts_markdown_atomically() {
+        use std::io::{Read, Write};
+        let (port, tok) = file_server();
+        let path = std::env::temp_dir().join(format!("hl-save-test-{}.md", std::process::id()));
+        std::fs::write(&path, b"old").unwrap();
+        let body = "# سلام\nedited";
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        let req = format!(
+            "POST /s?t={tok}&p={} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{}",
+            crate::launcher::percent_encode(&path.to_string_lossy()),
+            body.len(),
+            body
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(reply.contains("\"ok\":true"), "{reply}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        // wrong token cannot overwrite
+        let mut s2 = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        let req2 = format!(
+            "POST /s?t=bad&p={} HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nxxx",
+            crate::launcher::percent_encode(&path.to_string_lossy())
+        );
+        s2.write_all(req2.as_bytes()).unwrap();
+        let mut denied = String::new();
+        s2.read_to_string(&mut denied).unwrap();
+        assert!(denied.starts_with("HTTP/1.1 404"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn archive_listing_reads_zip_members() {
+        if Command::new("zip").arg("-v").output().map(|o| !o.status.success()).unwrap_or(true) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("hl-arch-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), b"hello").unwrap();
+        std::fs::write(dir.join("sub/b.txt"), b"world!!").unwrap();
+        let zip = dir.join("box.zip");
+        let st = Command::new("zip").args(["-q", "-r"]).arg(&zip).arg("a.txt").arg("sub").current_dir(&dir).status().unwrap();
+        assert!(st.success());
+        let v = list_archive(&zip.to_string_lossy());
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let names: Vec<&str> = v["entries"].as_array().unwrap().iter()
+            .map(|e| e["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"a.txt"), "{names:?}");
+        assert!(names.contains(&"sub/b.txt"), "{names:?}");
+        let entry = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "a.txt").unwrap();
+        assert_eq!(entry["size"], json!(5));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn files_listing_sorts_dirs_first_and_filters() {
@@ -4205,6 +5613,7 @@ mod tests {
         assert_eq!(by("l_dir")["dir"], json!(true));
         assert_eq!(by("l_dir")["symlink"], json!(true));
         assert_eq!(by("l.txt")["size"], json!(2));
+        assert!(by("b.txt")["mtime"].as_u64().unwrap() > 0);
         assert_eq!(by("broken")["broken"], json!(true));
         let h = files_listing(&dir.to_string_lossy(), true);
         let hidden_names: Vec<&str> = h["entries"].as_array().unwrap().iter()
@@ -4290,6 +5699,21 @@ mod tests {
     }
 
     #[test]
+    fn history_page_slices_and_counts_total() {
+        let v: Vec<Value> = (0..55)
+            .map(|i| json!({ "url": format!("https://p{i}.example/"), "title": "T", "ts": i }))
+            .collect();
+        let p0 = history_page(&v, 0, 25);
+        assert_eq!(p0["total"], 55);
+        assert_eq!(p0["items"].as_array().unwrap().len(), 25);
+        assert_eq!(p0["items"][0]["url"], "https://p0.example/");
+        let p2 = history_page(&v, 2, 25);
+        assert_eq!(p2["items"].as_array().unwrap().len(), 5);
+        assert_eq!(p2["items"][0]["url"], "https://p50.example/");
+        assert_eq!(history_page(&v, 9, 25)["items"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
     fn bookmarks_toggle_adds_removes_and_caps() {
         let mut v: Vec<Value> = Vec::new();
         assert!(bookmarks_toggle(&mut v, "https://a.example/", "A"));
@@ -4341,5 +5765,100 @@ mod tests {
         let expect = (1000.0f32 / 60.0).log(6800.0f32 / 60.0) * (FX_BANDS - 1) as f32;
         assert!((peak as f32 - expect).abs() <= 1.5, "peak band {} vs {}", peak, expect);
         assert!(lv[peak] > 0.6, "peak level {}", lv[peak]);
+    }
+
+    #[test]
+    fn url_host_normalises_www_case_port_and_userinfo() {
+        assert_eq!(url_host("https://www.Example.com:8443/a/b"), "example.com");
+        assert_eq!(url_host("http://user:pw@sub.example.com/x"), "sub.example.com");
+        assert_eq!(url_host("https://example.com"), "example.com");
+        assert_eq!(url_host(""), "");
+        assert_eq!(url_host("https://"), "");
+    }
+
+    #[test]
+    fn ipc_host_must_match_the_tab_and_icon_must_be_an_image_url() {
+        assert!(ipc_host_trusted("example.com", "example.com"));
+        assert!(ipc_host_trusted("example.com", "www.Example.com"));
+        assert!(!ipc_host_trusted("bale.ai", "google.com"));
+        assert!(!ipc_host_trusted("bale.ai", "bale.ai.google.com"));
+        assert!(!ipc_host_trusted("", "example.com"));
+        assert!(!ipc_host_trusted("example.com", ""));
+        assert!(ipc_icon_ok("https://example.com/favicon.svg"));
+        assert!(ipc_icon_ok("data:image/svg+xml;base64,AAAA"));
+        assert!(!ipc_icon_ok("javascript:alert(1)"));
+        assert!(!ipc_icon_ok("file:///etc/passwd"));
+        assert!(!ipc_icon_ok(""));
+    }
+
+    #[test]
+    fn saved_passwords_upsert_match_remove_and_hide_secrets() {
+        let mut v: Vec<Value> = Vec::new();
+        passwords_upsert(&mut v, "example.com", "alice", "pw1");
+        passwords_upsert(&mut v, "example.com", "bob", "pw2");
+        assert_eq!(v.len(), 2);
+        assert_eq!(passwords_match(&v, "example.com").unwrap()["password"], json!("pw2"));
+        assert!(passwords_match(&v, "other.com").is_none());
+        // Same host+username replaces, other usernames stay.
+        passwords_upsert(&mut v, "example.com", "alice", "new");
+        assert_eq!(v.len(), 2);
+        assert!(v.iter().any(|e| e["username"] == "alice" && e["password"] == "new"));
+        // The UI-facing list never carries the password field.
+        let pubv = passwords_public(&v);
+        assert_eq!(pubv.len(), 2);
+        assert!(pubv.iter().all(|e| e.get("password").is_none()));
+        assert!(passwords_remove(&mut v, "example.com", "alice"));
+        assert!(!passwords_remove(&mut v, "example.com", "alice"));
+        assert_eq!(v.len(), 1);
+    }
+
+    #[test]
+    fn cred_script_embeds_quoted_credentials_and_installs_capture() {
+        let s = cred_script(Some(&json!({ "username": "a\"b", "password": "p\\w" })));
+        assert!(s.contains("window.__hlCredInit"));
+        assert!(s.contains(r#""u":"a\"b""#));
+        assert!(s.contains(r#""p":"p\\w""#));
+        assert!(cred_script(None).contains("const c = null;"));
+    }
+
+    #[test]
+    fn proxy_config_routes_direct_rules_before_the_upstream() {
+        let cfg = json!({
+            "proxyUpstream": "socks5://127.0.0.1:10808",
+            "proxyIran": true,
+            "proxyDirect": "example.com\n# comment\n10.0.0.0/8\nfull:only.test\ngeoip:cn"
+        });
+        let out = build_proxy_config(&cfg);
+        assert_eq!(out["inbounds"][0]["port"], json!(PROXY_PORT));
+        assert_eq!(out["outbounds"][0]["protocol"], json!("socks"));
+        assert_eq!(out["outbounds"][0]["settings"]["servers"][0]["port"], json!(10808));
+        let rules = out["routing"]["rules"].as_array().unwrap();
+        assert_eq!(rules[0]["domain"], json!(["domain:example.com", "full:only.test"]));
+        assert_eq!(rules[0]["outboundTag"], json!("direct"));
+        assert_eq!(rules[1]["ip"], json!(["10.0.0.0/8", "geoip:cn"]));
+        assert_eq!(rules[2]["ip"], json!(["10.10.34.0/24"]));
+        assert_eq!(rules[2]["outboundTag"], json!("vpn"));
+        assert!(rules[3]["domain"].as_array().unwrap().contains(&json!("geosite:category-ir")));
+        assert!(rules[4]["ip"].as_array().unwrap().contains(&json!("geoip:ir")));
+        assert_eq!(rules.last().unwrap()["ip"], json!(["geoip:private"]));
+        // No upstream -> only the direct outbound (everything direct).
+        let off = build_proxy_config(&json!({ "proxyUpstream": "" }));
+        assert_eq!(off["outbounds"].as_array().unwrap().len(), 1);
+        assert_eq!(off["outbounds"][0]["tag"], json!("direct"));
+        assert!(!off["routing"]["rules"].to_string().contains("10.10.34.0"));
+        // Iran toggle off drops both geo rules; an http upstream becomes an http outbound.
+        let alt = build_proxy_config(&json!({ "proxyUpstream": "http://127.0.0.1:8080", "proxyIran": false }));
+        assert_eq!(alt["outbounds"][0]["protocol"], json!("http"));
+        assert!(!alt["routing"]["rules"].to_string().contains("geoip:ir"));
+        assert!(upstream_outbound("garbage").is_none());
+    }
+
+    #[test]
+    fn search_url_picks_engine_and_encodes() {
+        assert_eq!(search_url("hello world", "google"), "https://www.google.com/search?q=hello+world");
+        assert_eq!(search_url("سلام", "duckduckgo"), "https://duckduckgo.com/?q=%D8%B3%D9%84%D8%A7%D9%85");
+        assert_eq!(search_url("a&b", "bing"), "https://www.bing.com/search?q=a%26b");
+        assert_eq!(search_url("x", "no-such-engine"), "https://www.google.com/search?q=x");
+        assert_eq!(normalize_url("   "), "");
     }
 }

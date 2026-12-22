@@ -15,9 +15,42 @@
       <button id="pv-reload" title="Reload" data-i18n-title="reloadTab">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>
       </button>
+      <button id="pv-history-btn" title="History" data-i18n-title="historyTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>
+      </button>
       <button id="pv-star" title="Bookmark" data-i18n-title="bookmark">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8l1.9 3.8 4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4 4.9 9.2l-3-3 4.2-.6z"/></svg>
       </button>
+      <button id="pv-creds-btn" title="Saved passwords" data-i18n-title="savedPasswords">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="5.2" cy="10.8" r="2.6"/><path d="M7.1 8.9 13.4 2.6M11 5l1.8 1.8M9.4 6.6l1.3 1.3"/></svg>
+      </button>
+      <div id="pf-views" hidden>
+        <button id="pf-v-details" title="Details" data-i18n-title="filesViewDetails">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.4 4h1.4M6.2 4h7.4M2.4 8h1.4M6.2 8h7.4M2.4 12h1.4M6.2 12h7.4"/></svg>
+        </button>
+        <button id="pf-v-thumbs" title="Thumbnails" data-i18n-title="filesViewThumbs">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.4" y="2.4" width="4.8" height="4.8" rx="1"/><rect x="8.8" y="2.4" width="4.8" height="4.8" rx="1"/><rect x="2.4" y="8.8" width="4.8" height="4.8" rx="1"/><rect x="8.8" y="8.8" width="4.8" height="4.8" rx="1"/></svg>
+        </button>
+        <button id="pf-v-columns" title="Columns" data-i18n-title="filesViewColumns">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.9" y="2.8" width="3.4" height="10.4" rx="1"/><rect x="6.3" y="2.8" width="3.4" height="10.4" rx="1"/><rect x="10.7" y="2.8" width="3.4" height="10.4" rx="1"/></svg>
+        </button>
+      </div>
+      <button id="pf-hidden" title="Show hidden files" data-i18n-title="filesHidden">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>
+      </button>
+      <button id="pf-back" title="Back" data-i18n-title="filesBack">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
+      </button>
+      <button id="pf-up" title="Up one folder" data-i18n-title="filesUp">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.6V4.2"/><path d="M4.3 7.7 8 4l3.7 3.7"/></svg>
+      </button>
+      <button id="pg-back" title="Back" data-i18n-title="filesBack">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
+      </button>
+      <div id="pg-mode" hidden>
+        <button id="pg-view" data-i18n="changesView">View</button>
+        <button id="pg-diff" data-i18n="changesDiff">Changes</button>
+      </div>
       <button id="pv-newtab" title="New tab" data-i18n-title="newTab">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
       </button>
@@ -25,23 +58,39 @@
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>
       </button>
       <span id="pv-status" hidden dir="auto"></span>
-      <button id="pv-undock" title="Undock browser" data-i18n-title="undock">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5 8.5 7.5"/><path d="M12.5 9.5v2.6a1.4 1.4 0 0 1-1.4 1.4H3.9a1.4 1.4 0 0 1-1.4-1.4V4.9a1.4 1.4 0 0 1 1.4-1.4h2.6"/></svg>
-      </button>
-      <button id="pv-pane-close" title="Close preview" data-i18n-title="closePreview">×</button>
     </div>
     <div id="pv-tabs-row">
-      <div id="pv-urlwrap" dir="ltr">
-        <div id="pv-urlview"></div>
-        <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
-      </div>
-      <span id="pv-path" hidden dir="ltr"></span>
+      <button id="pv-pane-close" title="Close preview" data-i18n-title="closePreview">×</button>
       <div id="pv-tabs"></div>
+      <button id="pv-vertical-btn" title="Vertical tabs" data-i18n-title="verticalTabs">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+      </button>
+      <button id="pv-fill" title="Fill window" data-i18n-title="fillWindow">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2V2.5h3.7"/><path d="M13.5 9.8v3.7h-3.7"/><path d="M2.5 2.5 6.3 6.3"/><path d="M13.5 13.5 9.7 9.7"/></svg>
+      </button>
       <button id="pv-tabcount" title="Tabs" data-i18n-title="tabsSheet">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="4.5" width="9.5" height="9.5" rx="2"/><path d="M5 4.5V3.4A1.4 1.4 0 0 1 6.4 2h6.2A1.4 1.4 0 0 1 14 3.4v6.2A1.4 1.4 0 0 1 12.6 11h-1.1"/></svg>
         <span id="pv-tabcount-n">1</span>
       </button>
     </div>
+    <div id="pv-urlwrap" dir="ltr">
+      <div id="pv-urlview"></div>
+      <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
+    </div>
+    <input id="pv-path" type="text" spellcheck="false" autocomplete="off" hidden dir="ltr">
+    <div id="pv-credsave" hidden>
+      <span id="pv-credsave-text"></span>
+      <button id="pv-credsave-yes" data-i18n="save">Save</button>
+      <button id="pv-credsave-no" data-i18n="neverSave">Never</button>
+    </div>
+  </div>
+  <div id="pv-vtabs" hidden></div>
+  <div id="pv-creds" hidden>
+    <div id="pc-head">
+      <span data-i18n="savedPasswords">Saved passwords</span>
+      <span id="pc-count"></span>
+    </div>
+    <div id="pc-list"></div>
   </div>
   <div id="pv-tabsheet" hidden>
     <div id="pv-sheet-head">
@@ -57,30 +106,25 @@
     </div>
     <div id="pb-list"></div>
   </div>
+  <div id="pv-history" hidden>
+    <div id="ph-head">
+      <span data-i18n="historyTitle">History</span>
+      <span id="ph-count"></span>
+      <button id="ph-close" title="Close" data-i18n-title="close">×</button>
+    </div>
+    <div id="ph-list"></div>
+    <div id="ph-pager">
+      <button id="ph-prev" data-i18n="prevPage">Previous</button>
+      <span id="ph-page" dir="ltr"></span>
+      <button id="ph-next" data-i18n="nextPage">Next</button>
+    </div>
+  </div>
+  <div id="pv-ctx" hidden></div>
   <div id="pv-suggest" hidden></div>
   <div id="pv-files" hidden>
-    <div id="pf-head">
-      <button id="pf-back" title="Back" data-i18n-title="filesBack">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
-      </button>
-      <span id="pf-title" dir="ltr"></span>
-      <button id="pf-hidden" title="Show hidden files" data-i18n-title="filesHidden">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>
-      </button>
-    </div>
     <div id="pf-body"></div>
   </div>
   <div id="pv-git" hidden>
-    <div id="pg-head">
-      <button id="pg-back" title="Back" data-i18n-title="filesBack">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
-      </button>
-      <span id="pg-title" dir="ltr"></span>
-      <div id="pg-mode" hidden>
-        <button id="pg-view" data-i18n="changesView">View</button>
-        <button id="pg-diff" data-i18n="changesDiff">Changes</button>
-      </div>
-    </div>
     <div id="pg-body"></div>
   </div>
   <div id="preview-resizer" hidden></div>
@@ -88,6 +132,9 @@
   <div id="bg-img"></div>
   <div id="titlebar">
     <div id="win-controls">
+      <button class="wc" id="wc-full" title="Fullscreen" data-i18n-title="fullscreen">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.6V2h3.6M14 5.6V2h-3.6M2 10.4V14h3.6M14 10.4V14h-3.6"/></svg>
+      </button>
       <button class="wc" id="wc-min" title="Minimize" data-i18n-title="minimize">
         <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
       </button>
@@ -118,6 +165,9 @@
       </button>
       <div id="proc-menu" hidden></div>
     </div>
+    <button id="float-btn" title="Float sidebar" data-i18n-title="floatSidebar" aria-pressed="false">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="4.2" width="12.4" height="9.4" rx="2"/><path d="M4.2 4.2V3.4A1.4 1.4 0 0 1 5.6 2h7A1.4 1.4 0 0 1 14 3.4v.8" opacity=".55"/><path d="M10.2 4.2v9.4"/></svg>
+    </button>
     <button id="tb-menu" title="Toggle sidebar" data-i18n-title="toggleSidebar">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2"/><path d="M10.2 2.5v11"/></svg>
     </button>
@@ -250,6 +300,7 @@
             <button class="set-tab" data-set-tab="behaviour" data-i18n="secBehaviour">Behaviour</button>
             <button class="set-tab" data-set-tab="colors" data-i18n="colorsTab">Colors</button>
             <button class="set-tab" data-set-tab="launcher" data-i18n="launcherTab">Launcher</button>
+            <button class="set-tab" data-set-tab="proxy" data-i18n="secProxy">Proxy</button>
           </div>
           <div class="set-pane" id="set-pane-appearance">
           <label class="set-row">
@@ -410,6 +461,16 @@
           </div>
           <div class="set-pane" id="set-pane-behaviour" hidden>
           <label class="set-row">
+            <span data-i18n="searchEngine">Default search engine</span>
+            <select id="set-search">
+              <option value="google">Google</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="bing">Bing</option>
+              <option value="brave">Brave</option>
+              <option value="yandex">Yandex</option>
+            </select>
+          </label>
+          <label class="set-row">
             <span data-i18n="autoCollapse">Auto-collapse thinking</span>
             <input id="set-autocollapse" type="checkbox">
           </label>
@@ -457,9 +518,20 @@
             <label class="set-row">
               <span data-i18n="waterColor">Water colour</span>
               <span class="set-inline">
-                <label class="accent-dot custom" id="set-water-dot" title="Water colour">
-                  <input id="set-water" type="color" aria-label="Water colour">
-                </label>
+                <span class="accent-swatches" id="water-swatches">
+                  <button class="accent-dot" data-color="#60a5fa" style="--c:#60a5fa"></button>
+                  <button class="accent-dot" data-color="#3b82f6" style="--c:#3b82f6"></button>
+                  <button class="accent-dot" data-color="#1d4ed8" style="--c:#1d4ed8"></button>
+                  <button class="accent-dot" data-color="#3daee9" style="--c:#3daee9"></button>
+                  <button class="accent-dot" data-color="#22d3ee" style="--c:#22d3ee"></button>
+                  <button class="accent-dot" data-color="#1abc9c" style="--c:#1abc9c"></button>
+                  <button class="accent-dot" data-color="#14b8a6" style="--c:#14b8a6"></button>
+                  <button class="accent-dot" data-color="#6366f1" style="--c:#6366f1"></button>
+                  <label class="accent-dot custom" id="set-water-dot" data-i18n-title="accentCustom" title="Custom colour">
+                    <input id="set-water" type="color" aria-label="Water colour">
+                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13l-2.6.6L3 11z"/></svg>
+                  </label>
+                </span>
                 <button id="set-water-reset" class="set-btn" data-i18n="waterReset">Default</button>
               </span>
             </label>
@@ -475,6 +547,22 @@
             <div id="launcher-folders"></div>
             <button id="launcher-add-folder" class="set-btn" data-i18n="launcherAddFolder">Add folder…</button>
             <p class="set-hint" data-i18n="launcherShortcutsHint">Global shortcuts: Meta+H show · Ctrl+Alt+Space launcher · Meta+Shift+H voice (change them in System Settings → Shortcuts).</p>
+          </div>
+          <div class="set-pane" id="set-pane-proxy" hidden>
+            <label class="set-row">
+              <span data-i18n="proxyUpstream">Upstream proxy</span>
+              <input id="set-proxy-upstream" type="text" dir="ltr" placeholder="socks5://127.0.0.1:10808">
+            </label>
+            <label class="set-row">
+              <span data-i18n="proxyIran">Iranian sites direct</span>
+              <input id="set-proxy-iran" type="checkbox">
+            </label>
+            <label class="set-row">
+              <span data-i18n="proxyDirect">Direct sites (one per line)</span>
+              <textarea id="set-proxy-direct" dir="ltr" rows="6" placeholder="example.com&#10;1.2.3.0/24"></textarea>
+            </label>
+            <p class="set-hint" data-i18n="proxyHint">Nothing here yet.</p>
+            <p class="set-hint" id="proxy-error" hidden></p>
           </div>
         </div>
 
@@ -515,6 +603,7 @@
 
   <script>/*__COLOR__*/</script>
   <script>/*__MD__*/</script>
+  <script>/*__PURE__*/</script>
   <script>/*__APP__*/</script>
 </body>
 </html>

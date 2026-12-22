@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewer</title>
+<link rel="stylesheet" href="./md/milkdown.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: #fff; color: #1b1d21; font: 13px system-ui, sans-serif; }
+  body.dark { background: #141519; color: #cfd3da; }
+  #pdf { width: 100%; height: 100%; display: block; }
+  body.epub #pdf, body.md #pdf { display: none; }
+  #md-view { position: absolute; inset: 0; overflow: auto; padding: 2px 4px 16px; box-sizing: border-box; }
+  #md-view[hidden] { display: none; }
+  body.md { background: #fff; }
+  body.md.dark { background: #141519; }
+  .hl-md-editor { max-width: 100%; }
+  .hl-md-editor .milkdown { background: transparent; max-width: 100%; min-width: 0; }
+  /* Crepe ships a 60px/120px editor gutter — the preview panel is narrow, keep it tight. */
+  .hl-md-editor .milkdown .ProseMirror { padding: 4px 6px 24px !important; min-height: 55vh; }
+  .hl-md-editor .milkdown table { display: block; max-width: 100%; overflow-x: auto; }
+  .hl-md-editor .milkdown img { max-width: 100%; height: auto; }
+  .hl-md-editor .milkdown pre, .hl-md-editor .milkdown .cm-editor { max-width: 100%; min-width: 0; }
+  body.dark .milkdown {
+    --crepe-color-background: #141519;
+    --crepe-color-on-background: #cfd3da;
+    --crepe-color-surface: #121417;
+    --crepe-color-surface-low: #1b1e23;
+    --crepe-color-on-surface: #d1d5db;
+    --crepe-color-on-surface-variant: #a4a9b2;
+    --crepe-color-outline: #757575;
+    --crepe-color-primary: #b5b5b5;
+    --crepe-color-secondary: #343a42;
+    --crepe-color-on-secondary: #d6d6d6;
+    --crepe-color-inverse: #e5e5e5;
+    --crepe-color-on-inverse: #2a2a2a;
+    --crepe-color-inline-code: #ff8a80;
+    --crepe-color-error: #ff6666;
+    --crepe-color-hover: #22262c;
+    --crepe-color-selected: #2f343c;
+    --crepe-color-inline-area: #2b2f36;
+  }
+  #save-state {
+    position: fixed; bottom: 10px; right: 10px; padding: 4px 10px; border-radius: 8px;
+    font-size: 12px; background: rgba(30, 34, 40, .88); color: #fff; z-index: 20;
+  }
+  #save-state[hidden] { display: none; }
+  #err { display: none; padding: 12px; white-space: pre-wrap; }
+  #epub-head {
+    display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 6px;
+    border-bottom: 1px solid rgba(128,128,128,.25); box-sizing: border-box; direction: ltr;
+  }
+  #epub-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #epub-author { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .65; font-size: 12px; }
+  #epub-head button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 4px 7px; border-radius: 6px; flex: 0 0 auto; }
+  #epub-head button:hover { background: rgba(128,128,128,.18); }
+  #epub-pct { flex: 0 0 auto; font-size: 11px; opacity: .65; min-width: 34px; text-align: center; }
+  #epub-view { width: 100%; height: calc(100% - 34px); }
+  #epub-toc {
+    position: absolute; top: 34px; bottom: 0; left: 0; width: 78%; max-width: 320px;
+    overflow: auto; background: inherit; border-right: 1px solid rgba(128,128,128,.3);
+    direction: ltr; z-index: 5; padding: 6px 0;
+  }
+  #epub-toc[hidden] { display: none; }
+  #epub-toc button {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit;
+    font: inherit; font-size: 12.5px; padding: 6px 12px; cursor: pointer; white-space: normal;
+  }
+  #epub-toc button:hover { background: rgba(128,128,128,.16); }
+  body:not(.epub) #epub-head, body:not(.epub) #epub-view, body:not(.epub) #epub-toc { display: none; }
+</style>
+</head>
+<body>
+  <div id="pdf"></div>
+  <div id="md-view" hidden></div>
+  <div id="epub-head">
+    <button id="epub-toc-btn" title="TOC">☰</button>
+    <button id="epub-prev" title="Previous">‹</button>
+    <span id="epub-title"></span>
+    <span id="epub-author"></span>
+    <span id="epub-pct"></span>
+    <button id="epub-next" title="Next">›</button>
+  </div>
+  <div id="epub-view"></div>
+  <div id="epub-toc" hidden></div>
+  <div id="err"></div>
+  <div id="save-state" hidden></div>
+  <script type="module" src="./viewer.js"></script>
+</body>
+</html>

@@ -13,18 +13,26 @@
     sql: 'select from where insert into values update set delete create table drop alter join left right inner outer on group by order limit as and or not is null in like',
     go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var nil true false',
     c: 'auto break case char const continue default do double else enum extern float for goto if inline int long register return short signed sizeof static struct switch typedef union unsigned void volatile while class public private protected virtual override bool nullptr true false fn let mut impl trait use pub new delete try catch namespace template typename using',
+    conf: 'true false null yes no on off',
+    rb: 'def end class module if elsif else unless while do return require include extend true false nil self attr_accessor',
   };
   KW.all = [KW.py, KW.rust, KW.js, KW.go, KW.c].join(' ');
 
   const FAMILY = {
     python: 'py', py: 'py', rust: 'rust', rs: 'rust', javascript: 'js', js: 'js', jsx: 'js', ts: 'js',
-    tsx: 'js', typescript: 'js', json: 'json', bash: 'sh', sh: 'sh', zsh: 'sh', shell: 'sh', console: 'sh',
-    sql: 'sql', go: 'go', java: 'c', kotlin: 'c', c: 'c', cpp: 'c', 'c++': 'c', h: 'c', cs: 'c',
-    css: 'css', scss: 'css', html: 'markup', htm: 'markup', xml: 'markup', svg: 'markup',
+    tsx: 'js', typescript: 'js', mjs: 'js', cjs: 'js', java: 'c', kotlin: 'c', kt: 'c', c: 'c', cpp: 'c',
+    cc: 'c', 'c++': 'c', h: 'c', hpp: 'c', cs: 'c', go: 'go', swift: 'c', dart: 'c',
+    ruby: 'rb', rb: 'rb',
+    json: 'json', jsonc: 'json', bash: 'sh', sh: 'sh', zsh: 'sh', shell: 'sh', console: 'sh',
+    sql: 'sql', css: 'css', scss: 'css', sass: 'css', less: 'css',
+    html: 'markup', htm: 'markup', xml: 'markup', svg: 'markup', vue: 'markup', svelte: 'markup',
+    toml: 'conf', yaml: 'conf', yml: 'conf', ini: 'conf', cfg: 'conf', conf: 'conf', env: 'conf',
+    properties: 'conf', lock: 'conf', dockerfile: 'conf', makefile: 'conf', 'cmakelists.txt': 'conf',
+    service: 'conf', desktop: 'conf', gitignore: 'conf', dockerignore: 'conf',
   };
 
   function commentRx(family) {
-    if (family === 'py' || family === 'sh') return '#[^\\n]*';
+    if (family === 'py' || family === 'sh' || family === 'conf' || family === 'rb') return '#[^\\n]*';
     if (family === 'json') return '\\x00';
     if (family === 'sql') return '--[^\\n]*';
     if (family === 'markup') return '<!--[\\s\\S]*?-->';
@@ -177,6 +185,21 @@
       }
       if (inCode) {
         code.push(raw);
+        continue;
+      }
+      // Hermes output file: a standalone MEDIA:<path> delivery line becomes a clickable file chip
+      // (images already turned into an inline image above).
+      const media = raw.trim().match(/^MEDIA:\s*(.+?)\s*$/);
+      if (media) {
+        const mp = media[1].replace(/^([`"'])([\s\S]*)\1$/, '$2');
+        closeList();
+        out.push(
+          '<div class="md-file" role="button" tabindex="0" data-media="' +
+            esc(mp).replace(/"/g, '&quot;') +
+            '"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5l3.2 3.2v9.2H4z"/><path d="M9 1.8V5h3.2"/></svg><span class="md-file-name" dir="auto">' +
+            esc(mp.split('/').pop() || mp) +
+            '</span></div>'
+        );
         continue;
       }
       // GFM pipe table: header row followed by a |---| separator; cells get their own dir.
