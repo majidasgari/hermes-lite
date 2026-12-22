@@ -6,6 +6,18 @@ const kind = q.get('k') || '';
 const url = q.get('u') || '';
 const dark = q.get('theme') === 'dark';
 if (dark) document.body.classList.add('dark');
+// The files pane lives inside #pv-files which carries a CSS zoom of 1/app-zoom; WebKit lays
+// the iframe out at 1/zoom of its visual box (leaving a 1-1/zoom blank strip on the right and
+// bottom at any zoom != 1). Scaling the body by the same factor makes the content fill the box.
+const appZoom = Number(q.get('z')) || 1;
+if (appZoom !== 1) {
+  document.body.style.transformOrigin = '0 0';
+  document.body.style.transform = `scale(${appZoom})`;
+  // Under the CSS-zoomed iframe WebKit reports dpr=1 while the transformed canvas is painted at
+  // appZoom device px per CSS px; canvas backing stores must scale by the same factor or every
+  // glyph is upscaled 1.2x and loses antialiasing.
+  try { Object.defineProperty(window, 'devicePixelRatio', { get: () => appZoom }); } catch {}
+}
 
 function fail(e) {
   const d = document.getElementById('err');
@@ -149,11 +161,31 @@ async function openMd() {
   });
 }
 
+async function openOffice(officeKind) {
+  document.body.classList.add('office');
+  const host = document.getElementById('office-view');
+  host.hidden = false;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `./office/${officeKind}.css`;
+  document.head.appendChild(link);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const mod = await import(`./office/${officeKind}.js`);
+  mod.mount(host, bytes, {
+    theme: dark ? 'dark' : 'light',
+    token: new URL(url, location.href).searchParams.get('t') || '',
+    lang: q.get('lang') === 'en' ? 'en' : 'fa',
+  });
+}
+
 (async () => {
   try {
     if (kind === 'pdf') await openPdf();
     else if (kind === 'epub') await openEpub();
     else if (kind === 'md') await openMd();
+    else if (kind === 'docx' || kind === 'pptx' || kind === 'xlsx') await openOffice(kind);
     else throw new Error('unknown viewer: ' + kind);
   } catch (e) {
     fail(e);

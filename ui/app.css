@@ -1448,7 +1448,7 @@ body.pv-open #proc-menu { inset-inline-end: calc(var(--pv-w) * var(--pv-inv) + 1
 #group-projects-toggle.on .mk::after { content: '✓'; }
 
 /* project / branch pickers and change counter in the composer footer */
-#project-btn, #branch-btn, #changes-btn {
+#project-btn, #branch-btn, #chat-proc-btn, #changes-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1466,7 +1466,11 @@ body.pv-open #proc-menu { inset-inline-end: calc(var(--pv-w) * var(--pv-inv) + 1
   cursor: pointer;
 }
 #project-btn:hover, #branch-btn:hover, #changes-btn:hover { background: var(--btn); color: var(--text); }
-#project-btn svg, #branch-btn svg { flex: 0 0 auto; }
+#chat-proc-btn { color: var(--dot-busy); }
+#chat-proc-btn:hover { background: var(--btn); color: var(--dot-busy); }
+#chat-proc-btn[hidden] { display: none; }
+#chat-proc-count { font-size: 11.5px; font-family: var(--mono); }
+#project-btn svg, #branch-btn svg, #chat-proc-btn svg { flex: 0 0 auto; }
 #changes-btn { margin-inline-end: auto; gap: 5px; font-family: var(--mono); font-size: 11.5px; direction: ltr; }
 #changes-add { color: var(--diff-add); }
 #changes-del { color: var(--diff-del); }
@@ -2092,7 +2096,7 @@ body.pv-fill.pv-vertical.pv-prompt #pv-suggest { top: 134px; }
 .md-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* file viewers: PDF/EPUB iframe, media, markdown, HTML, archive listing, text */
-#pf-body.pf-frame-mode { display: flex; flex-direction: column; overflow: hidden; }
+#pf-body.pf-frame-mode { display: flex; flex-direction: column; overflow: hidden; padding-top: 0; }
 .pf-frame-wrap { flex: 1 1 auto; min-height: 0; display: flex; }
 .pf-frame { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: transparent; }
 #pf-body.pf-media-mode { display: flex; flex-direction: column; overflow: auto; }

@@ -2163,6 +2163,159 @@ fn http_404(stream: &mut std::net::TcpStream) {
     let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }
 
+// ---------- system font catalog for the office viewers (fontconfig, same source as max-file-manager) ----------
+
+#[derive(Clone)]
+struct FcFace {
+    file: String,
+    families: Vec<String>,
+    weight: u32,
+    italic: bool,
+}
+
+fn fc_css_weight(fc: u32) -> u32 {
+    if fc == 0 {
+        400
+    } else if fc <= 80 {
+        (400.0 * (fc as f64 / 80.0)).round() as u32
+    } else if fc >= 200 {
+        700
+    } else {
+        (400.0 + ((fc as f64 - 80.0) / 120.0) * 300.0).round() as u32
+    }
+}
+
+fn parse_fc_faces(stdout: &str) -> Vec<FcFace> {
+    let mut faces = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in stdout.lines() {
+        let mut it = line.split('|');
+        let (Some(fam), Some(file), Some(_style), Some(weight), Some(slant)) =
+            (it.next(), it.next(), it.next(), it.next(), it.next())
+        else {
+            continue;
+        };
+        let file = file.trim().to_string();
+        let lower = file.to_lowercase();
+        if !(lower.ends_with(".ttf") || lower.ends_with(".otf") || lower.ends_with(".ttc")) {
+            continue;
+        }
+        let families: Vec<String> = fam
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if families.is_empty() {
+            continue;
+        }
+        let weight = fc_css_weight(weight.trim().parse().unwrap_or(80));
+        let italic = slant.trim().parse::<f64>().unwrap_or(0.0) > 0.0;
+        if !seen.insert(format!("{file}|{weight}|{italic}")) {
+            continue;
+        }
+        faces.push(FcFace { file, families, weight, italic });
+    }
+    faces
+}
+
+fn font_catalog() -> Vec<FcFace> {
+    static CACHE: OnceLock<Mutex<(std::time::Instant, Vec<FcFace>)>> = OnceLock::new();
+    let m = CACHE.get_or_init(|| Mutex::new((std::time::Instant::now(), Vec::new())));
+    let mut g = m.lock().unwrap();
+    if !g.1.is_empty() && g.0.elapsed() < Duration::from_secs(30) {
+        return g.1.clone();
+    }
+    let out = Command::new("fc-list")
+        .args(["--format=%{family}|%{file}|%{style}|%{weight}|%{slant}\n"])
+        .output()
+        .ok()
+        .map(|o| parse_fc_faces(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default();
+    *g = (std::time::Instant::now(), out.clone());
+    out
+}
+
+fn font_family_list(faces: &[FcFace]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for face in faces {
+        if let Some(first) = face.families.first() {
+            if seen.insert(first.to_lowercase()) {
+                names.push(first.clone());
+            }
+        }
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+fn pick_fc_face<'a>(faces: &'a [FcFace], family: &str, weight: u32, italic: bool) -> Option<&'a FcFace> {
+    let wanted = family.trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut matches: Vec<&FcFace> = faces
+        .iter()
+        .filter(|f| f.families.iter().any(|a| a.trim().to_lowercase() == wanted))
+        .collect();
+    if matches.is_empty() {
+        return None;
+    }
+    let styled: Vec<&FcFace> = matches.iter().copied().filter(|f| f.italic == italic).collect();
+    if !styled.is_empty() {
+        matches = styled;
+    }
+    let target = weight.clamp(1, 1000) as i64;
+    matches
+        .into_iter()
+        .min_by_key(|f| (f.weight as i64 - target).abs())
+}
+
+fn font_content_type(file: &str) -> &'static str {
+    let lower = file.to_lowercase();
+    if lower.ends_with(".otf") {
+        "font/otf"
+    } else if lower.ends_with(".ttc") {
+        "font/collection"
+    } else {
+        "font/ttf"
+    }
+}
+
+fn http_fonts(stream: &mut std::net::TcpStream, route: &str, q: &HashMap<&str, &str>, head_only: bool) {
+    if route == "/fonts/families" {
+        let body = json!(font_family_list(&font_catalog())).to_string();
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        if !head_only {
+            let _ = stream.write_all(body.as_bytes());
+        }
+        return;
+    }
+    let family = pct_decode(q.get("family").copied().unwrap_or(""));
+    let weight: u32 = q.get("weight").and_then(|s| s.parse().ok()).unwrap_or(400);
+    let italic = q.get("style").copied().unwrap_or("normal") == "italic";
+    let faces = font_catalog();
+    let Some(face) = pick_fc_face(&faces, &family, weight, italic).cloned() else {
+        return http_404(stream);
+    };
+    let Ok(bytes) = std::fs::read(&face.file) else {
+        return http_404(stream);
+    };
+    let hdr = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        font_content_type(&face.file),
+        bytes.len()
+    );
+    let _ = stream.write_all(hdr.as_bytes());
+    if !head_only {
+        let _ = stream.write_all(&bytes);
+    }
+}
+
 /// Atomic write for the markdown editor: temp file in the same folder, keep the original mode,
 /// then rename over the target (never truncates the live file on failure).
 fn save_file(path: &str, text: &[u8]) -> Result<(), String> {
@@ -2269,6 +2422,12 @@ fn handle_http(mut stream: std::net::TcpStream, token: &str) {
             let _ = stream.write_all(body);
         }
         return;
+    }
+    if path_part == "/fonts/families" || path_part == "/fonts/face" {
+        if q.get("t").copied().unwrap_or("") != token {
+            return http_404(&mut stream);
+        }
+        return http_fonts(&mut stream, path_part, &q, head_only);
     }
     if path_part == "/f" {
         if q.get("t").copied().unwrap_or("") != token {
@@ -5464,12 +5623,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn font_catalog_parses_fc_list_and_picks_nearest_weight() {
+        let faces = parse_fc_faces(
+            "Noto Sans Arabic,Noto Sans Arabic UI|/usr/share/fonts/noto.ttf|Regular|80|0\n\
+             Noto Sans Arabic|/usr/share/fonts/noto-bold.ttf|Bold|200|0\n\
+             Noto Sans Arabic|/usr/share/fonts/noto-italic.ttf|Italic|80|100\n\
+             Bad|not-a-font.txt|x|80|0\n",
+        );
+        assert_eq!(faces.len(), 3);
+        assert_eq!(fc_css_weight(80), 400);
+        assert_eq!(fc_css_weight(200), 700);
+        assert_eq!(pick_fc_face(&faces, "noto sans arabic", 700, false).unwrap().file, "/usr/share/fonts/noto-bold.ttf");
+        assert_eq!(pick_fc_face(&faces, "Noto Sans Arabic UI", 400, false).unwrap().file, "/usr/share/fonts/noto.ttf");
+        assert_eq!(pick_fc_face(&faces, "Noto Sans Arabic", 400, true).unwrap().file, "/usr/share/fonts/noto-italic.ttf");
+        assert!(pick_fc_face(&faces, "Nope", 400, false).is_none());
+        let names = font_family_list(&faces);
+        assert_eq!(names, vec!["Noto Sans Arabic".to_string()]);
+    }
+
+    #[test]
     fn viewer_assets_and_file_server_serve_ranges() {
         let map = viewer_assets();
         assert!(map.contains_key("viewer.html"));
         let (off, len) = map.get("viewer.html").unwrap();
         assert!(String::from_utf8_lossy(&VIEWER_TAR[*off..*off + *len]).contains("body.epub #pdf"));
         assert!(map.contains_key("viewer.js"));
+        assert!(map.contains_key("office/docx.js"));
+        assert!(map.contains_key("office/pptx.css"));
+        assert!(map.contains_key("office/xlsx.js"));
+        assert!(map.contains_key("office/harfbuzz.wasm"));
+        assert!(map.contains_key("office/assets/Carlito-Regular.ttf"));
         assert!(map.contains_key("pdf/embedpdf.js"));
         assert!(map.contains_key("epub/view.js"));
         assert_eq!(pct_decode("a%20b%2Fc"), "a b/c");

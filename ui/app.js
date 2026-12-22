@@ -59,7 +59,7 @@
       historyEmpty: 'No history yet.',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
       steerQueued: '⏩ Steer queued for the active turn: {text}',
-      procTitle: 'Running terminals & queue', procProcs: 'Running terminals', procQueue: 'Queue',
+      procTitle: 'Running terminals & queue', procChatTitle: 'Running terminals in this chat', procProcs: 'Running terminals', procQueue: 'Queue',
       procNone: 'No terminals running', procQueueEmpty: 'Queue is empty', procCurrent: 'This chat',
       procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
       attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
@@ -158,7 +158,7 @@
       historyEmpty: 'هنوز تاریخی نداری.',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
       steerQueued: '⏩ راهنمایی برای نوبت فعال در صف قرار گرفت: {text}',
-      procTitle: 'ترمینال‌های در حال اجرا و صف', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
+      procTitle: 'ترمینال‌های در حال اجرا و صف', procChatTitle: 'ترمینال‌های در حال اجرای این گفتگو', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
       procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است', procCurrent: 'همین گفتگو',
       procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
       attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
@@ -2176,6 +2176,11 @@
   setInterval(() => {
     if (!document.hidden) send({ cmd: 'sessions_list' });
   }, 3000);
+  // Background terminals can start/finish without a turn (another window, gateway).
+  setInterval(() => {
+    if (!document.hidden) send({ cmd: 'bg_procs' });
+  }, 3000);
+  send({ cmd: 'bg_procs' });
   window.addEventListener('focus', refreshSidebar);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshSidebar();
@@ -2859,6 +2864,18 @@
   // Running background terminals (Hermes process registry) + queued prompts, in one popover
   // on the composer (the terminal button).
   let bgProcs = [];
+  let procMenuScope = 'all';
+  let procMenuAnchor = null;
+  function chatBgProcs() {
+    return activeId ? bgProcs.filter((p) => p.session && p.session === activeId) : [];
+  }
+  function updateChatProcBtn() {
+    const btn = $('#chat-proc-btn');
+    if (!btn) return;
+    const n = chatBgProcs().length;
+    btn.hidden = !n;
+    $('#chat-proc-count').textContent = n ? String(n) : '';
+  }
   function fmtUptime(sec) {
     sec = Math.max(0, Math.floor(sec));
     if (sec < 60) return sec + 's';
@@ -2893,10 +2910,11 @@
       row.append(qt, x);
       menu.appendChild(row);
     });
-    menu.appendChild(el('div', 'proc-head', t('procProcs') + (bgProcs.length ? ` (${bgProcs.length})` : '')));
-    if (!bgProcs.length) menu.appendChild(el('div', 'proc-empty', t('procNone')));
+    const list = procMenuScope === 'chat' ? chatBgProcs() : bgProcs;
+    menu.appendChild(el('div', 'proc-head', t('procProcs') + (list.length ? ` (${list.length})` : '')));
+    if (!list.length) menu.appendChild(el('div', 'proc-empty', t('procNone')));
     const now = Date.now() / 1000;
-    for (const p of bgProcs) {
+    for (const p of list) {
       const row = el('div', 'proc-row');
       row.appendChild(el('span', 'proc-dot'));
       const info = el('div', 'proc-info');
@@ -2920,16 +2938,37 @@
   }
   window.__bgProcs = (items) => {
     bgProcs = items || [];
+    updateChatProcBtn();
     renderProcMenu();
   };
-  function toggleProcMenu() {
+  function placeProcMenu(anchor) {
     const m = $('#proc-menu');
-    if (!m || !m.hidden) {
+    if (!m) return;
+    m.style.cssText = '';
+    if (anchor !== 'chat') return;
+    const btn = $('#chat-proc-btn');
+    if (!btn || btn.hidden) return;
+    const r = btn.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - 380 - 8));
+    m.style.insetInlineEnd = 'auto';
+    m.style.left = left + 'px';
+    m.style.right = 'auto';
+    m.style.top = 'auto';
+    m.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + 'px';
+  }
+  function toggleProcMenu(anchor = 'title') {
+    const m = $('#proc-menu');
+    if (!m) return;
+    if (!m.hidden && procMenuAnchor === anchor) {
       closeProcMenu();
       return;
     }
+    closeProcMenu();
     closeModelMenu();
+    procMenuAnchor = anchor;
+    procMenuScope = anchor === 'chat' ? 'chat' : 'all';
     m.hidden = false;
+    placeProcMenu(anchor);
     renderProcMenu();
     send({ cmd: 'bg_procs' });
   }
@@ -3257,6 +3296,7 @@
     refreshBranches();
     refreshChanges();
     filesFollowRoot();
+    updateChatProcBtn();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
@@ -4169,7 +4209,11 @@
   };
   $('#proc-btn').onclick = (e) => {
     e.stopPropagation();
-    toggleProcMenu();
+    toggleProcMenu('title');
+  };
+  $('#chat-proc-btn').onclick = (e) => {
+    e.stopPropagation();
+    toggleProcMenu('chat');
   };
   // ---------- preview browser chrome (HTML; pages are GTK WebKit behind it) ----------
   // No upper cap: the pane may grow up to the window width, keeping 240 CSS px of chat visible.
@@ -4241,6 +4285,9 @@
   const filesView = () => (FILES_VIEWS.includes(config.filesView) ? config.filesView : 'details');
   const FILE_IMG_RE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
   const FILE_PDF_RE = /\.pdf$/i;
+  const FILE_DOCX_RE = /\.docx$/i;
+  const FILE_PPTX_RE = /\.pptx$/i;
+  const FILE_XLSX_RE = /\.xlsx$/i;
   const FILE_EPUB_RE = /\.epub$/i;
   const FILE_MD_RE = /\.(md|markdown|mdx)$/i;
   const FILE_HTML_RE = /\.(html?|xhtml)$/i;
@@ -4343,6 +4390,12 @@
       renderFilesPanel();
       return;
     }
+    if (FILE_DOCX_RE.test(name) || FILE_PPTX_RE.test(name) || FILE_XLSX_RE.test(name)) {
+      const kind = FILE_DOCX_RE.test(name) ? 'docx' : FILE_PPTX_RE.test(name) ? 'pptx' : 'xlsx';
+      pvFiles.file = { kind, name, path, dir };
+      renderFilesPanel();
+      return;
+    }
     if (FILE_AUDIO_RE.test(name) || FILE_VIDEO_RE.test(name)) {
       pvFiles.file = { kind: FILE_AUDIO_RE.test(name) ? 'audio' : 'video', name, path, dir };
       renderFilesPanel();
@@ -4415,11 +4468,11 @@
     const f = pvFiles.file;
     const body = $('#pf-body');
     const pp = $('#pv-path');
-    if (pp && document.activeElement !== pp) pp.value = pvFiles.path || '';
+    if (pp && document.activeElement !== pp) pp.value = (f ? f.path : pvFiles.path) || '';
     const view = filesView();
     $('#pf-hidden').classList.toggle('on', pvFiles.showHidden);
     $('#pf-back').disabled = !f && !pvFiles.parent && !(view === 'columns' && pvFiles.cols.length > 1);
-    $('#pf-up').disabled = !pvFiles.parent;
+    $('#pf-up').disabled = !(f ? f.dir : pvFiles.parent);
     for (const v of FILES_VIEWS) $('#pf-v-' + v).classList.toggle('on', view === v);
     body.textContent = '';
     body.className = '';
@@ -4427,7 +4480,7 @@
       if (f.img) { renderFilesImage(body, f); return; }
       if (f.loading) { body.appendChild(el('div', 'pf-empty', '…')); return; }
       if (f.error) { body.appendChild(el('div', 'pf-empty', f.error)); return; }
-      if (f.kind === 'pdf' || f.kind === 'epub' || f.kind === 'md') { renderFilesFrame(body, f); return; }
+      if (f.kind === 'pdf' || f.kind === 'epub' || f.kind === 'md' || f.kind === 'docx' || f.kind === 'pptx' || f.kind === 'xlsx') { renderFilesFrame(body, f); return; }
       if (f.kind === 'audio' || f.kind === 'video') { renderFilesMedia(body, f); return; }
       if (f.kind === 'archive') { renderFilesArchive(body, f); return; }
       if (f.text == null) { body.appendChild(el('div', 'pf-empty', t('filesNoPreview'))); return; }
@@ -4469,7 +4522,8 @@
       const theme = document.body.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
       const frame = el('iframe', 'pf-frame');
       frame.src = p.base + '/v/viewer.html?k=' + f.kind + '&u=' + encodeURIComponent(p.url)
-        + '&theme=' + theme + '&lang=' + (config.lang === 'en' ? 'en' : 'fa');
+        + '&theme=' + theme + '&lang=' + (config.lang === 'en' ? 'en' : 'fa')
+        + '&z=' + (Number(config.zoom) || 1);
       wrap.appendChild(frame);
     });
   }
@@ -5373,7 +5427,9 @@
     if (pvFiles.parent) filesOpenDir(pvFiles.parent);
   };
   $('#pf-up').onclick = () => {
-    if (pvFiles.parent) filesOpenDir(pvFiles.parent);
+    // while a file is open "up" means its containing folder, not the grandparent
+    const up = pvFiles.file ? pvFiles.file.dir : pvFiles.parent;
+    if (up) filesOpenDir(up);
   };
   $('#pf-hidden').onclick = () => {
     pvFiles.showHidden = !pvFiles.showHidden;
@@ -5384,10 +5440,10 @@
       e.preventDefault();
       let val = e.target.value.trim();
       if (val.startsWith('~')) val = (home || '') + val.slice(1);
-      if (val) filesOpenDir(val);
+      if (val && !(pvFiles.file && val === pvFiles.file.path)) filesOpenDir(val);
       e.target.blur();
     } else if (e.key === 'Escape') {
-      e.target.value = pvFiles.path || '';
+      e.target.value = (pvFiles.file ? pvFiles.file.path : pvFiles.path) || '';
       e.target.blur();
     }
   });
@@ -5940,7 +5996,7 @@
     if (!e.target.closest('#model-wrap')) closeModelMenu();
     if (!e.target.closest('#effort-wrap')) closeEffortMenu();
     if (!e.target.closest('#branch-wrap')) closeBranchMenu();
-    if (!e.target.closest('#proc-wrap')) closeProcMenu();
+    if (!e.target.closest('#proc-wrap') && !e.target.closest('#chat-proc-btn')) closeProcMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
