@@ -47,10 +47,11 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close Hermes Browser', undock: 'Undock browser', newTab: 'New tab', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
+      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', newTab: 'New tab', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
       fillWindow: 'Fill the window', restorePane: 'Restore the side pane', fullscreen: 'Fullscreen',
       bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
       pinTab: 'Pin tab', unpinTab: 'Unpin tab', verticalTabs: 'Vertical tabs', savedPasswords: 'Saved passwords',
+      zoomReset: 'Reset zoom',
       savePasswordPrompt: 'Save the password for {host}?', save: 'Save', neverSave: 'Never',
       savedPasswordsEmpty: 'No saved passwords yet — sign in to a site and Hermes Browser offers to save it.',
       pvConnecting: 'Connecting…', pvRedirecting: 'Redirecting…', pvLoading: 'Loading…', pvFailed: 'Connection failed',
@@ -62,7 +63,7 @@
       procTitle: 'Running terminals & queue', procChatTitle: 'Running terminals in this chat', procProcs: 'Running terminals', procQueue: 'Queue',
       procNone: 'No terminals running', procQueueEmpty: 'Queue is empty', procCurrent: 'This chat',
       procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
-      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', recentModels: 'Recently used', allModels: 'All models', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Hermes Browser',
       filesTab: 'Files', filesBack: 'Back', filesUp: 'Up one folder', filesEmpty: 'This folder is empty',
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
@@ -146,10 +147,11 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', newTab: 'زبانهٔ جدید', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
+      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', newTab: 'زبانهٔ جدید', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
       fillWindow: 'گرفتن تمام پنجره', restorePane: 'بازگشت به پنل کنار', fullscreen: 'تمام صفحه',
       bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
       pinTab: 'سنجاق کردن زبانه', unpinTab: 'برداشتن سنجاق', verticalTabs: 'زبانه‌های عمودی', savedPasswords: 'رمزهای ذخیره‌شده',
+      zoomReset: 'بازنشانی زوم',
       savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
       savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
       pvConnecting: 'در حال اتصال…', pvRedirecting: 'در حال هدایت…', pvLoading: 'در حال بارگذاری…', pvFailed: 'اتصال ناموفق',
@@ -161,7 +163,7 @@
       procTitle: 'ترمینال‌های در حال اجرا و صف', procChatTitle: 'ترمینال‌های در حال اجرای این گفتگو', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
       procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است', procCurrent: 'همین گفتگو',
       procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
-      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', recentModels: 'اخیراً استفاده‌شده', allModels: 'همهٔ مدل‌ها', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'مرورگر هرمس',
       filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesUp: 'رفتن به پوشهٔ بالایی', filesEmpty: 'این پوشه خالی است',
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
@@ -2162,7 +2164,7 @@
     b.title = gwTitle();
   };
   setInterval(() => {
-    if (!document.hidden) pollGateway();
+    if (!document.hidden && !browserWin()) pollGateway();
   }, 3000);
   pollGateway();
   $('#gw-dot').onclick = () => {
@@ -2174,11 +2176,11 @@
   };
   // Turns running in another window change the busy flag with no focus event here.
   setInterval(() => {
-    if (!document.hidden) send({ cmd: 'sessions_list' });
+    if (!document.hidden && !browserWin()) send({ cmd: 'sessions_list' });
   }, 3000);
   // Background terminals can start/finish without a turn (another window, gateway).
   setInterval(() => {
-    if (!document.hidden) send({ cmd: 'bg_procs' });
+    if (!document.hidden && !browserWin()) send({ cmd: 'bg_procs' });
   }, 3000);
   send({ cmd: 'bg_procs' });
   window.addEventListener('focus', refreshSidebar);
@@ -2444,6 +2446,14 @@
     }
   }
 
+  const MAX_RECENT_MODELS = 5;
+  function rememberModel(modelId) {
+    if (!modelId) return;
+    const prev = Array.isArray(config.recentModels) ? config.recentModels : [];
+    config.recentModels = [modelId, ...prev.filter((id) => id !== modelId)].slice(0, MAX_RECENT_MODELS);
+    saveConfig();
+  }
+
   function openModelMenu() {
     const v = activeId ? views.get(activeId) : null;
     const menu = $('#model-menu');
@@ -2452,6 +2462,7 @@
     const models = (mm && mm.availableModels) || [];
     let search = null;
     const items = [];
+    const sections = [];
     if (!models.length) {
       menu.appendChild(el('div', 'model-item loading', t('loadingModels')));
       // Models arrive from session/new, a session/load reply, or the background primer in Rust.
@@ -2463,41 +2474,66 @@
       search.oninput = () => {
         const q = search.value.trim().toLowerCase();
         for (const { item, hay } of items) item.hidden = !!q && !hay.includes(q);
+        for (const sec of sections) {
+          sec.head.hidden = !!q || !sec.items.some(({ item }) => !item.hidden);
+        }
       };
       menu.appendChild(search);
     }
-    for (const m of models) {
-      const item = el('div', 'model-item');
-      const info = el('div', 'info');
-      const mn = el('div', 'mn');
-      const raw = m.name || m.modelId;
-      const sep = raw.indexOf(' · ');
-      if (sep > 0) {
-        mn.appendChild(el('span', 'prov', raw.slice(0, sep)));
-        mn.appendChild(document.createTextNode(' · ' + raw.slice(sep + 3)));
-      } else {
-        mn.textContent = raw;
+    const renderSection = (key, list, cls) => {
+      if (!list.length) return;
+      const head = el('div', 'model-section' + (cls ? ' ' + cls : ''), t(key));
+      menu.appendChild(head);
+      const sec = { head, items: [] };
+      sections.push(sec);
+      for (const m of list) {
+        const item = el('div', 'model-item');
+        const info = el('div', 'info');
+        const mn = el('div', 'mn');
+        const raw = m.name || m.modelId;
+        const sep = raw.indexOf(' · ');
+        if (sep > 0) {
+          mn.appendChild(el('span', 'prov', raw.slice(0, sep)));
+          mn.appendChild(document.createTextNode(' · ' + raw.slice(sep + 3)));
+        } else {
+          mn.textContent = raw;
+        }
+        setAutoDir(mn);
+        const prov = sep > 0 ? raw.slice(0, sep) : raw;
+        const mhead = el('div', 'mhead');
+        const ico = el('span', 'mico');
+        ico.innerHTML = providerIcon(prov);
+        mhead.append(ico, mn);
+        info.appendChild(mhead);
+        // Hermes inventory descriptions often start with "Provider: X", which just repeats
+        // the already-shown provider prefix; drop that part and keep any real description.
+        const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
+        if (desc) {
+          const d2 = setAutoDir(el('div', 'md2', desc));
+          info.appendChild(d2);
+        }
+        item.appendChild(info);
+        if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
+        item.onclick = () => pickModel(m.modelId, m);
+        const entry = { item, hay: (raw + ' ' + (m.modelId || '')).toLowerCase() };
+        items.push(entry);
+        sec.items.push(entry);
+        menu.appendChild(item);
       }
-      setAutoDir(mn);
-      const prov = sep > 0 ? raw.slice(0, sep) : raw;
-      const head = el('div', 'mhead');
-      const ico = el('span', 'mico');
-      ico.innerHTML = providerIcon(prov);
-      head.append(ico, mn);
-      info.appendChild(head);
-      // Hermes inventory descriptions often start with "Provider: X", which just repeats
-      // the already-shown provider prefix; drop that part and keep any real description.
-      const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
-      if (desc) {
-        const d2 = setAutoDir(el('div', 'md2', desc));
-        info.appendChild(d2);
-      }
-      item.appendChild(info);
-      if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
-      item.onclick = () => pickModel(m.modelId, m);
-      items.push({ item, hay: (raw + ' ' + (m.modelId || '')).toLowerCase() });
-      menu.appendChild(item);
+    };
+    const byId = new Map(models.map((m) => [m.modelId, m]));
+    const seen = new Set();
+    const recents = [];
+    for (const id of (Array.isArray(config.recentModels) ? config.recentModels : [])) {
+      if (seen.has(id)) continue;
+      const m = byId.get(id);
+      if (!m) continue;
+      seen.add(id);
+      recents.push(m);
+      if (recents.length >= MAX_RECENT_MODELS) break;
     }
+    renderSection('recentModels', recents, 'recent');
+    renderSection('allModels', models, 'all');
     menu.hidden = false;
     if (search) search.focus();
   }
@@ -2516,10 +2552,63 @@
       if (!cur.availableModels.length && pickedModel) cur.availableModels = [pickedModel];
       cachedModels = cur;
       send({ cmd: 'save_models', models: cur });
+      rememberModel(modelId);
       updateComposer();
     } catch (e) {
       setStatus(t('modelSwitchFailed') + (e.message || ''));
     }
+  }
+
+  // ---------- composer undo ----------
+  // WebKitGTK never fires the textarea's native undo for Ctrl+Z, so the composer keeps its own
+  // snapshot stack: a typing burst is one step, pauses / pastes / attachments start a new one.
+  const undoStack = [];
+  let undoIndex = -1;
+  let undoBurst = 0;
+
+  function snapshotComposer() {
+    const len = input.value.length;
+    const snap = { v: input.value, s: input.selectionStart ?? len, e: input.selectionEnd ?? len };
+    const cur = undoStack[undoIndex];
+    if (cur && cur.v === snap.v) {
+      cur.s = snap.s;
+      cur.e = snap.e;
+      return;
+    }
+    const now = Date.now();
+    const merge = undoIndex > 0 && undoIndex === undoStack.length - 1 && cur && now - undoBurst < 600
+      && Math.abs(snap.v.length - cur.v.length) === 1;
+    undoBurst = now;
+    undoStack.length = undoIndex + 1;
+    if (merge) {
+      undoStack[undoIndex] = snap;
+      return;
+    }
+    undoStack.push(snap);
+    if (undoStack.length > 200) undoStack.shift();
+    undoIndex = undoStack.length - 1;
+  }
+
+  function resetComposerUndo() {
+    const len = input.value.length;
+    undoStack.length = 0;
+    undoStack.push({ v: input.value, s: input.selectionStart ?? len, e: input.selectionEnd ?? len });
+    undoIndex = 0;
+    undoBurst = 0;
+  }
+
+  function applyComposerUndo(step) {
+    const next = undoIndex + step;
+    if (next < 0 || next >= undoStack.length) return;
+    undoIndex = next;
+    const snap = undoStack[undoIndex];
+    input.value = snap.v;
+    input.selectionStart = snap.s;
+    input.selectionEnd = snap.e;
+    undoBurst = 0;
+    autosize();
+    updateComposer();
+    scheduleDraftSave();
   }
 
   // ---------- attachments ----------
@@ -2528,6 +2617,7 @@
     const e = input.selectionEnd ?? s;
     input.value = input.value.slice(0, s) + text + input.value.slice(e);
     input.selectionStart = input.selectionEnd = s + text.length;
+    snapshotComposer();
   }
 
   function renderAttachments() {
@@ -2541,6 +2631,7 @@
       x.onclick = () => {
         attachments.splice(i, 1);
         input.value = input.value.replace('@' + a.name + ' ', '');
+        snapshotComposer();
         renderAttachments();
         autosize();
         updateComposer();
@@ -2583,6 +2674,7 @@
     renderAttachments();
     autosize();
     updateComposer();
+    resetComposerUndo();
   }
 
   function addAttachment(path, name) {
@@ -3077,6 +3169,7 @@
     renderAttachments();
     input.value = '';
     autosize();
+    resetComposerUndo();
     saveDraftNow();
     const dsq = deepseekRoute(text);
     if (!activeId) {
@@ -3099,6 +3192,7 @@
           renderAttachments();
           autosize();
           updateComposer();
+          resetComposerUndo();
         }
         return;
       }
@@ -3231,7 +3325,16 @@
   function updateComposer() {
     // dir="auto" on an empty textarea resolves to LTR, so the Persian placeholder would sit
     // left-aligned; while empty follow the UI direction, once there is a value let auto decide.
-    input.dir = input.value ? dirOf(input.value) : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
+    // WebKitGTK moves the caret to the end of the text when `dir` is assigned while typing, so
+    // only touch the attribute on a real change and put the caret back where it was.
+    const dir = input.value ? dirOf(input.value) : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
+    if (input.dir !== dir) {
+      const focused = document.activeElement === input;
+      const s = input.selectionStart;
+      const e = input.selectionEnd;
+      input.dir = dir;
+      if (focused && s != null) input.setSelectionRange(s, e);
+    }
     const v = activeId ? views.get(activeId) : null;
     const busy = !!(v && v.busy);
     const hasText = input.value.trim().length > 0;
@@ -3243,9 +3346,10 @@
     sendBtn.classList.toggle('ready', showStop || hasText);
     input.disabled = acpDead;
     if (!acpDead) {
-      input.placeholder = busy
+      const ph = busy
         ? (config.steerWhileBusy ? t('steerReply') : t('queueMessage'))
         : (hero.hidden ? t('askAnything') : greetingText());
+      if (input.placeholder !== ph) input.placeholder = ph;
     }
     let name = t('model');
     let providerName = '';
@@ -3741,8 +3845,13 @@
   });
   window.__winState = (max) => {
     document.body.classList.toggle('maximized', !!max);
-    $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
-    $('#wc-max').title = max ? t('restore') : t('maximize');
+    const icon = max ? RESTORE_SVG : MAX_SVG;
+    for (const id of ['wc-max', 'pv-wc-max']) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      b.innerHTML = icon;
+      b.title = max ? t('restore') : t('maximize');
+    }
   };
 
   // Background primer (Rust thread) pushed the discovered model list once it was ready.
@@ -4133,6 +4242,15 @@
     previewMcp = data.previewMcp || null;
     config = Object.assign({ font: 'Noto Sans Arabic', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google' }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
+    if (data.browserWindow) {
+      // The detached browser window is only the preview chrome over the native page.
+      config.pvVertical = false;
+      applyConfig();
+      applyLang();
+      const wc = document.getElementById('pv-winctl');
+      if (wc) wc.hidden = false;
+      return;
+    }
     cachedModels = data.models && data.models.availableModels ? data.models : null;
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
@@ -4226,9 +4344,13 @@
   // send pv_width to Rust (resize, drag) clamp.
   let pvW = rawPvW(config.previewWidth);
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
+  let pvNewTabMode = false, pvDetachedFull = false;
   let pvActiveSeen = 0, pvOverlaySent = false;
   function applyPvWidth() {
-    const z = Number(config.zoom) || 1;
+    // The detached browser window's chrome webview is NOT zoomed like the chat webview, so
+    // its HTML must stay at 1x (a 1/zoom inverse would shrink the chrome and leave a
+    // transparent gap above the page host).
+    const z = browserWin() ? 1 : (Number(config.zoom) || 1);
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
     // Dot, gap and ring border are all whole device px and the same parity, so the ring centres.
     const dotPx = Math.round(5 * z), edgePx = Math.max(1, Math.round(z));
@@ -4244,7 +4366,8 @@
     // Narrow panes collapse the pill strip into one tabs button (Chrome-mobile style): tapping it
     // opens the tab-card sheet (#pv-tabsheet). pvW is device px, so compare in CSS px; a filled
     // pane spans the window, so its width is the viewport's.
-    const narrow = (fill ? window.innerWidth : pvW / z) < 420;
+    const wide = fill || browserWin();
+    const narrow = (wide ? window.innerWidth : pvW / z) < 420;
     const chrome = document.getElementById('pv-chrome');
     if (chrome) chrome.classList.toggle('narrow', narrow);
     if (!narrow || !pvState.open) closeTabSheet();
@@ -4894,7 +5017,7 @@
   }
   /// In vertical-tab mode the tab row holds no tabs, so its buttons move into the bottom
   /// button row (#pv-head-row) and the tab row hides — two chrome rows instead of three.
-  const PV_VERT_BTNS = ['pv-pane-close', 'pv-vertical-btn', 'pv-fill'];
+  const PV_VERT_BTNS = ['pv-vertical-btn', 'pv-fill', 'pv-undock', 'pv-newtab'];
   function layoutPvVertical(vertical) {
     $('#pv-chrome').classList.toggle('vertical', !!vertical);
     const row = $('#pv-tabs-row'), head = $('#pv-head-row');
@@ -4902,7 +5025,7 @@
       const b = document.getElementById(id);
       if (!b) continue;
       if (vertical) head.appendChild(b);
-      else if (id === 'pv-pane-close') row.insertBefore(b, row.firstChild);
+      else if (id === 'pv-newtab') row.insertBefore(b, $('#pv-tabs').nextSibling);
       else row.insertBefore(b, $('#pv-tabcount'));
     }
   }
@@ -4940,6 +5063,7 @@
     const filesMode = kind === 'files';
     const gitMode = kind === 'git';
     const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
+    pvNewTabMode = newTabMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
     $('#pv-bookmarks').hidden = !newTabMode;
@@ -4960,12 +5084,9 @@
     $('#pv-star').hidden = filesMode || gitMode || newTabMode;
     $('#pv-fill').classList.toggle('on', !!pvState.fill);
     $('#pv-fill').title = t(pvState.fill ? 'restorePane' : 'fillWindow');
+    $('#pv-undock').title = t(browserWin() ? 'dockBack' : 'undock');
     $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
     $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
-    const stKey = active && active.kind === 'web' ? active.status : '';
-    const stLabel = stKey ? { connecting: 'pvConnecting', redirecting: 'pvRedirecting', loading: 'pvLoading', failed: 'pvFailed' }[stKey] : '';
-    $('#pv-status').hidden = !stLabel;
-    $('#pv-status').textContent = stLabel ? t(stLabel) : '';
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
@@ -4977,7 +5098,8 @@
       item.appendChild(pvTabIcon(tab));
       if (!tab.pinned) {
         item.appendChild(el('span', 'pv-tab-label', pvTabLabel(tab)));
-        const close = el('button', 'pv-tab-close', '×');
+        const close = el('button', 'pv-tab-close');
+        close.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>';
         close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
         item.appendChild(close);
       }
@@ -5004,7 +5126,9 @@
       addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
     }
     setAddressView(addr.value);
+    renderZoomBadge();
     applyPvWidth();
+    syncDetachedHeight();
     if (filesMode) {
       filesFollowRoot();
       renderFilesPanel();
@@ -5126,11 +5250,48 @@
   let pvSheetOpen = false;
   let pvVtabsOver = false;
   /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
+  function browserWin() { return document.body.dataset.window === 'browser'; }
+  /// Chrome-like zoom badge: shown while the active web page is not at 100%; click resets.
+  function renderZoomBadge() {
+    const b = $('#pv-zoom-btn');
+    if (!b) return;
+    const open = !!pvState.open;
+    const active = (pvState.tabs || []).find((t) => t.active);
+    const web = open && active && (active.kind || 'web') === 'web' && active.url && active.url !== 'about:blank';
+    const pct = Math.round((Number(active && active.zoom) || 1) * 100);
+    b.hidden = !(web && pct !== 100);
+    b.textContent = pct + '%';
+    b.title = t('zoomReset') + ' (Ctrl+0)';
+  }
+  window.__pvZoom = (id, zoom) => {
+    const tab = (pvState.tabs || []).find((x) => x.id === id);
+    if (tab) tab.zoom = zoom;
+    renderZoomBadge();
+  };
+  /// Page zoom is what the browser shortcuts drive when the browser chrome or detached
+  /// window has focus; elsewhere Ctrl+plus/minus/wheel still zooms the Hermes UI.
+  function pageZoomTarget(e) {
+    if (browserWin()) return true;
+    if (!pvState.open) return false;
+    const t = e && e.target;
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-tabsheet, #pv-suggest'));
+  }
+  /// In the detached window the chrome is its own webview stacked over the page, so an open
+  /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
+  function syncDetachedHeight() {
+    if (!browserWin()) return;
+    const full = pvOverlaySent || pvNewTabMode;
+    if (full === pvDetachedFull) return;
+    pvDetachedFull = full;
+    send({ cmd: 'pv_chrome_h', full });
+  }
   function syncOverlay() {
     const want = pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvVtabsOver || !launcherBackdrop.hidden;
-    if (want === pvOverlaySent) return;
-    pvOverlaySent = want;
-    send({ cmd: 'pv_overlay', over: want });
+    if (want !== pvOverlaySent) {
+      pvOverlaySent = want;
+      send({ cmd: 'pv_overlay', over: want });
+    }
+    syncDetachedHeight();
   }
   function closeTabSheet() {
     if (!pvSheetOpen) return;
@@ -5375,13 +5536,25 @@
     send({ cmd: 'pv_new_tab' });
     setTimeout(() => addr.focus(), 60);
   };
-  // Double-click on empty tab-bar space = new tab (same as the + button).
+  // Double-click on empty tab-bar space = new tab (maximize is only the max button).
   $('#pv-tabs-row').addEventListener('dblclick', (e) => {
-    if (!e.target.closest('.pv-tab, button')) $('#pv-newtab').click();
+    if (e.target.closest('.pv-tab, button')) return;
+    $('#pv-newtab').click();
   });
+  // The detached window is frameless: dragging the empty tab strip moves the window.
+  $('#pv-tabs-row').addEventListener('mousedown', (e) => {
+    if (!browserWin() || e.button !== 0) return;
+    if (e.target.closest('.pv-tab, button')) return;
+    send({ cmd: 'drag' });
+  });
+  $('#pv-wc-min').onclick = () => send({ cmd: 'win', action: 'min' });
+  $('#pv-wc-max').onclick = () => send({ cmd: 'win', action: 'max' });
+  $('#pv-wc-close').onclick = () => send({ cmd: 'win', action: 'close' });
   $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
 
   $('#pv-fill').onclick = () => send({ cmd: 'pv_fill' });
+  $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
+  $('#pv-zoom-btn').onclick = () => send({ cmd: 'pv_zoom', dir: 0 });
   window.addEventListener('resize', () => {
     if (!pvState.open || pvState.fill) { applyPvWidth(); return; }
     const c = clampPvW(pvW);
@@ -6029,12 +6202,18 @@
     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
       e.preventDefault();
       newChat();
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd' || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract' || e.key === '0' || e.code === 'Numpad0')) {
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
       e.preventDefault();
-      const z = Number(config.zoom) || 1;
-      if (e.key === '0' || e.code === 'Numpad0') setZoom(1, true);
-      else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setZoom(z - 0.1, true);
-      else setZoom(z + 0.1, true);
+      const minus = e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract';
+      const zero = e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0';
+      if (pageZoomTarget(e)) {
+        send({ cmd: 'pv_zoom', dir: zero ? 0 : minus ? -1 : 1 });
+      } else {
+        const z = Number(config.zoom) || 1;
+        if (zero) setZoom(1, true);
+        else if (minus) setZoom(z - 0.1, true);
+        else setZoom(z + 0.1, true);
+      }
     }
   });
   // Persist drafts when the app closes or is hidden; input changes save after 150ms.
@@ -6067,6 +6246,10 @@
   document.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();
+    if (pageZoomTarget(e)) {
+      if (e.deltaY) send({ cmd: 'pv_zoom', dir: e.deltaY < 0 ? 1 : -1 });
+      return;
+    }
     setZoom((Number(config.zoom) || 1) + (e.deltaY < 0 ? 0.1 : -0.1), true);
   }, { passive: false });
   $('#set-theme').onchange = (e) => {
@@ -6303,6 +6486,7 @@
   };
 
   input.addEventListener('input', () => {
+    snapshotComposer();
     autosize();
     updateComposer();
     scheduleDraftSave();
@@ -6321,6 +6505,12 @@
     });
   });
   input.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing
+        && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      applyComposerUndo(e.key === 'y' || e.key === 'Y' || e.shiftKey ? 1 : -1);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -6362,6 +6552,7 @@
       send({ cmd: 'open_url', url: a.href });
     }
   });
+  resetComposerUndo();
   input.focus();
   send({ cmd: 'boot' });
 })();

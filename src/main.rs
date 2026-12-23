@@ -1923,10 +1923,10 @@ fn fx_audio_start(js_tx: mpsc::Sender<String>) {
 }
 
 fn preview_css(theme: &str) -> String {
-    let (card, border) = if theme == "dark" {
-        ("#1e1e1e", "#2e2e2e")
+    let (card, border, rim, muted) = if theme == "dark" {
+        ("#1e1e1e", "#2e2e2e", "#3c3f44", "#c9c9c7")
     } else {
-        ("#f5f5f5", "#e0e0e0")
+        ("#f5f5f5", "#e0e0e0", "#c2c4c8", "#3c4043")
     };
     format!(
         r#"
@@ -1934,6 +1934,15 @@ fn preview_css(theme: &str) -> String {
 #pv-card {{ background-color: {card}; border: 1px solid {border}; border-top: none;
             border-radius: 0 0 12px 12px; }}
 #pv-card.plain {{ border: none; border-radius: 0; }}
+/* Detached browser window: the page host draws the left/right/bottom part of the 1px rim
+   (the HTML chrome draws the top part). */
+#pv-card.browser {{ background-color: {card}; border: 1px solid {rim}; border-top: none;
+                    border-radius: 0 0 12px 12px; }}
+#pv-handle {{ background-color: transparent; }}
+/* Bottom-left page status pill ("Loading…") shown over the native page while loading. */
+#pv-statuslabel {{ background-color: {card}; border: 1px solid {border};
+                   border-radius: 8px; padding: 4px 9px; }}
+#pv-statuslabel label {{ color: {muted}; font-size: 11px; }}
 "#
     )
 }
@@ -2715,14 +2724,34 @@ struct PvState {
     pending_cred: Option<Value>,
 }
 
+/// Localized loading-status text (the bottom-left page status pill).
+fn pv_status_text(status: &str, fa: bool) -> &'static str {
+    match (status, fa) {
+        ("connecting", true) => "در حال اتصال…",
+        ("redirecting", true) => "در حال هدایت…",
+        ("loading", true) => "در حال بارگذاری…",
+        ("failed", true) => "اتصال ناموفق",
+        ("connecting", false) => "Connecting…",
+        ("redirecting", false) => "Redirecting…",
+        ("loading", false) => "Loading…",
+        ("failed", false) => "Connection failed",
+        _ => "",
+    }
+}
+
 /// Width of the vertical tab strip in the chat UI; the WebKit host is inset by it.
 const PV_VSTRIP: i32 = 34;
 /// Top of the WebKit host below the titlebar: 36 titlebar + chrome + 10 gap. The chrome is
-/// 104px, or 74px with vertical tabs (its button row folds next to the address row), plus
+/// 108px, or 74px with vertical tabs (its button row folds next to the address row), plus
 /// 30px while the save-password row shows.
-const PV_TOP: i32 = 150;
+const PV_TOP: i32 = 156;
+/// Wide chrome (fill / detached window): tab strip 40 + gap 4 + address row 28 + padding 6,
+/// i.e. the action buttons ride beside the address bar instead of on a third row.
+const PV_WIDE_TOP: i32 = 78;
+/// Docked vertical-tab chrome is 74px (no tab row), i.e. 36px shorter than the 110px 3-row chrome.
+const PV_VERT_CHROME: i32 = 74;
 fn pv_top(vertical: bool, prompt: bool) -> i32 {
-    PV_TOP - if vertical { 30 } else { 0 } + if prompt { 30 } else { 0 }
+    PV_TOP - if vertical { 110 - PV_VERT_CHROME } else { 0 } + if prompt { 30 } else { 0 }
 }
 
 /// Browser shortcuts Ctrl+T (new tab), Ctrl+L (address bar) and Ctrl+W (close tab). Matched
@@ -2746,6 +2775,117 @@ fn is_fullscreen(w: &gtk::ApplicationWindow) -> bool {
     w.window().map(|g| g.state().contains(gdk::WindowState::FULLSCREEN)).unwrap_or(false)
 }
 
+/// The detached browser window: a second wry webview loads the same app HTML in
+/// `data-window="browser"` mode (only the chrome bar) and the page host is reparented under it.
+struct UndockWin {
+    win: gtk::ApplicationWindow,
+    overlay: gtk::Overlay,
+    chrome: wry::WebView,
+    /// True while an open HTML popup/panel has the chrome webview grown over the whole window.
+    full: Rc<Cell<bool>>,
+}
+
+/// A rounded-rectangle cairo region (1px scanlines) used to clip the frameless browser window.
+fn round_window_region(w: i32, h: i32, r: i32) -> cairo::Region {
+    let reg = cairo::Region::create();
+    if w <= 0 || h <= 0 { return reg; }
+    let r = r.clamp(0, w.min(h) / 2);
+    if r == 0 {
+        let _ = reg.union_rectangle(&cairo::RectangleInt::new(0, 0, w, h));
+        return reg;
+    }
+    for y in 0..h {
+        let dy = if y < r {
+            (r - y) as f64 - 0.5
+        } else if y >= h - r {
+            (y - (h - r)) as f64 + 0.5
+        } else {
+            0.0
+        };
+        let dx = if dy > 0.0 {
+            ((r as f64) - ((r * r) as f64 - dy * dy).max(0.0).sqrt()).ceil() as i32
+        } else {
+            0
+        };
+        let ww = w - 2 * dx;
+        if ww > 0 {
+            let _ = reg.union_rectangle(&cairo::RectangleInt::new(dx, y, ww, 1));
+        }
+    }
+    reg
+}
+
+/// Frameless detached browser: same 12px rounded corners as the main Hermes window, square
+/// while maximized/fullscreen.
+fn apply_browser_shape(w: &gtk::ApplicationWindow) {
+    if w.is_maximized() || is_fullscreen(w) {
+        w.shape_combine_region(None);
+        return;
+    }
+    let (ww, hh) = (w.allocated_width(), w.allocated_height());
+    if ww <= 24 || hh <= 24 { return; }
+    let reg = round_window_region(ww, hh, 12);
+    w.shape_combine_region(Some(&reg));
+}
+
+/// Map a window edge name to GDK's resize edge enum.
+fn edge_to_gdk(edge: &str) -> Option<gdk::WindowEdge> {
+    match edge {
+        "n" => Some(gdk::WindowEdge::North),
+        "s" => Some(gdk::WindowEdge::South),
+        "e" => Some(gdk::WindowEdge::East),
+        "w" => Some(gdk::WindowEdge::West),
+        "ne" => Some(gdk::WindowEdge::NorthEast),
+        "nw" => Some(gdk::WindowEdge::NorthWest),
+        "se" => Some(gdk::WindowEdge::SouthEast),
+        "sw" => Some(gdk::WindowEdge::SouthWest),
+        _ => None,
+    }
+}
+
+/// Invisible GTK resize handles around the frameless detached window (the GTK counterpart of
+/// the main window's HTML `.rz` handles): a 5px frame + 10px corners sitting above chrome/page.
+fn add_browser_resize_handles(overlay: &gtk::Overlay, pv: &PreviewCtl) {
+    let specs: [(&str, gtk::Align, gtk::Align, i32, i32, &str); 8] = [
+        ("n", gtk::Align::Fill, gtk::Align::Start, -1, 5, "ns-resize"),
+        ("s", gtk::Align::Fill, gtk::Align::End, -1, 5, "ns-resize"),
+        ("w", gtk::Align::Start, gtk::Align::Fill, 5, -1, "ew-resize"),
+        ("e", gtk::Align::End, gtk::Align::Fill, 5, -1, "ew-resize"),
+        ("nw", gtk::Align::Start, gtk::Align::Start, 10, 10, "nwse-resize"),
+        ("ne", gtk::Align::End, gtk::Align::Start, 10, 10, "nesw-resize"),
+        ("sw", gtk::Align::Start, gtk::Align::End, 10, 10, "nesw-resize"),
+        ("se", gtk::Align::End, gtk::Align::End, 10, 10, "nwse-resize"),
+    ];
+    for (edge, halign, valign, w, h, cursor_name) in specs {
+        let hb = gtk::EventBox::new();
+        hb.set_visible_window(true);
+        hb.set_widget_name("pv-handle");
+        hb.set_halign(halign);
+        hb.set_valign(valign);
+        hb.set_size_request(w, h);
+        hb.set_can_focus(false);
+        if let Some(d) = gdk::Display::default() {
+            if let Some(cur) = gdk::Cursor::from_name(&d, cursor_name) {
+                hb.connect_realize(move |w| {
+                    if let Some(gw) = w.window() { gw.set_cursor(Some(&cur)); }
+                });
+            }
+        }
+        let pv = pv.clone();
+        hb.connect_button_press_event(move |_, ev| {
+            if ev.button() != 1 { return gtk::glib::Propagation::Proceed; }
+            let Some(ge) = edge_to_gdk(edge) else { return gtk::glib::Propagation::Proceed };
+            if let Some((x, y)) = pointer_xy() {
+                if let Some(u) = &*pv.undock.borrow() {
+                    u.win.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
+                }
+            }
+            gtk::glib::Propagation::Stop
+        });
+        overlay.add_overlay(&hb);
+    }
+}
+
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
 /// is HTML in the chat UI - same input path as the rest of the app; Rust only stacks the
 /// WebKit pages underneath and pushes state to the UI via `window.__previewState`.
@@ -2760,6 +2900,14 @@ struct PreviewCtl {
     popups: mpsc::Sender<String>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
     ctx: Rc<RefCell<wry::WebContext>>,
+    /// Set while the browser lives in its own top-level window.
+    undock: Rc<RefCell<Option<UndockWin>>>,
+    /// Inlined app HTML, reused for the detached window's chrome webview.
+    html: Rc<String>,
+    /// GTK status pill painted bottom-left over the page while loading (HTML in the chat
+    /// webview sits under the native page host, so this must be a GTK overlay child).
+    status_box: gtk::EventBox,
+    status_text: gtk::Label,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -3324,12 +3472,99 @@ fn favicon_store(url: &str, data: &str) {
     favicons_save(&m);
 }
 
+/// Cached favicon for a URL's host (lowercase, `www.` stripped) from the on-disk map.
+fn favicon_for(map: &HashMap<String, String>, url: &str) -> String {
+    let host = url_host(url);
+    if host.is_empty() { return String::new(); }
+    map.get(&host).cloned().unwrap_or_default()
+}
+
+/// Chrome's page zoom ladder (factor 1.0 = 100%).
+const PAGE_ZOOMS: [f64; 17] = [
+    0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
+];
+
+fn pagezoom_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/pagezoom.json")
+}
+
+/// Per-host page zoom factors (Chrome-style: each site remembers its zoom).
+fn pagezoom_load() -> HashMap<String, f64> {
+    std::fs::read_to_string(pagezoom_path()).ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, f64>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn pagezoom_save(map: &HashMap<String, f64>) {
+    let p = pagezoom_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(map) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn pagezoom_for(map: &HashMap<String, f64>, url: &str) -> f64 {
+    let host = url_host(url);
+    if host.is_empty() { return 1.0; }
+    map.get(&host).copied().filter(|z| z.is_finite()).unwrap_or(1.0).clamp(0.25, 5.0)
+}
+
+fn zoom_step(cur: f64, dir: i32) -> f64 {
+    let cur = cur.clamp(*PAGE_ZOOMS.first().unwrap(), *PAGE_ZOOMS.last().unwrap());
+    if dir > 0 {
+        PAGE_ZOOMS.iter().copied().find(|&l| l > cur + 1e-6).unwrap_or(*PAGE_ZOOMS.last().unwrap())
+    } else if dir < 0 {
+        PAGE_ZOOMS.iter().rev().copied().find(|&l| l < cur - 1e-6).unwrap_or(*PAGE_ZOOMS.first().unwrap())
+    } else {
+        1.0
+    }
+}
+
+/// Ctrl+plus / Ctrl+minus / Ctrl+0 (keyval first, then the physical US keycodes so the
+/// Persian layout still zooms the page).
+fn pv_zoom_shortcut(ev: &gdk::EventKey) -> Option<i32> {
+    let m = ev.state();
+    if !m.contains(gdk::ModifierType::CONTROL_MASK) || m.contains(gdk::ModifierType::MOD1_MASK) {
+        return None;
+    }
+    let kv = ev.keyval();
+    let by_kv = match kv {
+        gdk::keys::constants::plus
+        | gdk::keys::constants::equal
+        | gdk::keys::constants::KP_Add => Some(1),
+        gdk::keys::constants::minus
+        | gdk::keys::constants::KP_Subtract => Some(-1),
+        gdk::keys::constants::_0 | gdk::keys::constants::KP_0 => Some(0),
+        _ => None,
+    };
+    by_kv.or_else(|| match ev.hardware_keycode() {
+        21 | 86 => Some(1),
+        20 | 82 => Some(-1),
+        19 | 90 => Some(0),
+        _ => None,
+    })
+}
+
+fn scroll_zoom_dir(ev: &gdk::EventScroll) -> Option<i32> {
+    let (_, dy) = ev.delta();
+    if dy.abs() > 0.001 {
+        return Some(if dy < 0.0 { 1 } else { -1 });
+    }
+    match ev.direction() {
+        gdk::ScrollDirection::Up => Some(1),
+        gdk::ScrollDirection::Down => Some(-1),
+        _ => None,
+    }
+}
+
 impl PreviewCtl {
     fn push_state(&self) {
         let payload = {
             let s = self.st.borrow();
             let bms = bookmarks_load();
             let creds = passwords_public(&passwords_load());
+            let favs = favicons_load();
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
             let tabs: Vec<Value> = s.tabs.iter().map(|t| {
                 let fav = {
@@ -3343,6 +3578,11 @@ impl PreviewCtl {
                                 *f = d;
                                 favicon_store(&t.url.borrow(), f.as_str());
                             }
+                        }
+                        // Restored/pinned tabs show their cached icon immediately, before load.
+                        if f.is_empty() {
+                            let cached = favicon_for(&favs, &t.url.borrow());
+                            if !cached.is_empty() { *f = cached; }
                         }
                     }
                     (*f).clone()
@@ -3358,11 +3598,13 @@ impl PreviewCtl {
                     "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
                     "pinned": t.pinned,
                     "favicon": fav,
+                    "zoom": if t.kind == "web" { t.wv.zoom_level() } else { 1.0 },
                 })
             }).collect();
             json!({ "open": s.open && !s.undocked, "undocked": s.undocked, "fill": s.fill, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms, "creds": creds, "pendingCred": pending })
         };
         self.sync_host_top();
+        self.sync_status();
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(&format!(
                 "window.__previewState && window.__previewState({})", payload
@@ -3371,6 +3613,58 @@ impl PreviewCtl {
             // startup restore over a half-built tab list never overwrites the saved session).
             self.save_session();
         }
+        // The detached window's chrome is a second copy of the same HTML: keep it in step.
+        let prompt = self.st.borrow().pending_cred.is_some();
+        if let Some(u) = &*self.undock.borrow() {
+            let mut p = payload.clone();
+            if let Some(o) = p.as_object_mut() { o.insert("open".into(), json!(true)); }
+            let _ = u.chrome.evaluate_script(&format!(
+                "window.__previewState && window.__previewState({})", p
+            ));
+            if !u.full.get() {
+                u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + if prompt { 30 } else { 0 });
+            }
+        }
+    }
+    /// Place/show the bottom-left status pill for the active tab's load phase.
+    fn sync_status(&self) {
+        let (open, undocked, fill, rtl, vertical, width, status) = {
+            let s = self.st.borrow();
+            let active = s.tabs.iter().find(|t| t.id == s.active);
+            let st = active
+                .map(|t| if t.kind == "web" { t.status.borrow().clone() } else { String::new() })
+                .unwrap_or_default();
+            (s.open, s.undocked, s.fill, s.rtl, s.vertical, s.width, st)
+        };
+        let fa = load_config()["lang"].as_str() == Some("fa");
+        let text = pv_status_text(&status, fa);
+        let show = (open || undocked) && !text.is_empty();
+        if !show {
+            self.status_box.set_visible(false);
+            return;
+        }
+        self.status_text.set_text(text);
+        self.status_text.set_direction(if fa { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
+        let (left, bottom) = if undocked {
+            (12, 12)
+        } else if fill {
+            let strip = if vertical { PV_VSTRIP } else { 0 };
+            (12 + if rtl { strip } else { 0 }, 12)
+        } else if rtl {
+            let strip = if vertical { PV_VSTRIP } else { 0 };
+            (24 + strip, 24)
+        } else {
+            let ww = self.window.allocated_width();
+            // pv_host left = ww - outer(10 + strip) - (width - 14 - strip) = ww - width + 4;
+            // the page sits 4px inside the card, and the pill 10px inside the page.
+            ((ww - width + 18).max(12), 24)
+        };
+        self.status_box.set_direction(gtk::TextDirection::Ltr);
+        self.status_box.set_margin_start(left);
+        self.status_box.set_margin_end(0);
+        self.status_box.set_margin_top(0);
+        self.status_box.set_margin_bottom(bottom);
+        self.status_box.show();
     }
     /// The save-password row grows the HTML chrome by 30px; the WebKit host follows.
     /// In fill mode the chrome sits flush under the titlebar (10px higher) so the page spans
@@ -3380,13 +3674,26 @@ impl PreviewCtl {
             let s = self.st.borrow();
             (s.undocked, s.pending_cred.is_some(), s.fill, s.vertical)
         };
-        if undocked { return; }
-        self.host.set_margin_top(pv_top(vertical, prompt) - if fill { 10 } else { 0 });
+        if undocked {
+            // Detached window: the page starts under the 78px chrome bar (30px more while the
+            // save-password row shows), edge to edge.
+            self.host.set_margin_top(PV_WIDE_TOP + if prompt { 30 } else { 0 });
+            return;
+        }
+        // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
+        let base = if fill {
+            if vertical { 36 + PV_VERT_CHROME } else { 36 + PV_WIDE_TOP }
+        } else {
+            pv_top(vertical, false)
+        };
+        self.host.set_margin_top(base + if prompt { 30 } else { 0 });
     }
     fn new_tab(&self) {
         let id = self.add_tab("about:blank");
         self.select(id);
-        self.show();
+        // Same as Ctrl+L: the new page's WebView takes keyboard focus, so the address bar
+        // only gets typing after the UI WebView grabs focus back (JS focus() alone can't).
+        self.focus_address();
     }
     /// Ctrl+W: close the active tab (its `close_tab` hides the pane when it was the last one).
     fn close_active_tab(&self) {
@@ -3400,6 +3707,11 @@ impl PreviewCtl {
             self.select(id);
         }
         self.show();
+        if let Some(u) = &*self.undock.borrow() {
+            u.chrome.webview().grab_focus();
+            let _ = u.chrome.evaluate_script("window.__focusAddress && window.__focusAddress()");
+            return;
+        }
         if let Some(chat) = &*self.chat.borrow() {
             chat.webview().grab_focus();
             let _ = chat.evaluate_script("window.__focusAddress && window.__focusAddress()");
@@ -3414,6 +3726,46 @@ impl PreviewCtl {
             }
         };
         if found { self.push_state(); }
+    }
+    /// Push only the zoom factor to the chrome (cheap: Ctrl+wheel fires many steps).
+    fn push_zoom(&self, id: u64, zoom: f64) {
+        let js = format!("window.__pvZoom && window.__pvZoom({id}, {zoom})");
+        if let Some(chat) = &*self.chat.borrow() {
+            let _ = chat.evaluate_script(&js);
+        }
+        if let Some(u) = &*self.undock.borrow() {
+            let _ = u.chrome.evaluate_script(&js);
+        }
+    }
+    /// Zoom the page of `tab_id` (or the active tab): dir +1/-1 steps the Chrome zoom ladder,
+    /// 0 resets to 100%. Saved per host so reloads/restarts keep the site's zoom.
+    fn zoom_tab(&self, tab_id: Option<u64>, dir: i32) {
+        let (id, url, cur) = {
+            let s = self.st.borrow();
+            let t = match tab_id {
+                Some(id) => s.tabs.iter().find(|t| t.id == id),
+                None => s.tabs.iter().find(|t| t.id == s.active),
+            };
+            let Some(t) = t else { return };
+            if t.kind != "web" { return; }
+            let out = (t.id, t.url.borrow().clone(), t.wv.zoom_level());
+            out
+        };
+        let next = if dir == 0 { 1.0 } else { zoom_step(cur, dir) };
+        if (next - cur).abs() < 1e-6 { return; }
+        {
+            let s = self.st.borrow();
+            if let Some(t) = s.tabs.iter().find(|t| t.id == id) {
+                t.wv.set_zoom_level(next);
+            }
+        }
+        let host = url_host(&url);
+        if !host.is_empty() {
+            let mut m = pagezoom_load();
+            if (next - 1.0).abs() < 0.001 { m.remove(&host); } else { m.insert(host, next); }
+            pagezoom_save(&m);
+        }
+        self.push_zoom(id, next);
     }
     /// A page reported its `<link rel=icon>`; keep it as the tab icon only while WebKit has
     /// none of its own (SVG icons never show up through `WebView::favicon`).
@@ -3491,7 +3843,12 @@ impl PreviewCtl {
                 continue;
             }
             if i <= active_idx { active = tabs.len(); }
-            tabs.push(json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned }));
+            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned });
+            if t.pinned && t.kind == "web" {
+                let fv = t.favicon.borrow().clone();
+                if !fv.is_empty() { entry["favicon"] = json!(fv); }
+            }
+            tabs.push(entry);
         }
         if tabs.is_empty() { active = 0; }
         session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
@@ -3519,7 +3876,17 @@ impl PreviewCtl {
                     self.add_tab(url)
                 }
             };
-            if t["pinned"].as_bool().unwrap_or(false) { self.set_pinned(id, true); }
+            if t["pinned"].as_bool().unwrap_or(false) {
+                let fv = t["favicon"].as_str().unwrap_or("");
+                if !fv.is_empty() {
+                    let s = self.st.borrow();
+                    if let Some(tab) = s.tabs.iter().find(|x| x.id == id) {
+                        let mut f = tab.favicon.borrow_mut();
+                        if f.is_empty() { *f = fv.to_string(); }
+                    }
+                }
+                self.set_pinned(id, true);
+            }
             ids.push(id);
         }
         if ids.is_empty() { return; }
@@ -3578,6 +3945,7 @@ impl PreviewCtl {
         self.push_state();
     }
     fn hide(&self) {
+        self.close_undock();
         self.host.hide();
         {
             let mut s = self.st.borrow_mut();
@@ -3622,10 +3990,16 @@ impl PreviewCtl {
             (s.width, s.undocked, s.rtl, s.vertical, s.fill)
         };
         if undocked { return; }
+        self.sync_status();
         if let Some(card) = self.stack.parent() {
             let sc = card.style_context();
+            sc.remove_class("browser");
             if fill { sc.add_class("plain"); } else { sc.remove_class("plain"); }
         }
+        // A page host moved back from the detached window keeps its old (detached-window) size
+        // until the window runs a new allocation pass: without this the docked page stays as
+        // wide as the old window and paints over the chat.
+        self.window.queue_resize();
         if fill {
             // Full window: the page spans edge to edge; the vertical tab strip keeps its column.
             self.host.set_size_request(-1, -1);
@@ -3656,6 +4030,259 @@ impl PreviewCtl {
         self.apply_geometry();
         self.sync_chat();
         self.push_state();
+    }
+    /// Pop the browser out into its own top-level window, or dock it back.
+    fn toggle_undock(&self) {
+        if self.undock.borrow().is_some() { self.dock(); } else { self.undock(); }
+    }
+    fn undock(&self) {
+        if self.undock.borrow().is_some() { return; }
+        // Only real web pages travel (the files/git panels are HTML drawn in the chat webview).
+        let target = {
+            let s = self.st.borrow();
+            let is_page = |t: &PvTab| {
+                let u = t.url.borrow();
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank"
+            };
+            s.tabs.iter().find(|t| t.id == s.active && is_page(t)).map(|t| t.id)
+                .or_else(|| s.tabs.iter().find(|t| is_page(t)).map(|t| t.id))
+        };
+        let Some(target) = target else { return };
+        let Some(app) = self.window.application() else { return };
+        let title = if load_config()["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
+        let win = gtk::ApplicationWindow::builder()
+            .application(&app).title(title).default_width(1100).default_height(780).build();
+        // Same frameless look as the main Hermes Lite window: the HTML tab strip doubles as
+        // the titlebar (drag / double-click maximize / custom min-max-close buttons).
+        win.set_decorated(false);
+        win.set_app_paintable(true);
+        if let Some(visual) = WidgetExt::screen(&win).and_then(|s| s.rgba_visual()) {
+            win.set_visual(Some(&visual));
+        }
+        if let Some(icon) = icon_path() {
+            let _ = win.set_icon_from_file(icon);
+        }
+        let overlay = gtk::Overlay::new();
+        win.add(&overlay);
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        holder.set_valign(gtk::Align::Start);
+        let full = Rc::new(Cell::new(false));
+        let pv = self.clone();
+        let html = self.html.replace(
+            "<body data-theme=\"light\">",
+            "<body data-theme=\"light\" data-window=\"browser\">",
+        );
+        let chrome = WebViewBuilder::new()
+            .with_html(html)
+            .with_transparent(true)
+            .with_ipc_handler(move |req: wry::http::Request<String>| pv.detached_ipc(req.body()))
+            .build_gtk(&holder)
+            .expect("failed to create browser window chrome");
+        chrome.webview().set_size_request(-1, PV_WIDE_TOP);
+        overlay.add_overlay(&holder);
+        // The page host moves out of the chat overlay and fills the rest of the new window.
+        self.overlay.remove(&self.host);
+        self.host.set_no_show_all(false);
+        self.host.set_size_request(-1, -1);
+        self.host.set_halign(gtk::Align::Fill);
+        self.host.set_valign(gtk::Align::Fill);
+        self.host.set_margin_start(0); self.host.set_margin_end(0); self.host.set_margin_bottom(0);
+        self.host.set_margin_top(PV_WIDE_TOP);
+        self.stack.set_margin_start(0); self.stack.set_margin_end(0);
+        self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
+        if let Some(card) = self.stack.parent() {
+            let sc = card.style_context();
+            sc.remove_class("plain");
+            sc.add_class("browser");
+        }
+        overlay.add(&self.host);
+        add_browser_resize_handles(&overlay, self);
+        // Move the page-status pill into the detached window's overlay too.
+        self.overlay.remove(&self.status_box);
+        overlay.add_overlay(&self.status_box);
+        { let pv = self.clone(); win.connect_key_press_event(move |_, ev| {
+            if let Some(dir) = pv_zoom_shortcut(ev) {
+                pv.zoom_tab(None, dir);
+                return gtk::glib::Propagation::Stop;
+            }
+            match pv_key_shortcut(ev) {
+                Some(b't') => { pv.new_tab(); gtk::glib::Propagation::Stop }
+                Some(b'l') => { pv.focus_address(); gtk::glib::Propagation::Stop }
+                Some(_) => { pv.close_active_tab(); gtk::glib::Propagation::Stop }
+                None => gtk::glib::Propagation::Proceed,
+            }
+        }); }
+        { let pv = self.clone(); win.connect_delete_event(move |_, _| {
+            // A user close (window still tracked) closes the browser pane; close_undock()
+            // takes it out first, so a dock-back does not run this.
+            if pv.undock.borrow().is_some() { pv.hide(); }
+            gtk::glib::Propagation::Proceed
+        }); }
+        { let pv = self.clone(); win.connect_window_state_event(move |w, _| {
+            apply_browser_shape(w);
+            if let Some(u) = &*pv.undock.borrow() {
+                let _ = u.chrome.evaluate_script(&format!(
+                    "window.__winState && window.__winState({})", w.is_maximized()
+                ));
+            }
+            gtk::glib::Propagation::Proceed
+        }); }
+        { let pv = self.clone(); win.connect_size_allocate(move |w, _| {
+            if pv.undock.borrow().is_some() { apply_browser_shape(w); pv.sync_status(); }
+        }); }
+        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), chrome, full });
+        { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
+        win.show_all();
+        self.select(target);
+        self.sync_content();
+        self.sync_chat();
+        self.push_state();
+    }
+    /// Bring the detached browser back into the chat window's preview pane.
+    fn dock(&self) {
+        if !self.close_undock() { return; }
+        self.sync_content();
+        self.sync_chat();
+        self.push_state();
+    }
+    /// Undo an undock: move the page host back under the chat overlay and close the window.
+    fn close_undock(&self) -> bool {
+        let Some(u) = self.undock.borrow_mut().take() else { return false };
+        u.overlay.remove(&self.host);
+        u.overlay.remove(&self.status_box);
+        self.overlay.add_overlay(&self.host);
+        self.overlay.add_overlay(&self.status_box);
+        self.host.set_valign(gtk::Align::Fill);
+        self.host.set_halign(gtk::Align::Fill);
+        self.host.set_size_request(-1, -1);
+        self.st.borrow_mut().undocked = false;
+        self.apply_geometry();
+        self.sync_host_top();
+        u.win.close();
+        true
+    }
+    /// IPC from the detached window's own chrome webview: the preview commands, answered
+    /// back into that webview instead of the chat UI (everything else belongs to the chat).
+    fn detached_ipc(&self, body: &str) {
+        let Ok(msg) = serde_json::from_str::<Value>(body) else { return };
+        let eval = |js: &str| {
+            if let Some(u) = &*self.undock.borrow() { let _ = u.chrome.evaluate_script(js); }
+        };
+        match msg["cmd"].as_str().unwrap_or("") {
+            "boot" => {
+                let data = json!({ "config": load_config(), "osTheme": os_theme(), "browserWindow": true });
+                eval(&format!("window.__boot && window.__boot({})", data));
+                let max = self.undock.borrow().as_ref().map(|u| u.win.is_maximized()).unwrap_or(false);
+                eval(&format!("window.__winState && window.__winState({max})"));
+                self.push_state();
+            }
+            "win" => {
+                let action = msg["action"].as_str().unwrap_or("");
+                if let Some(u) = &*self.undock.borrow() {
+                    match action {
+                        "min" => u.win.iconify(),
+                        "max" => {
+                            if u.win.is_maximized() { u.win.unmaximize(); } else { u.win.maximize(); }
+                        }
+                        "close" => u.win.close(),
+                        _ => {}
+                    }
+                }
+            }
+            "drag" => {
+                if let Some((x, y)) = pointer_xy() {
+                    if let Some(u) = &*self.undock.borrow() {
+                        u.win.begin_move_drag(1, x, y, gtk::current_event_time());
+                    }
+                }
+            }
+            "resize" => {
+                if let (Some(edge), Some((x, y))) = (edge_to_gdk(msg["edge"].as_str().unwrap_or("")), pointer_xy()) {
+                    if let Some(u) = &*self.undock.borrow() {
+                        u.win.begin_resize_drag(edge, 1, x, y, gtk::current_event_time());
+                    }
+                }
+            }
+            "pv_chrome_h" => {
+                let full = msg["full"].as_bool().unwrap_or(false);
+                let prompt = self.st.borrow().pending_cred.is_some();
+                if let Some(u) = &*self.undock.borrow() {
+                    u.full.set(full);
+                    let h = if full {
+                        u.win.allocated_height().max(PV_WIDE_TOP)
+                    } else {
+                        PV_WIDE_TOP + if prompt { 30 } else { 0 }
+                    };
+                    u.chrome.webview().set_size_request(-1, h);
+                }
+            }
+            "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
+            "pv_close_pane" => self.hide(),
+            "pv_navigate" => {
+                let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+                if !url.is_empty() {
+                    if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
+                    else { self.open_url(&url, true); }
+                }
+            }
+            "pv_back" => { let _ = self.nav_tab(None, "back"); }
+            "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
+            "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
+            "pv_new_tab" => self.new_tab(),
+            "pv_select_tab" => { if let Some(id) = msg["tab"].as_u64() { self.select(id); } }
+            "pv_close_tab" => { if let Some(id) = msg["tab"].as_u64() { self.close_tab(id); } }
+            "pv_pin_tab" => {
+                if let Some(id) = msg["tab"].as_u64() {
+                    self.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
+                }
+            }
+            "pv_bookmark_toggle" => self.toggle_bookmark(),
+            "pv_bookmark_remove" => {
+                if let Some(u) = msg["url"].as_str() { self.remove_bookmark(u); }
+            }
+            "pv_cred_save" => self.cred_save(),
+            "pv_cred_dismiss" => self.cred_dismiss(),
+            "pv_cred_delete" => self.cred_delete(
+                msg["host"].as_str().unwrap_or(""),
+                msg["username"].as_str().unwrap_or(""),
+            ),
+            "pv_history" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let query = msg["query"].as_str().unwrap_or("");
+                let limit = msg["limit"].as_u64().unwrap_or(8).clamp(1, 30) as usize;
+                let items = history_matches(&history_load(), query, limit);
+                eval(&format!(
+                    "window.__pvHistory && window.__pvHistory({id}, {})",
+                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_history_page" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let page = msg["page"].as_u64().unwrap_or(0) as usize;
+                let limit = msg["limit"].as_u64().unwrap_or(25) as usize;
+                let mut data = history_page(&history_load(), page, limit);
+                let favs = favicons_load();
+                if let Some(items) = data["items"].as_array_mut() {
+                    for it in items {
+                        let u = it["url"].as_str().unwrap_or("");
+                        it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
+                    }
+                }
+                eval(&format!(
+                    "window.__pvHistoryPage && window.__pvHistoryPage({id}, {})",
+                    serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                ));
+            }
+            "pv_thumb" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                let data = thumbnail_data_url(url);
+                eval(&format!(
+                    "window.__pvThumb && window.__pvThumb({}, {})",
+                    serde_json::to_string(url).unwrap(), serde_json::to_string(&data).unwrap()
+                ));
+            }
+            _ => {}
+        }
     }
     fn set_side(&self, rtl: bool) {
         if self.st.borrow().undocked { return; }
@@ -3719,7 +4346,11 @@ impl PreviewCtl {
         let url_load = url_rc.clone();
         let title_load = title_rc.clone();
         let status_rc = Rc::new(RefCell::new(String::new()));
-        let favicon_rc = Rc::new(RefCell::new(String::new()));
+        let favicon_rc = Rc::new(RefCell::new(if kind == "web" {
+            favicon_for(&favicons_load(), url)
+        } else {
+            String::new()
+        }));
         let ctl_ipc = self.clone();
         let url_ipc = url_rc.clone();
         let mut ctx = self.ctx.borrow_mut();
@@ -3781,6 +4412,31 @@ impl PreviewCtl {
         }
         let pv = builder.build_gtk(&wrap).expect("failed to create preview webview");
         let wv = pv.webview();
+        // Restore this site's saved page zoom before the first paint.
+        wv.set_zoom_level(pagezoom_for(&pagezoom_load(), url));
+        // Standard browser page zoom: Ctrl+plus/minus/0 and Ctrl+wheel over the web view.
+        {
+            let ctl_k = self.clone();
+            wv.connect_key_press_event(move |_, ev| {
+                if let Some(dir) = pv_zoom_shortcut(ev) {
+                    ctl_k.zoom_tab(Some(id), dir);
+                    gtk::glib::Propagation::Stop
+                } else {
+                    gtk::glib::Propagation::Proceed
+                }
+            });
+            let ctl_s = self.clone();
+            wv.connect_scroll_event(move |_, ev| {
+                if ev.state().contains(gdk::ModifierType::CONTROL_MASK) {
+                    if let Some(dir) = scroll_zoom_dir(ev) {
+                        ctl_s.zoom_tab(Some(id), dir);
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                gtk::glib::Propagation::Proceed
+            });
+        }
+        // Detached window resize edges are handled by GTK overlay handles (add_browser_resize_handles).
         // Cookie jar → RAM (tmpfs), once per WebContext (the undocked window has its own).
         if let Some(ctx) = wv.context() {
             cookie_storage_once(&ctx);
@@ -3841,7 +4497,22 @@ impl PreviewCtl {
         // Load phase for the chrome's status text (main-frame events only).
         let status_l = status_rc.clone();
         let ctl_l = self.clone();
+        let ctl_z = self.clone();
+        let zoom_id = id;
         wv.connect_load_changed(move |view, ev| {
+            // Each navigation applies the destination host's saved zoom (Chrome per-site zoom).
+            if matches!(ev, webkit2gtk::LoadEvent::Committed | webkit2gtk::LoadEvent::Finished) {
+                if let Some(u) = view.uri() {
+                    let u = u.to_string();
+                    if !u.is_empty() && u != "about:blank" {
+                        let z = pagezoom_for(&pagezoom_load(), &u);
+                        if (view.zoom_level() - z).abs() > 1e-4 {
+                            view.set_zoom_level(z);
+                            ctl_z.push_zoom(zoom_id, z);
+                        }
+                    }
+                }
+            }
             let next = match ev {
                 webkit2gtk::LoadEvent::Started => "connecting",
                 webkit2gtk::LoadEvent::Redirected => "redirecting",
@@ -4392,7 +5063,7 @@ fn main() {
         // ---- preview pane: tabbed in-app browser laid over the left strip of the chat.
         // The browser chrome (address bar, tabs, close/resize) is HTML in the chat UI so
         // mouse input goes through the same path as the rest of the app; here we only
-        // stack the WebKit pages below it (top offset 150 = titlebar 36 + chrome 104 + 10). ----
+        // stack the WebKit pages below it (top offset 154 = titlebar 36 + chrome 108 + 10). ----
         let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
 
         let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
@@ -4425,6 +5096,19 @@ fn main() {
             tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
             rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
         }));
+        // Bottom-left page status pill (a GTK overlay so it paints above the native page host).
+        let status_box = gtk::EventBox::new();
+        status_box.set_visible_window(true);
+        status_box.set_widget_name("pv-statuslabel");
+        status_box.set_direction(gtk::TextDirection::Ltr);
+        status_box.set_halign(gtk::Align::Start);
+        status_box.set_valign(gtk::Align::End);
+        status_box.set_can_focus(false);
+        status_box.set_no_show_all(true);
+        let status_text = gtk::Label::new(None);
+        status_box.add(&status_text);
+        status_text.show();
+        status_box.hide();
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
@@ -4438,9 +5122,16 @@ fn main() {
                 let _ = std::fs::create_dir_all(&data);
                 Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
             },
+            undock: Rc::new(RefCell::new(None)),
+            html: Rc::new(html.clone()),
+            status_box,
+            status_text,
         };
+        overlay.add_overlay(&pvctl.status_box);
         pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
         pvctl.restore_session();
+        { let pv = pvctl.clone(); window.connect_size_allocate(move |_, _| pv.sync_status()); }
+
         { let pv = pvctl.clone(); window.connect_key_press_event(move |_, ev| {
             match ev.keyval() {
                 gdk::keys::constants::F11 => {
@@ -4452,6 +5143,10 @@ fn main() {
                     return gtk::glib::Propagation::Stop;
                 }
                 _ => {}
+            }
+            if let Some(dir) = pv_zoom_shortcut(ev) {
+                pv.zoom_tab(None, dir);
+                return gtk::glib::Propagation::Stop;
             }
             match pv_key_shortcut(ev) {
                 Some(k) => {
@@ -4527,6 +5222,7 @@ fn main() {
                     "pv_new_tab" => pv_ipc.new_tab(),
                     "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
                     "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
+                    "pv_zoom" => pv_ipc.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
                     "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
                     "pv_bookmark_toggle" => pv_ipc.toggle_bookmark(),
                     "pv_bookmark_remove" => {
@@ -4596,6 +5292,7 @@ fn main() {
                     }
                     "pv_close_pane" => pv_ipc.hide(),
                     "pv_fill" => pv_ipc.toggle_fill(),
+                    "pv_undock" => pv_ipc.toggle_undock(),
                     "pv_width" => {
                         if let Some(w) = msg["width"].as_i64() {
                             pv_ipc.set_width(w as i32);
@@ -5957,6 +6654,35 @@ mod tests {
         assert_eq!(url_host("https://example.com"), "example.com");
         assert_eq!(url_host(""), "");
         assert_eq!(url_host("https://"), "");
+    }
+
+    #[test]
+    fn page_zoom_levels_and_per_host_lookup() {
+        assert_eq!(zoom_step(1.0, 1), 1.1);
+        assert_eq!(zoom_step(1.0, -1), 0.9);
+        assert_eq!(zoom_step(1.1, 1), 1.25);
+        assert_eq!(zoom_step(0.25, -1), 0.25);
+        assert_eq!(zoom_step(5.0, 1), 5.0);
+        assert_eq!(zoom_step(1.25, 0), 1.0);
+        let mut m = HashMap::new();
+        m.insert("example.com".to_string(), 1.25);
+        assert_eq!(pagezoom_for(&m, "https://www.Example.com:8443/x"), 1.25);
+        assert_eq!(pagezoom_for(&m, "https://other.com/"), 1.0);
+        assert_eq!(pagezoom_for(&m, ""), 1.0);
+    }
+
+    #[test]
+    fn favicon_cache_lookup_normalises_host() {
+        let mut m = HashMap::new();
+        m.insert("example.com".to_string(), "data:image/png;base64,AAA".to_string());
+        assert_eq!(favicon_for(&m, "https://www.Example.com:8443/path"), "data:image/png;base64,AAA");
+        assert_eq!(favicon_for(&m, "http://example.com/"), "data:image/png;base64,AAA");
+        assert_eq!(favicon_for(&m, "https://other.com"), "");
+        assert_eq!(favicon_for(&m, ""), "");
+        let reg = round_window_region(100, 80, 12);
+        assert!(reg.contains_point(50, 40));
+        assert!(!reg.contains_point(0, 0));
+        assert!(!reg.contains_point(99, 79));
     }
 
     #[test]
