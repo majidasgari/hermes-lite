@@ -1746,9 +1746,44 @@ fn normalize_url(raw: &str) -> String {
     } else if v.contains('.') && !v.contains(' ') {
         format!("https://{v}")
     } else {
-        v.to_string()
+        let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
+        search_url(v, &engine)
     }
 }
+
+const SEARCH_ENGINES: [(&str, &str); 5] = [
+    ("google", "https://www.google.com/search?q="),
+    ("duckduckgo", "https://duckduckgo.com/?q="),
+    ("bing", "https://www.bing.com/search?q="),
+    ("brave", "https://search.brave.com/search?q="),
+    ("yandex", "https://yandex.com/search/?text="),
+];
+
+fn search_url(query: &str, engine: &str) -> String {
+    let base = SEARCH_ENGINES
+        .iter()
+        .find(|(k, _)| *k == engine)
+        .map(|(_, u)| *u)
+        .unwrap_or(SEARCH_ENGINES[0].1);
+    format!("{base}{}", launcher::percent_encode(query))
+}
+
+/// A preview page may only speak about its OWN host: `window.ipc` is reachable from every
+/// page, so the host it claims is untrusted input and must match the tab's real URL.
+fn ipc_host_trusted(tab_host: &str, claimed: &str) -> bool {
+    if tab_host.is_empty() || claimed.is_empty() { return false; }
+    url_host(&format!("https://{}", claimed)) == tab_host
+}
+
+/// Favicon URLs a page may report: a plain image URL or an inline image, nothing else.
+fn ipc_icon_ok(href: &str) -> bool {
+    let h = href.trim();
+    if h.starts_with("data:image/") { return true; }
+    matches!(h.split(':').next().unwrap_or("").to_ascii_lowercase().as_str(), "http" | "https")
+}
+
+/// Number of downloads currently in flight (mirrored into the preview state payload).
+static ACTIVE_DOWNLOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 const FILES_MAX_ENTRIES: usize = 500;
 
@@ -1857,9 +1892,26 @@ struct EvalWait {
 struct PvTab {
     id: u64,
     kind: &'static str,
+    private: bool,
+    pinned: bool,
     view: Option<wry::WebView>,
     url: Rc<RefCell<String>>,
     title: Rc<RefCell<String>>,
+    /// Load phase shown in the chrome: "" | "connecting" | "loading" | "failed".
+    status: Rc<RefCell<String>>,
+    /// PNG data URL / icon URL of the page favicon.
+    favicon: Rc<RefCell<String>>,
+    /// Currently hovered link URI, for the bottom-left preview pill.
+    hover_url: Rc<RefCell<String>>,
+    /// Find-in-page match counters for this tab.
+    find_total: Rc<Cell<u32>>,
+    find_idx: Rc<Cell<u32>>,
+    /// True for lazily restored tabs that have not yet loaded their URL.
+    unloaded: Cell<bool>,
+    /// Page zoom factor (1.0 = 100%).
+    zoom: Cell<f64>,
+    /// Muted audio (best effort: media elements muted through injected JS).
+    muted: Cell<bool>,
 }
 
 struct PvState {
@@ -1870,6 +1922,28 @@ struct PvState {
     open: bool,
     /// RTL UI (Persian): the pane sits on the left, like the GTK overlay did; LTR: right edge.
     rtl: bool,
+    /// True while the docked browser fills the whole chat window instead of the side strip.
+    fill: bool,
+    /// True while an HTML overlay (tab sheet / address suggestions) covers the pane.
+    overlay: bool,
+    /// Vertical tab strip (favicon column) instead of the horizontal tab row.
+    vertical: bool,
+    /// Ad blocker toggle state (persisted in config.json `adBlock`).
+    adblock: bool,
+    /// Bookmarks bar toggle state (persisted in config.json `showBookmarksBar`).
+    show_bmbar: bool,
+    /// Built-in web reading styles (persisted in config.json).
+    web_persian_font: bool,
+    web_force_dark: bool,
+    /// Find-in-page bar state.
+    find_open: bool,
+    find_query: String,
+    /// HTML5 video fullscreen state.
+    html_fullscreen: bool,
+    /// Closed tabs stack (kind, url), newest last.
+    closed_tabs: Vec<(String, String)>,
+    /// Login captured from a page submit and waiting for the user's Save/Never answer.
+    pending_cred: Option<Value>,
 }
 
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
@@ -1930,23 +2004,103 @@ impl PreviewCtl {
             size: wry::dpi::LogicalSize::new(w, h).into(),
         }
     }
+    fn save_session(&self) {
+        if !pv_data::SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
+        let s = self.st.borrow();
+        let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+        let mut tabs = Vec::new();
+        let mut active = 0usize;
+        for (i, t) in s.tabs.iter().enumerate() {
+            // Private tabs are never written to session.json (and never restored).
+            if t.private { continue; }
+            let url = t.url.borrow().clone();
+            if t.kind == "web" && (url.is_empty() || url == "about:blank") { continue; }
+            if i <= active_idx { active = tabs.len(); }
+            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned });
+            if t.pinned && t.kind == "web" {
+                let fv = t.favicon.borrow().clone();
+                if !fv.is_empty() { entry["favicon"] = json!(fv); }
+            }
+            tabs.push(entry);
+        }
+        if tabs.is_empty() { active = 0; }
+        pv_data::session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
+    }
     fn push_state(&self) {
         let payload = {
             let s = self.st.borrow();
-            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
-                "id": t.id,
-                "kind": t.kind,
-                "url": t.url.borrow().clone(),
-                "title": t.title.borrow().clone(),
-                "active": t.id == s.active,
-            })).collect();
-            json!({ "open": s.open, "width": s.width, "active": s.active, "tabs": tabs })
+            let bm_data = browser_db::bookmarks_list();
+            let bms = bm_data["items"].as_array().cloned().unwrap_or_default();
+            let bm_folders = bm_data["folders"].clone();
+            let bm_urls: std::collections::HashSet<&str> = bms
+                .iter()
+                .filter_map(|e| e["url"].as_str())
+                .collect();
+            let creds = pv_data::passwords_public(&pv_data::passwords_load());
+            let favs = pv_data::favicons_load();
+            let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
+            let tabs: Vec<Value> = s.tabs.iter().map(|t| {
+                let fav = {
+                    let mut f = t.favicon.borrow_mut();
+                    if t.kind == "web" && f.is_empty() && !t.private {
+                        let cached = pv_data::favicon_for(&favs, &t.url.borrow());
+                        if !cached.is_empty() { *f = cached; }
+                    }
+                    (*f).clone()
+                };
+                let st_str = t.status.borrow().clone();
+                let loading = t.kind == "web" && matches!(st_str.as_str(), "connecting" | "redirecting" | "loading");
+                let tab_url = t.url.borrow().clone();
+                json!({
+                    "id": t.id,
+                    "kind": t.kind,
+                    "private": t.private,
+                    "url": tab_url,
+                    "title": t.title.borrow().clone(),
+                    "status": st_str,
+                    "loading": loading,
+                    "active": t.id == s.active,
+                    "can_back": t.kind == "web" && t.view.as_ref().and_then(|v| v.can_go_back().ok()).unwrap_or(false),
+                    "can_forward": t.kind == "web" && t.view.as_ref().and_then(|v| v.can_go_forward().ok()).unwrap_or(false),
+                    "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
+                    "pinned": t.pinned,
+                    "unloaded": t.unloaded.get(),
+                    "playingAudio": false,
+                    "muted": t.muted.get(),
+                    "favicon": fav,
+                    "zoom": t.zoom.get(),
+                })
+            }).collect();
+            let extra_h = (if s.show_bmbar { 26 } else { 0 }) + (if s.pending_cred.is_some() { 30 } else { 0 });
+            json!({
+                "open": s.open,
+                "undocked": false,
+                "overlay": s.overlay,
+                "fill": s.fill,
+                "width": s.width,
+                "active": s.active,
+                "tabs": tabs,
+                "bookmarks": bms,
+                "bookmarkFolders": bm_folders,
+                "showBookmarksBar": s.show_bmbar,
+                "chromeExtra": extra_h,
+                "creds": creds,
+                "passwordsEncrypted": pv_data::passwords_is_encrypted(),
+                "pendingCred": pending,
+                "findOpen": s.find_open,
+                "adblock": s.adblock,
+                "webPersianFont": s.web_persian_font,
+                "webForceDark": s.web_force_dark,
+                "activeDownloads": ACTIVE_DOWNLOADS.load(Ordering::Relaxed),
+                "canReopen": !s.closed_tabs.is_empty(),
+            })
         };
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(&format!(
                 "window.__previewState && window.__previewState({})", payload
             ));
         }
+        self.save_session();
     }
     fn sync_chat(&self) {
         let (open, width) = { let s = self.st.borrow(); (s.open, s.width) };
@@ -2034,6 +2188,9 @@ impl PreviewCtl {
         self.add_tab_kind(url, "web")
     }
     fn add_tab_kind(&self, url: &str, kind: &'static str) -> u64 {
+        self.add_tab_kind_full(url, kind, false, false)
+    }
+    fn add_tab_kind_full(&self, url: &str, kind: &'static str, private: bool, lazy: bool) -> u64 {
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let rect = self.pane_rect();
         let url_rc = Rc::new(RefCell::new(url.to_string()));
@@ -2042,18 +2199,70 @@ impl PreviewCtl {
         } else {
             tab_caption(url)
         }));
+        let status_rc = Rc::new(RefCell::new(String::new()));
+        let favicon_rc = Rc::new(RefCell::new(String::new()));
+        let hover_rc = Rc::new(RefCell::new(String::new()));
+        let find_total = Rc::new(Cell::new(0u32));
+        let find_idx = Rc::new(Cell::new(0u32));
         let popups = self.popups.clone();
         let ctl_load = self.clone();
         let url_load = url_rc.clone();
         let title_load = title_rc.clone();
+        let status_load = status_rc.clone();
         let ctl_title = self.clone();
         let title_t = title_rc.clone();
+        let url_ipc = url_rc.clone();
+        let ctl_ipc = self.clone();
+        let fav_ipc = favicon_rc.clone();
+        let hover_ipc = hover_rc.clone();
         let built = {
             let mut ctx = self.ctx.borrow_mut();
             WebViewBuilder::new_with_web_context(&mut ctx)
                 .with_bounds(rect)
                 .with_visible(false)
                 .with_devtools(true)
+                .with_incognito(private)
+                .with_ipc_handler(move |req: wry::http::Request<String>| {
+                    if kind != "web" { return; }
+                    let Ok(v) = serde_json::from_str::<Value>(req.body()) else { return };
+                    match v["cmd"].as_str().unwrap_or("") {
+                        "ctx_action" => {
+                            let action = v["action"].as_str().unwrap_or("");
+                            let text = v["text"].as_str().unwrap_or("");
+                            if action == "search" {
+                                let q = text.trim();
+                                if !q.is_empty() {
+                                    let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
+                                    let id = ctl_ipc.add_tab(&search_url(q, &engine));
+                                    ctl_ipc.select(id);
+                                    ctl_ipc.show();
+                                }
+                            }
+                        }
+                        "hover" => {
+                            *hover_ipc.borrow_mut() = v["url"].as_str().unwrap_or("").to_string();
+                        }
+                        _ => {
+                            if private { return; }
+                            let tab_host = url_host(&url_ipc.borrow());
+                            let claimed = v["host"].as_str().unwrap_or("");
+                            if !ipc_host_trusted(&tab_host, claimed) { return; }
+                            if v["cmd"].as_str() == Some("cred_found") {
+                                ctl_ipc.cred_found(
+                                    claimed,
+                                    v["username"].as_str().unwrap_or(""),
+                                    v["password"].as_str().unwrap_or(""),
+                                );
+                            } else if v["cmd"].as_str() == Some("icon") {
+                                let href = v["href"].as_str().unwrap_or("");
+                                if ipc_icon_ok(href) {
+                                    *fav_ipc.borrow_mut() = href.to_string();
+                                    ctl_ipc.push_state();
+                                }
+                            }
+                        }
+                    }
+                })
                 .with_new_window_req_handler(move |u, _| {
                     let _ = popups.send(u);
                     wry::NewWindowResponse::Deny
@@ -2061,14 +2270,25 @@ impl PreviewCtl {
                 .with_on_page_load_handler(move |ev, u| {
                     if !matches!(ev, wry::PageLoadEvent::Finished) || u.is_empty() || u == "about:blank" { return; }
                     *url_load.borrow_mut() = u.clone();
+                    *status_load.borrow_mut() = String::new();
                     if title_load.borrow().is_empty() {
                         *title_load.borrow_mut() = tab_caption(&u);
                     }
+                    let t_now = title_load.borrow().clone();
+                    if !private {
+                        browser_db::history_record(&u, &t_now, &url_host(&u));
+                    }
+                    ctl_load.reapply_user_content(None);
                     ctl_load.push_state();
                 })
                 .with_document_title_changed_handler(move |t| {
                     if !t.is_empty() {
-                        *title_t.borrow_mut() = t;
+                        *title_t.borrow_mut() = t.clone();
+                        if let Some(u) = ctl_title.with_tab(Some(id), |t| t.url.borrow().clone()) {
+                            if !u.is_empty() && u != "about:blank" {
+                                browser_db::history_record(&u, &t, &url_host(&u));
+                            }
+                        }
                         ctl_title.push_state();
                     }
                 })
@@ -2081,11 +2301,69 @@ impl PreviewCtl {
                 None
             }
         };
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, view, url: url_rc, title: title_rc });
-        if !url.is_empty() && url != "about:blank" {
+        if let Some(v) = &view {
+            let _ = v.zoom(1.0);
+        }
+        self.st.borrow_mut().tabs.push(PvTab {
+            id,
+            kind,
+            private,
+            pinned: false,
+            view,
+            url: url_rc,
+            title: title_rc,
+            status: status_rc,
+            favicon: favicon_rc,
+            hover_url: hover_rc,
+            find_total,
+            find_idx,
+            unloaded: Cell::new(lazy),
+            zoom: Cell::new(1.0),
+            muted: Cell::new(false),
+        });
+        if !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
         id
+    }
+    /// Re-apply the reading styles (Persian font / force dark) and enabled user scripts/styles
+    /// to the active tab, or (Some(id)) to one tab. WebView2 has no persistent user stylesheets,
+    /// so this injects a <style> tag and evaluates scripts after load.
+    fn reapply_user_content(&self, only: Option<u64>) {
+        let (persian, dark) = { let s = self.st.borrow(); (s.web_persian_font, s.web_force_dark) };
+        let list = pv_data::userscripts_load();
+        let font = load_config()["font"].as_str().unwrap_or("").to_string();
+        let s = self.st.borrow();
+        for t in s.tabs.iter() {
+            if t.kind != "web" || only.map_or(false, |x| x != t.id) { continue; }
+            let Some(v) = &t.view else { continue };
+            let url = t.url.borrow().clone();
+            let mut css = String::new();
+            if persian { css.push_str(&pv_data::persian_web_font_css(&font)); }
+            if dark { css.push_str(&pv_data::force_dark_css()); }
+            for it in &list {
+                if it["enabled"].as_bool() == Some(false) { continue; }
+                if it["kind"].as_str() != Some("css") { continue; }
+                if !pv_data::userscript_matches_url(it["match"].as_str().unwrap_or(""), &url) { continue; }
+                css.push_str(it["code"].as_str().unwrap_or(""));
+            }
+            if !css.is_empty() {
+                let js = format!(
+                    "(function(){{var s=document.getElementById('__hl_style');if(!s){{s=document.createElement('style');s.id='__hl_style';(document.head||document.documentElement).appendChild(s);}}s.textContent={};}})()",
+                    serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into())
+                );
+                let _ = v.evaluate_script(&js);
+            }
+            for it in &list {
+                if it["enabled"].as_bool() == Some(false) { continue; }
+                if it["kind"].as_str() == Some("css") { continue; }
+                if !pv_data::userscript_matches_url(it["match"].as_str().unwrap_or(""), &url) { continue; }
+                let code = it["code"].as_str().unwrap_or("");
+                if code.trim().is_empty() { continue; }
+                let js = format!("(function(){{try{{{}\n}}catch(e){{}}}})()", code);
+                let _ = v.evaluate_script(&js);
+            }
+        }
     }
     fn load_tab(&self, id: u64, url: &str) {
         let ok = {
@@ -2177,6 +2455,49 @@ impl PreviewCtl {
         let w = (((width - 14) as f64) * sc) as i32;
         let h = (((ch as f64) - 130.0) * sc) as i32;
         winui::capture_rect(x, y, w, h)
+    }
+    fn cred_found(&self, host: &str, username: &str, password: &str) {
+        let host = url_host(&format!("https://{}", host));
+        if host.is_empty() || password.is_empty() { return; }
+        let same = pv_data::passwords_load().iter().any(|e| {
+            e["host"].as_str() == Some(host.as_str())
+                && e["username"].as_str() == Some(username)
+                && e["password"].as_str() == Some(password)
+        });
+        {
+            let mut s = self.st.borrow_mut();
+            if same {
+                s.pending_cred = None;
+            } else {
+                s.pending_cred = Some(json!({ "host": host, "username": username, "password": password }));
+            }
+        }
+        self.push_state();
+    }
+    fn cred_save(&self) {
+        let pending = self.st.borrow_mut().pending_cred.take();
+        if let Some(p) = pending {
+            let mut entries = pv_data::passwords_load();
+            pv_data::passwords_upsert(
+                &mut entries,
+                p["host"].as_str().unwrap_or(""),
+                p["username"].as_str().unwrap_or(""),
+                p["password"].as_str().unwrap_or(""),
+            );
+            pv_data::passwords_save(&entries);
+        }
+        self.push_state();
+    }
+    fn cred_dismiss(&self) {
+        self.st.borrow_mut().pending_cred = None;
+        self.push_state();
+    }
+    fn cred_delete(&self, host: &str, username: &str) {
+        let mut entries = pv_data::passwords_load();
+        if pv_data::passwords_remove(&mut entries, host, username) {
+            pv_data::passwords_save(&entries);
+        }
+        self.push_state();
     }
 }
 
@@ -2640,7 +2961,28 @@ fn main() {
     let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).clamp(280, 760);
     let (popup_tx, popup_rx) = mpsc::channel::<String>();
     let init_rtl = load_config()["lang"].as_str() == Some("fa");
-    let pv_state = Rc::new(RefCell::new(PvState { tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, rtl: init_rtl }));
+    let pv_cfg = load_config();
+    pv_data::SAVE_SESSION_ENABLED.store(pv_cfg["savedSession"].as_bool().unwrap_or(true), Ordering::Relaxed);
+    let pv_state = Rc::new(RefCell::new(PvState {
+        tabs: Vec::new(),
+        active: 0,
+        next_id: 1,
+        width: init_w,
+        open: false,
+        rtl: init_rtl,
+        fill: false,
+        overlay: false,
+        vertical: pv_cfg["pvVertical"].as_bool().unwrap_or(false),
+        adblock: pv_cfg["adBlock"].as_bool().unwrap_or(true),
+        show_bmbar: pv_cfg["showBookmarksBar"].as_bool().unwrap_or(false),
+        web_persian_font: pv_cfg["webPersianFont"].as_bool().unwrap_or(false),
+        web_force_dark: pv_cfg["webForceDark"].as_bool().unwrap_or(false),
+        find_open: false,
+        find_query: String::new(),
+        html_fullscreen: false,
+        closed_tabs: Vec::new(),
+        pending_cred: None,
+    }));
     let pvctl = PreviewCtl {
         st: pv_state,
         win,

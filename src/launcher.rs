@@ -512,7 +512,7 @@ pub fn math_query(raw: &str) -> Option<(String, String)> {
 
 // ---------- utility rows (URL / web / command / power) ----------
 
-fn percent_encode(s: &str) -> String {
+pub fn percent_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
