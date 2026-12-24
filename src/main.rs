@@ -20,8 +20,10 @@ use serde_json::{json, Value};
 use wry::WebViewBuilder;
 
 mod audio;
+mod browser_db;
 mod launcher;
 mod platform;
+mod pv_data;
 mod winui;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -32,6 +34,7 @@ const CSS: &str = include_str!("../ui/app.css");
 const APP_JS: &str = include_str!("../ui/app.js");
 const MD_JS: &str = include_str!("../ui/markdown.js");
 const COLOR_JS: &str = include_str!("../ui/session-color.js");
+const PURE_JS: &str = include_str!("../ui/pure-icons.js");
 
 const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
@@ -1885,6 +1888,23 @@ struct PreviewCtl {
     ctx: Rc<RefCell<wry::WebContext>>,
 }
 
+/// Host part of a URL (scheme://host:port/path -> host), lowercased, port and www. stripped.
+pub fn url_host(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_lowercase();
+    host.strip_prefix("www.").unwrap_or(&host).to_string()
+}
+
+/// Credential host key: bare hostname, lowercased, www. stripped; empty when invalid.
+pub fn normalize_cred_host(input: &str) -> String {
+    let t = input.trim();
+    if t.is_empty() { return String::new(); }
+    let s = if t.contains("://") { t.to_string() } else { format!("https://{}", t) };
+    let h = url_host(&s);
+    if h.is_empty() || h.chars().any(|c| c.is_whitespace()) { String::new() } else { h }
+}
+
 fn tab_caption(url: &str) -> String {
     if url.is_empty() || url == "about:blank" {
         return "New tab".into();
@@ -2569,6 +2589,7 @@ fn main() {
         .replace("/*__CSS__*/", CSS)
         .replace("/*__COLOR__*/", COLOR_JS)
         .replace("/*__MD__*/", MD_JS)
+        .replace("/*__PURE__*/", PURE_JS)
         .replace("/*__APP__*/", APP_JS);
 
     // ---- frameless main window + tray ----

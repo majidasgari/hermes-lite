@@ -17,10 +17,7 @@ fn now_secs() -> i64 {
 }
 
 fn data_dir() -> PathBuf {
-    let home = std::env::var("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    home.join(".local/share/hermes-lite")
+    crate::home().join(".local/share/hermes-lite")
 }
 
 pub fn db_path() -> PathBuf {
