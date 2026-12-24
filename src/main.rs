@@ -6757,6 +6757,11 @@ impl PreviewCtl {
             if show_find { self.find_box.show(); } else { self.find_box.hide(); }
             if let Some(w) = active_wrap {
                 self.stack.set_visible_child(&w);
+                // GtkStack only queues an allocate on itself when its visible child changes;
+                // after the page host moved into the detached browser window that request stops
+                // at the old parent's stale allocate flag, so the newly shown page keeps its old
+                // docked size (or stays blank). Re-queue on the active toplevel to lay it out.
+                if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); } else { self.window.queue_resize(); }
             }
         } else {
             self.find_box.hide();
