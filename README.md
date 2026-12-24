@@ -151,6 +151,14 @@ written in Rust. Linux only.
   nearby utterance costs a brief CPU burst (battery), and anyone near the laptop can open the
   window and start recording by saying the phrase. A green dot on the mic button marks the
   listener as active, and the first start shows a one-time desktop notification.
+- **Light wake engine (openWakeWord, ported from the Najm portal's light «هی دستیار» mode)**:
+  Settings → General → «موتور کلمهٔ بیدارباش» can switch the listener to a much lighter
+  engine: Silero VAD gates 80 ms chunks through tiny openWakeWord ONNX models
+  (`melspectrogram -> embedding -> wake`, run in-process by pure-Rust `tract`, ~3 % CPU
+  idle). It only knows fixed English phrases — pick **Hey Jarvis** (default), **Alexa** or
+  **Hey Mycroft** — and uses the same «هی هرمس» flow (raise window, new chat, start
+  recording, «دستور تمام» to send). Models stay embedded in the binary; nothing leaves the
+  laptop.
 - **Read aloud — Mana voice (final answer only)**: with Settings → General → "Read the final
   answer aloud (Mana voice)" on, every final answer gets a small speaker button next to its
   copy button (only the last assistant message of each turn — never thinking rows, tool calls,

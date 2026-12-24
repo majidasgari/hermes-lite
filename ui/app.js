@@ -56,6 +56,20 @@
       dlActive: 'Downloading…', dlDone: 'Done', dlFailed: 'Failed', dlCancelled: 'Cancelled',
       dlOpen: 'Open', dlShowFolder: 'Folder', dlCancel: 'Cancel', dlRemove: 'Remove',
       findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
+      findInPage: 'Find in page', browserMenu: 'Browser menu',
+      browserSettings: 'Browser Settings', aboutBrowser: 'About Hermes Browser',
+      aboutTagline: 'Fast, private, AI-integrated desktop browser built on WebKitGTK.',
+      bsGeneral: 'General', bsReading: 'Reading & Display', bsPrivacy: 'Privacy & Security', bsScripts: 'UserScripts & Styles', bsShortcuts: 'Shortcuts',
+      webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
+      webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
+      openBtn: 'Open', usHint: 'Custom CSS styles and JS scripts injected on matching sites.',
+      usAdd: '+ Add rule', usNamePh: 'Rule name', usMatchPh: '*.example.com or *', usEmpty: 'No custom scripts or styles yet.',
+      muteTab: 'Mute tab', unmuteTab: 'Unmute tab', tabPlayingAudio: 'Playing audio — click to mute', tabMuted: 'Muted — click to unmute',
+      scFocusAddr: 'Focus address bar', scHardReload: 'Hard reload', scSwitchTab: 'Switch tabs', scBackFwd: 'Back / Forward', scLauncher: 'Launcher (search tabs)',
+      launcherSwitchTab: 'Switch to open tab', launcherTabBadge: 'Tab',
+      aboutEngine: 'Engine', aboutToolkit: 'UI Toolkit', aboutAdblock: 'Ad Blocker', aboutVault: 'Password Vault',
+      aboutDb: 'Local Database', aboutProxy: 'Local Proxy', aboutScripts: 'UserScripts & Styles', aboutFeatures: 'Built-in Features',
+      aboutEncrypted: 'GPG + Keyring (Encrypted)', aboutPlain: 'Plaintext', aboutOn: 'Active', aboutOff: 'Off',
       adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
       bmbarSetting: 'Show bookmarks bar', bookmarksBar: 'Bar', addBookmark: '+ Add', importBookmarks: 'Import', exportBookmarks: 'Export',
       importHtmlFile: 'From HTML file…', searchBookmarks: 'Search bookmarks…', bmTitlePh: 'Title', bmUrlPh: 'https://…',
@@ -89,7 +103,7 @@
       procTitle: 'Running terminals & queue', procChatTitle: 'Running terminals in this chat', procProcs: 'Running terminals', procQueue: 'Queue',
       procNone: 'No terminals running', procQueueEmpty: 'Queue is empty', procCurrent: 'This chat',
       procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
-      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', recentModels: 'Recently used', allModels: 'All models', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', recentModels: 'Recently used', allModels: 'Other models', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
       webPreview: 'Hermes Browser',
       filesTab: 'Files', filesBack: 'Back', filesUp: 'Up one folder', filesEmpty: 'This folder is empty',
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
@@ -118,6 +132,11 @@
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
       voiceWake: 'Voice command — «Hey Hermes» offline listening is on',
+      voiceWakeLight: 'Voice command — light wake listening is on',
+      wakeEngineSetting: 'Wake-word engine',
+      wakeEngineHermes: 'Hermes — «Hey Hermes» (TinyASR)',
+      wakeEngineLight: 'Light — openWakeWord (fixed English phrase)',
+      wakeModelSetting: 'Light wake phrase',
       readAloudSetting: 'Read the final answer aloud (Mana voice)',
       readAloudDownload: 'Download voice model (1.3 GB)', readAloudDownloading: 'Downloading the voice model…',
       readAloudMissing: 'The Mana voice model is not installed yet. Download it to enable read-aloud.',
@@ -183,6 +202,20 @@
       dlActive: 'در حال دانلود…', dlDone: 'تکمیل شد', dlFailed: 'ناموفق', dlCancelled: 'لغو شد',
       dlOpen: 'باز کردن', dlShowFolder: 'پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
       findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
+      findInPage: 'جستجو در صفحه', browserMenu: 'منوی مرورگر',
+      browserSettings: 'تنظیمات مرورگر', aboutBrowser: 'دربارهٔ مرورگر هرمس',
+      aboutTagline: 'مرورگر دسکتاپ سریع، خصوصی و یکپارچه با هوش مصنوعی هرمس بر پایهٔ WebKitGTK.',
+      bsGeneral: 'عمومی', bsReading: 'خواندن و نمایش', bsPrivacy: 'حریم خصوصی و امنیت', bsScripts: 'اسکریپت و استایل', bsShortcuts: 'میان‌برها',
+      webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
+      webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
+      openBtn: 'باز کردن', usHint: 'استایل‌های CSS و اسکریپت‌های JS دلخواه برای تزریق روی سایت‌های مشخص.',
+      usAdd: '+ افزودن قانون', usNamePh: 'نام قانون', usMatchPh: '*.example.com یا *', usEmpty: 'هنوز هیچ اسکریپت یا استایلی ثبت نشده است.',
+      muteTab: 'بی‌صدا کردن تب', unmuteTab: 'پخش صدای تب', tabPlayingAudio: 'در حال پخش صدا — کلیک برای بی‌صدا کردن', tabMuted: 'بی‌صدا — کلیک برای پخش صدا',
+      scFocusAddr: 'فوکوس روی نوار آدرس', scHardReload: 'بارگذاری کامل', scSwitchTab: 'جابه‌جایی بین تب‌ها', scBackFwd: 'عقب / جلو', scLauncher: 'لانچر (جستجوی تب‌ها)',
+      launcherSwitchTab: 'رفتن به تب باز', launcherTabBadge: 'تب',
+      aboutEngine: 'موتور رندر', aboutToolkit: 'چارچوب رابط', aboutAdblock: 'مسدودکننده تبلیغات', aboutVault: 'گاوصندوق رمزها',
+      aboutDb: 'پایگاه‌داده محلی', aboutProxy: 'پروکسی محلی', aboutScripts: 'اسکریپت و استایل', aboutFeatures: 'امکانات داخلی',
+      aboutEncrypted: 'GPG + Keyring (رمزنگاری‌شده)', aboutPlain: 'متن ساده', aboutOn: 'فعال', aboutOff: 'خاموش',
       adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
       bmbarSetting: 'نمایش نوار بوکمارک', bookmarksBar: 'نوار', addBookmark: '+ افزودن', importBookmarks: 'وارد کردن', exportBookmarks: 'خروجی',
       importHtmlFile: 'از فایل HTML…', searchBookmarks: 'جستجو در بوکمارک‌ها…', bmTitlePh: 'عنوان', bmUrlPh: 'https://…',
@@ -216,7 +249,7 @@
       procTitle: 'ترمینال‌های در حال اجرا و صف', procChatTitle: 'ترمینال‌های در حال اجرای این گفتگو', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
       procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است', procCurrent: 'همین گفتگو',
       procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
-      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', recentModels: 'اخیراً استفاده‌شده', allModels: 'همهٔ مدل‌ها', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', recentModels: 'اخیراً استفاده‌شده', allModels: 'سایر مدل‌ها', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
       webPreview: 'مرورگر هرمس',
       filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesUp: 'رفتن به پوشهٔ بالایی', filesEmpty: 'این پوشه خالی است',
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
@@ -245,6 +278,11 @@
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
       voiceWake: 'دستور صوتی — شنیدن آفلاین «هی هرمس» روشن است',
+      voiceWakeLight: 'دستور صوتی — شنیدن بیدارباش سبک روشن است',
+      wakeEngineSetting: 'موتور کلمهٔ بیدارباش',
+      wakeEngineHermes: 'هرمس — «هی هرمس» (TinyASR)',
+      wakeEngineLight: 'سبک — openWakeWord (عبارت انگلیسی ثابت)',
+      wakeModelSetting: 'عبارت بیدارباش سبک',
       readAloudSetting: 'خواندن پاسخ نهایی با صدا (صدای مانا)',
       readAloudDownload: 'دانلود مدل صدا (۱٫۳ گیگ)', readAloudDownloading: 'در حال دانلود مدل صدا…',
       readAloudMissing: 'مدل صدای مانا هنوز نصب نیست. برای فعال‌کردن، آن را دانلود کن.',
@@ -342,6 +380,7 @@
   let config = { font: 'Inter', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
   let cachedModels = null;
+  let dbRecentModels = [];
   let cachedEffort = null; // last known reasoning_effort option, persisted as config.effortCache
   let previewMcp = null;
   let drafts = {};
@@ -2544,12 +2583,53 @@
     }
   }
 
-  const MAX_RECENT_MODELS = 5;
+  const MAX_RECENT_MODELS = 10;
+  const MAX_RECENT_MODELS_STORED = 30;
   function rememberModel(modelId) {
     if (!modelId) return;
     const prev = Array.isArray(config.recentModels) ? config.recentModels : [];
-    config.recentModels = [modelId, ...prev.filter((id) => id !== modelId)].slice(0, MAX_RECENT_MODELS);
+    if (prev[0] === modelId && prev.length <= MAX_RECENT_MODELS_STORED) return;
+    config.recentModels = [modelId, ...prev.filter((id) => id !== modelId)].slice(0, MAX_RECENT_MODELS_STORED);
     saveConfig();
+  }
+
+  function resolveRecentModels(models, configRecent, dbRecent, limit = MAX_RECENT_MODELS) {
+    const byId = new Map(models.map((m) => [m.modelId, m]));
+    const bySuffix = new Map();
+    for (const m of models) {
+      const id = m.modelId || '';
+      const sep = id.lastIndexOf(':');
+      if (sep < 0) continue;
+      const tail = id.slice(sep + 1);
+      bySuffix.set(tail, bySuffix.has(tail) ? null : m);
+    }
+    const seen = new Set();
+    const recents = [];
+    const pushModel = (m) => {
+      if (!m || seen.has(m.modelId)) return recents.length >= limit;
+      seen.add(m.modelId);
+      recents.push(m);
+      return recents.length >= limit;
+    };
+    for (const id of (Array.isArray(configRecent) ? configRecent : [])) {
+      if (pushModel(byId.get(id))) return recents;
+    }
+    for (const entry of (Array.isArray(dbRecent) ? dbRecent : [])) {
+      const model = entry && entry.model;
+      const provider = entry && entry.provider;
+      if (!model || (model === 'default' && !provider)) continue;
+      let match = null;
+      if (provider) {
+        match = byId.get(provider + ':' + model) || null;
+        if (!match && !provider.startsWith('custom:')) {
+          match = byId.get('custom:' + provider + ':' + model) || null;
+        }
+      }
+      if (!match) match = byId.get(model) || null;
+      if (!match && !provider) match = bySuffix.get(model) || null;
+      if (pushModel(match)) return recents;
+    }
+    return recents;
   }
 
   function openModelMenu() {
@@ -2573,15 +2653,15 @@
         const q = search.value.trim().toLowerCase();
         for (const { item, hay } of items) item.hidden = !!q && !hay.includes(q);
         for (const sec of sections) {
-          sec.head.hidden = !!q || !sec.items.some(({ item }) => !item.hidden);
+          if (sec.head) sec.head.hidden = !!q || !sec.items.some(({ item }) => !item.hidden);
         }
       };
       menu.appendChild(search);
     }
     const renderSection = (key, list, cls) => {
       if (!list.length) return;
-      const head = el('div', 'model-section' + (cls ? ' ' + cls : ''), t(key));
-      menu.appendChild(head);
+      const head = key ? el('div', 'model-section' + (cls ? ' ' + cls : ''), t(key)) : null;
+      if (head) menu.appendChild(head);
       const sec = { head, items: [] };
       sections.push(sec);
       for (const m of list) {
@@ -2619,20 +2699,17 @@
         menu.appendChild(item);
       }
     };
-    const byId = new Map(models.map((m) => [m.modelId, m]));
-    const seen = new Set();
-    const recents = [];
-    for (const id of (Array.isArray(config.recentModels) ? config.recentModels : [])) {
-      if (seen.has(id)) continue;
-      const m = byId.get(id);
-      if (!m) continue;
-      seen.add(id);
-      recents.push(m);
-      if (recents.length >= MAX_RECENT_MODELS) break;
+    const recents = resolveRecentModels(models, config.recentModels, dbRecentModels, MAX_RECENT_MODELS);
+    const recentIds = new Set(recents.map((m) => m.modelId));
+    const rest = models.filter((m) => !recentIds.has(m.modelId));
+    if (recents.length) {
+      renderSection('recentModels', recents, 'recent');
+      renderSection('allModels', rest, 'all');
+    } else {
+      renderSection(null, models, '');
     }
-    renderSection('recentModels', recents, 'recent');
-    renderSection('allModels', models, 'all');
     menu.hidden = false;
+    menu.scrollTop = 0;
     if (search) search.focus();
   }
 
@@ -2641,7 +2718,10 @@
     closeModelMenu();
     if (!v) return;
     const mm = v.models || cachedModels;
-    if (mm && mm.currentModelId === modelId) return;
+    if (mm && mm.currentModelId === modelId) {
+      rememberModel(modelId);
+      return;
+    }
     try {
       await attachSession(v); // needed before session/set_model on a DB-only view
       await rpc('session/set_model', { sessionId: v.sid, modelId });
@@ -3312,6 +3392,8 @@
     }
     if (v.busy && config.steerWhileBusy && files.length === 0) {
       // /steer injects guidance into the running turn right now instead of queueing a turn.
+      const usedModel = (v.models && v.models.currentModelId) || (cachedModels && cachedModels.currentModelId);
+      if (usedModel) rememberModel(usedModel);
       addUser(v, text, []);
       v.cur = null;
       updateComposer();
@@ -3345,6 +3427,8 @@
     if (unread.length) setStatus(t('couldNotReadImage') + unread.join(', '));
     try {
       await attachSession(v);
+      const usedModel = (v.models && v.models.currentModelId) || (cachedModels && cachedModels.currentModelId);
+      if (usedModel) rememberModel(usedModel);
       await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
       if (!windowFocused() || v.sid !== activeId) notify('Hermes', t('notifyReady'));
     } catch (e) {
@@ -3909,6 +3993,9 @@
     const bmSet = $('#set-bmbar');
     if (bmSet) bmSet.checked = !!config.showBookmarksBar;
     $('#set-wake').checked = config.wakeWord !== false;
+    $('#set-wake-engine').value = config.wakeEngine === 'light' ? 'light' : 'hermes';
+    $('#set-wake-model').value = ['hey_jarvis', 'alexa', 'hey_mycroft'].includes(config.wakeModel) ? config.wakeModel : 'hey_jarvis';
+    $('#set-wake-model-row').hidden = config.wakeEngine !== 'light';
     $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
     $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
     $('#set-titlepos').value = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
@@ -4053,6 +4140,7 @@
     fxBands = Array.isArray(a) ? a : [];
   };
   function startFx() {
+    if (browserWin()) { stopFx(); return; }
     const card = $('#card');
     if (!card) return;
     const kind = config.effect;
@@ -4417,7 +4505,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -4429,6 +4517,7 @@
       return;
     }
     cachedModels = data.models && data.models.availableModels ? data.models : null;
+    dbRecentModels = Array.isArray(data.dbRecentModels) ? data.dbRecentModels : [];
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
@@ -5173,7 +5262,20 @@
   function pvTabLabel(tab) {
     return tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab'));
   }
-  /// Right-click menu on a tab: pin/unpin and close (shares #pv-ctx with the strip menu).
+  const SPEAKER_ON_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2"/></svg>';
+  const SPEAKER_OFF_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11 6l3.5 4M14.5 6 11 10"/></svg>';
+  function makeTabAudioBtn(tab) {
+    if (tab.kind !== 'web' || (!tab.playingAudio && !tab.muted)) return null;
+    const b = el('button', 'pv-tab-audio' + (tab.muted ? ' muted' : ''));
+    b.innerHTML = tab.muted ? SPEAKER_OFF_SVG : SPEAKER_ON_SVG;
+    b.title = t(tab.muted ? 'tabMuted' : 'tabPlayingAudio');
+    b.onclick = (e) => {
+      e.stopPropagation();
+      send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted });
+    };
+    return b;
+  }
+  /// Right-click menu on a tab: pin/unpin, mute/unmute, and close.
   function pvTabMenu(e, tab) {
     e.preventDefault();
     e.stopPropagation();
@@ -5182,9 +5284,15 @@
     m.textContent = '';
     const pin = el('button', 'pv-ctx-item', t(tab.pinned ? 'unpinTab' : 'pinTab'));
     pin.onclick = () => { closePvCtx(); send({ cmd: 'pv_pin_tab', tab: tab.id, pinned: !tab.pinned }); };
+    m.appendChild(pin);
+    if (tab.kind === 'web') {
+      const mt = el('button', 'pv-ctx-item', t(tab.muted ? 'unmuteTab' : 'muteTab'));
+      mt.onclick = () => { closePvCtx(); send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }); };
+      m.appendChild(mt);
+    }
     const close = el('button', 'pv-ctx-item', t('closeTab'));
     close.onclick = () => { closePvCtx(); closePvTab(tab); };
-    m.append(pin, close);
+    m.appendChild(close);
     pvCtxCommon(m);
     m.hidden = false;
     pvCtxOpen = true;
@@ -5231,6 +5339,8 @@
       const label = el('span', 'pv-vtab-title', pvTabLabel(tab));
       label.dir = 'auto';
       item.appendChild(label);
+      const ab = makeTabAudioBtn(tab);
+      if (ab) item.appendChild(ab);
       // collapse right away: the pointer is still inside the strip, so mouseleave won't fire
       item.onclick = () => { setPvVtabsOpen(false); send({ cmd: 'pv_select_tab', tab: tab.id }); };
       item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
@@ -5244,7 +5354,7 @@
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open || !!pvState.fill;
-    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeHistoryPanel(); closeCredsPanel(); closeDownloadsPanel(); }
+    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
@@ -5271,7 +5381,6 @@
     $('#pv-back').hidden = filesMode || gitMode || newTabMode;
     $('#pv-forward').hidden = filesMode || gitMode || newTabMode;
     $('#pv-reload').hidden = filesMode || gitMode || newTabMode;
-    $('#pv-history-btn').hidden = filesMode || gitMode || newTabMode;
     $('#pv-dl-btn').hidden = filesMode || gitMode;
     $('#pv-star').hidden = filesMode || gitMode || newTabMode;
     $('#pv-adblock-btn').hidden = filesMode || gitMode;
@@ -5296,10 +5405,6 @@
       abBtn.classList.toggle('on', abOn);
       abBtn.title = t(abOn ? 'adblockOn' : 'adblockOff');
     }
-    const fb = $('#pv-findbar');
-    const findOn = !!(open && pvState.findOpen && kind === 'web');
-    if (fb) fb.hidden = !findOn;
-    document.body.classList.toggle('pv-find', findOn);
     document.body.style.setProperty('--pv-extra', (Number(pvState.chromeExtra) || 0) + 'px');
     renderBookmarksBar();
     const encBadge = $('#pc-enc-badge');
@@ -5313,12 +5418,16 @@
       const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
       item.title = pvTabLabel(tab);
       item.appendChild(pvTabIcon(tab));
+      const ab = makeTabAudioBtn(tab);
       if (!tab.pinned) {
         item.appendChild(el('span', 'pv-tab-label', pvTabLabel(tab)));
+        if (ab) item.appendChild(ab);
         const close = el('button', 'pv-tab-close');
         close.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>';
         close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
         item.appendChild(close);
+      } else if (ab) {
+        item.appendChild(ab);
       }
       item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
       item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
@@ -5339,7 +5448,7 @@
     const activeKey = active ? active.id : 0;
     const activeChanged = activeKey !== pvActiveSeen;
     pvActiveSeen = activeKey;
-    if (activeChanged) { closeHistoryPanel(); closeCredsPanel(); }
+    if (activeChanged) { closePvCtx(); closeAllPvPanels(); }
     const addr = $('#pv-address');
     if (document.activeElement !== addr || activeChanged) {
       addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
@@ -5676,20 +5785,23 @@
     if (browserWin()) return true;
     if (!pvState.open) return false;
     const t = e && e.target;
-    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-tabsheet, #pv-suggest'));
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest'));
+  }
+  function wantPvOverlay() {
+    return pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
   function syncDetachedHeight() {
     if (!browserWin()) return;
-    const full = pvOverlaySent || pvNewTabMode;
+    const full = wantPvOverlay() || pvNewTabMode;
     if (full === pvDetachedFull) return;
     pvDetachedFull = full;
     send({ cmd: 'pv_chrome_h', full });
   }
   function syncOverlay() {
-    const want = pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvVtabsOver || !launcherBackdrop.hidden;
-    if (want !== pvOverlaySent) {
+    const want = wantPvOverlay();
+    if (!browserWin() && want !== pvOverlaySent) {
       pvOverlaySent = want;
       send({ cmd: 'pv_overlay', over: want });
     }
@@ -5754,7 +5866,7 @@
     }
   }
   // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
-  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvHistReq = 0, pvHistData = null;
+  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvBsetOpen = false, pvAboutOpen = false, pvHistReq = 0, pvHistData = null;
   const PV_HIST_PAGE = 50;
   // History panel state: query, loaded page + rows (infinite scroll), selection, bar mode.
   let pvHistQuery = '', pvHistPage = 0, pvHistItems = [], pvHistSel = new Set(), pvHistLoading = false, pvHistBar = '', phSearchTimer = 0;
@@ -5772,27 +5884,67 @@
     m.textContent = '';
     syncOverlay();
   }
-  function pvCtxCommon(m) {
-    const hist = el('button', 'pv-ctx-item', t('historyTitle'));
-    hist.onclick = () => { closePvCtx(); openHistoryPanel(); };
-    const dl = el('button', 'pv-ctx-item', t('downloadsTitle'));
-    dl.onclick = () => { closePvCtx(); openDownloadsPanel(); };
-    const last = el('button', 'pv-ctx-item', t('reopenClosedTab'));
-    last.disabled = !pvState.canReopen;
-    last.onclick = () => { closePvCtx(); reopenLastTab(); };
-    const pr = el('button', 'pv-ctx-item', t('printPage'));
-    pr.onclick = () => { closePvCtx(); send({ cmd: 'pv_print' }); };
+  function closeAllPvPanels() {
+    closeHistoryPanel();
+    closeCredsPanel();
+    closeDownloadsPanel();
+    closeBrowserSettings();
+    closeBrowserAbout();
+  }
+  function pvMenuAdd(m, label, kbd, onClick, disabled) {
+    const b = el('button', 'pv-ctx-item');
+    b.appendChild(el('span', '', label));
+    if (kbd) b.appendChild(el('span', 'pv-ctx-kbd', kbd));
+    b.disabled = !!disabled;
+    b.onclick = () => { closePvCtx(); onClick(); };
+    m.appendChild(b);
+  }
+  function pvMenuSep(m) { m.appendChild(el('div', 'pv-ctx-sep')); }
+  function openPvMainMenu(anchor) {
+    if (pvCtxOpen) { closePvCtx(); return; }
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    pvMenuAdd(m, t('newTab'), 'Ctrl+T', () => $('#pv-newtab').click());
+    pvMenuAdd(m, t('newPrivateTab'), 'Ctrl+Shift+N', () => send({ cmd: 'pv_new_private_tab' }));
+    pvMenuAdd(m, t('reopenClosedTab'), 'Ctrl+Shift+T', () => reopenLastTab(), !pvState.canReopen);
+    pvMenuSep(m);
+    const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
+    pvMenuAdd(m, bmLabel, 'Ctrl+Shift+B', () => send({ cmd: 'pv_bmbar_toggle' }));
+    pvMenuAdd(m, t('historyTitle'), 'Ctrl+H', () => openHistoryPanel());
+    pvMenuAdd(m, t('downloadsTitle'), 'Ctrl+J', () => openDownloadsPanel());
+    pvMenuAdd(m, t('passwordsTitle'), '', () => openCredsPanel());
+    pvMenuSep(m);
+    pvMenuAdd(m, t('findInPage'), 'Ctrl+F', () => send({ cmd: 'pv_find_open' }));
+    pvMenuAdd(m, t('printPage'), 'Ctrl+P', () => send({ cmd: 'pv_print' }));
+    if (!browserWin()) {
+      pvMenuAdd(m, t('filesTab'), '', () => send({ cmd: 'pv_files_tab' }));
+    }
     const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
     if (active) {
       const h = histHost(active.url);
-      if (h) {
-        const cs = el('button', 'pv-ctx-item', t('clearSiteData'));
-        cs.onclick = () => { closePvCtx(); send({ cmd: 'pv_clear_site_data', host: h }); };
-        m.append(hist, dl, last, pr, cs);
-        return;
-      }
+      if (h) pvMenuAdd(m, t('clearSiteData'), '', () => send({ cmd: 'pv_clear_site_data', host: h }));
     }
-    m.append(hist, dl, last, pr);
+    pvMenuSep(m);
+    pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
+    pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
+    m.hidden = false;
+    pvCtxOpen = true;
+    const ar = anchor.getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    const left = (ar.left + mr.width <= window.innerWidth - 4)
+      ? Math.max(4, ar.left)
+      : Math.max(4, Math.min(ar.right - mr.width, window.innerWidth - mr.width - 4));
+    m.style.left = left + 'px';
+    m.style.top = Math.max(4, Math.min(ar.bottom + 6, window.innerHeight - mr.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function pvCtxCommon(m) {
+    pvMenuSep(m);
+    pvMenuAdd(m, t('reopenClosedTab'), 'Ctrl+Shift+T', () => reopenLastTab(), !pvState.canReopen);
+    const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
+    pvMenuAdd(m, bmLabel, '', () => send({ cmd: 'pv_bmbar_toggle' }));
+    pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
+    pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
   }
   function openPvCtx(x, y) {
     const m = $('#pv-ctx');
@@ -5811,7 +5963,6 @@
     pvHistBar = '';
     clearTimeout(phSearchTimer);
     $('#pv-history').hidden = true;
-    $('#pv-history-btn').classList.remove('on');
     syncOverlay();
   }
   function loadHistoryPage(page) {
@@ -5839,19 +5990,17 @@
       send({ cmd: 'pv_perms_list' });
     }
   }
-  function openHistoryPanel() {
-    closeDownloadsPanel();
-    closeCredsPanel();
+  function openHistoryPanel(initialView) {
+    closeAllPvPanels();
     pvHistOpen = true;
     pvHistQuery = ''; pvHistItems = []; pvHistSel.clear(); pvHistData = null; pvHistBar = '';
     const q = $('#ph-search');
     if (q) q.value = '';
     $('#pv-history').hidden = false;
-    $('#pv-history-btn').classList.add('on');
-    setHistoryView('history');
+    setHistoryView(initialView || 'history');
     updateHistoryBar();
     $('#ph-list').textContent = '';
-    loadHistoryPage(0);
+    if (!initialView || initialView === 'history') loadHistoryPage(0);
     syncOverlay();
   }
   window.__pvHistoryPage = (id, data) => {
@@ -6073,7 +6222,15 @@
     $('#pv-creds').hidden = true;
     $('#pc-form').hidden = true;
     $('#pc-search').value = '';
-    $('#pv-creds-btn').classList.remove('on');
+    syncOverlay();
+  }
+  function openCredsPanel() {
+    closeAllPvPanels();
+    pvCredsOpen = true;
+    pcPasswords = {}; pcQuery = '';
+    $('#pc-search').value = '';
+    $('#pc-form').hidden = true;
+    renderCredsPanel();
     syncOverlay();
   }
   function pcKey(c) { return (c.host || '') + '\u0000' + (c.username || ''); }
@@ -6185,18 +6342,8 @@
     }
     list.appendChild(card);
   }
-  $('#pv-creds-btn').onclick = () => {
-    if (pvCredsOpen) { closeCredsPanel(); return; }
-    closeHistoryPanel();
-    closeDownloadsPanel();
-    pvCredsOpen = true;
-    pcPasswords = {}; pcQuery = '';
-    $('#pc-search').value = '';
-    $('#pc-form').hidden = true;
-    renderCredsPanel();
-    $('#pv-creds-btn').classList.add('on');
-    syncOverlay();
-  };
+  const menuBtn = $('#pv-menu-btn');
+  if (menuBtn) menuBtn.onclick = () => openPvMainMenu(menuBtn);
   $('#pc-close').onclick = () => closeCredsPanel();
   $('#pc-search').oninput = () => { pcQuery = $('#pc-search').value || ''; renderCredsPanel(); };
   $('#pc-add-btn').onclick = () => {
@@ -6249,10 +6396,169 @@
     applyPvWidth();
     renderPvChrome();
   };
-  document.addEventListener('pointerdown', (e) => { if (pvCtxOpen && !e.target.closest('#pv-ctx')) closePvCtx(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeHistoryPanel(); closeCredsPanel(); closeDownloadsPanel(); } });
+  document.addEventListener('pointerdown', (e) => { if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeAllPvPanels(); } });
   $('#ph-close').onclick = () => closeHistoryPanel();
-  $('#pv-history-btn').onclick = () => { if (pvHistOpen) closeHistoryPanel(); else openHistoryPanel(); };
+  // Browser Settings & UserScripts page
+  let pvUserscripts = [], usEditId = '';
+  const PBS_TITLES = { general: 'bsGeneral', reading: 'bsReading', privacy: 'bsPrivacy', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  function syncBrowserSettingsControls() {
+    const s = $('#pbs-search');
+    if (s) s.value = config.searchEngine || 'google';
+    const ss = $('#pbs-session');
+    if (ss) ss.checked = config.savedSession !== false;
+    const bm = $('#pbs-bmbar');
+    if (bm) bm.checked = !!pvState.showBookmarksBar;
+    const vt = $('#pbs-vertical');
+    if (vt) vt.checked = !!config.pvVertical;
+    const pf = $('#pbs-persian-font');
+    if (pf) pf.checked = !!pvState.webPersianFont;
+    const fd = $('#pbs-force-dark');
+    if (fd) fd.checked = !!pvState.webForceDark;
+    const ab = $('#pbs-adblock');
+    if (ab) ab.checked = pvState.adblock !== false;
+  }
+  function setBrowserSettingsTab(name) {
+    document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => b.classList.toggle('on', b.dataset.pbs === name));
+    document.querySelectorAll('.pbs-pane').forEach((p) => { p.hidden = p.id !== 'pbs-pane-' + name; });
+    const h = $('#pbs-heading');
+    if (h) h.textContent = t(PBS_TITLES[name] || 'bsGeneral');
+    if (name === 'scripts') send({ cmd: 'pv_userscripts_list' });
+  }
+  function closeBrowserSettings() {
+    if (!pvBsetOpen) return;
+    pvBsetOpen = false;
+    $('#pv-bsettings').hidden = true;
+    $('#us-form').hidden = true;
+    syncOverlay();
+  }
+  function openBrowserSettings(tab) {
+    closeAllPvPanels();
+    pvBsetOpen = true;
+    syncBrowserSettingsControls();
+    $('#pv-bsettings').hidden = false;
+    setBrowserSettingsTab(tab || 'general');
+    syncOverlay();
+  }
+  function renderUserscripts() {
+    const box = $('#us-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!pvUserscripts.length) {
+      box.appendChild(el('div', 'pbs-note', t('usEmpty')));
+      return;
+    }
+    for (const item of pvUserscripts) {
+      const row = el('div', 'us-item');
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = item.enabled !== false;
+      chk.onchange = () => send({ cmd: 'pv_userscript_toggle', id: item.id, enabled: chk.checked });
+      const meta = el('div', 'us-meta');
+      const ttl = el('div', 'us-title');
+      ttl.appendChild(el('span', 'us-kind', item.kind === 'js' ? 'JS' : 'CSS'));
+      ttl.appendChild(el('span', '', item.name || ''));
+      meta.append(ttl, el('div', 'us-match', item.match || '*'));
+      const edit = el('button', 'pb-btn', t('editBookmark') || 'Edit');
+      edit.onclick = () => {
+        usEditId = item.id || '';
+        $('#us-f-name').value = item.name || '';
+        $('#us-f-kind').value = item.kind === 'js' ? 'js' : 'css';
+        $('#us-f-match').value = item.match || '*';
+        $('#us-f-code').value = item.code || '';
+        $('#us-form').hidden = false;
+        $('#us-f-name').focus();
+      };
+      const del = el('button', 'pb-btn', '×');
+      del.onclick = () => send({ cmd: 'pv_userscript_delete', id: item.id });
+      row.append(chk, meta, edit, del);
+      box.appendChild(row);
+    }
+  }
+  window.__pvUserscriptsData = (list) => {
+    pvUserscripts = Array.isArray(list) ? list : [];
+    renderUserscripts();
+  };
+  document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => {
+    b.onclick = () => setBrowserSettingsTab(b.dataset.pbs);
+  });
+  $('#pbs-close').onclick = () => closeBrowserSettings();
+  $('#pbs-search').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'searchEngine', value: e.target.value });
+  $('#pbs-session').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'savedSession', value: e.target.checked });
+  $('#pbs-bmbar').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showBookmarksBar', value: e.target.checked });
+  $('#pbs-vertical').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: e.target.checked });
+  $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
+  $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
+  $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
+  $('#pbs-open-clear').onclick = () => openHistoryPanel('clear');
+  $('#pbs-open-perms').onclick = () => openHistoryPanel('perms');
+  $('#pbs-open-creds').onclick = () => openCredsPanel();
+  $('#pbs-open-bm').onclick = () => { closeBrowserSettings(); send({ cmd: 'pv_new_tab' }); };
+  $('#us-add-btn').onclick = () => {
+    usEditId = '';
+    $('#us-f-name').value = '';
+    $('#us-f-kind').value = 'css';
+    $('#us-f-match').value = '*';
+    $('#us-f-code').value = '';
+    $('#us-form').hidden = false;
+    $('#us-f-name').focus();
+  };
+  $('#us-f-cancel').onclick = () => { $('#us-form').hidden = true; usEditId = ''; };
+  $('#us-f-save').onclick = () => {
+    const name = ($('#us-f-name').value || '').trim();
+    const kind = $('#us-f-kind').value === 'js' ? 'js' : 'css';
+    const match = ($('#us-f-match').value || '*').trim() || '*';
+    const code = $('#us-f-code').value || '';
+    if (!name || !code.trim()) return;
+    send({ cmd: 'pv_userscript_save', id: usEditId, name, kind, match, code, enabled: true });
+    $('#us-form').hidden = true;
+    usEditId = '';
+  };
+  { const panel = $('#pv-bsettings');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  // Browser About page
+  function closeBrowserAbout() {
+    if (!pvAboutOpen) return;
+    pvAboutOpen = false;
+    $('#pv-about').hidden = true;
+    syncOverlay();
+  }
+  function openBrowserAbout() {
+    closeAllPvPanels();
+    pvAboutOpen = true;
+    $('#pv-about').hidden = false;
+    send({ cmd: 'pv_about_info' });
+    syncOverlay();
+  }
+  window.__pvAboutInfo = (info) => {
+    if (!info) return;
+    const ver = $('#pba-ver');
+    if (ver) ver.textContent = 'v' + (info.version || '0.1.0');
+    const grid = $('#pba-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const db = info.db || {};
+    const rows = [
+      [t('aboutEngine'), 'WebKitGTK ' + (info.webkit || '—')],
+      [t('aboutToolkit'), 'GTK ' + (info.gtk || '—')],
+      [t('aboutAdblock'), (info.adblock ? t('aboutOn') : t('aboutOff')) + ' (' + (info.adblockRules || 0) + ')'],
+      [t('aboutVault'), t(info.passwordsEncrypted ? 'aboutEncrypted' : 'aboutPlain')],
+      [t('aboutDb'), (db.bookmarks || 0) + ' · ' + (db.history || 0) + ' · ' + (db.permissions || 0)],
+      [t('aboutProxy'), '127.0.0.1:' + (info.proxyPort || '—')],
+      [t('aboutScripts'), String(info.userscriptsCount || 0)],
+      [t('aboutFeatures'), 'PDF Viewer · Hermes AI · UserScripts'],
+    ];
+    for (const [k, v] of rows) {
+      const r = el('div', 'pba-row');
+      r.append(el('span', 'pba-k', k), el('span', 'pba-v', v));
+      grid.appendChild(r);
+    }
+  };
+  $('#pba-close').onclick = () => closeBrowserAbout();
+  $('#pba-open-settings').onclick = () => openBrowserSettings('general');
+  $('#pba-open-repo').onclick = () => { closeBrowserAbout(); send({ cmd: 'pv_navigate', url: 'https://github.com/majidasgari/hermes-lite', new_tab: true }); };
   // Downloads panel (Ctrl+J)
   let pvDlItems = [];
   function fmtBytes(n) {
@@ -6270,8 +6576,7 @@
     syncOverlay();
   }
   function openDownloadsPanel() {
-    closeHistoryPanel();
-    closeCredsPanel();
+    closeAllPvPanels();
     pvDlOpen = true;
     $('#pv-downloads').hidden = false;
     $('#pv-dl-btn').classList.add('on');
@@ -6361,7 +6666,16 @@
     if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
     const bmSet = $('#set-bmbar');
     if (bmSet && 'showBookmarksBar' in patch) bmSet.checked = !!patch.showBookmarksBar;
+    if (pvBsetOpen) syncBrowserSettingsControls();
+    if ('pvVertical' in patch) { applyPvWidth(); renderPvChrome(); }
   };
+  if (!browserWin()) {
+    window.__askHermesFromBrowser = (prompt) => {
+      if (pvState.open && pvState.fill) send({ cmd: 'pv_fill' });
+      hideSettings();
+      sendToHermes(prompt);
+    };
+  }
   window.__pvTogglePanel = (name) => {
     if (name === 'history') {
       if (pvHistOpen) closeHistoryPanel(); else openHistoryPanel();
@@ -6370,46 +6684,12 @@
     }
   };
   window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
-  // Find-in-page bar (Ctrl+F)
-  let pvFindTimer = 0;
-  window.__pvFindOpen = () => {
-    const fb = $('#pv-findbar'), fi = $('#pv-find-input');
-    if (!fb || !fi) return;
-    fb.hidden = false;
-    document.body.classList.add('pv-find');
-    setTimeout(() => { fi.focus(); fi.select(); }, 0);
-  };
-  window.__pvFindResult = (idx, total) => {
-    const c = $('#pv-find-count'), fi = $('#pv-find-input');
-    if (!c) return;
-    const q = fi ? fi.value : '';
-    if (!q) { c.textContent = ''; c.classList.remove('empty'); return; }
-    if (!total) { c.textContent = '0/0'; c.classList.add('empty'); return; }
-    c.classList.remove('empty');
-    c.textContent = idx + '/' + (total >= 4294967295 ? '1000+' : total);
-  };
-  $('#pv-find-input').addEventListener('input', (e) => {
-    clearTimeout(pvFindTimer);
-    const q = e.target.value;
-    pvFindTimer = setTimeout(() => send({ cmd: 'pv_find', query: q }), 90);
-  });
-  $('#pv-find-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      send({ cmd: 'pv_find_step', next: !e.shiftKey });
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      send({ cmd: 'pv_find_close' });
-    }
-  });
-  $('#pv-find-prev').onclick = () => send({ cmd: 'pv_find_step', next: false });
-  $('#pv-find-next').onclick = () => send({ cmd: 'pv_find_step', next: true });
-  $('#pv-find-close').onclick = () => send({ cmd: 'pv_find_close' });
   window.__previewState = (state) => {
     pvState = state || pvState;
+    if (!browserWin() && 'overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
     renderPvChrome();
+    syncOverlay();
   };
   window.__previewSpace = (open, width) => {
     if (width) pvW = rawPvW(width);
@@ -6453,7 +6733,6 @@
   $('#pv-wc-min').onclick = () => send({ cmd: 'win', action: 'min' });
   $('#pv-wc-max').onclick = () => send({ cmd: 'win', action: 'max' });
   $('#pv-wc-close').onclick = () => send({ cmd: 'win', action: 'close' });
-  $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
 
   $('#pv-fill').onclick = () => send({ cmd: 'pv_fill' });
   $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
@@ -6582,6 +6861,19 @@
       const ctrl = e.ctrlKey || e.metaKey;
       if (!ctrl && pvSuggestIdx >= 0 && pvSuggests[pvSuggestIdx]) { chooseSuggest(pvSuggestIdx); return; }
       let url = $('#pv-address').value.trim();
+      const lowUrl = url.toLowerCase();
+      if (lowUrl === 'hermes://settings') {
+        openBrowserSettings('general');
+        closeSuggest();
+        $('#pv-address').blur();
+        return;
+      }
+      if (lowUrl === 'hermes://about') {
+        openBrowserAbout();
+        closeSuggest();
+        $('#pv-address').blur();
+        return;
+      }
       // Ctrl+Enter completes a bare name with .com (like browsers do).
       if (ctrl && url && !/\.com$/i.test(url)) url += '.com';
       if (url) send({ cmd: 'pv_navigate', url });
@@ -6624,7 +6916,7 @@
     if (!voiceBtn) return;
     voiceBtn.classList.toggle('rec', state === 'recording');
     voiceBtn.classList.toggle('busy', state === 'transcribing');
-    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : config.wakeWord !== false ? t('voiceWake') : t('voice');
+    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : config.wakeWord !== false ? t(config.wakeEngine === 'light' ? 'voiceWakeLight' : 'voiceWake') : t('voice');
     if (voiceWave) {
       voiceWave.hidden = !(state === 'recording' || state === 'transcribing');
       voiceWave.classList.toggle('busy', state === 'transcribing');
@@ -6747,7 +7039,30 @@
     launchState.count = (payload && payload.count) || 0;
     let items = payload && Array.isArray(payload.items) ? payload.items.slice() : [];
     const q = launchState.lastQuery.trim();
-    if (q) items.push({ kind: 'hermes', name: q });
+    if (q) {
+      const ql = q.toLowerCase();
+      const tabMatches = (pvState.tabs || [])
+        .filter((tab) => (tab.kind || 'web') === 'web')
+        .map((tab) => ({
+          kind: 'btab',
+          tabId: tab.id,
+          title: pvTabLabel(tab),
+          url: tab.url || '',
+          favicon: tab.favicon || '',
+          private: !!tab.private,
+          playingAudio: !!tab.playingAudio,
+        }))
+        .filter((tb) => {
+          const hay = (tb.title + ' ' + tb.url).toLowerCase();
+          return hay.includes(ql);
+        })
+        .slice(0, 5);
+      if (tabMatches.length) {
+        const insertAt = items[0] && items[0].kind === 'calc' ? 1 : 0;
+        items.splice(insertAt, 0, ...tabMatches);
+      }
+      items.push({ kind: 'hermes', name: q });
+    }
     launchState.items = items;
     if (launchState.sel >= items.length) launchState.sel = 0;
     renderLauncher();
@@ -6819,6 +7134,23 @@
         const nm = el('div', 'lname', '= ' + item.value);
         nm.dir = 'ltr';
         const sb = el('div', 'lsub', item.expr);
+        sb.dir = 'ltr';
+        main.append(nm, sb);
+      } else if (item.kind === 'btab') {
+        if (item.favicon) {
+          const img = document.createElement('img');
+          img.src = item.favicon;
+          img.width = 16; img.height = 16;
+          img.style.borderRadius = '3px';
+          ic.appendChild(img);
+        } else {
+          ic.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.8 1.7 2.7 3.6 2.7 5.8s-.9 4.1-2.7 5.8c-1.8-1.7-2.7-3.6-2.7-5.8S6.2 3.9 8 2.2z"/></svg>';
+        }
+        const nm = el('div', 'lname');
+        launcherHighlight(nm, item.title || '', q);
+        nm.appendChild(el('span', 'lbadge', t('launcherTabBadge')));
+        setAutoDir(nm);
+        const sb = el('div', 'lsub', item.url || t('launcherSwitchTab'));
         sb.dir = 'ltr';
         main.append(nm, sb);
       } else if (item.kind === 'url') {
@@ -6909,6 +7241,9 @@
       send({ cmd: 'copy', text: item.value });
       closeLauncher();
       setStatus(t('copied'));
+    } else if (item.kind === 'btab') {
+      send({ cmd: 'pv_select_tab', tab: item.tabId });
+      closeLauncher();
     } else if (item.kind === 'url' || item.kind === 'web') {
       send({ cmd: 'open_url', url: item.url });
       closeLauncher();
@@ -6941,6 +7276,7 @@
         cur.currentModelId = lastModel;
         cachedModels = cur;
         send({ cmd: 'save_models', models: cur });
+        rememberModel(lastModel);
       }
       if (lastEffort) {
         const opt = effortOption(v);
@@ -7251,6 +7587,16 @@
   $('#set-wake').onchange = (e) => {
     config.wakeWord = e.target.checked;
     applyConfig();
+    saveConfig();
+  };
+  $('#set-wake-engine').onchange = (e) => {
+    config.wakeEngine = e.target.value;
+    $('#set-wake-model-row').hidden = config.wakeEngine !== 'light';
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-wake-model').onchange = (e) => {
+    config.wakeModel = e.target.value;
     saveConfig();
   };
   $('#set-effect').onchange = (e) => {

@@ -987,6 +987,25 @@ pub fn import_bookmarks_from_items(items: Vec<(String, String, String, bool)>) -
     count
 }
 
+fn db_stats_in(conn: &Connection) -> Value {
+    let bookmarks: i64 = conn
+        .query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))
+        .unwrap_or(0);
+    let history: i64 = conn
+        .query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
+        .unwrap_or(0);
+    let permissions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM permissions", [], |r| r.get(0))
+        .unwrap_or(0);
+    json!({ "bookmarks": bookmarks, "history": history, "permissions": permissions })
+}
+
+pub fn db_stats() -> Value {
+    open_db().map(|c| db_stats_in(&c)).unwrap_or_else(|_| {
+        json!({ "bookmarks": 0, "history": 0, "permissions": 0 })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1142,5 +1161,18 @@ mod tests {
         let out = parse_passwords_csv(csv);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0], ("example.com".into(), "user,1".into(), "p\"ass".into()));
+    }
+
+    #[test]
+    fn db_stats_counts_rows() {
+        let c = mem_db();
+        history_record_in(&c, "https://example.com/", "Example", "example.com", 100);
+        bookmarks_upsert_in(&c, "https://rust-lang.org/", "Rust", "Dev", true);
+        bookmarks_upsert_in(&c, "https://docs.rs/", "Docs", "Dev", false);
+        perm_set_in(&c, "example.com", "notifications", true);
+        let st = db_stats_in(&c);
+        assert_eq!(st["history"], 1);
+        assert_eq!(st["bookmarks"], 2);
+        assert_eq!(st["permissions"], 1);
     }
 }

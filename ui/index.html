@@ -20,21 +20,18 @@
       <button id="pv-reload" title="Reload" data-i18n-title="reloadTab">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>
       </button>
-      <button id="pv-history-btn" title="History" data-i18n-title="historyTitle">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>
+      <button id="pv-star" title="Bookmark" data-i18n-title="bookmark">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8l1.9 3.8 4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4 4.9 9.2l-3-3 4.2-.6z"/></svg>
+      </button>
+      <button id="pv-adblock-btn" title="Ad blocker" data-i18n-title="adblockTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8 13 3.8v4c0 3.2-2.1 5.4-5 6.4-2.9-1-5-3.2-5-6.4v-4z"/></svg>
       </button>
       <button id="pv-dl-btn" title="Downloads" data-i18n-title="downloadsTitle">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4v7.2M5 7l3 3 3-3M2.8 12.6h10.4"/></svg>
         <span id="pv-dl-dot" hidden></span>
       </button>
-      <button id="pv-star" title="Bookmark" data-i18n-title="bookmark">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8l1.9 3.8 4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4 4.9 9.2l-3-3 4.2-.6z"/></svg>
-      </button>
-      <button id="pv-creds-btn" title="Saved passwords" data-i18n-title="savedPasswords">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="5.2" cy="10.8" r="2.6"/><path d="M7.1 8.9 13.4 2.6M11 5l1.8 1.8M9.4 6.6l1.3 1.3"/></svg>
-      </button>
-      <button id="pv-adblock-btn" title="Ad blocker" data-i18n-title="adblockTitle">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8 13 3.8v4c0 3.2-2.1 5.4-5 6.4-2.9-1-5-3.2-5-6.4v-4z"/></svg>
+      <button id="pv-menu-btn" title="Browser menu" data-i18n-title="browserMenu">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.2" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="8" cy="12.8" r="1.25"/></svg>
       </button>
       <div id="pf-views" hidden>
         <button id="pf-v-details" title="Details" data-i18n-title="filesViewDetails">
@@ -63,9 +60,6 @@
         <button id="pg-view" data-i18n="changesView">View</button>
         <button id="pg-diff" data-i18n="changesDiff">Changes</button>
       </div>
-      <button id="pv-files-btn" title="Project files" data-i18n-title="filesTab">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>
-      </button>
     </div>
     <div id="pv-tabs-row">
       <div id="pv-tabs"></div>
@@ -107,17 +101,6 @@
       <span id="pv-credsave-text"></span>
       <button id="pv-credsave-yes" data-i18n="save">Save</button>
       <button id="pv-credsave-no" data-i18n="neverSave">Never</button>
-    </div>
-    <div id="pv-findbar" hidden>
-      <input id="pv-find-input" type="text" autocomplete="off" spellcheck="false" placeholder="Find in page…" data-i18n-ph="findPlaceholder">
-      <span id="pv-find-count"></span>
-      <button id="pv-find-prev" title="Previous match" data-i18n-title="findPrev">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10 8 5.5l4.5 4.5"/></svg>
-      </button>
-      <button id="pv-find-next" title="Next match" data-i18n-title="findNext">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6 8 10.5 12.5 6"/></svg>
-      </button>
-      <button id="pv-find-close" title="Close" data-i18n-title="close">×</button>
     </div>
   </div>
   <div id="pv-vtabs" hidden></div>
@@ -266,6 +249,154 @@
       <div id="pd-list"></div>
     </div>
   </div>
+  <div id="pv-bsettings" hidden>
+    <div id="pbs-rail">
+      <div id="pbs-rail-title" data-i18n="browserSettings">Browser Settings</div>
+      <button class="ph-nav on" data-pbs="general" data-i18n="bsGeneral">General</button>
+      <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
+      <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="scripts" data-i18n="bsScripts">UserScripts &amp; Styles</button>
+      <button class="ph-nav" data-pbs="shortcuts" data-i18n="bsShortcuts">Shortcuts</button>
+    </div>
+    <div id="pbs-main">
+      <div id="pbs-head">
+        <span id="pbs-heading" data-i18n="bsGeneral">General</span>
+        <button id="pbs-close" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-general">
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="searchEngine">Default search engine</span>
+            <select id="pbs-search">
+              <option value="google">Google</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="bing">Bing</option>
+              <option value="brave">Brave</option>
+              <option value="yandex">Yandex</option>
+            </select>
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="savedSessionSetting">Restore Hermes Browser tabs from the last session</span>
+            <input id="pbs-session" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="bmbarSetting">Show bookmarks bar</span>
+            <input id="pbs-bmbar" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="verticalTabs">Vertical tabs</span>
+            <input id="pbs-vertical" type="checkbox">
+          </label>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-reading" hidden>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="webPersianFontSetting">Apply Persian font on websites</div>
+              <div class="pbs-note" data-i18n="webPersianFontNote">Uses your configured Persian font while keeping code and icon fonts intact.</div>
+            </div>
+            <input id="pbs-persian-font" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="webForceDarkSetting">Force dark mode on light websites</div>
+              <div class="pbs-note" data-i18n="webForceDarkNote">Smart invert filter that keeps photos and videos in normal colors.</div>
+            </div>
+            <input id="pbs-force-dark" type="checkbox">
+          </label>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-privacy" hidden>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="adblockSetting">Block ads &amp; trackers in Hermes Browser</span>
+            <input id="pbs-adblock" type="checkbox">
+          </label>
+          <div class="pbs-row">
+            <span data-i18n="clearBrowsingData">Clear browsing data</span>
+            <button class="pb-btn" id="pbs-open-clear" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="sitePermissions">Site permissions</span>
+            <button class="pb-btn" id="pbs-open-perms" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="passwordsTitle">Password manager</span>
+            <button class="pb-btn" id="pbs-open-creds" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="bookmarksTitle">Bookmarks</span>
+            <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>
+          </div>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-scripts" hidden>
+        <div class="pbs-scripts-bar">
+          <span class="pbs-note" data-i18n="usHint">Custom CSS styles and JS scripts injected on matching sites.</span>
+          <button class="pb-btn" id="us-add-btn" data-i18n="usAdd">+ Add rule</button>
+        </div>
+        <div id="us-form" hidden>
+          <div class="us-form-row">
+            <input id="us-f-name" type="text" placeholder="Rule name" data-i18n-ph="usNamePh">
+            <select id="us-f-kind">
+              <option value="css">CSS</option>
+              <option value="js">JS</option>
+            </select>
+          </div>
+          <input id="us-f-match" type="text" dir="ltr" placeholder="*.example.com or *" data-i18n-ph="usMatchPh">
+          <textarea id="us-f-code" dir="ltr" spellcheck="false" rows="6" placeholder="/* CSS or JS code */"></textarea>
+          <div class="pb-form-btns">
+            <button id="us-f-save" data-i18n="save">Save</button>
+            <button id="us-f-cancel" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+        <div id="us-list"></div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-shortcuts" hidden>
+        <div class="pbs-card pbs-kgrid">
+          <div class="pbs-krow"><span data-i18n="newTab">New tab</span><kbd>Ctrl+T</kbd></div>
+          <div class="pbs-krow"><span data-i18n="newPrivateTab">New private tab</span><kbd>Ctrl+Shift+N</kbd></div>
+          <div class="pbs-krow"><span data-i18n="closeTab">Close tab</span><kbd>Ctrl+W</kbd></div>
+          <div class="pbs-krow"><span data-i18n="reopenClosedTab">Reopen closed tab</span><kbd>Ctrl+Shift+T</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scFocusAddr">Focus address bar</span><kbd>Ctrl+L</kbd></div>
+          <div class="pbs-krow"><span data-i18n="findInPage">Find in page</span><kbd>Ctrl+F</kbd></div>
+          <div class="pbs-krow"><span data-i18n="reloadTab">Reload</span><kbd>Ctrl+R / F5</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scHardReload">Hard reload</span><kbd>Ctrl+Shift+R</kbd></div>
+          <div class="pbs-krow"><span data-i18n="bookmark">Bookmark</span><kbd>Ctrl+D</kbd></div>
+          <div class="pbs-krow"><span data-i18n="bookmarksBar">Bookmarks bar</span><kbd>Ctrl+Shift+B</kbd></div>
+          <div class="pbs-krow"><span data-i18n="historyTitle">History</span><kbd>Ctrl+H</kbd></div>
+          <div class="pbs-krow"><span data-i18n="downloadsTitle">Downloads</span><kbd>Ctrl+J</kbd></div>
+          <div class="pbs-krow"><span data-i18n="printPage">Print / Save PDF</span><kbd>Ctrl+P</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scSwitchTab">Switch tabs</span><kbd>Ctrl+Tab / 1–9</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scBackFwd">Back / Forward</span><kbd>Alt+← / →</kbd></div>
+          <div class="pbs-krow"><span data-i18n="fullscreen">Fullscreen</span><kbd>F11</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scLauncher">Launcher (search tabs)</span><kbd>Ctrl+K</kbd></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="pv-about" hidden>
+    <div id="pba-head">
+      <span data-i18n="aboutBrowser">About Hermes Browser</span>
+      <button id="pba-close" title="Close" data-i18n-title="close">×</button>
+    </div>
+    <div id="pba-body">
+      <div id="pba-hero">
+        <div id="pba-emblem">
+          <svg width="32" height="32" viewBox="0 0 16 16"><path d="M1.2 14C2.8 6.8 5.4 2 8 2s5.2 4.8 6.8 12h-2.6C11 9.6 9.5 7.2 8 7.2S5 9.6 3.8 14H1.2z" fill="currentColor"/></svg>
+        </div>
+        <h2 id="pba-title" data-i18n="webPreview">Hermes Browser</h2>
+        <span id="pba-ver">v0.1.0</span>
+        <p id="pba-tag" data-i18n="aboutTagline">Fast, private, AI-integrated desktop browser built on WebKitGTK.</p>
+      </div>
+      <div id="pba-grid"></div>
+      <div id="pba-foot">
+        <button class="pb-btn" id="pba-open-settings" data-i18n="browserSettings">Browser Settings</button>
+        <button class="pb-btn" id="pba-open-repo">GitHub</button>
+      </div>
+    </div>
+  </div>
   <div id="pv-ctx" hidden></div>
   <div id="pv-suggest" hidden></div>
   <div id="pv-files" hidden>
@@ -303,8 +434,8 @@
     <button id="search-btn" title="Search chats" data-i18n-title="searchChats">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>
     </button>
-    <button id="preview-btn" title="Web preview" data-i18n-title="webPreview">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2"/><path d="M8 2.5v11"/></svg>
+    <button id="preview-btn" title="Hermes Browser" data-i18n-title="webPreview">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.8 1.7 2.7 3.6 2.7 5.8s-.9 4.1-2.7 5.8c-1.8-1.7-2.7-3.6-2.7-5.8S6.2 3.9 8 2.2z"/></svg>
     </button>
     <div id="proc-wrap">
       <button id="proc-btn" title="Running terminals & queue" data-i18n-title="procTitle">
@@ -776,6 +907,21 @@
                       <input id="set-wake" type="checkbox">
                     </label>
                     <p class="set-row-note" data-i18n="wakeHint">Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; turn this off to stop listening.</p>
+                    <label class="set-row">
+                      <span data-i18n="wakeEngineSetting">Wake-word engine</span>
+                      <select id="set-wake-engine">
+                        <option value="hermes" data-i18n="wakeEngineHermes">Hermes — «Hey Hermes» (TinyASR)</option>
+                        <option value="light" data-i18n="wakeEngineLight">Light — openWakeWord (fixed English phrase)</option>
+                      </select>
+                    </label>
+                    <label class="set-row" id="set-wake-model-row" hidden>
+                      <span data-i18n="wakeModelSetting">Light wake phrase</span>
+                      <select id="set-wake-model">
+                        <option value="hey_jarvis">Hey Jarvis</option>
+                        <option value="alexa">Alexa</option>
+                        <option value="hey_mycroft">Hey Mycroft</option>
+                      </select>
+                    </label>
                     <label class="set-row">
                       <span data-i18n="readAloudSetting">Read the final answer aloud (Mana voice)</span>
                       <input id="set-readaloud" type="checkbox">
