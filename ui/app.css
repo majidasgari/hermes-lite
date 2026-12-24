@@ -485,7 +485,7 @@ body.sidebar-collapsed #sidebar, body.sidebar-collapsed #side-resizer { display:
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 7px 8px;
+  padding: 5.5px 8px;
   border-radius: 8px;
   cursor: pointer;
   /* OpenCode sizes the chat list with the same base size as chat text */
@@ -1830,6 +1830,7 @@ body.pv-open #proc-menu { inset-inline-end: calc(var(--pv-w) * var(--pv-inv) + 1
 .model-item .mico .pl-letter { width: 14px; height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 #card { position: relative; }
 #fx { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+#fx[data-kind="aquarium"] { opacity: var(--bg-op, .3); }
 
 @media (max-width: 760px) {
   #project-btn, #branch-btn { max-width: 96px; font-size: 11.5px; }
@@ -1863,11 +1864,14 @@ html[dir="rtl"] .md :not(pre) > code.ic { direction: ltr; unicode-bidi: isolate;
 html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi: isolate; }
 
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
+body { --pv-extra: 0px; }
+body.pv-prompt, body.pv-find { --pv-extra: 30px; }
+body.pv-prompt.pv-find { --pv-extra: 60px; }
 #pv-chrome {
   position: fixed;
   top: 46px;
   width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
-  height: 110px; /* 3 rows: tab strip, address, buttons */
+  height: calc(110px + var(--pv-extra, 0px)); /* 3 rows: tab strip, address, buttons (+ optional prompt/find) */
   z-index: 45;
   background: var(--pv-toolbar, var(--card));
   border: 1px solid var(--border);
@@ -1883,9 +1887,8 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 }
 html[dir="ltr"] #pv-chrome { right: calc(10px + var(--pv-vstrip, 0px)); }
 html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
-#pv-chrome.prompt { height: 140px; }
-/* Save-password row inside the chrome (Rust grows the WebKit host by the same 30px). */
-#pv-credsave { order: 4; display: flex; align-items: center; gap: 6px; height: 26px; }
+/* Save-password & Find-in-page rows inside the chrome (Rust grows the WebKit host by the same 30px each). */
+#pv-credsave { order: 4; display: flex; align-items: center; gap: 6px; height: 26px; width: 100%; }
 #pv-credsave[hidden] { display: none; }
 #pv-credsave-text {
   flex: 1; min-width: 0; font-size: 11.5px; color: var(--text);
@@ -1897,6 +1900,27 @@ html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
 }
 #pv-credsave button:hover { background: var(--hover); }
 #pv-credsave-yes { font-weight: 600; }
+#pv-findbar { order: 5; display: flex; align-items: center; gap: 5px; height: 26px; width: 100%; }
+#pv-findbar[hidden] { display: none; }
+#pv-find-input {
+  flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 10px;
+  border: 1px solid var(--pv-pill-line, var(--border)); border-radius: 12px;
+  background: var(--pv-pill, var(--input-bg)); color: var(--text);
+  font: inherit; font-size: 12px; outline: none; unicode-bidi: plaintext;
+}
+#pv-find-input:focus { border-color: var(--accent, var(--text)); }
+#pv-find-count {
+  flex: 0 0 auto; min-width: 34px; text-align: center;
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+#pv-find-count.empty { color: #e05252; font-weight: 600; }
+#pv-find-prev, #pv-find-next, #pv-find-close {
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--pv-ico, var(--side-text));
+  font-size: 14px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+#pv-find-prev:hover, #pv-find-next:hover, #pv-find-close:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
 #pv-head-row { order: 3; display: flex; align-items: center; gap: 5px; height: 26px; }
 #pv-urlwrap {
   position: relative; order: 2; flex: 0 0 auto; min-width: 0; height: 28px; border-radius: 14px;
@@ -1931,19 +1955,29 @@ html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
 #pv-path:not([readonly]):hover { border-color: var(--muted); }
 #pv-path:focus { border-color: var(--text); box-shadow: 0 0 0 2px var(--hover); color: var(--text); }
 #pv-path[readonly] { cursor: default; }
-#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-reload, #pv-history-btn, #pv-tabcount, #pv-star, #pv-undock,
-#pv-creds-btn, #pv-vertical-btn, #pv-fill, #pv-fs,
-#pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close {
+#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-forward, #pv-reload, #pv-history-btn, #pv-dl-btn, #pv-tabcount, #pv-star, #pv-undock,
+#pv-creds-btn, #pv-adblock-btn, #pv-vertical-btn, #pv-fill, #pv-fs,
+#pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close, #pd-close, #pd-clear-btn {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--pv-ico, var(--side-text)); font-size: 16px; cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
-#pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover, #pv-back:hover:not(:disabled),
-#pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover,
-#pv-creds-btn:hover, #pv-creds-btn.on, #pv-vertical-btn:hover, #pv-vertical-btn.on,
+#pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover, #pv-back:hover:not(:disabled), #pv-forward:hover:not(:disabled),
+#pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-dl-btn:hover, #pv-dl-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover,
+#pv-creds-btn:hover, #pv-creds-btn.on, #pv-adblock-btn:hover, #pv-vertical-btn:hover, #pv-vertical-btn.on,
 #pv-fill:hover, #pv-fill.on, #pv-fs:hover,
-#pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover, #ph-clear-btn:hover, #pc-close:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
+#pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover, #ph-clear-btn:hover, #pc-close:hover, #pd-close:hover, #pd-clear-btn:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
 #pv-fill.on { background: var(--btn); color: var(--text); }
+#pv-dl-btn { position: relative; }
+#pv-dl-dot {
+  position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent, #1a73e8); animation: pv-pulse 1.2s ease-in-out infinite;
+}
+#pv-dl-dot[hidden] { display: none; }
+@keyframes pv-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+#pv-adblock-btn { opacity: 0.5; }
+#pv-adblock-btn.on { opacity: 1; color: var(--accent, #1a73e8); }
+#pv-adblock-btn.on svg { fill: color-mix(in srgb, var(--accent, #1a73e8) 18%, transparent); }
 /* The whole-pane close is circled so it cannot be mistaken for a tab's ×. */
 #pv-pane-close { border: 1px solid var(--border); border-radius: 50%; }
 #pv-pane-close:hover { border-color: var(--muted); }
@@ -1953,11 +1987,11 @@ html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
   cursor: pointer; line-height: 1; direction: ltr;
 }
 #pv-zoom-btn:hover { background: var(--hover); }
-#pf-v-details.on, #pf-v-thumbs.on, #pf-v-columns.on, #pv-history-btn.on { background: var(--btn); color: var(--text); }
-#pv-back:disabled { opacity: 0.35; cursor: default; }
+#pf-v-details.on, #pf-v-thumbs.on, #pf-v-columns.on, #pv-history-btn.on, #pv-dl-btn.on { background: var(--btn); color: var(--text); }
+#pv-back:disabled, #pv-forward:disabled { opacity: 0.35; cursor: default; }
 #pv-star.on { color: var(--text); }
 #pv-star.on svg { fill: currentColor; }
-#pv-back[hidden], #pv-reload[hidden] { display: none; }
+#pv-back[hidden], #pv-forward[hidden], #pv-reload[hidden], #pv-dl-btn[hidden], #pv-adblock-btn[hidden] { display: none; }
 
 #pv-tabs-row {
   order: 1; display: flex; align-items: flex-end; gap: 4px; direction: ltr;
@@ -2052,10 +2086,10 @@ body[data-window="browser"] #pv-winctl {
 body.pv-dragging { cursor: ew-resize; user-select: none; }
 
 /* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
-#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds {
+#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads {
   position: fixed;
   inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
-  top: 146px;
+  top: calc(146px + var(--pv-extra, 0px));
   bottom: 10px;
   width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   z-index: 44;
@@ -2065,12 +2099,41 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   border-radius: 0 0 12px 12px;
   overflow: hidden;
 }
-#pv-history, #pv-creds { z-index: 46; }
-/* The save-password row adds 30px to the chrome; the panels follow. */
-body.pv-prompt #pv-files, body.pv-prompt #pv-git, body.pv-prompt #pv-bookmarks,
-body.pv-prompt #pv-history, body.pv-prompt #pv-creds { top: 176px; }
-body.pv-prompt #pv-tabsheet { top: 186px; }
-body.pv-prompt #pv-suggest { top: 180px; }
+#pv-history, #pv-creds, #pv-downloads { z-index: 46; }
+#pv-downloads { flex-direction: row; }
+#pd-rail { display: none; }
+#pv-downloads.wide #pd-rail {
+  display: flex; flex-direction: column; gap: 2px; flex: 0 0 196px;
+  padding: 14px 10px; border-inline-end: 1px solid var(--border); overflow-y: auto;
+}
+#pd-rail-title { font-size: 16px; font-weight: 600; color: var(--text); padding: 4px 10px 12px; }
+#pv-downloads.wide #pd-heading, #pv-downloads.wide #pd-clear-btn { display: none; }
+#pd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#pd-head { display: flex; align-items: center; gap: 6px; padding: 12px 14px 8px; }
+#pd-heading { font-size: 14px; font-weight: 600; color: var(--text); }
+#pd-count { font-size: 11px; color: var(--muted); margin-inline-end: auto; }
+#pd-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pd-card {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: var(--card); display: flex; flex-direction: column; gap: 6px;
+}
+.pd-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pd-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pd-name {
+  font-size: 12.5px; font-weight: 500; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext;
+}
+.pd-meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-bar { height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+.pd-fill { height: 100%; background: var(--accent, #1a73e8); border-radius: 2px; transition: width .2s ease; }
+.pd-acts { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.pd-act {
+  border: 0; border-radius: 7px; padding: 3px 8px; font: inherit; font-size: 11px;
+  background: var(--btn); color: var(--text); cursor: pointer;
+}
+.pd-act:hover { background: var(--hover); }
+#pv-tabsheet { top: calc(156px + var(--pv-extra, 0px)); }
+#pv-suggest { top: calc(150px + var(--pv-extra, 0px)); }
 #pc-close { width: 24px; height: 24px; }
 #pv-creds { flex-direction: row; }
 #pc-rail { display: none; }
@@ -2389,7 +2452,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pv-sg-title { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pv-sg-url { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
-#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-vtabs, #pv-tabsheet, #pv-suggest, #pv-ctx, #preview-resizer { zoom: var(--pv-inv, 1); }
+#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-vtabs, #pv-tabsheet, #pv-suggest, #pv-ctx, #preview-resizer { zoom: var(--pv-inv, 1); }
 /* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.
    The vertical tab strip keeps its column on the outer edge; the chat is hidden behind it. */
 body.pv-fill #app { visibility: hidden; }
@@ -2398,38 +2461,34 @@ html[dir="ltr"] body.pv-fill #pv-chrome { right: var(--pv-vstrip, 0px); }
 html[dir="rtl"] body.pv-fill #pv-chrome { left: var(--pv-vstrip, 0px); }
 body.pv-fill #pv-tabs-row { border-radius: 0; }
 body.pv-fill #pv-files, body.pv-fill #pv-git, body.pv-fill #pv-bookmarks,
-body.pv-fill #pv-history, body.pv-fill #pv-creds { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; bottom: 0; border-radius: 0; }
-body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; top: 114px; bottom: 0; border-radius: 0; }
-body.pv-fill #pv-suggest { inset-inline-start: 12px; inset-inline-end: calc(12px + var(--pv-vstrip, 0px)); width: auto; top: 108px; }
+body.pv-fill #pv-history, body.pv-fill #pv-creds, body.pv-fill #pv-downloads { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; bottom: 0; border-radius: 0; }
+body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: var(--pv-vstrip, 0px); width: auto; top: calc(114px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0; }
+body.pv-fill #pv-suggest { inset-inline-start: 12px; inset-inline-end: calc(12px + var(--pv-vstrip, 0px)); width: auto; top: calc(108px + var(--pv-extra, 0px)); }
 body.pv-fill #pv-vtabs { inset-inline-end: 0; top: 36px; bottom: 0; border-radius: 0; }
 body.pv-fill #preview-resizer { display: none; }
 body.pv-fill #proc-menu { inset-inline-end: 14px; }
-body.pv-fill.pv-prompt #pv-tabsheet { top: 144px; }
-body.pv-fill.pv-prompt #pv-suggest { top: 138px; }
 /* Fill and the detached browser window are wide: the action buttons share the address row
-   (two chrome rows instead of three), so the chrome is 78px tall there. */
+   (two chrome rows instead of three), so the chrome is 78px tall there (+ extra rows). */
 body.pv-fill:not(.pv-vertical) #pv-chrome, body[data-window="browser"] #pv-chrome {
-  height: 78px; flex-flow: row wrap; align-content: flex-start;
+  height: calc(78px + var(--pv-extra, 0px)); flex-flow: row wrap; align-content: flex-start;
 }
-body.pv-fill:not(.pv-vertical) #pv-chrome.prompt, body[data-window="browser"] #pv-chrome.prompt { height: 108px; }
 body.pv-fill:not(.pv-vertical) #pv-tabs-row, body[data-window="browser"] #pv-tabs-row { flex: 0 0 auto; width: calc(100% + 18px); }
 body.pv-fill:not(.pv-vertical) #pv-urlwrap, body[data-window="browser"] #pv-urlwrap { order: 3; flex: 1 1 auto; min-width: 0; }
 body.pv-fill:not(.pv-vertical) #pv-path, body[data-window="browser"] #pv-path { order: 3; }
-/* Chrome layout in the wide bars: back/reload before the address bar, the rest after it. */
+/* Chrome layout in the wide bars: back/forward/reload before the address bar, the rest after it. */
 body.pv-fill:not(.pv-vertical) #pv-head-row, body[data-window="browser"] #pv-head-row { display: contents; }
 body.pv-fill:not(.pv-vertical) #pv-head-row > *, body[data-window="browser"] #pv-head-row > * { order: 4; }
 body.pv-fill:not(.pv-vertical) #pv-head-row > #pv-back,
+body.pv-fill:not(.pv-vertical) #pv-head-row > #pv-forward,
 body.pv-fill:not(.pv-vertical) #pv-head-row > #pv-reload,
 body[data-window="browser"] #pv-head-row > #pv-back,
+body[data-window="browser"] #pv-head-row > #pv-forward,
 body[data-window="browser"] #pv-head-row > #pv-reload { order: 2; }
 body.pv-fill:not(.pv-vertical) #pv-files, body.pv-fill:not(.pv-vertical) #pv-git, body.pv-fill:not(.pv-vertical) #pv-bookmarks,
-body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-creds { top: 104px; }
-body.pv-fill:not(.pv-vertical).pv-prompt #pv-files, body.pv-fill:not(.pv-vertical).pv-prompt #pv-git,
-body.pv-fill:not(.pv-vertical).pv-prompt #pv-bookmarks, body.pv-fill:not(.pv-vertical).pv-prompt #pv-history,
-body.pv-fill:not(.pv-vertical).pv-prompt #pv-creds { top: 134px; }
+body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-creds, body.pv-fill:not(.pv-vertical) #pv-downloads { top: calc(104px + var(--pv-extra, 0px)); }
 /* Detached browser window: its own webview paints only the browser chrome over the page. */
 body[data-window="browser"] { background: transparent; }
-body[data-window="browser"] > :not(#pv-chrome):not(#pv-suggest):not(#pv-ctx):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-history):not(#pv-creds):not(#pv-credsave) { display: none !important; }
+body[data-window="browser"] > :not(#pv-chrome):not(#pv-suggest):not(#pv-ctx):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-credsave) { display: none !important; }
 body[data-window="browser"] #pv-chrome {
   left: 0; right: 0; top: 0; width: auto;
   border-radius: 12px 12px 0 0; border-inline: 0; border-top: 0;
@@ -2443,42 +2502,32 @@ body[data-window="browser"] #pv-fill, body[data-window="browser"] #pv-vertical-b
 body[data-window="browser"] #pv-pane-close { display: none; }
 /* Detached window HTML overlays fill the window below the 78px chrome (same geometry as fill). */
 body[data-window="browser"] #pv-files, body[data-window="browser"] #pv-git, body[data-window="browser"] #pv-bookmarks,
-body[data-window="browser"] #pv-history, body[data-window="browser"] #pv-creds {
-  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: 78px; bottom: 0; border-radius: 0;
+body[data-window="browser"] #pv-history, body[data-window="browser"] #pv-creds, body[data-window="browser"] #pv-downloads {
+  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
 }
 body[data-window="browser"] #pv-tabsheet {
-  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: 78px; bottom: 0; border-radius: 0;
+  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
 }
 body[data-window="browser"] #pv-suggest {
-  inset-inline-start: 12px; inset-inline-end: 12px; width: auto; top: 72px;
+  inset-inline-start: 12px; inset-inline-end: 12px; width: auto; top: calc(72px + var(--pv-extra, 0px));
 }
-body[data-window="browser"].pv-prompt #pv-files, body[data-window="browser"].pv-prompt #pv-git,
-body[data-window="browser"].pv-prompt #pv-bookmarks, body[data-window="browser"].pv-prompt #pv-history,
-body[data-window="browser"].pv-prompt #pv-creds { top: 108px; }
-body[data-window="browser"].pv-prompt #pv-tabsheet { top: 108px; }
-body[data-window="browser"].pv-prompt #pv-suggest { top: 102px; }
 body.maximized #pv-chrome, body.maximized #pv-tabs-row { border-radius: 0; }
+/* HTML5 video fullscreen in docked mode: hide app & browser chrome so the page fills the window. */
+body.pv-htmlfs #titlebar, body.pv-htmlfs #pv-chrome, body.pv-htmlfs #pv-vtabs,
+body.pv-htmlfs #preview-resizer, body.pv-htmlfs #app { display: none !important; }
 /* Vertical tabs: the tab row has no tabs, so its buttons move into the bottom button
    row (two rows instead of three); every HTML layer and the WebKit host move up 30px. */
-#pv-chrome.vertical { height: 74px; padding-top: 8px; }
-#pv-chrome.vertical.prompt { height: 104px; }
+#pv-chrome.vertical { height: calc(74px + var(--pv-extra, 0px)); padding-top: 8px; }
 #pv-chrome.vertical #pv-tabs-row { display: none; }
 #pv-chrome.vertical #pv-tabcount { display: none; }
 #pv-chrome.vertical #pv-head-row { overflow-x: auto; scrollbar-width: none; }
 #pv-chrome.vertical #pv-head-row::-webkit-scrollbar { display: none; }
 body.pv-vertical #pv-files, body.pv-vertical #pv-git, body.pv-vertical #pv-bookmarks,
-body.pv-vertical #pv-history, body.pv-vertical #pv-creds { top: 110px; }
-body.pv-vertical #pv-tabsheet { top: 120px; }
-body.pv-vertical #pv-suggest { top: 114px; }
-body.pv-vertical.pv-prompt #pv-files, body.pv-vertical.pv-prompt #pv-git,
-body.pv-vertical.pv-prompt #pv-bookmarks, body.pv-vertical.pv-prompt #pv-history,
-body.pv-vertical.pv-prompt #pv-creds { top: 140px; }
-body.pv-vertical.pv-prompt #pv-tabsheet { top: 150px; }
-body.pv-vertical.pv-prompt #pv-suggest { top: 144px; }
-body.pv-fill.pv-vertical #pv-tabsheet { top: 110px; }
-body.pv-fill.pv-vertical #pv-suggest { top: 104px; }
-body.pv-fill.pv-vertical.pv-prompt #pv-tabsheet { top: 140px; }
-body.pv-fill.pv-vertical.pv-prompt #pv-suggest { top: 134px; }
+body.pv-vertical #pv-history, body.pv-vertical #pv-creds, body.pv-vertical #pv-downloads { top: calc(110px + var(--pv-extra, 0px)); }
+body.pv-vertical #pv-tabsheet { top: calc(120px + var(--pv-extra, 0px)); }
+body.pv-vertical #pv-suggest { top: calc(114px + var(--pv-extra, 0px)); }
+body.pv-fill.pv-vertical #pv-tabsheet { top: calc(110px + var(--pv-extra, 0px)); }
+body.pv-fill.pv-vertical #pv-suggest { top: calc(104px + var(--pv-extra, 0px)); }
 #pf-back, #pg-back, #pf-hidden, #pf-up {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--side-text); cursor: pointer; line-height: 1;

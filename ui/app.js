@@ -51,6 +51,12 @@
       fillWindow: 'Fill the window', restorePane: 'Restore the side pane', fullscreen: 'Fullscreen',
       bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
       pinTab: 'Pin tab', unpinTab: 'Unpin tab', verticalTabs: 'Vertical tabs', savedPasswords: 'Saved passwords',
+      forwardTab: 'Forward', stopLoading: 'Stop loading', printPage: 'Print / Save PDF',
+      downloadsTitle: 'Downloads', downloadsEmpty: 'No downloads yet.', clearDownloads: 'Clear finished',
+      dlActive: 'Downloading…', dlDone: 'Done', dlFailed: 'Failed', dlCancelled: 'Cancelled',
+      dlOpen: 'Open', dlShowFolder: 'Folder', dlCancel: 'Cancel', dlRemove: 'Remove',
+      findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
+      adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
       zoomReset: 'Reset zoom',
       savePasswordPrompt: 'Save the password for {host}?', save: 'Save', neverSave: 'Never',
       savedPasswordsEmpty: 'No saved passwords yet — sign in to a site and Hermes Browser offers to save it.',
@@ -159,6 +165,12 @@
       fillWindow: 'گرفتن تمام پنجره', restorePane: 'بازگشت به پنل کنار', fullscreen: 'تمام صفحه',
       bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
       pinTab: 'سنجاق کردن زبانه', unpinTab: 'برداشتن سنجاق', verticalTabs: 'زبانه‌های عمودی', savedPasswords: 'رمزهای ذخیره‌شده',
+      forwardTab: 'جلو', stopLoading: 'توقف بارگذاری', printPage: 'چاپ / ذخیره PDF',
+      downloadsTitle: 'دانلودها', downloadsEmpty: 'هنوز دانلودی ندارید.', clearDownloads: 'پاک کردن پایان‌یافته‌ها',
+      dlActive: 'در حال دانلود…', dlDone: 'تکمیل شد', dlFailed: 'ناموفق', dlCancelled: 'لغو شد',
+      dlOpen: 'باز کردن', dlShowFolder: 'پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
+      findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
+      adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
       zoomReset: 'بازنشانی زوم',
       savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
       savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
@@ -3866,6 +3878,8 @@
     $('#readaloud-download').hidden = true;
     $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
+    const abSet = $('#set-adblock');
+    if (abSet) abSet.checked = config.adBlock !== false;
     $('#set-wake').checked = config.wakeWord !== false;
     $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
     $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
@@ -4026,6 +4040,7 @@
       cv.id = 'fx';
       card.appendChild(cv);
     }
+    cv.dataset.kind = kind;
     const ctx = cv.getContext('2d');
     let w = 1;
     let h = 1;
@@ -4370,7 +4385,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google' }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -5186,15 +5201,18 @@
       item.appendChild(label);
       // collapse right away: the pointer is still inside the strip, so mouseleave won't fire
       item.onclick = () => { setPvVtabsOpen(false); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
       item.oncontextmenu = (e) => pvTabMenu(e, tab);
       strip.appendChild(item);
     }
   }
+  const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
+  const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
   function renderPvChrome() {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open || !!pvState.fill;
-    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeHistoryPanel(); closeCredsPanel(); }
+    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeHistoryPanel(); closeCredsPanel(); closeDownloadsPanel(); }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
@@ -5219,14 +5237,37 @@
     $('#pg-back').hidden = !gitMode;
     $('#pg-mode').hidden = !gitMode || !pvGit.file;
     $('#pv-back').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-forward').hidden = filesMode || gitMode || newTabMode;
     $('#pv-reload').hidden = filesMode || gitMode || newTabMode;
     $('#pv-history-btn').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-dl-btn').hidden = filesMode || gitMode;
     $('#pv-star').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-adblock-btn').hidden = filesMode || gitMode;
     $('#pv-fill').classList.toggle('on', !!pvState.fill);
     $('#pv-fill').title = t(pvState.fill ? 'restorePane' : 'fillWindow');
     $('#pv-undock').title = t(browserWin() ? 'dockBack' : 'undock');
     $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
     $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
+    $('#pv-forward').disabled = !active || active.kind !== 'web' || !active.can_forward;
+    const isLoading = !!(active && active.kind === 'web' && active.loading);
+    const rbtn = $('#pv-reload');
+    if (rbtn) {
+      rbtn.innerHTML = isLoading ? STOP_LOAD_SVG : RELOAD_SVG;
+      rbtn.title = t(isLoading ? 'stopLoading' : 'reloadTab');
+      rbtn.dataset.loading = isLoading ? '1' : '';
+    }
+    const dlDot = $('#pv-dl-dot');
+    if (dlDot) dlDot.hidden = !(pvState.activeDownloads > 0);
+    const abBtn = $('#pv-adblock-btn');
+    if (abBtn) {
+      const abOn = pvState.adblock !== false;
+      abBtn.classList.toggle('on', abOn);
+      abBtn.title = t(abOn ? 'adblockOn' : 'adblockOff');
+    }
+    const fb = $('#pv-findbar');
+    const findOn = !!(open && pvState.findOpen && kind === 'web');
+    if (fb) fb.hidden = !findOn;
+    document.body.classList.toggle('pv-find', findOn);
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
@@ -5244,6 +5285,8 @@
         item.appendChild(close);
       }
       item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
+      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+      item.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
       item.oncontextmenu = (e) => pvTabMenu(e, tab);
       box.appendChild(item);
     }
@@ -5414,7 +5457,7 @@
     if (browserWin()) return true;
     if (!pvState.open) return false;
     const t = e && e.target;
-    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-tabsheet, #pv-suggest'));
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-tabsheet, #pv-suggest'));
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
@@ -5426,7 +5469,7 @@
     send({ cmd: 'pv_chrome_h', full });
   }
   function syncOverlay() {
-    const want = pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvVtabsOver || !launcherBackdrop.hidden;
+    const want = pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvVtabsOver || !launcherBackdrop.hidden;
     if (want !== pvOverlaySent) {
       pvOverlaySent = want;
       send({ cmd: 'pv_overlay', over: want });
@@ -5491,28 +5534,16 @@
       list.appendChild(add);
     }
   }
-  // Tab-strip right-click menu + reopen-closed-tab stack (kept in memory, newest last).
-  const pvClosed = [];
-  let pvCtxOpen = false, pvHistOpen = false, pvHistReq = 0, pvHistData = null;
+  // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
+  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvHistReq = 0, pvHistData = null;
   const PV_HIST_PAGE = 50;
   // History panel state: query, loaded page + rows (infinite scroll), selection, bar mode.
   let pvHistQuery = '', pvHistPage = 0, pvHistItems = [], pvHistSel = new Set(), pvHistLoading = false, pvHistBar = '', phSearchTimer = 0;
   const closePvTab = (tab) => {
-    if (tab && !tab.private && (tab.kind !== 'web' || (tab.url && tab.url !== 'about:blank'))) {
-      pvClosed.push({ kind: tab.kind, url: tab.url || '' });
-      if (pvClosed.length > 20) pvClosed.shift();
-    }
     send({ cmd: 'pv_close_tab', tab: tab.id });
   };
   function reopenLastTab() {
-    const t0 = pvClosed.pop();
-    if (!t0) return;
-    if (t0.kind === 'files') send({ cmd: 'pv_files_tab' });
-    else if (t0.kind === 'git') send({ cmd: 'pv_git_tab' });
-    else if (t0.url) {
-      send({ cmd: 'pv_new_tab' });
-      send({ cmd: 'pv_navigate', url: t0.url });
-    }
+    send({ cmd: 'pv_reopen_tab' });
   }
   function closePvCtx() {
     if (!pvCtxOpen) return;
@@ -5525,10 +5556,14 @@
   function pvCtxCommon(m) {
     const hist = el('button', 'pv-ctx-item', t('historyTitle'));
     hist.onclick = () => { closePvCtx(); openHistoryPanel(); };
+    const dl = el('button', 'pv-ctx-item', t('downloadsTitle'));
+    dl.onclick = () => { closePvCtx(); openDownloadsPanel(); };
     const last = el('button', 'pv-ctx-item', t('reopenClosedTab'));
-    last.disabled = !pvClosed.length;
+    last.disabled = !pvState.canReopen;
     last.onclick = () => { closePvCtx(); reopenLastTab(); };
-    m.append(hist, last);
+    const pr = el('button', 'pv-ctx-item', t('printPage'));
+    pr.onclick = () => { closePvCtx(); send({ cmd: 'pv_print' }); };
+    m.append(hist, dl, last, pr);
   }
   function openPvCtx(x, y) {
     const m = $('#pv-ctx');
@@ -5556,6 +5591,8 @@
     send({ cmd: 'pv_history_page', id: ++pvHistReq, page: pvHistPage, limit: PV_HIST_PAGE, query: pvHistQuery });
   }
   function openHistoryPanel() {
+    closeDownloadsPanel();
+    closeCredsPanel();
     pvHistOpen = true;
     pvHistQuery = ''; pvHistItems = []; pvHistSel.clear(); pvHistData = null; pvHistBar = '';
     const q = $('#ph-search');
@@ -5847,6 +5884,8 @@
   }
   $('#pv-creds-btn').onclick = () => {
     if (pvCredsOpen) { closeCredsPanel(); return; }
+    closeHistoryPanel();
+    closeDownloadsPanel();
     pvCredsOpen = true;
     pcPasswords = {}; pcQuery = '';
     $('#pc-search').value = '';
@@ -5884,9 +5923,160 @@
     renderPvChrome();
   };
   document.addEventListener('pointerdown', (e) => { if (pvCtxOpen && !e.target.closest('#pv-ctx')) closePvCtx(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeHistoryPanel(); closeCredsPanel(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeHistoryPanel(); closeCredsPanel(); closeDownloadsPanel(); } });
   $('#ph-close').onclick = () => closeHistoryPanel();
   $('#pv-history-btn').onclick = () => { if (pvHistOpen) closeHistoryPanel(); else openHistoryPanel(); };
+  // Downloads panel (Ctrl+J)
+  let pvDlItems = [];
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
+  }
+  function closeDownloadsPanel() {
+    if (!pvDlOpen) return;
+    pvDlOpen = false;
+    $('#pv-downloads').hidden = true;
+    $('#pv-dl-btn').classList.remove('on');
+    syncOverlay();
+  }
+  function openDownloadsPanel() {
+    closeHistoryPanel();
+    closeCredsPanel();
+    pvDlOpen = true;
+    $('#pv-downloads').hidden = false;
+    $('#pv-dl-btn').classList.add('on');
+    renderDownloadsPanel();
+    send({ cmd: 'pv_downloads_list' });
+    syncOverlay();
+  }
+  function renderDownloadsPanel() {
+    const list = $('#pd-list');
+    if (!list) return;
+    list.textContent = '';
+    $('#pd-count').textContent = pvDlItems.length ? String(pvDlItems.length) : '';
+    if (!pvDlItems.length) {
+      list.appendChild(el('div', 'pb-empty', t('downloadsEmpty')));
+      return;
+    }
+    for (const d of pvDlItems) {
+      const card = el('div', 'pd-card');
+      const row = el('div', 'pd-row');
+      const info = el('div', 'pd-info');
+      const nm = el('div', 'pd-name', d.filename || d.url || 'download');
+      const st = d.state || 'active';
+      let metaText = '';
+      if (st === 'active') {
+        metaText = d.total > 0 ? fmtBytes(d.received) + ' / ' + fmtBytes(d.total) : fmtBytes(d.received) + ' · ' + t('dlActive');
+      } else if (st === 'done') {
+        metaText = (d.total > 0 ? fmtBytes(d.total) + ' · ' : '') + t('dlDone');
+      } else if (st === 'cancelled') {
+        metaText = t('dlCancelled');
+      } else {
+        metaText = t('dlFailed') + (d.error ? ': ' + d.error : '');
+      }
+      const meta = el('div', 'pd-meta', metaText);
+      info.append(nm, meta);
+      const acts = el('div', 'pd-acts');
+      if (st === 'active') {
+        const c = el('button', 'pd-act', t('dlCancel'));
+        c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
+        acts.appendChild(c);
+      } else {
+        if (st === 'done' && d.path) {
+          const op = el('button', 'pd-act', t('dlOpen'));
+          op.onclick = () => send({ cmd: 'pv_download_open', path: d.path });
+          const fd = el('button', 'pd-act', t('dlShowFolder'));
+          fd.onclick = () => send({ cmd: 'pv_download_folder', path: d.path });
+          acts.append(op, fd);
+        }
+        const rm = el('button', 'pd-act', '×');
+        rm.title = t('dlRemove');
+        rm.onclick = () => send({ cmd: 'pv_download_remove', id: d.id });
+        acts.appendChild(rm);
+      }
+      row.append(info, acts);
+      card.appendChild(row);
+      if (st === 'active') {
+        const bar = el('div', 'pd-bar');
+        const fill = el('div', 'pd-fill');
+        const pct = Math.max(4, Math.min(100, Math.round((Number(d.progress) || 0) * 100)));
+        fill.style.width = pct + '%';
+        bar.appendChild(fill);
+        card.appendChild(bar);
+      }
+      list.appendChild(card);
+    }
+  }
+  window.__pvDownloads = (data) => {
+    pvDlItems = (data && Array.isArray(data.items)) ? data.items : [];
+    const activeCount = (data && data.activeCount) || 0;
+    pvState.activeDownloads = activeCount;
+    const dlDot = $('#pv-dl-dot');
+    if (dlDot) dlDot.hidden = !(activeCount > 0);
+    if (pvDlOpen) renderDownloadsPanel();
+  };
+  $('#pv-dl-btn').onclick = () => { if (pvDlOpen) closeDownloadsPanel(); else openDownloadsPanel(); };
+  $('#pd-close').onclick = () => closeDownloadsPanel();
+  $('#pd-clear-btn').onclick = () => send({ cmd: 'pv_download_clear' });
+  $('#pd-clear-nav').onclick = () => send({ cmd: 'pv_download_clear' });
+  { const panel = $('#pv-downloads');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  $('#pv-adblock-btn').onclick = () => send({ cmd: 'pv_adblock_toggle' });
+  window.__pvConfigSync = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    Object.assign(config, patch);
+    const abSet = $('#set-adblock');
+    if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
+  };
+  window.__pvTogglePanel = (name) => {
+    if (name === 'history') {
+      if (pvHistOpen) closeHistoryPanel(); else openHistoryPanel();
+    } else if (name === 'downloads') {
+      if (pvDlOpen) closeDownloadsPanel(); else openDownloadsPanel();
+    }
+  };
+  window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
+  // Find-in-page bar (Ctrl+F)
+  let pvFindTimer = 0;
+  window.__pvFindOpen = () => {
+    const fb = $('#pv-findbar'), fi = $('#pv-find-input');
+    if (!fb || !fi) return;
+    fb.hidden = false;
+    document.body.classList.add('pv-find');
+    setTimeout(() => { fi.focus(); fi.select(); }, 0);
+  };
+  window.__pvFindResult = (idx, total) => {
+    const c = $('#pv-find-count'), fi = $('#pv-find-input');
+    if (!c) return;
+    const q = fi ? fi.value : '';
+    if (!q) { c.textContent = ''; c.classList.remove('empty'); return; }
+    if (!total) { c.textContent = '0/0'; c.classList.add('empty'); return; }
+    c.classList.remove('empty');
+    c.textContent = idx + '/' + (total >= 4294967295 ? '1000+' : total);
+  };
+  $('#pv-find-input').addEventListener('input', (e) => {
+    clearTimeout(pvFindTimer);
+    const q = e.target.value;
+    pvFindTimer = setTimeout(() => send({ cmd: 'pv_find', query: q }), 90);
+  });
+  $('#pv-find-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      send({ cmd: 'pv_find_step', next: !e.shiftKey });
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      send({ cmd: 'pv_find_close' });
+    }
+  });
+  $('#pv-find-prev').onclick = () => send({ cmd: 'pv_find_step', next: false });
+  $('#pv-find-next').onclick = () => send({ cmd: 'pv_find_step', next: true });
+  $('#pv-find-close').onclick = () => send({ cmd: 'pv_find_close' });
   window.__previewState = (state) => {
     pvState = state || pvState;
     if (pvState.width) pvW = rawPvW(pvState.width);
@@ -5945,7 +6135,12 @@
   });
   $('#pv-star').onclick = () => send({ cmd: 'pv_bookmark_toggle' });
   $('#pv-back').onclick = () => send({ cmd: 'pv_back' });
-  $('#pv-reload').onclick = () => send({ cmd: 'pv_reload' });
+  $('#pv-forward').onclick = () => send({ cmd: 'pv_forward' });
+  $('#pv-reload').onclick = (e) => {
+    if ($('#pv-reload').dataset.loading) send({ cmd: 'pv_stop' });
+    else if (e && e.shiftKey) send({ cmd: 'pv_reload_hard' });
+    else send({ cmd: 'pv_reload' });
+  };
   $('#pv-tabcount').onclick = () => {
     if (pvSheetOpen) { closeTabSheet(); return; }
     pvSheetOpen = true;
@@ -6708,6 +6903,10 @@
   $('#set-turbo').onchange = (e) => {
     config.turbo = e.target.checked;
     applyConfig();
+    saveConfig();
+  };
+  $('#set-adblock').onchange = (e) => {
+    config.adBlock = e.target.checked;
     saveConfig();
   };
   $('#set-search').onchange = (e) => {

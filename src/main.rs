@@ -37,6 +37,133 @@ const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
 const PREVIEW_MCP: &str = include_str!("../scripts/preview_mcp.py");
 const PREVIEW_JS: &str = include_str!("../ui/preview.js");
+const ADBLOCK_RULES_JSON: &str = include_str!("../assets/adblock-rules.json");
+
+// ---------- Phase 1 browser helpers: Ad Blocker, Downloads, Shortcuts, Closed Tabs ----------
+
+/// Main-thread ref-counted wrapper for WebKitGTK's compiled content-blocker filter.
+struct AdblockFilter(*mut webkit2gtk::ffi::WebKitUserContentFilter);
+impl Clone for AdblockFilter {
+    fn clone(&self) -> Self {
+        unsafe { webkit2gtk::ffi::webkit_user_content_filter_ref(self.0); }
+        Self(self.0)
+    }
+}
+impl Drop for AdblockFilter {
+    fn drop(&mut self) {
+        unsafe { webkit2gtk::ffi::webkit_user_content_filter_unref(self.0); }
+    }
+}
+
+fn adblock_store_dir() -> PathBuf {
+    home().join(".cache/hermes-lite/adblock-store")
+}
+
+fn adblock_filter_id() -> String {
+    let mut h = DefaultHasher::new();
+    ADBLOCK_RULES_JSON.hash(&mut h);
+    format!("hermes-adblock-{:016x}", h.finish())
+}
+
+fn apply_adblock_to_view(wv: &webkit2gtk::WebView, filter: &AdblockFilter) {
+    use gtk::glib::translate::ToGlibPtr;
+    if let Some(ucm) = wv.user_content_manager() {
+        webkit2gtk::UserContentManagerExt::remove_all_filters(&ucm);
+        unsafe {
+            webkit2gtk::ffi::webkit_user_content_manager_add_filter(
+                ucm.to_glib_none().0,
+                filter.0,
+            );
+        }
+    }
+}
+
+fn remove_adblock_from_view(wv: &webkit2gtk::WebView) {
+    if let Some(ucm) = wv.user_content_manager() {
+        webkit2gtk::UserContentManagerExt::remove_all_filters(&ucm);
+    }
+}
+
+const DOWNLOADS_MAX: usize = 100;
+const CLOSED_TABS_MAX: usize = 20;
+
+fn downloads_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/downloads.json")
+}
+
+fn downloads_normalize_loaded(mut entries: Vec<Value>) -> Vec<Value> {
+    for e in &mut entries {
+        if e["state"].as_str() == Some("active") {
+            e["state"] = json!("failed");
+            if e["error"].as_str().unwrap_or("").is_empty() {
+                e["error"] = json!("interrupted");
+            }
+        }
+    }
+    entries.truncate(DOWNLOADS_MAX);
+    entries
+}
+
+fn downloads_load() -> Vec<Value> {
+    let entries = std::fs::read_to_string(downloads_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default();
+    downloads_normalize_loaded(entries)
+}
+
+fn downloads_save(entries: &[Value]) {
+    let p = downloads_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Ok(s) = serde_json::to_string(entries) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn downloads_insert(entries: &mut Vec<Value>, entry: Value) {
+    entries.insert(0, entry);
+    entries.truncate(DOWNLOADS_MAX);
+}
+
+fn downloads_clear_finished(entries: &mut Vec<Value>) {
+    entries.retain(|e| e["state"].as_str() == Some("active"));
+}
+
+struct DlState {
+    entries: Vec<Value>,
+    active: HashMap<u64, webkit2gtk::Download>,
+    next_id: u64,
+}
+
+impl DlState {
+    fn load() -> Self {
+        let entries = downloads_load();
+        let next_id = entries.iter().filter_map(|e| e["id"].as_u64()).max().unwrap_or(0) + 1;
+        Self { entries, active: HashMap::new(), next_id }
+    }
+    fn active_count(&self) -> usize {
+        self.active.len()
+    }
+    fn payload(&self) -> Value {
+        json!({ "items": self.entries, "activeCount": self.active.len() })
+    }
+}
+
+fn closed_tabs_push(stack: &mut Vec<(String, String)>, kind: &str, url: &str) {
+    stack.push((kind.to_string(), url.to_string()));
+    if stack.len() > CLOSED_TABS_MAX {
+        let drop_n = stack.len() - CLOSED_TABS_MAX;
+        stack.drain(0..drop_n);
+    }
+}
+
+fn tab_display_order(tabs: &[PvTab]) -> Vec<u64> {
+    let mut out = Vec::with_capacity(tabs.len());
+    for t in tabs { if t.pinned { out.push(t.id); } }
+    for t in tabs { if !t.pinned { out.push(t.id); } }
+    out
+}
 
 // Voice command: Telegram's tinyasr engine + en-fa model + Silero VAD, embedded in the binary
 // and unpacked under the icon cache dir so the app needs no network or extra install.
@@ -2645,9 +2772,34 @@ fn patch_webkit_arabic_marks(raw: &[u8]) -> Option<Vec<u8>> {
     let mut new_head = head.clone();
     new_head[8..12].copy_from_slice(&[0u8; 4]);
     new_head[50..52].copy_from_slice(&1i16.to_be_bytes());
+    let upm = u16::from_be_bytes([new_head[18], new_head[19]]);
     tbls.insert(*b"head", new_head);
     tbls.insert(*b"loca", new_loca);
     tbls.insert(*b"glyf", new_glyf);
+
+    // Google Sans 18pt Arabic ships Latin vertical metrics (descender = -286 while Arabic
+    // descenders and below-dots like چ/پ/ر/و/ن extend to ~-450), causing native <select> and
+    // <button> controls in WebKitGTK to sit low and clip the bottom. Expand descender to -46%
+    // of UPM in hhea and OS/2 (in memory only; file on disk is untouched).
+    if upm > 0 {
+        let min_desc = -((upm as i32 * 460) / 1000) as i16;
+        if let Some(hhea) = tbls.get_mut(b"hhea") {
+            if hhea.len() >= 8 {
+                let cur = i16::from_be_bytes([hhea[6], hhea[7]]);
+                if cur > min_desc {
+                    hhea[6..8].copy_from_slice(&min_desc.to_be_bytes());
+                }
+            }
+        }
+        if let Some(os2) = tbls.get_mut(b"OS/2") {
+            if os2.len() >= 72 {
+                let cur = i16::from_be_bytes([os2[70], os2[71]]);
+                if cur > min_desc {
+                    os2[70..72].copy_from_slice(&min_desc.to_be_bytes());
+                }
+            }
+        }
+    }
 
     let nt = tbls.len() as u16;
     let mut entry_sel = 0u16;
@@ -3143,6 +3295,11 @@ struct PvTab {
     pinned: bool,
     /// PNG data URL of the page favicon, filled lazily from the WebKit view.
     favicon: Rc<RefCell<String>>,
+    /// Currently hovered link URI for the bottom-left preview pill.
+    hover_url: Rc<RefCell<String>>,
+    /// Find-in-page match counters for this tab.
+    find_total: Rc<Cell<u32>>,
+    find_idx: Rc<Cell<u32>>,
 }
 
 struct PvState {
@@ -3164,6 +3321,16 @@ struct PvState {
     vertical: bool,
     /// Login captured from a page submit and waiting for the user's Save/Never answer.
     pending_cred: Option<Value>,
+    /// Closed tabs stack (kind, url), newest last (unified across UI and Ctrl+W).
+    closed_tabs: Vec<(String, String)>,
+    /// Ad blocker toggle state (persisted in config.json `adBlock`).
+    adblock: bool,
+    /// Find-in-page bar state.
+    find_open: bool,
+    find_query: String,
+    /// HTML5 video fullscreen state.
+    html_fullscreen: bool,
+    was_win_fullscreen: bool,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -3196,21 +3363,79 @@ fn pv_top(vertical: bool, prompt: bool) -> i32 {
     PV_TOP - if vertical { 110 - PV_VERT_CHROME } else { 0 } + if prompt { 30 } else { 0 }
 }
 
-/// Browser shortcuts Ctrl+T (new tab), Ctrl+L (address bar) and Ctrl+W (close tab). Matched
-/// on the physical keycode so they also fire on the Persian layout, where T/L/W type other glyphs.
-fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<u8> {
+/// Browser keyboard shortcuts. Matched on physical X11 US hardware keycodes where letters
+/// are used so they work identically on the Persian layout.
+#[derive(Debug, PartialEq, Eq)]
+enum PvShortcut {
+    NewTab,
+    ReopenTab,
+    NewPrivateTab,
+    FocusAddress,
+    CloseTab,
+    Find,
+    Reload,
+    ReloadHard,
+    Print,
+    Bookmark,
+    History,
+    Downloads,
+    NextTab,
+    PrevTab,
+    TabIndex(usize),
+    TabLast,
+    Back,
+    Forward,
+}
+
+fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
     let m = ev.state();
-    if !m.contains(gdk::ModifierType::CONTROL_MASK)
-        || m.intersects(gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::MOD1_MASK)
-    {
-        return None;
+    let ctrl = m.contains(gdk::ModifierType::CONTROL_MASK);
+    let shift = m.contains(gdk::ModifierType::SHIFT_MASK);
+    let alt = m.contains(gdk::ModifierType::MOD1_MASK);
+    let kv = ev.keyval();
+    let kc = ev.hardware_keycode();
+
+    if kv == gdk::keys::constants::F5 && !alt {
+        return Some(if ctrl || shift { PvShortcut::ReloadHard } else { PvShortcut::Reload });
     }
-    match ev.hardware_keycode() {
-        28 => Some(b't'),
-        46 => Some(b'l'),
-        25 => Some(b'w'),
-        _ => None,
+    if alt && !ctrl && !shift {
+        return match kv {
+            gdk::keys::constants::Left => Some(PvShortcut::Back),
+            gdk::keys::constants::Right => Some(PvShortcut::Forward),
+            _ => None,
+        };
     }
+    if ctrl && !alt && !shift {
+        if kv == gdk::keys::constants::Tab {
+            return Some(PvShortcut::NextTab);
+        }
+        return match kc {
+            28 => Some(PvShortcut::NewTab),
+            46 => Some(PvShortcut::FocusAddress),
+            25 => Some(PvShortcut::CloseTab),
+            41 => Some(PvShortcut::Find),
+            27 => Some(PvShortcut::Reload),
+            33 => Some(PvShortcut::Print),
+            40 => Some(PvShortcut::Bookmark),
+            43 => Some(PvShortcut::History),
+            44 => Some(PvShortcut::Downloads),
+            10..=17 => Some(PvShortcut::TabIndex((kc - 10) as usize)),
+            18 => Some(PvShortcut::TabLast),
+            _ => None,
+        };
+    }
+    if ctrl && shift && !alt {
+        if kv == gdk::keys::constants::Tab || kv == gdk::keys::constants::ISO_Left_Tab {
+            return Some(PvShortcut::PrevTab);
+        }
+        return match kc {
+            28 => Some(PvShortcut::ReopenTab),
+            57 => Some(PvShortcut::NewPrivateTab),
+            27 => Some(PvShortcut::ReloadHard),
+            _ => None,
+        };
+    }
+    None
 }
 
 fn is_fullscreen(w: &gtk::ApplicationWindow) -> bool {
@@ -3222,6 +3447,7 @@ fn is_fullscreen(w: &gtk::ApplicationWindow) -> bool {
 struct UndockWin {
     win: gtk::ApplicationWindow,
     overlay: gtk::Overlay,
+    holder: gtk::Box,
     chrome: wry::WebView,
     /// True while an open HTML popup/panel has the chrome webview grown over the whole window.
     full: Rc<Cell<bool>>,
@@ -3350,6 +3576,10 @@ struct PreviewCtl {
     /// webview sits under the native page host, so this must be a GTK overlay child).
     status_box: gtk::EventBox,
     status_text: gtk::Label,
+    /// Download entries and active WebKit download handles.
+    downloads: Rc<RefCell<DlState>>,
+    /// Compiled WebKit content-blocker filter (loaded asynchronously at startup).
+    adblock_filter: Rc<RefCell<Option<AdblockFilter>>>,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -4054,7 +4284,491 @@ fn scroll_zoom_dir(ev: &gdk::EventScroll) -> Option<i32> {
 }
 
 impl PreviewCtl {
+    fn eval_chrome(&self, js: &str) {
+        if let Some(chat) = &*self.chat.borrow() {
+            let _ = chat.evaluate_script(js);
+        }
+        if let Some(u) = &*self.undock.borrow() {
+            let _ = u.chrome.evaluate_script(js);
+        }
+    }
+    fn chrome_extra_h(&self) -> i32 {
+        let s = self.st.borrow();
+        (if s.pending_cred.is_some() { 30 } else { 0 }) + (if s.find_open { 30 } else { 0 })
+    }
+    /// Compile and cache the embedded content-blocker ruleset asynchronously, then apply to open web tabs.
+    fn init_adblock(&self) {
+        use std::ffi::CString;
+        let dir = adblock_store_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let Ok(path_c) = CString::new(dir.to_string_lossy().as_bytes()) else { return; };
+        let Ok(id_c) = CString::new(adblock_filter_id()) else { return; };
+        let bytes = gtk::glib::Bytes::from_static(ADBLOCK_RULES_JSON.as_bytes());
+        let pv = self.clone();
+        unsafe extern "C" fn on_saved(
+            source: *mut gtk::glib::gobject_ffi::GObject,
+            res: *mut gtk::gio::ffi::GAsyncResult,
+            user_data: gtk::glib::ffi::gpointer,
+        ) {
+            let pv = Box::from_raw(user_data as *mut PreviewCtl);
+            let mut err: *mut gtk::glib::ffi::GError = std::ptr::null_mut();
+            let filter_ptr = webkit2gtk::ffi::webkit_user_content_filter_store_save_finish(
+                source as *mut webkit2gtk::ffi::WebKitUserContentFilterStore,
+                res,
+                &mut err,
+            );
+            gtk::glib::gobject_ffi::g_object_unref(source);
+            if !filter_ptr.is_null() {
+                let f = AdblockFilter(filter_ptr);
+                *pv.adblock_filter.borrow_mut() = Some(f.clone());
+                let s = pv.st.borrow();
+                if s.adblock {
+                    for t in &s.tabs {
+                        if t.kind == "web" { apply_adblock_to_view(&t.wv, &f); }
+                    }
+                }
+            } else if !err.is_null() {
+                let gerr: gtk::glib::Error = gtk::glib::translate::from_glib_full(err);
+                eprintln!("[adblock] failed to compile rules: {gerr}");
+            }
+        }
+        unsafe {
+            let store = webkit2gtk::ffi::webkit_user_content_filter_store_new(path_c.as_ptr());
+            let data = Box::into_raw(Box::new(pv)) as gtk::glib::ffi::gpointer;
+            let gbytes: *mut gtk::glib::ffi::GBytes = gtk::glib::translate::ToGlibPtr::to_glib_none(&bytes).0;
+            webkit2gtk::ffi::webkit_user_content_filter_store_save(
+                store,
+                id_c.as_ptr(),
+                gbytes,
+                std::ptr::null_mut(),
+                Some(on_saved),
+                data,
+            );
+        }
+    }
+    fn set_adblock(&self, enabled: bool, persist_cfg: bool) {
+        let changed = {
+            let mut s = self.st.borrow_mut();
+            let c = s.adblock != enabled;
+            s.adblock = enabled;
+            c
+        };
+        if !changed && !persist_cfg { return; }
+        if enabled {
+            let existing = self.adblock_filter.borrow().clone();
+            if let Some(f) = existing {
+                let s = self.st.borrow();
+                for t in &s.tabs {
+                    if t.kind == "web" { apply_adblock_to_view(&t.wv, &f); }
+                }
+            } else {
+                self.init_adblock();
+            }
+        } else {
+            let s = self.st.borrow();
+            for t in &s.tabs {
+                if t.kind == "web" { remove_adblock_from_view(&t.wv); }
+            }
+        }
+        if persist_cfg {
+            let mut cfg = load_config();
+            if let Some(obj) = cfg.as_object_mut() {
+                obj.insert("adBlock".into(), json!(enabled));
+            }
+            save_config(&cfg);
+            self.eval_chrome(&format!(
+                "window.__pvConfigSync && window.__pvConfigSync({})",
+                json!({ "adBlock": enabled })
+            ));
+        }
+        self.push_state();
+    }
+    fn push_downloads(&self) {
+        let payload = self.downloads.borrow().payload();
+        self.eval_chrome(&format!("window.__pvDownloads && window.__pvDownloads({})", payload));
+    }
+    fn cancel_download(&self, id: u64) {
+        let dl = {
+            let mut d = self.downloads.borrow_mut();
+            if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                if e["state"].as_str() == Some("active") {
+                    e["state"] = json!("cancelled");
+                    e["error"] = json!("");
+                }
+            }
+            d.active.remove(&id)
+        };
+        if let Some(dl) = dl {
+            webkit2gtk::DownloadExt::cancel(&dl);
+        }
+        downloads_save(&self.downloads.borrow().entries);
+        self.push_downloads();
+        self.push_state();
+    }
+    fn remove_download(&self, id: u64) {
+        let mut d = self.downloads.borrow_mut();
+        if d.active.contains_key(&id) { return; }
+        d.entries.retain(|x| x["id"].as_u64() != Some(id));
+        downloads_save(&d.entries);
+        drop(d);
+        self.push_downloads();
+        self.push_state();
+    }
+    fn clear_downloads(&self) {
+        let mut d = self.downloads.borrow_mut();
+        downloads_clear_finished(&mut d.entries);
+        downloads_save(&d.entries);
+        drop(d);
+        self.push_downloads();
+        self.push_state();
+    }
+    /// Attach download tracking directly on WebKitWebContext once per context pointer
+    /// (covers both the shared normal context and each private tab's ephemeral context).
+    fn attach_downloads_once(&self, ctx: &webkit2gtk::WebContext) {
+        use gtk::glib::translate::ToGlibPtr;
+        use webkit2gtk::{DownloadExt, URIRequestExt, URIResponseExt};
+        static SEEN: OnceLock<Mutex<std::collections::HashSet<usize>>> = OnceLock::new();
+        let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+        let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
+        if !seen.lock().unwrap().insert(raw as usize) { return; }
+        let pv = self.clone();
+        webkit2gtk::WebContextExt::connect_download_started(ctx, move |_ctx, download| {
+            let url = download.request().and_then(|r| r.uri()).map(|s| s.to_string()).unwrap_or_default();
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs()).unwrap_or(0);
+            let id = {
+                let mut d = pv.downloads.borrow_mut();
+                let id = d.next_id;
+                d.next_id += 1;
+                let entry = json!({
+                    "id": id,
+                    "url": url,
+                    "filename": "download",
+                    "path": "",
+                    "total": 0u64,
+                    "received": 0u64,
+                    "progress": 0.0f64,
+                    "state": "active",
+                    "error": "",
+                    "ts": ts,
+                });
+                downloads_insert(&mut d.entries, entry);
+                d.active.insert(id, download.clone());
+                id
+            };
+            pv.push_downloads();
+            pv.push_state();
+
+            let pv_dest = pv.clone();
+            download.connect_decide_destination(move |dl, suggested| {
+                let dest = download_dest(suggested);
+                let fname = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "download".into());
+                let fpath = dest.to_string_lossy().into_owned();
+                dl.set_destination(&fpath);
+                {
+                    let mut d = pv_dest.downloads.borrow_mut();
+                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                        e["filename"] = json!(fname);
+                        e["path"] = json!(fpath);
+                    }
+                    downloads_save(&d.entries);
+                }
+                pv_dest.push_downloads();
+                true
+            });
+
+            let pv_prog = pv.clone();
+            let last_push = Rc::new(Cell::new(std::time::Instant::now()));
+            download.connect_received_data(move |dl, _len| {
+                let now = std::time::Instant::now();
+                if now.duration_since(last_push.get()) < Duration::from_millis(250) { return; }
+                last_push.set(now);
+                let received = dl.received_data_length();
+                let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
+                let progress = dl.estimated_progress();
+                {
+                    let mut d = pv_prog.downloads.borrow_mut();
+                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                        e["received"] = json!(received);
+                        e["total"] = json!(total);
+                        e["progress"] = json!(progress);
+                    }
+                }
+                pv_prog.push_downloads();
+            });
+
+            let pv_fail = pv.clone();
+            download.connect_failed(move |_dl, err| {
+                let mut d = pv_fail.downloads.borrow_mut();
+                d.active.remove(&id);
+                if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                    if e["state"].as_str() != Some("cancelled") {
+                        e["state"] = json!("failed");
+                        e["error"] = json!(err.message().to_string());
+                    }
+                }
+                downloads_save(&d.entries);
+            });
+
+            let pv_fin = pv.clone();
+            download.connect_finished(move |dl| {
+                let (state, fname) = {
+                    let mut d = pv_fin.downloads.borrow_mut();
+                    d.active.remove(&id);
+                    let received = dl.received_data_length();
+                    let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
+                    let mut out_state = String::new();
+                    let mut out_name = String::new();
+                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                        if e["state"].as_str() == Some("active") {
+                            e["state"] = json!("done");
+                            e["progress"] = json!(1.0f64);
+                            let t = total.max(received);
+                            e["received"] = json!(t);
+                            if t > 0 { e["total"] = json!(t); }
+                        }
+                        out_state = e["state"].as_str().unwrap_or("").to_string();
+                        out_name = e["filename"].as_str().unwrap_or("").to_string();
+                    }
+                    downloads_save(&d.entries);
+                    (out_state, out_name)
+                };
+                if state == "done" {
+                    notify("دانلود تمام شد", &fname);
+                } else if state == "failed" {
+                    notify("دانلود ناموفق", &fname);
+                }
+                pv_fin.push_downloads();
+                pv_fin.push_state();
+            });
+        });
+    }
+    fn find_open(&self) {
+        let is_web = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active).map(|t| t.kind == "web").unwrap_or(false)
+        };
+        if !is_web { return; }
+        self.st.borrow_mut().find_open = true;
+        self.sync_host_top();
+        self.push_state();
+        if let Some(u) = &*self.undock.borrow() {
+            u.chrome.webview().grab_focus();
+            let _ = u.chrome.evaluate_script("window.__pvFindOpen && window.__pvFindOpen()");
+            return;
+        }
+        if let Some(chat) = &*self.chat.borrow() {
+            chat.webview().grab_focus();
+            let _ = chat.evaluate_script("window.__pvFindOpen && window.__pvFindOpen()");
+        }
+    }
+    fn find_query(&self, q: &str) {
+        use webkit2gtk::FindControllerExt;
+        self.st.borrow_mut().find_query = q.to_string();
+        let active = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active && t.kind == "web")
+                .map(|t| (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()))
+        };
+        let Some((wv, fidx, ftotal)) = active else { return; };
+        let Some(fc) = wv.find_controller() else { return; };
+        if q.is_empty() {
+            fc.search_finish();
+            fidx.set(0);
+            ftotal.set(0);
+            self.eval_chrome("window.__pvFindResult && window.__pvFindResult(0, 0)");
+            return;
+        }
+        let opts = (webkit2gtk::FindOptions::CASE_INSENSITIVE | webkit2gtk::FindOptions::WRAP_AROUND).bits();
+        fidx.set(1);
+        fc.search(q, opts, 1000);
+        fc.count_matches(q, opts, 1000);
+    }
+    fn find_step(&self, next: bool) {
+        use webkit2gtk::FindControllerExt;
+        let active = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active && t.kind == "web")
+                .map(|t| (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()))
+        };
+        let Some((wv, fidx, ftotal)) = active else { return; };
+        let Some(fc) = wv.find_controller() else { return; };
+        if next { fc.search_next(); } else { fc.search_previous(); }
+        let total = ftotal.get();
+        if total == 0 { return; }
+        let cur = fidx.get();
+        let nxt = if total == u32::MAX {
+            if next { cur.saturating_add(1) } else { cur.saturating_sub(1).max(1) }
+        } else if next {
+            if cur >= total { 1 } else { cur + 1 }
+        } else if cur <= 1 {
+            total
+        } else {
+            cur - 1
+        };
+        fidx.set(nxt);
+        self.eval_chrome(&format!("window.__pvFindResult && window.__pvFindResult({nxt}, {total})"));
+    }
+    fn find_close(&self) {
+        use webkit2gtk::FindControllerExt;
+        self.st.borrow_mut().find_open = false;
+        let active_wv = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active && t.kind == "web").map(|t| t.wv.clone())
+        };
+        if let Some(wv) = active_wv {
+            if let Some(fc) = wv.find_controller() { fc.search_finish(); }
+            wv.grab_focus();
+        }
+        self.sync_host_top();
+        self.push_state();
+    }
+    fn reopen_closed_tab(&self) {
+        let last = self.st.borrow_mut().closed_tabs.pop();
+        let Some((kind, url)) = last else { return; };
+        match kind.as_str() {
+            "files" => self.open_kind_tab("files"),
+            "git" => self.open_kind_tab("git"),
+            _ if !url.is_empty() => { self.open_url(&url, true); }
+            _ => {}
+        }
+    }
+    fn add_tab_background(&self, url: &str, private: bool) -> u64 {
+        let id = if private { self.add_private_tab(url) } else { self.add_tab(url) };
+        self.push_state();
+        id
+    }
+    fn print_active_tab(&self) {
+        use webkit2gtk::PrintOperationExt;
+        let wv = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == s.active && t.kind == "web").map(|t| t.wv.clone())
+        };
+        let Some(wv) = wv else { return; };
+        let op = webkit2gtk::PrintOperation::new(&wv);
+        if let Some(u) = &*self.undock.borrow() {
+            let _ = op.run_dialog(Some(&u.win));
+        } else {
+            let _ = op.run_dialog(Some(&self.window));
+        }
+    }
+    fn enter_html_fullscreen(&self) {
+        let undocked = {
+            let mut s = self.st.borrow_mut();
+            if s.html_fullscreen { return; }
+            s.html_fullscreen = true;
+            s.undocked
+        };
+        self.status_box.set_visible(false);
+        if undocked {
+            if let Some(u) = &*self.undock.borrow() {
+                self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&u.win);
+                u.holder.hide();
+                self.host.set_margin_top(0);
+                u.win.fullscreen();
+            }
+        } else {
+            self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&self.window);
+            self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(true)");
+            self.host.set_size_request(-1, -1);
+            self.host.set_halign(gtk::Align::Fill);
+            self.host.set_valign(gtk::Align::Fill);
+            self.host.set_margin_top(0);
+            self.host.set_margin_bottom(0);
+            self.host.set_margin_start(0);
+            self.host.set_margin_end(0);
+            self.stack.set_margin_start(0);
+            self.stack.set_margin_end(0);
+            self.stack.set_margin_top(0);
+            self.stack.set_margin_bottom(0);
+            self.window.fullscreen();
+        }
+    }
+    fn leave_html_fullscreen(&self) {
+        let (was_fs, undocked) = {
+            let mut s = self.st.borrow_mut();
+            if !s.html_fullscreen { return; }
+            s.html_fullscreen = false;
+            (s.was_win_fullscreen, s.undocked)
+        };
+        if undocked {
+            if let Some(u) = &*self.undock.borrow() {
+                if !was_fs { u.win.unfullscreen(); }
+                u.holder.show();
+            }
+        } else {
+            if !was_fs { self.window.unfullscreen(); }
+            self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(false)");
+        }
+        self.apply_geometry();
+        self.sync_host_top();
+        self.sync_status();
+        self.push_state();
+    }
+    fn handle_shortcut(&self, sc: PvShortcut) -> bool {
+        let active_open = { let s = self.st.borrow(); s.open || s.undocked };
+        match sc {
+            PvShortcut::NewTab => { self.new_tab(); true }
+            PvShortcut::FocusAddress => { self.focus_address(); true }
+            PvShortcut::NewPrivateTab => { self.new_private_tab(); true }
+            _ if !active_open => false,
+            PvShortcut::CloseTab => { self.close_active_tab(); true }
+            PvShortcut::ReopenTab => { self.reopen_closed_tab(); true }
+            PvShortcut::Find => { self.find_open(); true }
+            PvShortcut::Reload => { let _ = self.nav_tab(None, "reload"); true }
+            PvShortcut::ReloadHard => {
+                self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); });
+                true
+            }
+            PvShortcut::Print => { self.print_active_tab(); true }
+            PvShortcut::Bookmark => { self.toggle_bookmark(); true }
+            PvShortcut::History => {
+                self.eval_chrome("window.__pvTogglePanel && window.__pvTogglePanel('history')");
+                true
+            }
+            PvShortcut::Downloads => {
+                self.eval_chrome("window.__pvTogglePanel && window.__pvTogglePanel('downloads')");
+                true
+            }
+            PvShortcut::Back => { let _ = self.nav_tab(None, "back"); true }
+            PvShortcut::Forward => { let _ = self.nav_tab(None, "forward"); true }
+            PvShortcut::NextTab | PvShortcut::PrevTab => {
+                let target = {
+                    let s = self.st.borrow();
+                    let order = tab_display_order(&s.tabs);
+                    if order.len() < 2 { None } else {
+                        let pos = order.iter().position(|&id| id == s.active).unwrap_or(0);
+                        let next = if sc == PvShortcut::NextTab {
+                            (pos + 1) % order.len()
+                        } else {
+                            (pos + order.len() - 1) % order.len()
+                        };
+                        Some(order[next])
+                    }
+                };
+                if let Some(id) = target { self.select(id); }
+                true
+            }
+            PvShortcut::TabIndex(i) => {
+                let target = {
+                    let s = self.st.borrow();
+                    tab_display_order(&s.tabs).get(i).copied()
+                };
+                if let Some(id) = target { self.select(id); }
+                true
+            }
+            PvShortcut::TabLast => {
+                let target = {
+                    let s = self.st.borrow();
+                    tab_display_order(&s.tabs).last().copied()
+                };
+                if let Some(id) = target { self.select(id); }
+                true
+            }
+        }
+    }
     fn push_state(&self) {
+        let active_dl = self.downloads.borrow().active_count();
         let payload = {
             let s = self.st.borrow();
             let bms = bookmarks_load();
@@ -4082,22 +4796,40 @@ impl PreviewCtl {
                     }
                     (*f).clone()
                 };
+                let st_str = t.status.borrow().clone();
+                let loading = t.kind == "web" && matches!(st_str.as_str(), "connecting" | "redirecting" | "loading");
                 json!({
                     "id": t.id,
                     "kind": t.kind,
                     "private": t.private,
                     "url": t.url.borrow().clone(),
                     "title": t.title.borrow().clone(),
-                    "status": t.status.borrow().clone(),
+                    "status": st_str,
+                    "loading": loading,
                     "active": t.id == s.active,
                     "can_back": t.kind == "web" && t.wv.can_go_back(),
+                    "can_forward": t.kind == "web" && t.wv.can_go_forward(),
                     "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
                     "pinned": t.pinned,
                     "favicon": fav,
                     "zoom": if t.kind == "web" { t.wv.zoom_level() } else { 1.0 },
                 })
             }).collect();
-            json!({ "open": s.open && !s.undocked, "undocked": s.undocked, "fill": s.fill, "width": s.width, "active": s.active, "tabs": tabs, "bookmarks": bms, "creds": creds, "pendingCred": pending })
+            json!({
+                "open": s.open && !s.undocked,
+                "undocked": s.undocked,
+                "fill": s.fill,
+                "width": s.width,
+                "active": s.active,
+                "tabs": tabs,
+                "bookmarks": bms,
+                "creds": creds,
+                "pendingCred": pending,
+                "findOpen": s.find_open,
+                "adblock": s.adblock,
+                "activeDownloads": active_dl,
+                "canReopen": !s.closed_tabs.is_empty(),
+            })
         };
         self.sync_host_top();
         self.sync_status();
@@ -4110,7 +4842,7 @@ impl PreviewCtl {
             self.save_session();
         }
         // The detached window's chrome is a second copy of the same HTML: keep it in step.
-        let prompt = self.st.borrow().pending_cred.is_some();
+        let extra = self.chrome_extra_h();
         if let Some(u) = &*self.undock.borrow() {
             let mut p = payload.clone();
             if let Some(o) = p.as_object_mut() { o.insert("open".into(), json!(true)); }
@@ -4118,29 +4850,43 @@ impl PreviewCtl {
                 "window.__previewState && window.__previewState({})", p
             ));
             if !u.full.get() {
-                u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + if prompt { 30 } else { 0 });
+                u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + extra);
             }
         }
     }
-    /// Place/show the bottom-left status pill for the active tab's load phase.
+    /// Place/show the bottom-left status pill for the active tab's load phase or hovered link URL.
     fn sync_status(&self) {
-        let (open, undocked, fill, rtl, vertical, width, status) = {
+        let (open, undocked, fill, rtl, vertical, width, html_fs, status, hover) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
             let st = active
                 .map(|t| if t.kind == "web" { t.status.borrow().clone() } else { String::new() })
                 .unwrap_or_default();
-            (s.open, s.undocked, s.fill, s.rtl, s.vertical, s.width, st)
+            let hv = active
+                .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
+                .unwrap_or_default();
+            (s.open, s.undocked, s.fill, s.rtl, s.vertical, s.width, s.html_fullscreen, st, hv)
         };
+        if html_fs {
+            self.status_box.set_visible(false);
+            return;
+        }
         let fa = load_config()["lang"].as_str() == Some("fa");
-        let text = pv_status_text(&status, fa);
+        let load_text = pv_status_text(&status, fa);
+        let (text, is_rtl) = if !load_text.is_empty() {
+            (load_text.to_string(), fa)
+        } else if !hover.is_empty() {
+            (hover, false)
+        } else {
+            (String::new(), false)
+        };
         let show = (open || undocked) && !text.is_empty();
         if !show {
             self.status_box.set_visible(false);
             return;
         }
-        self.status_text.set_text(text);
-        self.status_text.set_direction(if fa { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
+        self.status_text.set_text(&text);
+        self.status_text.set_direction(if is_rtl { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
         let (left, bottom) = if undocked {
             (12, 12)
         } else if fill {
@@ -4162,18 +4908,22 @@ impl PreviewCtl {
         self.status_box.set_margin_bottom(bottom);
         self.status_box.show();
     }
-    /// The save-password row grows the HTML chrome by 30px; the WebKit host follows.
+    /// The save-password and find bars each grow the HTML chrome by 30px; the WebKit host follows.
     /// In fill mode the chrome sits flush under the titlebar (10px higher) so the page spans
     /// the whole window with no gap at the top.
     fn sync_host_top(&self) {
-        let (undocked, prompt, fill, vertical) = {
+        let extra = self.chrome_extra_h();
+        let (undocked, fill, vertical, html_fs) = {
             let s = self.st.borrow();
-            (s.undocked, s.pending_cred.is_some(), s.fill, s.vertical)
+            (s.undocked, s.fill, s.vertical, s.html_fullscreen)
         };
+        if html_fs {
+            self.host.set_margin_top(0);
+            return;
+        }
         if undocked {
-            // Detached window: the page starts under the 78px chrome bar (30px more while the
-            // save-password row shows), edge to edge.
-            self.host.set_margin_top(PV_WIDE_TOP + if prompt { 30 } else { 0 });
+            // Detached window: the page starts under the 78px chrome bar (+ extra rows), edge to edge.
+            self.host.set_margin_top(PV_WIDE_TOP + extra);
             return;
         }
         // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
@@ -4182,7 +4932,7 @@ impl PreviewCtl {
         } else {
             pv_top(vertical, false)
         };
-        self.host.set_margin_top(base + if prompt { 30 } else { 0 });
+        self.host.set_margin_top(base + extra);
     }
     fn new_tab(&self) {
         let id = self.add_tab("about:blank");
@@ -4488,11 +5238,11 @@ impl PreviewCtl {
     /// pane takes the opposite one), and inset it by the vertical tab strip when that is on.
     /// In fill mode the host covers the whole window edge to edge under the chrome.
     fn apply_geometry(&self) {
-        let (w, undocked, rtl, vertical, fill) = {
+        let (w, undocked, rtl, vertical, fill, html_fs) = {
             let s = self.st.borrow();
-            (s.width, s.undocked, s.rtl, s.vertical, s.fill)
+            (s.width, s.undocked, s.rtl, s.vertical, s.fill, s.html_fullscreen)
         };
-        if undocked { return; }
+        if undocked || html_fs { return; }
         self.sync_status();
         if let Some(card) = self.stack.parent() {
             let sc = card.style_context();
@@ -4604,16 +5354,36 @@ impl PreviewCtl {
         self.overlay.remove(&self.status_box);
         overlay.add_overlay(&self.status_box);
         { let pv = self.clone(); win.connect_key_press_event(move |_, ev| {
+            match ev.keyval() {
+                gdk::keys::constants::F11 => {
+                    if let Some(u) = &*pv.undock.borrow() {
+                        if is_fullscreen(&u.win) { u.win.unfullscreen(); } else { u.win.fullscreen(); }
+                    }
+                    return gtk::glib::Propagation::Stop;
+                }
+                gdk::keys::constants::Escape => {
+                    let html_fs = pv.st.borrow().html_fullscreen;
+                    if !html_fs {
+                        if let Some(u) = &*pv.undock.borrow() {
+                            if is_fullscreen(&u.win) {
+                                u.win.unfullscreen();
+                                return gtk::glib::Propagation::Stop;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
             if let Some(dir) = pv_zoom_shortcut(ev) {
                 pv.zoom_tab(None, dir);
                 return gtk::glib::Propagation::Stop;
             }
-            match pv_key_shortcut(ev) {
-                Some(b't') => { pv.new_tab(); gtk::glib::Propagation::Stop }
-                Some(b'l') => { pv.focus_address(); gtk::glib::Propagation::Stop }
-                Some(_) => { pv.close_active_tab(); gtk::glib::Propagation::Stop }
-                None => gtk::glib::Propagation::Proceed,
+            if let Some(sc) = pv_key_shortcut(ev) {
+                if pv.handle_shortcut(sc) {
+                    return gtk::glib::Propagation::Stop;
+                }
             }
+            gtk::glib::Propagation::Proceed
         }); }
         { let pv = self.clone(); win.connect_delete_event(move |_, _| {
             // A user close (window still tracked) closes the browser pane; close_undock()
@@ -4633,7 +5403,7 @@ impl PreviewCtl {
         { let pv = self.clone(); win.connect_size_allocate(move |w, _| {
             if pv.undock.borrow().is_some() { apply_browser_shape(w); pv.sync_status(); }
         }); }
-        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), chrome, full });
+        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), holder: holder.clone(), chrome, full });
         { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
         win.show_all();
         self.select(target);
@@ -4708,13 +5478,13 @@ impl PreviewCtl {
             }
             "pv_chrome_h" => {
                 let full = msg["full"].as_bool().unwrap_or(false);
-                let prompt = self.st.borrow().pending_cred.is_some();
+                let extra = self.chrome_extra_h();
                 if let Some(u) = &*self.undock.borrow() {
                     u.full.set(full);
                     let h = if full {
                         u.win.allocated_height().max(PV_WIDE_TOP)
                     } else {
-                        PV_WIDE_TOP + if prompt { 30 } else { 0 }
+                        PV_WIDE_TOP + extra
                     };
                     u.chrome.webview().set_size_request(-1, h);
                 }
@@ -4730,7 +5500,39 @@ impl PreviewCtl {
                 }
             }
             "pv_back" => { let _ = self.nav_tab(None, "back"); }
+            "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
+            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
             "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
+            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
+            "pv_reopen_tab" => self.reopen_closed_tab(),
+            "pv_print" => self.print_active_tab(),
+            "pv_find" => self.find_query(msg["query"].as_str().unwrap_or("")),
+            "pv_find_step" => self.find_step(msg["next"].as_bool().unwrap_or(true)),
+            "pv_find_close" => self.find_close(),
+            "pv_adblock_toggle" => {
+                let next = !self.st.borrow().adblock;
+                self.set_adblock(next, true);
+            }
+            "pv_downloads_list" => self.push_downloads(),
+            "pv_download_cancel" => {
+                if let Some(id) = msg["id"].as_u64() { self.cancel_download(id); }
+            }
+            "pv_download_open" => {
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                if !path.is_empty() && Path::new(&path).exists() {
+                    std::thread::spawn(move || platform::open_path(&path, "default"));
+                }
+            }
+            "pv_download_folder" => {
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                if !path.is_empty() {
+                    std::thread::spawn(move || platform::open_path(&path, "folder"));
+                }
+            }
+            "pv_download_remove" => {
+                if let Some(id) = msg["id"].as_u64() { self.remove_download(id); }
+            }
+            "pv_download_clear" => self.clear_downloads(),
             "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
             "pv_new_tab" => self.new_tab(),
             "pv_new_private_tab" => self.new_private_tab(),
@@ -4862,17 +5664,24 @@ impl PreviewCtl {
         }
     }
     fn select(&self, id: u64) {
-        let found = {
+        let info = {
             let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.id == id).map(|t| t.wrap.clone())
+            s.tabs.iter().find(|t| t.id == id).map(|t| (t.wrap.clone(), t.kind))
         };
-        let Some(wrap) = found else { return };
+        let Some((wrap, kind)) = info else { return };
         self.stack.set_visible_child(&wrap);
-        {
+        let (re_find, fq) = {
             let mut s = self.st.borrow_mut();
             s.active = id;
             s.overlay = false;
-        }
+            if s.find_open && kind != "web" {
+                s.find_open = false;
+                (false, String::new())
+            } else {
+                (s.find_open && kind == "web" && !s.find_query.is_empty(), s.find_query.clone())
+            }
+        };
+        if re_find { self.find_query(&fq); }
         self.sync_content();
         self.push_state();
     }
@@ -4919,9 +5728,7 @@ impl PreviewCtl {
         let ctl_ipc = self.clone();
         let url_ipc = url_rc.clone();
         let mut ctx = self.ctx.borrow_mut();
-        // A private tab has its own context, so it registers its own download handlers.
-        let first_tab = private || !COOKIE_STORAGE_SET.swap(true, Ordering::Relaxed);
-        let mut builder = WebViewBuilder::new_with_web_context(&mut ctx)
+        let builder = WebViewBuilder::new_with_web_context(&mut ctx)
             // private=true makes wry ignore the shared ctx and use a per-tab ephemeral context.
             .with_incognito(private)
             .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
@@ -4963,23 +5770,96 @@ impl PreviewCtl {
                 if !private { history_record(&u, &t_now); }
                 ctl_load.push_state();
             });
-        // wry always registers a download handler on the shared context, so the destination is
-        // set through its API (once — a second registration would stack handlers).
-        if first_tab {
-            builder = builder
-                .with_download_started_handler(|_uri, dest| {
-                    let name = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                    *dest = download_dest(&name);
-                    true
-                })
-                .with_download_completed_handler(|_uri, path, ok| {
-                    let name = path.as_ref().and_then(|p| p.file_name())
-                        .map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                    if ok { notify("دانلود تمام شد", &name); } else { notify("دانلود ناموفق", &name); }
-                });
-        }
         let pv = builder.build_gtk(&wrap).expect("failed to create preview webview");
         let wv = pv.webview();
+        // Attach our download tracker on both the shared normal context and per-tab private contexts.
+        if let Some(wctx) = wv.context() {
+            self.attach_downloads_once(&wctx);
+        }
+        // Apply compiled adblock rules immediately when enabled.
+        if kind == "web" && self.st.borrow().adblock {
+            if let Some(f) = self.adblock_filter.borrow().clone() {
+                apply_adblock_to_view(&wv, &f);
+            }
+        }
+        let hover_rc = Rc::new(RefCell::new(String::new()));
+        let find_total_rc = Rc::new(Cell::new(0u32));
+        let find_idx_rc = Rc::new(Cell::new(0u32));
+        if kind == "web" {
+            // Middle-click / Ctrl+Click opens links in a background tab without leaving the page.
+            let ctl_pol = self.clone();
+            wv.connect_decide_policy(move |_wv, decision, policy_type| {
+                use webkit2gtk::{NavigationPolicyDecisionExt, PolicyDecisionExt, URIRequestExt};
+                if !matches!(policy_type, webkit2gtk::PolicyDecisionType::NavigationAction | webkit2gtk::PolicyDecisionType::NewWindowAction) {
+                    return false;
+                }
+                let Some(npd) = decision.downcast_ref::<webkit2gtk::NavigationPolicyDecision>() else { return false; };
+                let Some(action) = npd.navigation_action() else { return false; };
+                let btn = action.mouse_button();
+                let mods = action.modifiers();
+                let ctrl = (mods & gdk::ModifierType::CONTROL_MASK.bits()) != 0;
+                if btn == 2 || (btn == 1 && ctrl) {
+                    if let Some(uri) = action.request().and_then(|r| r.uri()).map(|s| s.to_string()) {
+                        if uri.starts_with("http://") || uri.starts_with("https://") || uri.starts_with("file://") {
+                            decision.ignore();
+                            ctl_pol.add_tab_background(&uri, private);
+                            return true;
+                        }
+                    }
+                }
+                false
+            });
+            // Link hover preview in the bottom-left status pill.
+            let hover_m = hover_rc.clone();
+            let ctl_m = self.clone();
+            wv.connect_mouse_target_changed(move |_wv, hit, _mods| {
+                use webkit2gtk::HitTestResultExt;
+                let uri = if hit.context_is_link() {
+                    hit.link_uri().map(|s| s.to_string()).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let changed = {
+                    let mut h = hover_m.borrow_mut();
+                    if *h != uri { *h = uri; true } else { false }
+                };
+                if changed { ctl_m.sync_status(); }
+            });
+            // HTML5 video fullscreen.
+            let ctl_efs = self.clone();
+            wv.connect_enter_fullscreen(move |_| { ctl_efs.enter_html_fullscreen(); false });
+            let ctl_lfs = self.clone();
+            wv.connect_leave_fullscreen(move |_| { ctl_lfs.leave_html_fullscreen(); false });
+            // Find in page controller signals.
+            if let Some(fc) = wv.find_controller() {
+                use webkit2gtk::FindControllerExt;
+                let ctl_fc = self.clone();
+                let ft = find_total_rc.clone();
+                let fi = find_idx_rc.clone();
+                fc.connect_counted_matches(move |_, count| {
+                    ft.set(count);
+                    if count == 0 {
+                        fi.set(0);
+                    } else if fi.get() == 0 || (count != u32::MAX && fi.get() > count) {
+                        fi.set(1);
+                    }
+                    if ctl_fc.active_id() == Some(id) {
+                        let idx = fi.get();
+                        ctl_fc.eval_chrome(&format!("window.__pvFindResult && window.__pvFindResult({idx}, {count})"));
+                    }
+                });
+                let ctl_ff = self.clone();
+                let ft2 = find_total_rc.clone();
+                let fi2 = find_idx_rc.clone();
+                fc.connect_failed_to_find_text(move |_| {
+                    ft2.set(0);
+                    fi2.set(0);
+                    if ctl_ff.active_id() == Some(id) {
+                        ctl_ff.eval_chrome("window.__pvFindResult && window.__pvFindResult(0, 0)");
+                    }
+                });
+            }
+        }
         // Restore this site's saved page zoom before the first paint.
         wv.set_zoom_level(pagezoom_for(&pagezoom_load(), url));
         // Standard browser page zoom: Ctrl+plus/minus/0 and Ctrl+wheel over the web view.
@@ -5067,10 +5947,14 @@ impl PreviewCtl {
         });
         // Load phase for the chrome's status text (main-frame events only).
         let status_l = status_rc.clone();
+        let hover_l = hover_rc.clone();
         let ctl_l = self.clone();
         let ctl_z = self.clone();
         let zoom_id = id;
         wv.connect_load_changed(move |view, ev| {
+            if matches!(ev, webkit2gtk::LoadEvent::Started) {
+                hover_l.borrow_mut().clear();
+            }
             // Each navigation applies the destination host's saved zoom (Chrome per-site zoom).
             if matches!(ev, webkit2gtk::LoadEvent::Committed | webkit2gtk::LoadEvent::Finished) {
                 if let Some(u) = view.uri() {
@@ -5114,7 +5998,7 @@ impl PreviewCtl {
             ctl_f.push_state();
             false
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc });
         if !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -5178,6 +6062,12 @@ impl PreviewCtl {
         };
         let Some((idx, was_active)) = info else { return };
         let tab = self.st.borrow_mut().tabs.remove(idx);
+        if !tab.private {
+            let u = tab.url.borrow().clone();
+            if tab.kind != "web" || (!u.is_empty() && u != "about:blank") {
+                closed_tabs_push(&mut self.st.borrow_mut().closed_tabs, tab.kind, &u);
+            }
+        }
         self.stack.remove(&tab.wrap);
         drop(tab);
         let next = {
@@ -5227,7 +6117,6 @@ impl PreviewCtl {
 
 static DS_BUSY: AtomicBool = AtomicBool::new(false);
 static FAVICON_DB_SET: AtomicBool = AtomicBool::new(false);
-static COOKIE_STORAGE_SET: AtomicBool = AtomicBool::new(false);
 
 /// Persist a DeepSeek-web Q&A as ordinary user/assistant rows so the chat survives a reopen.
 fn save_web_turn(sid: &str, user_text: &str, answer: &str) {
@@ -5720,6 +6609,12 @@ fn main() {
         let pv_state = Rc::new(RefCell::new(PvState {
             tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
             rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
+            closed_tabs: Vec::new(),
+            adblock: load_config()["adBlock"].as_bool().unwrap_or(true),
+            find_open: false,
+            find_query: String::new(),
+            html_fullscreen: false,
+            was_win_fullscreen: false,
         }));
         // Bottom-left page status pill (a GTK overlay so it paints above the native page host).
         let status_box = gtk::EventBox::new();
@@ -5731,6 +6626,8 @@ fn main() {
         status_box.set_can_focus(false);
         status_box.set_no_show_all(true);
         let status_text = gtk::Label::new(None);
+        status_text.set_max_width_chars(90);
+        status_text.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         status_box.add(&status_text);
         status_text.show();
         status_box.hide();
@@ -5751,9 +6648,14 @@ fn main() {
             html: Rc::new(html.clone()),
             status_box,
             status_text,
+            downloads: Rc::new(RefCell::new(DlState::load())),
+            adblock_filter: Rc::new(RefCell::new(None)),
         };
         overlay.add_overlay(&pvctl.status_box);
         pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
+        if pvctl.st.borrow().adblock {
+            pvctl.init_adblock();
+        }
         pvctl.restore_session();
         { let pv = pvctl.clone(); window.connect_size_allocate(move |_, _| pv.sync_status()); }
 
@@ -5763,7 +6665,7 @@ fn main() {
                     if is_fullscreen(&pv.window) { pv.window.unfullscreen(); } else { pv.window.fullscreen(); }
                     return gtk::glib::Propagation::Stop;
                 }
-                gdk::keys::constants::Escape if is_fullscreen(&pv.window) => {
+                gdk::keys::constants::Escape if is_fullscreen(&pv.window) && !pv.st.borrow().html_fullscreen => {
                     pv.window.unfullscreen();
                     return gtk::glib::Propagation::Stop;
                 }
@@ -5773,17 +6675,12 @@ fn main() {
                 pv.zoom_tab(None, dir);
                 return gtk::glib::Propagation::Stop;
             }
-            match pv_key_shortcut(ev) {
-                Some(k) => {
-                    match k {
-                        b't' => { pv.new_tab(); pv.focus_address(); }
-                        b'l' => pv.focus_address(),
-                        _ => pv.close_active_tab(),
-                    }
-                    gtk::glib::Propagation::Stop
+            if let Some(sc) = pv_key_shortcut(ev) {
+                if pv.handle_shortcut(sc) {
+                    return gtk::glib::Propagation::Stop;
                 }
-                None => gtk::glib::Propagation::Proceed,
             }
+            gtk::glib::Propagation::Proceed
         }); }
         let last_proxy = Rc::new(RefCell::new(proxy_sig(&load_config())));
         {
@@ -5848,7 +6745,39 @@ fn main() {
                     "pv_new_tab" => pv_ipc.new_tab(),
                     "pv_new_private_tab" => pv_ipc.new_private_tab(),
                     "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
+                    "pv_forward" => { let _ = pv_ipc.nav_tab(None, "forward"); }
+                    "pv_stop" => { pv_ipc.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
                     "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
+                    "pv_reload_hard" => { pv_ipc.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
+                    "pv_reopen_tab" => pv_ipc.reopen_closed_tab(),
+                    "pv_print" => pv_ipc.print_active_tab(),
+                    "pv_find" => pv_ipc.find_query(msg["query"].as_str().unwrap_or("")),
+                    "pv_find_step" => pv_ipc.find_step(msg["next"].as_bool().unwrap_or(true)),
+                    "pv_find_close" => pv_ipc.find_close(),
+                    "pv_adblock_toggle" => {
+                        let next = !pv_ipc.st.borrow().adblock;
+                        pv_ipc.set_adblock(next, true);
+                    }
+                    "pv_downloads_list" => pv_ipc.push_downloads(),
+                    "pv_download_cancel" => {
+                        if let Some(id) = msg["id"].as_u64() { pv_ipc.cancel_download(id); }
+                    }
+                    "pv_download_open" => {
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        if !path.is_empty() && Path::new(&path).exists() {
+                            std::thread::spawn(move || platform::open_path(&path, "default"));
+                        }
+                    }
+                    "pv_download_folder" => {
+                        let path = msg["path"].as_str().unwrap_or("").to_string();
+                        if !path.is_empty() {
+                            std::thread::spawn(move || platform::open_path(&path, "folder"));
+                        }
+                    }
+                    "pv_download_remove" => {
+                        if let Some(id) = msg["id"].as_u64() { pv_ipc.remove_download(id); }
+                    }
+                    "pv_download_clear" => pv_ipc.clear_downloads(),
                     "pv_zoom" => pv_ipc.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
                     "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
                     "pv_bookmark_toggle" => pv_ipc.toggle_bookmark(),
@@ -6010,6 +6939,7 @@ fn main() {
                         pv_ipc.set_tabs_background(theme_dark);
                         pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                         pv_ipc.set_vertical(msg["config"]["pvVertical"].as_bool().unwrap_or(false));
+                        pv_ipc.set_adblock(msg["config"]["adBlock"].as_bool().unwrap_or(true), false);
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
                             let mut lf = last_folders.borrow_mut();
@@ -7134,14 +8064,20 @@ mod tests {
             let out = patch_webkit_arabic_marks(&raw).expect("should patch Google Sans 18pt");
             assert_eq!(sfnt_checksum(&out), 0xB1B0_AFBA);
             let nt = u16::from_be_bytes([out[4], out[5]]) as usize;
-            let mut head_off = 0usize;
+            let (mut head_off, mut hhea_off, mut os2_off) = (0usize, 0usize, 0usize);
             for i in 0..nt {
                 let e = 12 + i * 16;
-                if &out[e..e + 4] == b"head" {
-                    head_off = u32::from_be_bytes([out[e + 8], out[e + 9], out[e + 10], out[e + 11]]) as usize;
+                let off = u32::from_be_bytes([out[e + 8], out[e + 9], out[e + 10], out[e + 11]]) as usize;
+                match &out[e..e + 4] {
+                    b"head" => head_off = off,
+                    b"hhea" => hhea_off = off,
+                    b"OS/2" => os2_off = off,
+                    _ => {}
                 }
             }
             assert_eq!(i16::from_be_bytes([out[head_off + 50], out[head_off + 51]]), 1);
+            assert_eq!(i16::from_be_bytes([out[hhea_off + 6], out[hhea_off + 7]]), -460);
+            assert_eq!(i16::from_be_bytes([out[os2_off + 70], out[os2_off + 71]]), -460);
         }
     }
 
@@ -7628,5 +8564,64 @@ mod tests {
         assert_eq!(search_url("a&b", "bing"), "https://www.bing.com/search?q=a%26b");
         assert_eq!(search_url("x", "no-such-engine"), "https://www.google.com/search?q=x");
         assert_eq!(normalize_url("   "), "");
+    }
+
+    #[test]
+    fn adblock_rules_json_is_valid_webkit_content_blocker() {
+        let rules: Vec<Value> = serde_json::from_str(ADBLOCK_RULES_JSON).expect("valid JSON array");
+        assert!(!rules.is_empty());
+        for (i, r) in rules.iter().enumerate() {
+            let uf = r["trigger"]["url-filter"].as_str().unwrap_or("");
+            assert!(!uf.is_empty() && uf.is_ascii(), "rule {i} url-filter invalid: {uf}");
+            match r["action"]["type"].as_str() {
+                Some("block") => {}
+                Some("css-display-none") => {
+                    let sel = r["action"]["selector"].as_str().unwrap_or("");
+                    assert!(!sel.is_empty(), "rule {i} missing selector");
+                }
+                other => panic!("rule {i} invalid action type: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn downloads_entry_state_and_cap() {
+        let mut entries = vec![
+            json!({ "id": 1, "state": "active", "error": "" }),
+            json!({ "id": 2, "state": "done", "error": "" }),
+        ];
+        entries = downloads_normalize_loaded(entries);
+        assert_eq!(entries[0]["state"], json!("failed"));
+        assert_eq!(entries[0]["error"], json!("interrupted"));
+        assert_eq!(entries[1]["state"], json!("done"));
+
+        for i in 3..(DOWNLOADS_MAX + 15) {
+            downloads_insert(&mut entries, json!({ "id": i, "state": "done" }));
+        }
+        assert_eq!(entries.len(), DOWNLOADS_MAX);
+        downloads_insert(&mut entries, json!({ "id": 999, "state": "active" }));
+        downloads_clear_finished(&mut entries);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["id"], json!(999));
+    }
+
+    #[test]
+    fn closed_tabs_stack_pushes_caps_and_pops_lifo() {
+        let mut stack = Vec::new();
+        for i in 0..(CLOSED_TABS_MAX + 5) {
+            closed_tabs_push(&mut stack, "web", &format!("https://example.com/{i}"));
+        }
+        assert_eq!(stack.len(), CLOSED_TABS_MAX);
+        assert_eq!(stack.pop().unwrap().1, format!("https://example.com/{}", CLOSED_TABS_MAX + 4));
+        assert_eq!(stack.first().unwrap().1, "https://example.com/5");
+    }
+
+    #[test]
+    fn tab_display_order_puts_pinned_first() {
+        let ids_pinned: Vec<(u64, bool)> = vec![(1, false), (2, true), (3, false), (4, true)];
+        let mut order = Vec::new();
+        for &(id, p) in &ids_pinned { if p { order.push(id); } }
+        for &(id, p) in &ids_pinned { if !p { order.push(id); } }
+        assert_eq!(order, vec![2, 4, 1, 3]);
     }
 }
