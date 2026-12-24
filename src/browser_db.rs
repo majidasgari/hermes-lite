@@ -573,37 +573,47 @@ pub fn omnibox_suggest(query: &str, open_tabs: &[(u64, String, String)], limit: 
 // ---------- Importers & Exporters ----------
 
 pub fn discover_import_sources() -> Vec<Value> {
-    let home = std::env::var("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
+    let env_dir = |k: &str| std::env::var(k).ok().map(PathBuf::from).filter(|p| !p.as_os_str().is_empty());
     let mut out = Vec::new();
 
     // Firefox profiles
-    let ff_dir = home.join(".mozilla/firefox");
-    if let Ok(rd) = std::fs::read_dir(&ff_dir) {
-        let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
-        for e in entries {
-            let p = e.path().join("places.sqlite");
-            if p.is_file() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                out.push(json!({
-                    "id": format!("firefox:{}", p.display()),
-                    "browser": "Firefox",
-                    "label": format!("Firefox ({name})"),
-                    "path": p.to_string_lossy(),
-                }));
+    let mut ff_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(appdata) = env_dir("APPDATA") {
+        ff_dirs.push(appdata.join("Mozilla/Firefox/Profiles"));
+    }
+    ff_dirs.push(crate::home().join(".mozilla/firefox"));
+    for ff_dir in ff_dirs {
+        if let Ok(rd) = std::fs::read_dir(&ff_dir) {
+            let mut entries: Vec<_> = rd.flatten().collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
+                let p = e.path().join("places.sqlite");
+                if p.is_file() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    out.push(json!({
+                        "id": format!("firefox:{}", p.display()),
+                        "browser": "Firefox",
+                        "label": format!("Firefox ({name})"),
+                        "path": p.to_string_lossy(),
+                    }));
+                }
             }
         }
     }
 
-    // Chromium-family profiles
-    for (browser, base) in [
-        ("Chrome", home.join(".config/google-chrome")),
-        ("Chromium", home.join(".config/chromium")),
-        ("Brave", home.join(".config/BraveSoftware/Brave-Browser")),
-    ] {
-        let Ok(rd) = std::fs::read_dir(&base) else { continue; };
+    // Chromium-family profiles (Windows: user-data dirs under %LOCALAPPDATA%, else XDG dirs)
+    let mut bases: Vec<(&str, PathBuf)> = Vec::new();
+    if let Some(local) = env_dir("LOCALAPPDATA") {
+        bases.push(("Chrome", local.join("Google/Chrome/User Data")));
+        bases.push(("Chromium", local.join("Chromium/User Data")));
+        bases.push(("Brave", local.join("BraveSoftware/Brave-Browser/User Data")));
+        bases.push(("Edge", local.join("Microsoft/Edge/User Data")));
+    }
+    bases.push(("Chrome", crate::home().join(".config/google-chrome")));
+    bases.push(("Chromium", crate::home().join(".config/chromium")));
+    bases.push(("Brave", crate::home().join(".config/BraveSoftware/Brave-Browser")));
+    for (browser, base) in bases {
+        let Ok(rd) = std::fs::read_dir(&base) else { continue };
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
