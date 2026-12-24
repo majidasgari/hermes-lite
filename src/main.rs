@@ -1968,6 +1968,109 @@ fn history_page_js(id: u64, query: &str, page: usize, limit: usize) -> String {
         serde_json::to_string(&data).unwrap_or_else(|_| "null".into()))
 }
 
+/// Injected into each loaded page: installs the login-capture listener once, auto-fills when
+/// a single login matches, or shows an in-page account picker dropdown for multiple accounts.
+fn cred_script(creds: &[Value]) -> String {
+    let list_js = serde_json::to_string(
+        &creds
+            .iter()
+            .map(|c| json!({ "u": c["username"].as_str().unwrap_or(""), "p": c["password"].as_str().unwrap_or("") }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".into());
+    format!(r#"(function(){{
+  const list = {list};
+  const vis = (e) => e && e.offsetParent !== null;
+  const pwField = () => [...document.querySelectorAll('input[type=password]')].find(vis) || null;
+  const userField = (pw) => {{
+    const form = pw.form || pw.closest('form') || document;
+    return form.querySelector('input[type=email],input[type=text],input[name*=user i],input[name*=email i],input[name*=login i],input[autocomplete=username]')
+      || [...form.querySelectorAll('input:not([type=password]):not([type=hidden])')].find(vis) || null;
+  }};
+  const setVal = (el, v) => {{
+    if (!el) return;
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }};
+  if (!window.__hlCredInit) {{
+    window.__hlCredInit = true;
+    const send = () => {{
+      const pw = pwField(); if (!pw || !pw.value) return;
+      const un = userField(pw);
+      window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'cred_found', host: location.hostname, username: un ? un.value : '', password: pw.value }}));
+    }};
+    document.addEventListener('submit', send, true);
+    document.addEventListener('keydown', (e) => {{ if (e.key === 'Enter' && e.target && e.target.type === 'password') send(); }}, true);
+    document.addEventListener('click', (e) => {{
+      const b = e.target && e.target.closest && e.target.closest('button,input[type=submit]');
+      const f = b && b.closest('form');
+      if (f && [...f.querySelectorAll('input[type=password]')].some(vis)) send();
+    }}, true);
+  }}
+  if (!window.__hlIcon) {{
+    window.__hlIcon = true;
+    const link = [...document.querySelectorAll('link[rel]')].find(l => /(^| )icon( |$)/i.test(l.rel) && !/apple/i.test(l.rel) && l.href)
+      || document.querySelector('link[rel="apple-touch-icon"]');
+    const href = link && link.href ? link.href : location.origin + '/favicon.ico';
+    window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'icon', host: location.hostname, href: href }}));
+  }}
+  if (list.length === 1) {{
+    const c = list[0];
+    const pw = pwField();
+    if (pw && !pw.value) {{
+      const un = userField(pw);
+      if (un && !un.value) setVal(un, c.u);
+      setVal(pw, c.p);
+    }}
+  }} else if (list.length > 1) {{
+    const hidePicker = () => {{ const old = document.getElementById('__hl_acct_picker'); if (old) old.remove(); }};
+    const showPicker = (anchor) => {{
+      const pw = pwField();
+      if (!pw) return;
+      const un = userField(pw);
+      hidePicker();
+      const r = anchor.getBoundingClientRect();
+      const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const box = document.createElement('div');
+      box.id = '__hl_acct_picker';
+      box.style.cssText = 'position:fixed;z-index:2147483647;min-width:' + Math.max(180, Math.round(r.width)) + 'px;'
+        + 'left:' + Math.max(4, Math.round(r.left)) + 'px;top:' + Math.round(r.bottom + 4) + 'px;'
+        + 'border-radius:8px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.22);font:13px/1.4 system-ui,sans-serif;'
+        + 'background:' + (dark ? '#2b2d30' : '#fff') + ';color:' + (dark ? '#e8eaed' : '#1f1f1f') + ';'
+        + 'border:1px solid ' + (dark ? '#444' : '#dadce0') + ';';
+      for (const acc of list) {{
+        const row = document.createElement('div');
+        row.textContent = acc.u || '(account)';
+        row.style.cssText = 'padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        row.onmouseenter = () => {{ row.style.background = dark ? '#3c4043' : '#f1f3f4'; }};
+        row.onmouseleave = () => {{ row.style.background = 'transparent'; }};
+        row.onmousedown = (ev) => {{
+          ev.preventDefault();
+          if (un) setVal(un, acc.u);
+          setVal(pw, acc.p);
+          hidePicker();
+        }};
+        box.appendChild(row);
+      }}
+      document.documentElement.appendChild(box);
+    }};
+    const pw = pwField();
+    if (pw) {{
+      const un = userField(pw);
+      [pw, un].filter(Boolean).forEach((el) => {{
+        if (el.__hlPickBound) return;
+        el.__hlPickBound = true;
+        el.addEventListener('focus', () => showPicker(el));
+        el.addEventListener('click', () => showPicker(el));
+        el.addEventListener('blur', () => setTimeout(hidePicker, 160));
+      }});
+    }}
+  }}
+}})();"#, list = list_js)
+}
+
 /// JSON string literal for safe JS embedding.
 fn js_str(v: &str) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into())
@@ -2458,6 +2561,7 @@ impl PreviewCtl {
                         browser_db::history_record(&u, &t_now, &url_host(&u));
                     }
                     ctl_load.reapply_user_content(None);
+                    ctl_load.inject_cred_script(id, private, &u);
                     ctl_load.push_state();
                 })
                 .with_document_title_changed_handler(move |t| {
@@ -2543,6 +2647,17 @@ impl PreviewCtl {
                 let _ = v.evaluate_script(&js);
             }
         }
+    }
+    /// Run the login-capture / autofill script (and favicon reporter) in a loaded page.
+    fn inject_cred_script(&self, id: u64, private: bool, url: &str) {
+        if private { return; }
+        let host = url_host(url);
+        if host.is_empty() { return; }
+        let creds = pv_data::passwords_match_all(&pv_data::passwords_load(), &host);
+        let js = cred_script(&creds);
+        let _ = self.with_tab(Some(id), |t| {
+            if let Some(v) = &t.view { let _ = v.evaluate_script(&js); }
+        });
     }
     fn load_tab(&self, id: u64, url: &str) {
         let ok = {
@@ -4178,11 +4293,13 @@ fn main() {
                         Ok(t) => (true, t, String::new()),
                         Err(code) => (false, String::new(), code),
                     };
-                    let payload = json!({ "ok": ok, "title": new_title, "error": error }).to_string();
+                    let _ = error;
+                    // The merged UI (main's app.js) expects `__renamed(sid, title, ok)`.
                     eval(&format!(
-                        "window.__titleRenamed && window.__titleRenamed({}, {})",
+                        "window.__renamed && window.__renamed({}, {}, {})",
                         serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
-                        payload
+                        serde_json::to_string(&new_title).unwrap_or_else(|_| "\"\"".into()),
+                        ok
                     ));
                 }
                 "session_project" => {
@@ -4472,6 +4589,8 @@ fn main() {
                     "show" => win_ipc.show(),
                     "min" => win_ipc.minimize(),
                     "max" => win_ipc.toggle_maximize(),
+                    // Frameless window: fullscreen is the maximized borderless window.
+                    "full" => win_ipc.toggle_maximize(),
                     "close" => {
                         save_geometry(&win_ipc);
                         win_ipc.hide();
