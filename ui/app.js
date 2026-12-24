@@ -57,6 +57,19 @@
       dlOpen: 'Open', dlShowFolder: 'Folder', dlCancel: 'Cancel', dlRemove: 'Remove',
       findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
       adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
+      bmbarSetting: 'Show bookmarks bar', bookmarksBar: 'Bar', addBookmark: '+ Add', importBookmarks: 'Import', exportBookmarks: 'Export',
+      importHtmlFile: 'From HTML file…', searchBookmarks: 'Search bookmarks…', bmTitlePh: 'Title', bmUrlPh: 'https://…',
+      bmFolderPh: 'Folder (optional)', bmShowOnBar: 'Show on bookmarks bar', bmAllFolders: 'All', bmRootFolder: 'No folder',
+      importDone: 'Imported {n} items', importFailed: 'Import failed: ', importNoSources: 'No browser profiles detected',
+      sitePermissions: 'Site permissions', clearRange: 'Time range', rangeHour: 'Last hour', rangeDay: 'Last 24 hours',
+      rangeWeek: 'Last 7 days', rangeAll: 'All time', clrHistory: 'Browsing history', clrCookies: 'Cookies & sign-ins',
+      clrCache: 'Cached files & site storage', clearDataBtn: 'Clear data', dataCleared: 'Cleared',
+      clearSiteData: 'Clear cookies & storage for this site', clearSiteLabel: 'Current site: {host}', siteCleared: 'Cleared data for {host}',
+      permsEmpty: 'No saved site permissions yet.', permAllow: 'Allowed', permDeny: 'Blocked',
+      perm_mic: 'Microphone', perm_camera: 'Camera', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
+      perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
+      pwEncrypted: 'Passwords are encrypted with GPG + keyring', importCsv: 'Import CSV', pwGenerate: 'Generate', editPassword: 'Edit',
+      switchToTab: 'Switch to tab', editBookmark: 'Edit',
       zoomReset: 'Reset zoom',
       savePasswordPrompt: 'Save the password for {host}?', save: 'Save', neverSave: 'Never',
       savedPasswordsEmpty: 'No saved passwords yet — sign in to a site and Hermes Browser offers to save it.',
@@ -171,6 +184,19 @@
       dlOpen: 'باز کردن', dlShowFolder: 'پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
       findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
       adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
+      bmbarSetting: 'نمایش نوار بوکمارک', bookmarksBar: 'نوار', addBookmark: '+ افزودن', importBookmarks: 'وارد کردن', exportBookmarks: 'خروجی',
+      importHtmlFile: 'از فایل HTML…', searchBookmarks: 'جستجو در بوکمارک‌ها…', bmTitlePh: 'عنوان', bmUrlPh: 'https://…',
+      bmFolderPh: 'پوشه (اختیاری)', bmShowOnBar: 'نمایش در نوار بوکمارک', bmAllFolders: 'همه', bmRootFolder: 'بدون پوشه',
+      importDone: '{n} مورد وارد شد', importFailed: 'خطا در وارد کردن: ', importNoSources: 'پروفایل مرورگر دیگری پیدا نشد',
+      sitePermissions: 'مجوزهای سایت‌ها', clearRange: 'بازهٔ زمانی', rangeHour: '۱ ساعت گذشته', rangeDay: '۲۴ ساعت گذشته',
+      rangeWeek: '۷ روز گذشته', rangeAll: 'همهٔ زمان‌ها', clrHistory: 'تاریخچهٔ مرور', clrCookies: 'کوکی‌ها و ورودها',
+      clrCache: 'کش و حافظهٔ سایت‌ها', clearDataBtn: 'پاک کردن داده‌ها', dataCleared: 'پاک شد',
+      clearSiteData: 'پاک کردن کوکی و حافظهٔ این سایت', clearSiteLabel: 'سایت فعلی: {host}', siteCleared: 'داده‌های {host} پاک شد',
+      permsEmpty: 'هنوز مجوزی برای سایت‌ها ذخیره نشده.', permAllow: 'مجاز', permDeny: 'مسدود',
+      perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
+      perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
+      pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
+      switchToTab: 'رفتن به زبانه', editBookmark: 'ویرایش',
       zoomReset: 'بازنشانی زوم',
       savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
       savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
@@ -3880,6 +3906,8 @@
     $('#set-turbo').checked = !!config.turbo;
     const abSet = $('#set-adblock');
     if (abSet) abSet.checked = config.adBlock !== false;
+    const bmSet = $('#set-bmbar');
+    if (bmSet) bmSet.checked = !!config.showBookmarksBar;
     $('#set-wake').checked = config.wakeWord !== false;
     $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
     $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
@@ -3952,7 +3980,11 @@
   // ---------- window chrome ----------
   const tb = $('#titlebar');
   tb.addEventListener('mousedown', (e) => {
-    if (e.button === 0 && !e.target.closest('button')) send({ cmd: 'drag' });
+    if (e.button === 0 && !e.target.closest('button')) {
+      e.preventDefault();
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      send({ cmd: 'drag' });
+    }
   });
   tb.addEventListener('dblclick', (e) => {
     if (!e.target.closest('button')) send({ cmd: 'win', action: 'max' });
@@ -4385,7 +4417,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -5268,13 +5300,17 @@
     const findOn = !!(open && pvState.findOpen && kind === 'web');
     if (fb) fb.hidden = !findOn;
     document.body.classList.toggle('pv-find', findOn);
+    document.body.style.setProperty('--pv-extra', (Number(pvState.chromeExtra) || 0) + 'px');
+    renderBookmarksBar();
+    const encBadge = $('#pc-enc-badge');
+    if (encBadge) encBadge.hidden = !pvState.passwordsEncrypted;
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
     // Pinned tabs come first, like Chrome; the vertical strip shares the same order.
     const tabs = [...(pvState.tabs || [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
     for (const tab of tabs) {
-      const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : ''));
+      const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
       item.title = pvTabLabel(tab);
       item.appendChild(pvTabIcon(tab));
       if (!tab.pinned) {
@@ -5345,7 +5381,8 @@
     const addr = $('#pv-address');
     addr.value = s.url || '';
     closeSuggest();
-    send({ cmd: 'pv_navigate', url: s.url });
+    if (s.kind === 'tab' && s.tabId != null) send({ cmd: 'pv_select_tab', tab: s.tabId });
+    else send({ cmd: 'pv_navigate', url: s.url });
     addr.blur();
   }
   function renderSuggest(items) {
@@ -5362,7 +5399,13 @@
     }
     pvSuggests.forEach((s, i) => {
       const row = el('div', 'pv-sg');
-      const title = el('span', 'pv-sg-title', s.title || s.url);
+      const title = el('span', 'pv-sg-title');
+      if (s.kind === 'tab') {
+        title.appendChild(el('span', 'pv-sg-badge', t('switchToTab')));
+      } else if (s.kind === 'bookmark') {
+        title.appendChild(el('span', 'pv-sg-badge', '★' + (s.folder ? ' ' + s.folder : '')));
+      }
+      title.appendChild(document.createTextNode(s.title || s.url));
       title.dir = 'auto';
       const url = el('span', 'pv-sg-url', (s.url || '').replace(/^https?:\/\//, ''));
       url.dir = 'ltr';
@@ -5384,8 +5427,8 @@
     const id = ++pvHistSeq;
     pvHistTimer = setTimeout(() => send({ cmd: 'pv_history', id, query: q, limit: 8 }), 110);
   }
-  // Bookmarks start page: cards with cached page previews (thumbs from earlier loads).
-  let pvThumbs = {};
+  // Bookmarks start page + Bookmarks Bar + Folders + Import/Export
+  let pvThumbs = {}, pbSearchQuery = '', pbFolderFilter = '__all__', pbEditId = 0;
   window.__pvThumb = (url, data) => {
     if (!url || !data) return;
     pvThumbs[url] = data;
@@ -5395,18 +5438,140 @@
       if (th) th.style.backgroundImage = `url("${data}")`;
     });
   };
+  function openBookmarkForm(bm) {
+    const form = $('#pb-form');
+    if (!form) return;
+    pbEditId = bm && bm.id ? bm.id : 0;
+    $('#pb-f-title').value = bm ? (bm.title || '') : '';
+    $('#pb-f-url').value = bm ? (bm.url || '') : '';
+    $('#pb-f-folder').value = bm ? (bm.folder || '') : (pbFolderFilter !== '__all__' && pbFolderFilter !== '' ? pbFolderFilter : '');
+    $('#pb-f-bar').checked = bm ? bm.on_bar !== false : true;
+    const dl = $('#pb-folder-list');
+    if (dl) {
+      dl.textContent = '';
+      for (const f of (pvState.bookmarkFolders || [])) {
+        const opt = document.createElement('option');
+        opt.value = f;
+        dl.appendChild(opt);
+      }
+    }
+    form.hidden = false;
+    $('#pb-f-title').focus();
+  }
+  function openBookmarkBarMenu(ev, bm) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const add = (label, fn) => {
+      const b = el('button', 'pv-ctx-item', label);
+      b.onclick = () => { closePvCtx(); fn(); };
+      m.appendChild(b);
+    };
+    add(t('newTab'), () => send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }));
+    add(t('editBookmark'), () => {
+      send({ cmd: 'pv_new_tab' });
+      setTimeout(() => openBookmarkForm(bm), 40);
+    });
+    add(t('bookmarkRemove'), () => send({ cmd: bm.id ? 'pv_bookmark_remove_id' : 'pv_bookmark_remove', id: bm.id, url: bm.url }));
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function openBookmarkFolderMenu(ev, folder, items) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    for (const bm of items) {
+      const b = el('button', 'pv-ctx-item', bm.title || bm.url);
+      b.title = bm.url;
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_navigate', url: bm.url }); };
+      b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); closePvCtx(); send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }); } };
+      m.appendChild(b);
+    }
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function renderBookmarksBar() {
+    const bar = $('#pv-bmbar');
+    if (!bar) return;
+    const show = !!(pvState.open && pvState.showBookmarksBar);
+    bar.hidden = !show;
+    if (!show) return;
+    bar.textContent = '';
+    const bms = (pvState.bookmarks || []).filter((b) => b.on_bar !== false);
+    const folders = new Map();
+    for (const bm of bms) {
+      const f = (bm.folder || '').trim();
+      if (f) {
+        if (!folders.has(f)) folders.set(f, []);
+        folders.get(f).push(bm);
+      } else {
+        const p = el('button', 'pv-bm-pill');
+        p.title = bm.url || '';
+        p.appendChild(pvTabIcon({ kind: 'web', url: bm.url, title: bm.title }));
+        p.appendChild(el('span', '', bm.title || bm.url));
+        p.onclick = () => send({ cmd: 'pv_navigate', url: bm.url });
+        p.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }); } };
+        p.oncontextmenu = (e) => openBookmarkBarMenu(e, bm);
+        bar.appendChild(p);
+      }
+    }
+    for (const [fname, items] of folders.entries()) {
+      const p = el('button', 'pv-bm-pill pv-bm-folder');
+      p.textContent = '▸ ' + fname;
+      p.onclick = (e) => {
+        const rect = p.getBoundingClientRect();
+        openBookmarkFolderMenu({ preventDefault() {}, stopPropagation() {}, clientX: rect.left, clientY: rect.bottom + 2 }, fname, items);
+      };
+      bar.appendChild(p);
+    }
+  }
   function renderBookmarksPanel() {
     const panel = $('#pv-bookmarks');
     if (!panel || panel.hidden) return;
+    const barBtn = $('#pb-bar-toggle');
+    if (barBtn) barBtn.classList.toggle('on', !!pvState.showBookmarksBar);
+    const bms = pvState.bookmarks || [];
+    const folders = pvState.bookmarkFolders || [];
+    const fbox = $('#pb-folders');
+    if (fbox) {
+      fbox.textContent = '';
+      const addChip = (val, label) => {
+        const c = el('button', 'pb-chip' + (pbFolderFilter === val ? ' on' : ''), label);
+        c.onclick = () => { pbFolderFilter = val; renderBookmarksPanel(); };
+        fbox.appendChild(c);
+      };
+      if (folders.length) {
+        addChip('__all__', t('bmAllFolders'));
+        addChip('', t('bmRootFolder'));
+        for (const f of folders) addChip(f, f);
+      }
+    }
+    const q = pbSearchQuery.trim().toLowerCase();
+    const filtered = bms.filter((bm) => {
+      if (pbFolderFilter !== '__all__' && (bm.folder || '') !== pbFolderFilter) return false;
+      if (q && !((bm.title || '') + ' ' + (bm.url || '') + ' ' + (bm.folder || '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
     const list = $('#pb-list');
     list.textContent = '';
-    const bms = pvState.bookmarks || [];
-    $('#pb-count').textContent = bms.length ? String(bms.length) : '';
-    if (!bms.length) {
+    $('#pb-count').textContent = bms.length ? String(q || pbFolderFilter !== '__all__' ? filtered.length + '/' + bms.length : bms.length) : '';
+    if (!filtered.length) {
       list.appendChild(el('div', 'pb-empty', t('bookmarksEmpty')));
       return;
     }
-    for (const bm of bms) {
+    for (const bm of filtered) {
       const url = bm.url || '';
       const card = el('div', 'pv-sheet-tab pv-thumb-card pv-bm-card');
       card.title = url;
@@ -5418,17 +5583,71 @@
       const title = el('div', 'pv-sheet-title', bm.title || url);
       title.dir = 'auto';
       const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-      const sub = el('div', 'pv-sheet-url', host);
+      const sub = el('div', 'pv-sheet-url', bm.folder ? bm.folder + ' · ' + host : host);
       sub.dir = 'ltr';
       meta.append(title, sub);
+      const ed = el('button', 'pv-bm-edit', '✎');
+      ed.title = t('editBookmark');
+      ed.onclick = (e) => { e.stopPropagation(); openBookmarkForm(bm); };
       const rm = el('button', 'pv-sheet-close', '×');
       rm.title = t('bookmarkRemove');
-      card.append(thumb, meta, rm);
+      card.append(thumb, meta, ed, rm);
       card.onclick = () => { closeTabSheet(); closeSuggest(); send({ cmd: 'pv_navigate', url }); };
-      rm.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_bookmark_remove', url }); };
+      rm.onclick = (e) => { e.stopPropagation(); send({ cmd: bm.id ? 'pv_bookmark_remove_id' : 'pv_bookmark_remove', id: bm.id, url }); };
       list.appendChild(card);
     }
   }
+  $('#pb-bar-toggle').onclick = () => send({ cmd: 'pv_bmbar_toggle' });
+  $('#pb-add-btn').onclick = () => openBookmarkForm(null);
+  $('#pb-f-cancel').onclick = () => { $('#pb-form').hidden = true; pbEditId = 0; };
+  $('#pb-f-save').onclick = () => {
+    const url = ($('#pb-f-url').value || '').trim();
+    if (!url) return;
+    const title = ($('#pb-f-title').value || '').trim();
+    const folder = ($('#pb-f-folder').value || '').trim();
+    const on_bar = $('#pb-f-bar').checked;
+    if (pbEditId > 0) send({ cmd: 'pv_bookmark_update', id: pbEditId, title, url, folder, on_bar });
+    else send({ cmd: 'pv_bookmark_add', title, url, folder, on_bar });
+    $('#pb-form').hidden = true;
+    pbEditId = 0;
+  };
+  $('#pb-search').addEventListener('input', (e) => { pbSearchQuery = e.target.value || ''; renderBookmarksPanel(); });
+  $('#pb-export-btn').onclick = () => send({ cmd: 'pv_bookmark_export_html' });
+  $('#pb-import-btn').onclick = () => send({ cmd: 'pv_bookmark_import_sources' });
+  window.__pvImportSources = (sources) => {
+    const btn = $('#pb-import-btn');
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    for (const s of (sources || [])) {
+      const b = el('button', 'pv-ctx-item', s.label || s.browser || s.id);
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_bookmark_import', sourceId: s.id }); };
+      m.appendChild(b);
+    }
+    const htmlBtn = el('button', 'pv-ctx-item', t('importHtmlFile'));
+    htmlBtn.onclick = () => { closePvCtx(); send({ cmd: 'pv_bookmark_import_html' }); };
+    m.appendChild(htmlBtn);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const mr = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - mr.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(r.bottom + 4, window.innerHeight - mr.height - 4)) + 'px';
+    syncOverlay();
+  };
+  window.__pvImportDone = (res) => {
+    const st = $('#pb-import-status');
+    const msg = res && res.ok
+      ? t('importDone').replace('{n}', String(res.count || 0))
+      : t('importFailed') + ((res && res.error) || '');
+    if (st) {
+      st.textContent = msg;
+      st.hidden = false;
+      setTimeout(() => { st.hidden = true; }, 4000);
+    }
+    setStatus(msg);
+  };
   // Narrow-pane tab sheet (Chrome-mobile style): a page of tab cards instead of a pill row.
   let pvSheetOpen = false;
   let pvVtabsOver = false;
@@ -5563,6 +5782,16 @@
     last.onclick = () => { closePvCtx(); reopenLastTab(); };
     const pr = el('button', 'pv-ctx-item', t('printPage'));
     pr.onclick = () => { closePvCtx(); send({ cmd: 'pv_print' }); };
+    const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+    if (active) {
+      const h = histHost(active.url);
+      if (h) {
+        const cs = el('button', 'pv-ctx-item', t('clearSiteData'));
+        cs.onclick = () => { closePvCtx(); send({ cmd: 'pv_clear_site_data', host: h }); };
+        m.append(hist, dl, last, pr, cs);
+        return;
+      }
+    }
     m.append(hist, dl, last, pr);
   }
   function openPvCtx(x, y) {
@@ -5590,6 +5819,26 @@
     pvHistLoading = true;
     send({ cmd: 'pv_history_page', id: ++pvHistReq, page: pvHistPage, limit: PV_HIST_PAGE, query: pvHistQuery });
   }
+  function setHistoryView(mode) {
+    $('#ph-hist-nav').classList.toggle('on', mode === 'history');
+    $('#ph-clear-nav').classList.toggle('on', mode === 'clear');
+    $('#ph-perms-nav').classList.toggle('on', mode === 'perms');
+    $('#ph-searchwrap').hidden = mode !== 'history';
+    $('#ph-bar').hidden = mode !== 'history' || !pvHistBar;
+    $('#ph-list').hidden = mode !== 'history';
+    $('#ph-clear-view').hidden = mode !== 'clear';
+    $('#ph-perms-view').hidden = mode !== 'perms';
+    if (mode === 'clear') {
+      const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+      const host = active ? histHost(active.url) : '';
+      const box = $('#ph-clr-site-box');
+      if (box) box.hidden = !host;
+      if (host) $('#ph-clr-site-lbl').textContent = t('clearSiteLabel').replace('{host}', host);
+      $('#ph-clr-status').textContent = '';
+    } else if (mode === 'perms') {
+      send({ cmd: 'pv_perms_list' });
+    }
+  }
   function openHistoryPanel() {
     closeDownloadsPanel();
     closeCredsPanel();
@@ -5599,6 +5848,7 @@
     if (q) q.value = '';
     $('#pv-history').hidden = false;
     $('#pv-history-btn').classList.add('on');
+    setHistoryView('history');
     updateHistoryBar();
     $('#ph-list').textContent = '';
     loadHistoryPage(0);
@@ -5756,9 +6006,54 @@
       loadHistoryPage(0);
     }, 140);
   });
-  function askClearHistory() { pvHistBar = 'clear'; updateHistoryBar(); }
-  $('#ph-clear-nav').onclick = askClearHistory;
-  $('#ph-clear-btn').onclick = askClearHistory;
+  $('#ph-hist-nav').onclick = () => setHistoryView('history');
+  $('#ph-clear-nav').onclick = () => setHistoryView('clear');
+  $('#ph-clear-btn').onclick = () => setHistoryView('clear');
+  $('#ph-perms-nav').onclick = () => setHistoryView('perms');
+  $('#ph-clr-run').onclick = () => {
+    const rangeSecs = Number($('#ph-clear-range').value) || 0;
+    const history = $('#ph-clr-hist').checked;
+    const cookies = $('#ph-clr-cookies').checked;
+    const cache = $('#ph-clr-cache').checked;
+    if (!history && !cookies && !cache) return;
+    send({ cmd: 'pv_clear_browsing_data', rangeSecs, history, cookies, cache });
+  };
+  $('#ph-clr-site-btn').onclick = () => {
+    const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+    const host = active ? histHost(active.url) : '';
+    if (host) send({ cmd: 'pv_clear_site_data', host });
+  };
+  window.__pvDataCleared = () => {
+    const st = $('#ph-clr-status');
+    if (st) st.textContent = t('dataCleared');
+    if (pvHistOpen) { pvHistItems = []; pvHistSel.clear(); loadHistoryPage(0); }
+  };
+  window.__pvSiteCleared = (host) => {
+    const msg = t('siteCleared').replace('{host}', host || '');
+    const st = $('#ph-clr-status');
+    if (st) st.textContent = msg;
+    setStatus(msg);
+  };
+  window.__pvPerms = (list) => {
+    const box = $('#ph-perms-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!list || !list.length) {
+      box.appendChild(el('div', 'pb-empty', t('permsEmpty')));
+      return;
+    }
+    for (const p of list) {
+      const row = el('div', 'perm-row');
+      const info = el('div', 'perm-info');
+      info.append(el('div', 'perm-host', p.host || ''), el('div', 'perm-kind', t('perm_' + p.kind) || p.kind));
+      const tog = el('button', 'pd-act', t(p.allow ? 'permAllow' : 'permDeny'));
+      tog.onclick = () => send({ cmd: 'pv_perm_set', host: p.host, kind: p.kind, allow: !p.allow });
+      const del = el('button', 'pd-act', '×');
+      del.onclick = () => send({ cmd: 'pv_perm_delete', host: p.host, kind: p.kind });
+      row.append(info, tog, del);
+      box.appendChild(row);
+    }
+  };
   // Side rail appears only when the panel is wide enough for a full Chrome-style page.
   { const panel = $('#pv-history');
     if (panel && window.ResizeObserver) {
@@ -5767,7 +6062,7 @@
   $('#pv-tabs-row').addEventListener('contextmenu', (e) => { e.preventDefault(); openPvCtx(e.clientX, e.clientY); });
   // Saved passwords panel: searchable list with reveal/copy, row menu and an add form.
   // Rust keeps the password out of pushed state; reveal and copy are explicit commands.
-  let pvCredsOpen = false, pcQuery = '', pcReq = 0, pcPasswords = {}, pcCopies = {}, pcReveal = null;
+  let pvCredsOpen = false, pcQuery = '', pcReq = 0, pcPasswords = {}, pcCopies = {}, pcReveal = null, pcEditTarget = null;
   const EYE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.6-4.2 6.5-4.2S14.5 8 14.5 8s-2.6 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>';
   const EYE_OFF_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.6-4.2 6.5-4.2S14.5 8 14.5 8s-2.6 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.6 2.6l10.8 10.8"/></svg>';
   const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="5.2" y="5.2" width="8" height="8" rx="1.6"/><path d="M10.8 3.4H4.6c-.7 0-1.2.5-1.2 1.2v6.2"/></svg>';
@@ -5818,6 +6113,14 @@
     };
     add(t('copyUsername'), () => pcCopy(c, 'username', copyBtn), !c.username);
     add(t('copyPassword'), () => pcCopy(c, 'password', copyBtn));
+    add(t('editPassword'), () => {
+      pcEditTarget = { host: c.host || '', username: c.username || '' };
+      $('#pc-f-host').value = c.host || '';
+      $('#pc-f-user').value = c.username || '';
+      $('#pc-f-pass').value = '';
+      $('#pc-form').hidden = false;
+      $('#pc-f-pass').focus();
+    });
     add(t('openSite'), () => {
       closeCredsPanel();
       send({ cmd: 'pv_navigate', url: 'https://' + (c.host || ''), new_tab: true });
@@ -5898,15 +6201,39 @@
   $('#pc-search').oninput = () => { pcQuery = $('#pc-search').value || ''; renderCredsPanel(); };
   $('#pc-add-btn').onclick = () => {
     const f = $('#pc-form');
+    pcEditTarget = null;
+    $('#pc-f-host').value = ''; $('#pc-f-user').value = ''; $('#pc-f-pass').value = '';
     f.hidden = !f.hidden;
     if (!f.hidden) $('#pc-f-host').focus();
   };
-  $('#pc-f-cancel').onclick = () => { $('#pc-form').hidden = true; };
+  $('#pc-import-btn').onclick = () => send({ cmd: 'pv_cred_import_csv' });
+  $('#pc-gen-btn').onclick = () => {
+    const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_';
+    const arr = new Uint32Array(18);
+    crypto.getRandomValues(arr);
+    let pw = '';
+    for (let i = 0; i < arr.length; i++) pw += chars[arr[i] % chars.length];
+    const inp = $('#pc-f-pass');
+    inp.value = pw;
+    inp.type = 'text';
+  };
+  $('#pc-f-cancel').onclick = () => { $('#pc-form').hidden = true; pcEditTarget = null; $('#pc-f-pass').type = 'password'; };
   $('#pc-f-save').onclick = () => {
     const host = ($('#pc-f-host').value || '').trim();
+    const user = ($('#pc-f-user').value || '').trim();
     const password = $('#pc-f-pass').value || '';
-    if (!host || !password) return;
-    send({ cmd: 'pv_cred_add', host, username: ($('#pc-f-user').value || '').trim(), password });
+    if (!host) return;
+    if (pcEditTarget) {
+      send({ cmd: 'pv_cred_edit', oldHost: pcEditTarget.host, oldUsername: pcEditTarget.username, host, username: user, password });
+      $('#pc-form').hidden = true;
+      pcEditTarget = null;
+      pcPasswords = {};
+      $('#pc-f-pass').type = 'password';
+    } else {
+      if (!password) return;
+      send({ cmd: 'pv_cred_add', host, username: user, password });
+      $('#pc-f-pass').type = 'password';
+    }
   };
   $('#pc-form').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#pc-f-save').click(); } });
   // Wide mode: show the Chrome-style side rail (same breakpoint as the history page).
@@ -6032,6 +6359,8 @@
     Object.assign(config, patch);
     const abSet = $('#set-adblock');
     if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
+    const bmSet = $('#set-bmbar');
+    if (bmSet && 'showBookmarksBar' in patch) bmSet.checked = !!patch.showBookmarksBar;
   };
   window.__pvTogglePanel = (name) => {
     if (name === 'history') {
@@ -6117,6 +6446,8 @@
   $('#pv-tabs-row').addEventListener('mousedown', (e) => {
     if (!browserWin() || e.button !== 0) return;
     if (e.target.closest('.pv-tab, button')) return;
+    e.preventDefault();
+    if (window.getSelection) window.getSelection().removeAllRanges();
     send({ cmd: 'drag' });
   });
   $('#pv-wc-min').onclick = () => send({ cmd: 'win', action: 'min' });
@@ -6907,6 +7238,10 @@
   };
   $('#set-adblock').onchange = (e) => {
     config.adBlock = e.target.checked;
+    saveConfig();
+  };
+  $('#set-bmbar').onchange = (e) => {
+    config.showBookmarksBar = e.target.checked;
     saveConfig();
   };
   $('#set-search').onchange = (e) => {

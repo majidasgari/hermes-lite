@@ -309,6 +309,8 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   color: var(--side-text);
   font-size: 13px;
   font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
 }
 #tb-menu, #float-btn, #preview-btn, #search-btn, #theme-btn, #proc-btn, #gw-dot {
   display: inline-flex;
@@ -1865,8 +1867,6 @@ html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi
 
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
 body { --pv-extra: 0px; }
-body.pv-prompt, body.pv-find { --pv-extra: 30px; }
-body.pv-prompt.pv-find { --pv-extra: 60px; }
 #pv-chrome {
   position: fixed;
   top: 46px;
@@ -1884,12 +1884,37 @@ body.pv-prompt.pv-find { --pv-extra: 60px; }
   /* Browser chrome is always LTR (back/reload left, address, actions right) even in RTL
      UIs; its own outer placement therefore uses physical side rules below. */
   direction: ltr;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#pv-chrome input, #pv-chrome textarea, #pv-address, #pv-path {
+  user-select: text;
+  -webkit-user-select: text;
 }
 html[dir="ltr"] #pv-chrome { right: calc(10px + var(--pv-vstrip, 0px)); }
 html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
 /* Save-password & Find-in-page rows inside the chrome (Rust grows the WebKit host by the same 30px each). */
-#pv-credsave { order: 4; display: flex; align-items: center; gap: 6px; height: 26px; width: 100%; }
+#pv-credsave { order: 5; display: flex; align-items: center; gap: 6px; height: 26px; width: 100%; }
 #pv-credsave[hidden] { display: none; }
+#pv-bmbar {
+  order: 4; display: flex; align-items: center; gap: 4px; height: 22px; width: 100%;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; direction: ltr;
+  user-select: none; -webkit-user-select: none;
+}
+#pv-bmbar::-webkit-scrollbar { display: none; }
+#pv-bmbar[hidden] { display: none; }
+.pv-bm-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: 148px;
+  padding: 0 7px; border: 0; border-radius: 6px; flex: 0 0 auto;
+  background: transparent; color: var(--pv-ink, var(--text));
+  font: inherit; font-size: 11px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pv-bm-pill:hover { background: var(--pv-hover, var(--hover)); }
+.pv-bm-pill .pv-tab-fav { width: 13px; height: 13px; }
+.pv-bm-pill .pv-tab-fav img { width: 13px; height: 13px; }
+.pv-bm-pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.pv-tab.unloaded { opacity: 0.62; }
 #pv-credsave-text {
   flex: 1; min-width: 0; font-size: 11.5px; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext;
@@ -1900,7 +1925,7 @@ html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
 }
 #pv-credsave button:hover { background: var(--hover); }
 #pv-credsave-yes { font-weight: 600; }
-#pv-findbar { order: 5; display: flex; align-items: center; gap: 5px; height: 26px; width: 100%; }
+#pv-findbar { order: 6; display: flex; align-items: center; gap: 5px; height: 26px; width: 100%; }
 #pv-findbar[hidden] { display: none; }
 #pv-find-input {
   flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 10px;
@@ -1997,6 +2022,7 @@ html[dir="rtl"] #pv-chrome { left: calc(10px + var(--pv-vstrip, 0px)); }
   order: 1; display: flex; align-items: flex-end; gap: 4px; direction: ltr;
   height: 40px; margin: 0 -8px 0 -10px; padding: 0 8px 0 10px;
   background: var(--pv-frame, var(--side)); border-radius: 12px 12px 0 0;
+  user-select: none; -webkit-user-select: none;
 }
 #pv-tabs-row > button { align-self: center; }
 /* The + button follows the tabs (Chrome) and pushes the remaining buttons to the far edge. */
@@ -2209,6 +2235,8 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   bottom: 10px;
   width: 34px;
   z-index: 45;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2451,6 +2479,89 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pv-sg:hover, .pv-sg.on { background: var(--hover); }
 .pv-sg-title { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pv-sg-url { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.pv-sg-badge {
+  display: inline-block; margin-inline-end: 6px; padding: 1px 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 600; background: var(--btn); color: var(--accent, #1a73e8);
+}
+.pb-head-acts { display: flex; align-items: center; gap: 5px; margin-inline-start: auto; flex-wrap: wrap; }
+.pb-btn, .pc-hdr-btn {
+  border: 1px solid var(--border); border-radius: 7px; padding: 3px 8px;
+  background: var(--btn); color: var(--text); font: inherit; font-size: 11px; cursor: pointer;
+}
+.pb-btn:hover, .pc-hdr-btn:hover { background: var(--hover); }
+.pb-btn.on { border-color: var(--accent, #1a73e8); color: var(--accent, #1a73e8); }
+#pb-toolbar { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 8px; }
+#pb-search {
+  height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--input-bg); color: var(--text); font: inherit; font-size: 12px; outline: none;
+}
+#pb-folders { display: flex; flex-wrap: wrap; gap: 4px; }
+.pb-chip {
+  border: 1px solid var(--border); border-radius: 12px; padding: 2px 9px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+}
+.pb-chip:hover { background: var(--hover); color: var(--text); }
+.pb-chip.on { background: var(--btn); color: var(--text); border-color: var(--accent, #1a73e8); }
+#pb-form {
+  margin: 0 12px 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--input-bg); display: flex; flex-direction: column; gap: 6px;
+}
+#pb-form[hidden] { display: none; }
+#pb-form input[type="text"] {
+  height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 12px; outline: none;
+}
+.pb-check, .ph-check { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text); cursor: pointer; }
+.pb-form-btns { display: flex; gap: 6px; justify-content: flex-end; }
+.pb-form-btns button {
+  border: 0; border-radius: 7px; padding: 4px 10px; font: inherit; font-size: 11.5px;
+  background: var(--btn); color: var(--text); cursor: pointer;
+}
+#pb-import-status {
+  margin: 0 12px 6px; padding: 5px 10px; border-radius: 7px; font-size: 11.5px;
+  background: var(--hover); color: var(--text);
+}
+.pv-bm-edit {
+  position: absolute; top: 6px; inset-inline-end: 30px; width: 20px; height: 20px;
+  border: 0; border-radius: 50%; background: var(--card); color: var(--muted);
+  font-size: 11px; cursor: pointer; opacity: 0; display: flex; align-items: center; justify-content: center;
+}
+.pv-bm-card:hover .pv-bm-edit { opacity: 1; }
+.pv-bm-edit:hover { color: var(--text); background: var(--hover); }
+#ph-clear-view, #ph-perms-view { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+#ph-clear-view[hidden], #ph-perms-view[hidden] { display: none; }
+.ph-panel-card {
+  border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 9px; background: var(--card);
+}
+.ph-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--text); }
+.ph-field select {
+  border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px;
+  background: var(--input-bg); color: var(--text); font: inherit; font-size: 12px;
+}
+.ph-clear-acts { display: flex; align-items: center; gap: 10px; }
+.ph-danger-btn {
+  border: 0; border-radius: 7px; padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 600;
+  background: #d93025; color: #fff; cursor: pointer;
+}
+.ph-danger-btn:hover { background: #b3261e; }
+#ph-clr-status { font-size: 11.5px; color: var(--muted); }
+.ph-site-lbl { font-size: 12px; color: var(--text); }
+.perm-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--card);
+}
+.perm-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.perm-host { font-size: 12.5px; font-weight: 600; color: var(--text); direction: ltr; text-align: left; }
+.perm-kind { font-size: 11px; color: var(--muted); }
+#pc-enc-badge { font-size: 12px; opacity: 0.8; }
+#pc-f-passwrap { display: flex; gap: 6px; align-items: center; }
+#pc-f-passwrap input { flex: 1; min-width: 0; }
+#pc-gen-btn {
+  flex: 0 0 auto; border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px;
+  background: var(--btn); color: var(--text); font: inherit; font-size: 11px; cursor: pointer;
+}
+#pc-gen-btn:hover { background: var(--hover); }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
 #pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-vtabs, #pv-tabsheet, #pv-suggest, #pv-ctx, #preview-resizer { zoom: var(--pv-inv, 1); }
 /* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.

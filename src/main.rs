@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use webkit2gtk::WebViewExt;
 use wry::{WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
+mod browser_db;
 mod launcher;
 mod platform;
 
@@ -1606,11 +1607,14 @@ fn geometry_visible(x: i32, y: i32, w: i32) -> bool {
     })
 }
 
-fn save_geometry(w: &gtk::ApplicationWindow) {
-    let path = geometry_path();
+fn browser_geometry_path() -> PathBuf {
+    home().join(".config/hermes-lite/browser-window.json")
+}
+
+fn save_geometry_to(w: &gtk::ApplicationWindow, path: &Path) {
     if w.is_maximized() {
         // Maximized: keep the last normal rect on disk and only record the flag.
-        let mut v = std::fs::read_to_string(&path).ok()
+        let mut v = std::fs::read_to_string(path).ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .unwrap_or_else(|| json!({}));
         v["max"] = json!(true);
@@ -1629,6 +1633,25 @@ fn save_geometry(w: &gtk::ApplicationWindow) {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh, "max": false}).to_string());
+}
+
+fn restore_geometry_from(w: &gtk::ApplicationWindow, path: &Path) -> bool {
+    let mut start_maximized = false;
+    if let Some(g) = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+        if let (Some(x), Some(y), Some(ww), Some(hh)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
+            let (x, y, ww, hh) = (x as i32, y as i32, ww as i32, hh as i32);
+            if ww >= 400 && hh >= 300 && geometry_visible(x, y, ww) {
+                w.set_default_size(ww, hh);
+                w.move_(x, y);
+            }
+        }
+        start_maximized = g["max"].as_bool().unwrap_or(false);
+    }
+    start_maximized
+}
+
+fn save_geometry(w: &gtk::ApplicationWindow) {
+    save_geometry_to(w, &geometry_path());
 }
 
 fn font_families() -> Vec<String> {
@@ -3300,6 +3323,8 @@ struct PvTab {
     /// Find-in-page match counters for this tab.
     find_total: Rc<Cell<u32>>,
     find_idx: Rc<Cell<u32>>,
+    /// True for lazily restored tabs that have not yet loaded their URL.
+    unloaded: Cell<bool>,
 }
 
 struct PvState {
@@ -3325,6 +3350,8 @@ struct PvState {
     closed_tabs: Vec<(String, String)>,
     /// Ad blocker toggle state (persisted in config.json `adBlock`).
     adblock: bool,
+    /// Bookmarks bar toggle state (persisted in config.json `showBookmarksBar`).
+    show_bmbar: bool,
     /// Find-in-page bar state.
     find_open: bool,
     find_query: String,
@@ -3377,6 +3404,7 @@ enum PvShortcut {
     ReloadHard,
     Print,
     Bookmark,
+    BookmarksBar,
     History,
     Downloads,
     NextTab,
@@ -3430,6 +3458,7 @@ fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
         }
         return match kc {
             28 => Some(PvShortcut::ReopenTab),
+            56 => Some(PvShortcut::BookmarksBar),
             57 => Some(PvShortcut::NewPrivateTab),
             27 => Some(PvShortcut::ReloadHard),
             _ => None,
@@ -3628,80 +3657,107 @@ fn history_upsert(entries: &mut Vec<Value>, url: &str, title: &str) {
 
 fn history_record(url: &str, title: &str) {
     if url.is_empty() || url == "about:blank" { return; }
-    let mut entries = history_load();
-    history_upsert(&mut entries, url, title);
-    history_save(&entries);
+    let t = if title.trim().is_empty() { tab_caption(url) } else { title.trim().to_string() };
+    browser_db::history_record(url, &t, &url_host(url));
 }
 
-fn bookmarks_path() -> PathBuf {
-    home().join(".local/share/hermes-lite/bookmarks.json")
-}
-
-const BOOKMARKS_MAX: usize = 200;
-
-/// Bookmarks: newest first, one per URL ({url, title, ts}), capped at BOOKMARKS_MAX.
-fn bookmarks_load() -> Vec<Value> {
-    std::fs::read_to_string(bookmarks_path()).ok()
-        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
-        .unwrap_or_default()
-}
-
-fn bookmarks_save(entries: &[Value]) {
-    let p = bookmarks_path();
-    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-    if let Ok(s) = serde_json::to_string(entries) {
-        let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
-    }
-}
-
-fn bookmarks_contains(entries: &[Value], url: &str) -> bool {
-    entries.iter().any(|e| e["url"].as_str() == Some(url))
-}
-
-/// Add the URL to the front (or remove it if already there). Returns true if now bookmarked.
-fn bookmarks_toggle(entries: &mut Vec<Value>, url: &str, title: &str) -> bool {
-    if url.is_empty() || url == "about:blank" { return false; }
-    if let Some(pos) = entries.iter().position(|e| e["url"].as_str() == Some(url)) {
-        entries.remove(pos);
-        return false;
-    }
-    let title = if title.trim().is_empty() { tab_caption(url) } else { title.trim().to_string() };
-    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs()).unwrap_or(0);
-    entries.insert(0, json!({ "url": url, "title": title, "ts": ts }));
-    entries.truncate(BOOKMARKS_MAX);
-    true
-}
-
-fn bookmarks_remove(entries: &mut Vec<Value>, url: &str) -> bool {
-    let before = entries.len();
-    entries.retain(|e| e["url"].as_str() != Some(url));
-    entries.len() != before
+fn passwords_enc_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/passwords.enc")
 }
 
 fn passwords_path() -> PathBuf {
     home().join(".local/share/hermes-lite/passwords.json")
 }
 
+static PASSWORDS_CACHE: OnceLock<Mutex<Option<Vec<Value>>>> = OnceLock::new();
+static PASSWORDS_ENCRYPTED: AtomicBool = AtomicBool::new(false);
+
+fn passwords_is_encrypted() -> bool {
+    PASSWORDS_ENCRYPTED.load(Ordering::Relaxed)
+}
+
+fn passwords_tmp_plain_path() -> PathBuf {
+    let dir = cookie_runtime_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    dir.join(format!("pw-{}-{ns}.json", std::process::id()))
+}
+
 /// Saved logins: [{host, username, password, ts}], one entry per host+username.
-/// The file is plain JSON (0600) so it works without a keyring — same trust model as a
-/// browser profile without a master password.
+/// Encrypted with GPG + OS keyring key into `passwords.enc` (same mechanism as cookies),
+/// decrypted only transiently into RAM tmpfs and cached in memory while running.
 fn passwords_load() -> Vec<Value> {
-    std::fs::read_to_string(passwords_path()).ok()
-        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
-        .unwrap_or_default()
+    let cache = PASSWORDS_CACHE.get_or_init(|| Mutex::new(None));
+    if let Some(cached) = cache.lock().unwrap().as_ref() {
+        return cached.clone();
+    }
+    let mut loaded: Option<Vec<Value>> = None;
+    let enc = passwords_enc_path();
+    if enc.exists() {
+        if let Some(key) = cookie_key() {
+            let tmp = passwords_tmp_plain_path();
+            if gpg_cookie(&enc, &tmp, &key, false) {
+                chmod600(&tmp);
+                if let Ok(s) = std::fs::read_to_string(&tmp) {
+                    loaded = serde_json::from_str::<Vec<Value>>(&s).ok();
+                }
+                PASSWORDS_ENCRYPTED.store(true, Ordering::Relaxed);
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    if loaded.is_none() {
+        let legacy = passwords_path();
+        if legacy.exists() {
+            let entries = std::fs::read_to_string(&legacy).ok()
+                .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+                .unwrap_or_default();
+            // Auto-migrate plaintext passwords.json -> passwords.enc when keyring/gpg work.
+            passwords_save(&entries);
+            return entries;
+        }
+    }
+    let out = loaded.unwrap_or_default();
+    *cache.lock().unwrap() = Some(out.clone());
+    out
 }
 
 fn passwords_save(entries: &[Value]) {
-    let p = passwords_path();
-    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-    if let Ok(s) = serde_json::to_string(entries) {
-        let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, s).is_ok() {
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-            let _ = std::fs::rename(tmp, p);
+    let cache = PASSWORDS_CACHE.get_or_init(|| Mutex::new(None));
+    *cache.lock().unwrap() = Some(entries.to_vec());
+    let Ok(s) = serde_json::to_string(entries) else { return; };
+    let enc = passwords_enc_path();
+    let legacy = passwords_path();
+    if let Some(dir) = enc.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Some(key) = cookie_key() {
+        let tmp_plain = passwords_tmp_plain_path();
+        if std::fs::write(&tmp_plain, &s).is_ok() {
+            chmod600(&tmp_plain);
+            let enc_tmp = enc.with_extension("enc.tmp");
+            let ok = gpg_cookie(&tmp_plain, &enc_tmp, &key, true);
+            let _ = std::fs::remove_file(&tmp_plain);
+            if ok {
+                chmod600(&enc_tmp);
+                if std::fs::rename(&enc_tmp, &enc).is_ok() {
+                    let _ = std::fs::remove_file(&legacy);
+                    PASSWORDS_ENCRYPTED.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+            let _ = std::fs::remove_file(&enc_tmp);
         }
+    }
+    // Fallback when no keyring/gpg is reachable.
+    if let Some(dir) = legacy.parent() { let _ = std::fs::create_dir_all(dir); }
+    let tmp = legacy.with_extension("json.tmp");
+    if std::fs::write(&tmp, s).is_ok() {
+        chmod600(&tmp);
+        let _ = std::fs::rename(tmp, legacy);
+        PASSWORDS_ENCRYPTED.store(false, Ordering::Relaxed);
     }
 }
 
@@ -3877,59 +3933,53 @@ fn notify(title: &str, body: &str) {
     });
 }
 
-/// Per-session permission decisions, keyed "host\0kind".
-fn permission_memory() -> &'static Mutex<std::collections::HashMap<String, bool>> {
-    static MEM: OnceLock<Mutex<std::collections::HashMap<String, bool>>> = OnceLock::new();
-    MEM.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
-}
-
-/// Answer a page permission request: remembered decision, else a modal question (deny is the
-/// default). WebKit emits this on the GTK main thread. Unknown permission kinds are denied.
+/// Answer a page permission request: persistent decision from browser.db, else a modal
+/// question (deny is the default). WebKit emits this on the GTK main thread. Unknown kinds are denied.
 fn ask_permission(req: &webkit2gtk::PermissionRequest, host: &str) {
     use gtk::glib::prelude::Cast;
     use webkit2gtk::PermissionRequestExt;
-    let kind = if let Some(um) = req.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>() {
+    let (kind_key, label) = if let Some(um) = req.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>() {
         use webkit2gtk::UserMediaPermissionRequestExt;
         match (um.is_for_audio_device(), um.is_for_video_device()) {
-            (true, true) => "میکروفون و دوربین",
-            (false, true) => "دوربین",
-            (true, false) => "میکروفون",
-            _ => "دستگاه رسانه‌ای",
+            (true, true) => ("media_av", "میکروفون و دوربین"),
+            (false, true) => ("camera", "دوربین"),
+            (true, false) => ("mic", "میکروفون"),
+            _ => ("media", "دستگاه رسانه‌ای"),
         }
     } else if req.is::<webkit2gtk::GeolocationPermissionRequest>() {
-        "موقعیت مکانی"
+        ("geolocation", "موقعیت مکانی")
     } else if req.is::<webkit2gtk::NotificationPermissionRequest>() {
-        "اعلان‌ها"
+        ("notifications", "اعلان‌ها")
     } else if req.is::<webkit2gtk::PointerLockPermissionRequest>() {
-        "قفل نشانگر ماوس"
+        ("pointer_lock", "قفل نشانگر ماوس")
     } else {
         req.deny();
         return;
     };
-    let key = format!("{host}\0{kind}");
-    if let Some(&allow) = permission_memory().lock().unwrap().get(&key) {
+    if let Some(allow) = browser_db::perm_get(host, kind_key) {
         if allow { req.allow(); } else { req.deny(); }
         return;
     }
     let dlg = gtk::MessageDialog::new(None::<&gtk::Window>, gtk::DialogFlags::MODAL,
         gtk::MessageType::Question, gtk::ButtonsType::None,
-        &format!("سایت {host} اجازه‌ی دسترسی به {kind} را می‌خواهد."));
+        &format!("سایت {host} اجازه‌ی دسترسی به {label} را می‌خواهد."));
     dlg.set_title("هرمس براوزر");
     dlg.add_button("اجازه", gtk::ResponseType::Yes);
     dlg.add_button("رد کردن", gtk::ResponseType::No);
     dlg.set_default_response(gtk::ResponseType::No);
     let req = req.clone();
+    let host_owned = host.to_string();
     dlg.connect_response(move |d, resp| {
         let allow = resp == gtk::ResponseType::Yes;
-        permission_memory().lock().unwrap().insert(key.clone(), allow);
+        browser_db::perm_set(&host_owned, kind_key, allow);
         if allow { req.allow(); } else { req.deny(); }
         d.close();
     });
     dlg.show_all();
 }
 
-fn passwords_match<'a>(entries: &'a [Value], host: &str) -> Option<&'a Value> {
-    entries.iter().find(|e| e["host"].as_str() == Some(host))
+fn passwords_match_all(entries: &[Value], host: &str) -> Vec<Value> {
+    entries.iter().filter(|e| e["host"].as_str() == Some(host)).cloned().collect()
 }
 
 fn passwords_upsert(entries: &mut Vec<Value>, host: &str, username: &str, password: &str) {
@@ -3971,21 +4021,31 @@ fn normalize_cred_host(input: &str) -> String {
     if h.is_empty() || h.chars().any(|c| c.is_whitespace()) { String::new() } else { h }
 }
 
-/// Injected into each loaded page: installs the login-capture listener once and fills the
-/// saved login into an empty login form. Runs inside the page, so passwords never reach the UI.
-fn cred_script(cred: Option<&Value>) -> String {
-    let cred_js = match cred {
-        Some(c) => json!({ "u": c["username"].as_str().unwrap_or(""), "p": c["password"].as_str().unwrap_or("") }).to_string(),
-        None => "null".into(),
-    };
+/// Injected into each loaded page: installs the login-capture listener once, auto-fills when
+/// a single login matches, or shows an in-page account picker dropdown for multiple accounts.
+fn cred_script(creds: &[Value]) -> String {
+    let list_js = serde_json::to_string(
+        &creds
+            .iter()
+            .map(|c| json!({ "u": c["username"].as_str().unwrap_or(""), "p": c["password"].as_str().unwrap_or("") }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".into());
     format!(r#"(function(){{
-  const c = {cred};
+  const list = {list};
   const vis = (e) => e && e.offsetParent !== null;
   const pwField = () => [...document.querySelectorAll('input[type=password]')].find(vis) || null;
   const userField = (pw) => {{
     const form = pw.form || pw.closest('form') || document;
     return form.querySelector('input[type=email],input[type=text],input[name*=user i],input[name*=email i],input[name*=login i],input[autocomplete=username]')
       || [...form.querySelectorAll('input:not([type=password]):not([type=hidden])')].find(vis) || null;
+  }};
+  const setVal = (el, v) => {{
+    if (!el) return;
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
   }};
   if (!window.__hlCredInit) {{
     window.__hlCredInit = true;
@@ -4009,22 +4069,59 @@ fn cred_script(cred: Option<&Value>) -> String {
     const href = link && link.href ? link.href : location.origin + '/favicon.ico';
     window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'icon', host: location.hostname, href: href }}));
   }}
-  if (c) {{
+  if (list.length === 1) {{
+    const c = list[0];
     const pw = pwField();
     if (pw && !pw.value) {{
       const un = userField(pw);
-      const set = (el, v) => {{
-        if (!el) return;
-        const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-        if (d && d.set) d.set.call(el, v); else el.value = v;
-        el.dispatchEvent(new Event('input', {{ bubbles: true }}));
-        el.dispatchEvent(new Event('change', {{ bubbles: true }}));
-      }};
-      if (un && !un.value) set(un, c.u);
-      set(pw, c.p);
+      if (un && !un.value) setVal(un, c.u);
+      setVal(pw, c.p);
+    }}
+  }} else if (list.length > 1) {{
+    const hidePicker = () => {{ const old = document.getElementById('__hl_acct_picker'); if (old) old.remove(); }};
+    const showPicker = (anchor) => {{
+      const pw = pwField();
+      if (!pw) return;
+      const un = userField(pw);
+      hidePicker();
+      const r = anchor.getBoundingClientRect();
+      const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const box = document.createElement('div');
+      box.id = '__hl_acct_picker';
+      box.style.cssText = 'position:fixed;z-index:2147483647;min-width:' + Math.max(180, Math.round(r.width)) + 'px;'
+        + 'left:' + Math.max(4, Math.round(r.left)) + 'px;top:' + Math.round(r.bottom + 4) + 'px;'
+        + 'border-radius:8px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.22);font:13px/1.4 system-ui,sans-serif;'
+        + 'background:' + (dark ? '#2b2d30' : '#fff') + ';color:' + (dark ? '#e8eaed' : '#1f1f1f') + ';'
+        + 'border:1px solid ' + (dark ? '#444' : '#dadce0') + ';';
+      for (const acc of list) {{
+        const row = document.createElement('div');
+        row.textContent = acc.u || '(account)';
+        row.style.cssText = 'padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        row.onmouseenter = () => {{ row.style.background = dark ? '#3c4043' : '#f1f3f4'; }};
+        row.onmouseleave = () => {{ row.style.background = 'transparent'; }};
+        row.onmousedown = (ev) => {{
+          ev.preventDefault();
+          if (un) setVal(un, acc.u);
+          setVal(pw, acc.p);
+          hidePicker();
+        }};
+        box.appendChild(row);
+      }}
+      document.documentElement.appendChild(box);
+    }};
+    const pw = pwField();
+    if (pw) {{
+      const un = userField(pw);
+      [pw, un].filter(Boolean).forEach((el) => {{
+        if (el.__hlPickBound) return;
+        el.__hlPickBound = true;
+        el.addEventListener('focus', () => showPicker(el));
+        el.addEventListener('click', () => showPicker(el));
+        el.addEventListener('blur', () => setTimeout(hidePicker, 160));
+      }});
     }}
   }}
-}})();"#, cred = cred_js)
+}})();"#, list = list_js)
 }
 
 /// A favicon surface as a PNG data URL for the tab strip.
@@ -4155,7 +4252,7 @@ fn history_remove(entries: &mut Vec<Value>, urls: &[String]) -> usize {
 
 /// JS call that answers the history panel with one page plus each item's cached favicon.
 fn history_page_js(id: u64, query: &str, page: usize, limit: usize) -> String {
-    let mut data = history_page(&history_load(), query, page, limit);
+    let mut data = browser_db::history_page(query, page, limit);
     let favs = favicons_load();
     if let Some(items) = data["items"].as_array_mut() {
         for it in items {
@@ -4294,7 +4391,502 @@ impl PreviewCtl {
     }
     fn chrome_extra_h(&self) -> i32 {
         let s = self.st.borrow();
-        (if s.pending_cred.is_some() { 30 } else { 0 }) + (if s.find_open { 30 } else { 0 })
+        (if s.show_bmbar { 26 } else { 0 })
+            + (if s.pending_cred.is_some() { 30 } else { 0 })
+            + (if s.find_open { 30 } else { 0 })
+    }
+    fn set_bmbar(&self, on: bool, persist_cfg: bool) {
+        let changed = {
+            let mut s = self.st.borrow_mut();
+            let c = s.show_bmbar != on;
+            s.show_bmbar = on;
+            c
+        };
+        if !changed && !persist_cfg { return; }
+        if persist_cfg {
+            let mut cfg = load_config();
+            if let Some(obj) = cfg.as_object_mut() {
+                obj.insert("showBookmarksBar".into(), json!(on));
+            }
+            save_config(&cfg);
+            self.eval_chrome(&format!(
+                "window.__pvConfigSync && window.__pvConfigSync({})",
+                json!({ "showBookmarksBar": on })
+            ));
+        }
+        self.sync_host_top();
+        self.push_state();
+    }
+    fn cred_edit(&self, old_host: &str, old_user: &str, new_host: &str, new_user: &str, new_pass: &str) {
+        let nh = normalize_cred_host(new_host);
+        if nh.is_empty() { return; }
+        let mut entries = passwords_load();
+        let kept_pass = if new_pass.is_empty() {
+            entries.iter()
+                .find(|e| e["host"].as_str() == Some(old_host) && e["username"].as_str() == Some(old_user))
+                .and_then(|e| e["password"].as_str().map(String::from))
+                .unwrap_or_default()
+        } else {
+            new_pass.to_string()
+        };
+        if kept_pass.is_empty() { return; }
+        passwords_remove(&mut entries, old_host, old_user);
+        passwords_upsert(&mut entries, &nh, new_user.trim(), &kept_pass);
+        passwords_save(&entries);
+        self.push_state();
+    }
+    fn clear_browsing_data(&self, range_secs: u64, clear_history: bool, clear_cookies: bool, clear_cache: bool) {
+        use webkit2gtk::{WebContextExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+        if clear_history {
+            let since = if range_secs > 0 {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                Some(now.saturating_sub(range_secs as i64))
+            } else {
+                None
+            };
+            browser_db::history_clear(since);
+        }
+        let mut types = WebsiteDataTypes::empty();
+        if clear_cookies {
+            types |= WebsiteDataTypes::COOKIES;
+        }
+        if clear_cache {
+            types |= WebsiteDataTypes::DISK_CACHE
+                | WebsiteDataTypes::MEMORY_CACHE
+                | WebsiteDataTypes::LOCAL_STORAGE
+                | WebsiteDataTypes::INDEXEDDB_DATABASES
+                | WebsiteDataTypes::SESSION_STORAGE
+                | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
+                | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
+                | WebsiteDataTypes::DOM_CACHE;
+        }
+        let wctx_opt = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.kind == "web" && !t.private).and_then(|t| t.wv.context())
+        };
+        if !types.is_empty() {
+            if let Some(wctx) = wctx_opt {
+                if let Some(wdm) = wctx.website_data_manager() {
+                    let span = gtk::glib::TimeSpan::from_seconds(range_secs as i64);
+                    wdm.clear(types, span, None::<&gtk::gio::Cancellable>, |_| {});
+                }
+            }
+            if clear_cookies && range_secs == 0 {
+                let _ = std::fs::remove_file(cookie_jar_file());
+                let _ = std::fs::remove_file(cookie_enc_file());
+            }
+        }
+        self.eval_chrome("window.__pvDataCleared && window.__pvDataCleared()");
+    }
+    fn clear_site_data(&self, host: &str) {
+        use webkit2gtk::{WebContextExt, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+        let target = normalize_cred_host(host);
+        if target.is_empty() { return; }
+        let types = WebsiteDataTypes::COOKIES
+            | WebsiteDataTypes::DISK_CACHE
+            | WebsiteDataTypes::LOCAL_STORAGE
+            | WebsiteDataTypes::INDEXEDDB_DATABASES
+            | WebsiteDataTypes::SESSION_STORAGE
+            | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
+            | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
+            | WebsiteDataTypes::DOM_CACHE;
+        let wctx_opt = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.kind == "web" && !t.private).and_then(|t| t.wv.context())
+        };
+        if let Some(wctx) = wctx_opt {
+            if let Some(wdm) = wctx.website_data_manager() {
+                let wdm2 = wdm.clone();
+                let t_match = target.clone();
+                wdm.fetch(types, None::<&gtk::gio::Cancellable>, move |res| {
+                    let Ok(list) = res else { return; };
+                    let hits: Vec<&_> = list.iter().filter(|d| {
+                        let name = d.name().map(|s| s.to_string().to_lowercase()).unwrap_or_default();
+                        let name = name.strip_prefix("www.").unwrap_or(&name);
+                        name == t_match || name.ends_with(&format!(".{t_match}")) || t_match.ends_with(&format!(".{name}"))
+                    }).collect();
+                    if !hits.is_empty() {
+                        wdm2.remove(types, &hits, None::<&gtk::gio::Cancellable>, |_| {});
+                    }
+                });
+            }
+        }
+        self.eval_chrome(&format!(
+            "window.__pvSiteCleared && window.__pvSiteCleared({})",
+            serde_json::to_string(&target).unwrap_or_else(|_| "\"\"".into())
+        ));
+    }
+    fn active_parent_window(&self) -> gtk::ApplicationWindow {
+        if let Some(u) = &*self.undock.borrow() {
+            u.win.clone()
+        } else {
+            self.window.clone()
+        }
+    }
+    /// Unified IPC handler for all `pv_*` browser commands (shared between chat and detached window).
+    fn handle_browser_ipc(&self, msg: &Value, eval: &dyn Fn(&str)) -> bool {
+        match msg["cmd"].as_str().unwrap_or("") {
+            "pv_navigate" => {
+                let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+                if !url.is_empty() {
+                    if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url(&url, true); }
+                    else if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
+                    else { self.open_url(&url, true); }
+                }
+            }
+            "pv_back" => { let _ = self.nav_tab(None, "back"); }
+            "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
+            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
+            "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
+            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
+            "pv_reopen_tab" => self.reopen_closed_tab(),
+            "pv_print" => self.print_active_tab(),
+            "pv_find" => self.find_query(msg["query"].as_str().unwrap_or("")),
+            "pv_find_step" => self.find_step(msg["next"].as_bool().unwrap_or(true)),
+            "pv_find_close" => self.find_close(),
+            "pv_adblock_toggle" => {
+                let next = !self.st.borrow().adblock;
+                self.set_adblock(next, true);
+            }
+            "pv_bmbar_toggle" => {
+                let next = !self.st.borrow().show_bmbar;
+                self.set_bmbar(next, true);
+            }
+            "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
+            "pv_new_tab" => self.new_tab(),
+            "pv_new_private_tab" => self.new_private_tab(),
+            "pv_select_tab" => {
+                if let Some(id) = msg["tab"].as_u64() {
+                    self.select(id);
+                    self.show();
+                }
+            }
+            "pv_close_tab" => { if let Some(id) = msg["tab"].as_u64() { self.close_tab(id); } }
+            "pv_pin_tab" => {
+                if let Some(id) = msg["tab"].as_u64() {
+                    self.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
+                }
+            }
+            "pv_bookmark_toggle" => self.toggle_bookmark(),
+            "pv_bookmark_remove" => {
+                if let Some(u) = msg["url"].as_str() { self.remove_bookmark(u); }
+            }
+            "pv_bookmark_remove_id" => {
+                if let Some(id) = msg["id"].as_i64() {
+                    if browser_db::bookmarks_remove_id(id) { self.push_state(); }
+                }
+            }
+            "pv_bookmark_add" => {
+                let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+                let title = msg["title"].as_str().unwrap_or("");
+                let folder = msg["folder"].as_str().unwrap_or("");
+                let on_bar = msg["on_bar"].as_bool().unwrap_or(true);
+                if browser_db::bookmarks_upsert(&url, title, folder, on_bar) {
+                    self.push_state();
+                }
+            }
+            "pv_bookmark_update" => {
+                let id = msg["id"].as_i64().unwrap_or(0);
+                let url = normalize_url(msg["url"].as_str().unwrap_or(""));
+                let title = msg["title"].as_str().unwrap_or("");
+                let folder = msg["folder"].as_str().unwrap_or("");
+                let on_bar = msg["on_bar"].as_bool().unwrap_or(true);
+                if id > 0 && browser_db::bookmarks_update(id, title, &url, folder, on_bar) {
+                    self.push_state();
+                }
+            }
+            "pv_bookmark_import_sources" => {
+                let sources = browser_db::discover_import_sources();
+                eval(&format!(
+                    "window.__pvImportSources && window.__pvImportSources({})",
+                    serde_json::to_string(&sources).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_bookmark_import" => {
+                let source_id = msg["sourceId"].as_str().unwrap_or("");
+                match browser_db::import_bookmarks_from_source(source_id) {
+                    Ok(count) => {
+                        self.push_state();
+                        self.eval_chrome(&format!(
+                            "window.__pvImportDone && window.__pvImportDone({})",
+                            json!({ "kind": "bookmarks", "ok": true, "count": count })
+                        ));
+                    }
+                    Err(e) => {
+                        self.eval_chrome(&format!(
+                            "window.__pvImportDone && window.__pvImportDone({})",
+                            json!({ "kind": "bookmarks", "ok": false, "error": e })
+                        ));
+                    }
+                }
+            }
+            "pv_bookmark_import_html" => {
+                let parent = self.active_parent_window();
+                let dlg = gtk::FileChooserDialog::with_buttons(
+                    Some("Import bookmarks HTML"),
+                    Some(&parent),
+                    gtk::FileChooserAction::Open,
+                    &[("Cancel", gtk::ResponseType::Cancel), ("Import", gtk::ResponseType::Accept)],
+                );
+                dlg.set_modal(true);
+                let filter = gtk::FileFilter::new();
+                filter.set_name(Some("HTML Bookmarks"));
+                filter.add_pattern("*.html");
+                filter.add_pattern("*.htm");
+                dlg.add_filter(filter);
+                let pv = self.clone();
+                dlg.connect_response(move |d, resp| {
+                    if resp == gtk::ResponseType::Accept {
+                        if let Some(p) = d.filename() {
+                            if let Ok(raw) = std::fs::read_to_string(&p) {
+                                let items = browser_db::parse_html_bookmarks(&raw);
+                                let count = browser_db::import_bookmarks_from_items(items);
+                                pv.push_state();
+                                pv.eval_chrome(&format!(
+                                    "window.__pvImportDone && window.__pvImportDone({})",
+                                    json!({ "kind": "bookmarks", "ok": true, "count": count })
+                                ));
+                            }
+                        }
+                    }
+                    d.close();
+                });
+                dlg.show_all();
+            }
+            "pv_bookmark_export_html" => {
+                let parent = self.active_parent_window();
+                let dlg = gtk::FileChooserDialog::with_buttons(
+                    Some("Export bookmarks HTML"),
+                    Some(&parent),
+                    gtk::FileChooserAction::Save,
+                    &[("Cancel", gtk::ResponseType::Cancel), ("Save", gtk::ResponseType::Accept)],
+                );
+                dlg.set_modal(true);
+                dlg.set_current_name("bookmarks.html");
+                dlg.set_do_overwrite_confirmation(true);
+                dlg.connect_response(move |d, resp| {
+                    if resp == gtk::ResponseType::Accept {
+                        if let Some(p) = d.filename() {
+                            let list = browser_db::bookmarks_list();
+                            let items = list["items"].as_array().cloned().unwrap_or_default();
+                            let html = browser_db::export_bookmarks_html(&items);
+                            let _ = std::fs::write(&p, html);
+                        }
+                    }
+                    d.close();
+                });
+                dlg.show_all();
+            }
+            "pv_cred_save" => self.cred_save(),
+            "pv_cred_dismiss" => self.cred_dismiss(),
+            "pv_cred_delete" => self.cred_delete(
+                msg["host"].as_str().unwrap_or(""),
+                msg["username"].as_str().unwrap_or(""),
+            ),
+            "pv_cred_edit" => self.cred_edit(
+                msg["oldHost"].as_str().unwrap_or(""),
+                msg["oldUsername"].as_str().unwrap_or(""),
+                msg["host"].as_str().unwrap_or(""),
+                msg["username"].as_str().unwrap_or(""),
+                msg["password"].as_str().unwrap_or(""),
+            ),
+            "pv_cred_import_csv" => {
+                let parent = self.active_parent_window();
+                let dlg = gtk::FileChooserDialog::with_buttons(
+                    Some("Import passwords CSV"),
+                    Some(&parent),
+                    gtk::FileChooserAction::Open,
+                    &[("Cancel", gtk::ResponseType::Cancel), ("Import", gtk::ResponseType::Accept)],
+                );
+                dlg.set_modal(true);
+                let filter = gtk::FileFilter::new();
+                filter.set_name(Some("CSV files"));
+                filter.add_pattern("*.csv");
+                dlg.add_filter(filter);
+                let pv = self.clone();
+                dlg.connect_response(move |d, resp| {
+                    if resp == gtk::ResponseType::Accept {
+                        if let Some(p) = d.filename() {
+                            if let Ok(raw) = std::fs::read_to_string(&p) {
+                                let rows = browser_db::parse_passwords_csv(&raw);
+                                let count = rows.len();
+                                if count > 0 {
+                                    let mut entries = passwords_load();
+                                    for (h, u, pw) in rows {
+                                        passwords_upsert(&mut entries, &h, &u, &pw);
+                                    }
+                                    passwords_save(&entries);
+                                    pv.push_state();
+                                }
+                                pv.eval_chrome(&format!(
+                                    "window.__pvImportDone && window.__pvImportDone({})",
+                                    json!({ "kind": "passwords", "ok": true, "count": count })
+                                ));
+                            }
+                        }
+                    }
+                    d.close();
+                });
+                dlg.show_all();
+            }
+            "pv_cred_reveal" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let pw = cred_password(msg["host"].as_str().unwrap_or(""), msg["username"].as_str().unwrap_or(""))
+                    .unwrap_or_default();
+                eval(&format!(
+                    "window.__pvCredPass && window.__pvCredPass({id}, {})",
+                    serde_json::to_string(&pw).unwrap()
+                ));
+            }
+            "pv_cred_copy" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let field = msg["field"].as_str().unwrap_or("password");
+                let host = msg["host"].as_str().unwrap_or("");
+                let user = msg["username"].as_str().unwrap_or("");
+                let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
+                if !text.is_empty() {
+                    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
+                }
+                eval(&format!(
+                    "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
+                    serde_json::to_string(field).unwrap()
+                ));
+            }
+            "pv_cred_add" => {
+                let host = normalize_cred_host(msg["host"].as_str().unwrap_or(""));
+                let password = msg["password"].as_str().unwrap_or("");
+                let ok = !host.is_empty() && !password.is_empty();
+                if ok {
+                    let mut entries = passwords_load();
+                    passwords_upsert(&mut entries, &host, msg["username"].as_str().unwrap_or("").trim(), password);
+                    passwords_save(&entries);
+                    self.push_state();
+                }
+                eval(&format!("window.__pvCredAdded && window.__pvCredAdded({ok})"));
+            }
+            "pv_history" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let query = msg["query"].as_str().unwrap_or("");
+                let limit = msg["limit"].as_u64().unwrap_or(8).clamp(1, 30) as usize;
+                let open_tabs: Vec<(u64, String, String)> = {
+                    let s = self.st.borrow();
+                    s.tabs.iter()
+                        .filter(|t| t.kind == "web")
+                        .map(|t| (t.id, t.url.borrow().clone(), t.title.borrow().clone()))
+                        .collect()
+                };
+                let items = browser_db::omnibox_suggest(query, &open_tabs, limit);
+                eval(&format!(
+                    "window.__pvHistory && window.__pvHistory({id}, {})",
+                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_history_page" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
+                ));
+            }
+            "pv_history_delete" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let urls: Vec<String> = msg["urls"].as_array()
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .unwrap_or_default();
+                browser_db::history_remove(&urls);
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
+                ));
+            }
+            "pv_history_clear" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                browser_db::history_clear(None);
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
+                ));
+            }
+            "pv_perms_list" => {
+                let list = browser_db::perm_list();
+                eval(&format!(
+                    "window.__pvPerms && window.__pvPerms({})",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_perm_set" => {
+                let host = msg["host"].as_str().unwrap_or("");
+                let kind = msg["kind"].as_str().unwrap_or("");
+                let allow = msg["allow"].as_bool().unwrap_or(false);
+                browser_db::perm_set(host, kind, allow);
+                let list = browser_db::perm_list();
+                eval(&format!(
+                    "window.__pvPerms && window.__pvPerms({})",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_perm_delete" => {
+                let host = msg["host"].as_str().unwrap_or("");
+                let kind = msg["kind"].as_str().unwrap_or("");
+                browser_db::perm_delete(host, kind);
+                let list = browser_db::perm_list();
+                eval(&format!(
+                    "window.__pvPerms && window.__pvPerms({})",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_clear_browsing_data" => {
+                let range_secs = msg["rangeSecs"].as_u64().unwrap_or(0);
+                let clear_history = msg["history"].as_bool().unwrap_or(false);
+                let clear_cookies = msg["cookies"].as_bool().unwrap_or(false);
+                let clear_cache = msg["cache"].as_bool().unwrap_or(false);
+                self.clear_browsing_data(range_secs, clear_history, clear_cookies, clear_cache);
+            }
+            "pv_clear_site_data" => {
+                let host = msg["host"].as_str().unwrap_or("");
+                self.clear_site_data(host);
+            }
+            "pv_downloads_list" => self.push_downloads(),
+            "pv_download_cancel" => {
+                if let Some(id) = msg["id"].as_u64() { self.cancel_download(id); }
+            }
+            "pv_download_open" => {
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                if !path.is_empty() && Path::new(&path).exists() {
+                    std::thread::spawn(move || platform::open_path(&path, "default"));
+                }
+            }
+            "pv_download_folder" => {
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                if !path.is_empty() {
+                    std::thread::spawn(move || platform::open_path(&path, "folder"));
+                }
+            }
+            "pv_download_remove" => {
+                if let Some(id) = msg["id"].as_u64() { self.remove_download(id); }
+            }
+            "pv_download_clear" => self.clear_downloads(),
+            "pv_thumb" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                let data = thumbnail_data_url(url);
+                eval(&format!(
+                    "window.__pvThumb && window.__pvThumb({}, {})",
+                    serde_json::to_string(url).unwrap(),
+                    serde_json::to_string(&data).unwrap()
+                ));
+            }
+            _ => return false,
+        }
+        true
     }
     /// Compile and cache the embedded content-blocker ruleset asynchronously, then apply to open web tabs.
     fn init_adblock(&self) {
@@ -4722,6 +5314,11 @@ impl PreviewCtl {
             }
             PvShortcut::Print => { self.print_active_tab(); true }
             PvShortcut::Bookmark => { self.toggle_bookmark(); true }
+            PvShortcut::BookmarksBar => {
+                let next = !self.st.borrow().show_bmbar;
+                self.set_bmbar(next, true);
+                true
+            }
             PvShortcut::History => {
                 self.eval_chrome("window.__pvTogglePanel && window.__pvTogglePanel('history')");
                 true
@@ -4771,7 +5368,13 @@ impl PreviewCtl {
         let active_dl = self.downloads.borrow().active_count();
         let payload = {
             let s = self.st.borrow();
-            let bms = bookmarks_load();
+            let bm_data = browser_db::bookmarks_list();
+            let bms = bm_data["items"].as_array().cloned().unwrap_or_default();
+            let bm_folders = bm_data["folders"].clone();
+            let bm_urls: std::collections::HashSet<&str> = bms
+                .iter()
+                .filter_map(|e| e["url"].as_str())
+                .collect();
             let creds = passwords_public(&passwords_load());
             let favs = favicons_load();
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
@@ -4798,23 +5401,28 @@ impl PreviewCtl {
                 };
                 let st_str = t.status.borrow().clone();
                 let loading = t.kind == "web" && matches!(st_str.as_str(), "connecting" | "redirecting" | "loading");
+                let tab_url = t.url.borrow().clone();
                 json!({
                     "id": t.id,
                     "kind": t.kind,
                     "private": t.private,
-                    "url": t.url.borrow().clone(),
+                    "url": tab_url,
                     "title": t.title.borrow().clone(),
                     "status": st_str,
                     "loading": loading,
                     "active": t.id == s.active,
                     "can_back": t.kind == "web" && t.wv.can_go_back(),
                     "can_forward": t.kind == "web" && t.wv.can_go_forward(),
-                    "bookmarked": t.kind == "web" && bookmarks_contains(&bms, &t.url.borrow()),
+                    "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
                     "pinned": t.pinned,
+                    "unloaded": t.unloaded.get(),
                     "favicon": fav,
                     "zoom": if t.kind == "web" { t.wv.zoom_level() } else { 1.0 },
                 })
             }).collect();
+            let extra_h = (if s.show_bmbar { 26 } else { 0 })
+                + (if s.pending_cred.is_some() { 30 } else { 0 })
+                + (if s.find_open { 30 } else { 0 });
             json!({
                 "open": s.open && !s.undocked,
                 "undocked": s.undocked,
@@ -4823,7 +5431,11 @@ impl PreviewCtl {
                 "active": s.active,
                 "tabs": tabs,
                 "bookmarks": bms,
+                "bookmarkFolders": bm_folders,
+                "showBookmarksBar": s.show_bmbar,
+                "chromeExtra": extra_h,
                 "creds": creds,
+                "passwordsEncrypted": passwords_is_encrypted(),
                 "pendingCred": pending,
                 "findOpen": s.find_open,
                 "adblock": s.adblock,
@@ -5121,23 +5733,18 @@ impl PreviewCtl {
         for t in tabs {
             let kind = t["kind"].as_str().unwrap_or("web");
             let url = t["url"].as_str().unwrap_or("");
+            let title = t["title"].as_str().unwrap_or("");
+            let fv = t["favicon"].as_str().unwrap_or("");
             let id = match kind {
                 "files" => self.add_tab_kind("", "files"),
                 "git" => self.add_tab_kind("", "git"),
                 _ => {
                     if url.is_empty() || url == "about:blank" { continue; }
-                    self.add_tab(url)
+                    // Lazy restore: only the active tab actually loads its URL at startup.
+                    self.add_tab_lazy(url, title, fv)
                 }
             };
             if t["pinned"].as_bool().unwrap_or(false) {
-                let fv = t["favicon"].as_str().unwrap_or("");
-                if !fv.is_empty() {
-                    let s = self.st.borrow();
-                    if let Some(tab) = s.tabs.iter().find(|x| x.id == id) {
-                        let mut f = tab.favicon.borrow_mut();
-                        if f.is_empty() { *f = fv.to_string(); }
-                    }
-                }
                 self.set_pinned(id, true);
             }
             ids.push(id);
@@ -5305,6 +5912,7 @@ impl PreviewCtl {
         let title = if load_config()["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
         let win = gtk::ApplicationWindow::builder()
             .application(&app).title(title).default_width(1100).default_height(780).build();
+        let start_max = restore_geometry_from(&win, &browser_geometry_path());
         // Same frameless look as the main Hermes Lite window: the HTML tab strip doubles as
         // the titlebar (drag / double-click maximize / custom min-max-close buttons).
         win.set_decorated(false);
@@ -5385,14 +5993,34 @@ impl PreviewCtl {
             }
             gtk::glib::Propagation::Proceed
         }); }
-        { let pv = self.clone(); win.connect_delete_event(move |_, _| {
+        let bgeo_pending = Rc::new(Cell::new(false));
+        let schedule_bsave = {
+            let w = win.clone();
+            let pending = bgeo_pending.clone();
+            Rc::new(move || {
+                if pending.get() { return; }
+                pending.set(true);
+                let w = w.clone();
+                let pending = pending.clone();
+                gtk::glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                    pending.set(false);
+                    if w.is_mapped() && w.window().map_or(false, |g| !g.state().contains(gdk::WindowState::ICONIFIED)) {
+                        save_geometry_to(&w, &browser_geometry_path());
+                    }
+                });
+            })
+        };
+        { let s = schedule_bsave.clone(); win.connect_configure_event(move |_, _| { s(); false }); }
+        { let pv = self.clone(); win.connect_delete_event(move |w, _| {
+            save_geometry_to(w, &browser_geometry_path());
             // A user close (window still tracked) closes the browser pane; close_undock()
             // takes it out first, so a dock-back does not run this.
             if pv.undock.borrow().is_some() { pv.hide(); }
             gtk::glib::Propagation::Proceed
         }); }
-        { let pv = self.clone(); win.connect_window_state_event(move |w, _| {
+        { let pv = self.clone(); let s = schedule_bsave.clone(); win.connect_window_state_event(move |w, _| {
             apply_browser_shape(w);
+            s();
             if let Some(u) = &*pv.undock.borrow() {
                 let _ = u.chrome.evaluate_script(&format!(
                     "window.__winState && window.__winState({})", w.is_maximized()
@@ -5406,6 +6034,7 @@ impl PreviewCtl {
         *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), holder: holder.clone(), chrome, full });
         { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
         win.show_all();
+        if start_max { win.maximize(); }
         self.select(target);
         self.sync_content();
         self.sync_chat();
@@ -5421,6 +6050,7 @@ impl PreviewCtl {
     /// Undo an undock: move the page host back under the chat overlay and close the window.
     fn close_undock(&self) -> bool {
         let Some(u) = self.undock.borrow_mut().take() else { return false };
+        save_geometry_to(&u.win, &browser_geometry_path());
         u.overlay.remove(&self.host);
         u.overlay.remove(&self.status_box);
         self.overlay.add_overlay(&self.host);
@@ -5491,156 +6121,7 @@ impl PreviewCtl {
             }
             "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
             "pv_close_pane" => self.hide(),
-            "pv_navigate" => {
-                let url = normalize_url(msg["url"].as_str().unwrap_or(""));
-                if !url.is_empty() {
-                    if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url(&url, true); }
-                    else if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
-                    else { self.open_url(&url, true); }
-                }
-            }
-            "pv_back" => { let _ = self.nav_tab(None, "back"); }
-            "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
-            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
-            "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
-            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
-            "pv_reopen_tab" => self.reopen_closed_tab(),
-            "pv_print" => self.print_active_tab(),
-            "pv_find" => self.find_query(msg["query"].as_str().unwrap_or("")),
-            "pv_find_step" => self.find_step(msg["next"].as_bool().unwrap_or(true)),
-            "pv_find_close" => self.find_close(),
-            "pv_adblock_toggle" => {
-                let next = !self.st.borrow().adblock;
-                self.set_adblock(next, true);
-            }
-            "pv_downloads_list" => self.push_downloads(),
-            "pv_download_cancel" => {
-                if let Some(id) = msg["id"].as_u64() { self.cancel_download(id); }
-            }
-            "pv_download_open" => {
-                let path = msg["path"].as_str().unwrap_or("").to_string();
-                if !path.is_empty() && Path::new(&path).exists() {
-                    std::thread::spawn(move || platform::open_path(&path, "default"));
-                }
-            }
-            "pv_download_folder" => {
-                let path = msg["path"].as_str().unwrap_or("").to_string();
-                if !path.is_empty() {
-                    std::thread::spawn(move || platform::open_path(&path, "folder"));
-                }
-            }
-            "pv_download_remove" => {
-                if let Some(id) = msg["id"].as_u64() { self.remove_download(id); }
-            }
-            "pv_download_clear" => self.clear_downloads(),
-            "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
-            "pv_new_tab" => self.new_tab(),
-            "pv_new_private_tab" => self.new_private_tab(),
-            "pv_select_tab" => { if let Some(id) = msg["tab"].as_u64() { self.select(id); } }
-            "pv_close_tab" => { if let Some(id) = msg["tab"].as_u64() { self.close_tab(id); } }
-            "pv_pin_tab" => {
-                if let Some(id) = msg["tab"].as_u64() {
-                    self.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
-                }
-            }
-            "pv_bookmark_toggle" => self.toggle_bookmark(),
-            "pv_bookmark_remove" => {
-                if let Some(u) = msg["url"].as_str() { self.remove_bookmark(u); }
-            }
-            "pv_cred_save" => self.cred_save(),
-            "pv_cred_dismiss" => self.cred_dismiss(),
-            "pv_cred_delete" => self.cred_delete(
-                msg["host"].as_str().unwrap_or(""),
-                msg["username"].as_str().unwrap_or(""),
-            ),
-            "pv_cred_reveal" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                let pw = cred_password(msg["host"].as_str().unwrap_or(""), msg["username"].as_str().unwrap_or(""))
-                    .unwrap_or_default();
-                eval(&format!(
-                    "window.__pvCredPass && window.__pvCredPass({id}, {})",
-                    serde_json::to_string(&pw).unwrap()
-                ));
-            }
-            "pv_cred_copy" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                let field = msg["field"].as_str().unwrap_or("password");
-                let host = msg["host"].as_str().unwrap_or("");
-                let user = msg["username"].as_str().unwrap_or("");
-                let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
-                if !text.is_empty() {
-                    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
-                }
-                eval(&format!(
-                    "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
-                    serde_json::to_string(field).unwrap()
-                ));
-            }
-            "pv_cred_add" => {
-                let host = normalize_cred_host(msg["host"].as_str().unwrap_or(""));
-                let password = msg["password"].as_str().unwrap_or("");
-                let ok = !host.is_empty() && !password.is_empty();
-                if ok {
-                    let mut entries = passwords_load();
-                    passwords_upsert(&mut entries, &host, msg["username"].as_str().unwrap_or("").trim(), password);
-                    passwords_save(&entries);
-                    self.push_state();
-                }
-                eval(&format!("window.__pvCredAdded && window.__pvCredAdded({ok})"));
-            }
-            "pv_history" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                let query = msg["query"].as_str().unwrap_or("");
-                let limit = msg["limit"].as_u64().unwrap_or(8).clamp(1, 30) as usize;
-                let items = history_matches(&history_load(), query, limit);
-                eval(&format!(
-                    "window.__pvHistory && window.__pvHistory({id}, {})",
-                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
-                ));
-            }
-            "pv_history_page" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                eval(&history_page_js(
-                    id,
-                    msg["query"].as_str().unwrap_or(""),
-                    msg["page"].as_u64().unwrap_or(0) as usize,
-                    msg["limit"].as_u64().unwrap_or(25) as usize,
-                ));
-            }
-            "pv_history_delete" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                let urls: Vec<String> = msg["urls"].as_array()
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-                    .unwrap_or_default();
-                let mut entries = history_load();
-                history_remove(&mut entries, &urls);
-                history_save(&entries);
-                eval(&history_page_js(
-                    id,
-                    msg["query"].as_str().unwrap_or(""),
-                    msg["page"].as_u64().unwrap_or(0) as usize,
-                    msg["limit"].as_u64().unwrap_or(25) as usize,
-                ));
-            }
-            "pv_history_clear" => {
-                let id = msg["id"].as_u64().unwrap_or(0);
-                history_save(&[]);
-                eval(&history_page_js(
-                    id,
-                    msg["query"].as_str().unwrap_or(""),
-                    msg["page"].as_u64().unwrap_or(0) as usize,
-                    msg["limit"].as_u64().unwrap_or(25) as usize,
-                ));
-            }
-            "pv_thumb" => {
-                let url = msg["url"].as_str().unwrap_or("");
-                let data = thumbnail_data_url(url);
-                eval(&format!(
-                    "window.__pvThumb && window.__pvThumb({}, {})",
-                    serde_json::to_string(url).unwrap(), serde_json::to_string(&data).unwrap()
-                ));
-            }
-            _ => {}
+            _ => { self.handle_browser_ipc(&msg, &eval); }
         }
     }
     fn set_side(&self, rtl: bool) {
@@ -5666,10 +6147,16 @@ impl PreviewCtl {
     fn select(&self, id: u64) {
         let info = {
             let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.id == id).map(|t| (t.wrap.clone(), t.kind))
+            s.tabs.iter().find(|t| t.id == id).map(|t| {
+                let was_unloaded = t.unloaded.replace(false);
+                (t.wrap.clone(), t.kind, was_unloaded, t.url.borrow().clone())
+            })
         };
-        let Some((wrap, kind)) = info else { return };
+        let Some((wrap, kind, was_unloaded, url)) = info else { return };
         self.stack.set_visible_child(&wrap);
+        if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
+            self.load_tab(id, &url);
+        }
         let (re_find, fq) = {
             let mut s = self.st.borrow_mut();
             s.active = id;
@@ -5695,15 +6182,29 @@ impl PreviewCtl {
     fn add_tab(&self, url: &str) -> u64 {
         self.add_tab_kind(url, "web")
     }
+    /// Add a lazily restored web tab that keeps its metadata without loading its URL until selected.
+    fn add_tab_lazy(&self, url: &str, title: &str, favicon: &str) -> u64 {
+        let id = self.add_tab_kind_full_opt(url, "web", false, true);
+        let s = self.st.borrow();
+        if let Some(t) = s.tabs.iter().find(|x| x.id == id) {
+            if !title.trim().is_empty() {
+                *t.title.borrow_mut() = title.trim().to_string();
+            }
+            if !favicon.is_empty() {
+                *t.favicon.borrow_mut() = favicon.to_string();
+            }
+        }
+        id
+    }
     /// A private tab gets a fresh ephemeral WebContext of its own from wry (no disk data,
     /// nothing shared with other tabs — private ones included).
     fn add_private_tab(&self, url: &str) -> u64 {
-        self.add_tab_kind_full(url, "web", true)
+        self.add_tab_kind_full_opt(url, "web", true, false)
     }
     fn add_tab_kind(&self, url: &str, kind: &'static str) -> u64 {
-        self.add_tab_kind_full(url, kind, false)
+        self.add_tab_kind_full_opt(url, kind, false, false)
     }
-    fn add_tab_kind_full(&self, url: &str, kind: &'static str, private: bool) -> u64 {
+    fn add_tab_kind_full_opt(&self, url: &str, kind: &'static str, private: bool, lazy: bool) -> u64 {
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         wrap.set_widget_name("pv-page");
@@ -5979,8 +6480,8 @@ impl PreviewCtl {
             // (never in a private tab: that would offer to save its passwords).
             if next.is_empty() && !private {
                 if let Some(u) = view.uri() {
-                    let cred = passwords_match(&passwords_load(), &url_host(&u)).cloned();
-                    view.run_javascript(&cred_script(cred.as_ref()), None::<&gtk::gio::Cancellable>, |_| {});
+                    let creds = passwords_match_all(&passwords_load(), &url_host(&u));
+                    view.run_javascript(&cred_script(&creds), None::<&gtk::gio::Cancellable>, |_| {});
                 }
             }
             {
@@ -5998,8 +6499,8 @@ impl PreviewCtl {
             ctl_f.push_state();
             false
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc });
-        if !url.is_empty() && url != "about:blank" {
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc, unloaded: Cell::new(lazy) });
+        if !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
         id
@@ -6043,15 +6544,11 @@ impl PreviewCtl {
         };
         let Some((url, title)) = info else { return };
         if url.is_empty() || url == "about:blank" { return; }
-        let mut bms = bookmarks_load();
-        bookmarks_toggle(&mut bms, &url, &title);
-        bookmarks_save(&bms);
+        browser_db::bookmarks_toggle(&url, &title);
         self.push_state();
     }
     fn remove_bookmark(&self, url: &str) {
-        let mut bms = bookmarks_load();
-        if bookmarks_remove(&mut bms, url) {
-            bookmarks_save(&bms);
+        if browser_db::bookmarks_remove_url(url) {
             self.push_state();
         }
     }
@@ -6611,6 +7108,7 @@ fn main() {
             rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
             closed_tabs: Vec::new(),
             adblock: load_config()["adBlock"].as_bool().unwrap_or(true),
+            show_bmbar: load_config()["showBookmarksBar"].as_bool().unwrap_or(false),
             find_open: false,
             find_query: String::new(),
             html_fullscreen: false,
@@ -6717,18 +7215,6 @@ fn main() {
                 };
                 match msg["cmd"].as_str().unwrap_or("") {
                     "preview_toggle" => pv_ipc.toggle(),
-                    "pv_navigate" => {
-                        let url = normalize_url(msg["url"].as_str().unwrap_or(""));
-                        if !url.is_empty() {
-                            if msg["new_tab"].as_bool().unwrap_or(false) { pv_ipc.open_url(&url, true); }
-                            else if let Some(id) = pv_ipc.active_id() {
-                                pv_ipc.load_tab(id, &url);
-                                pv_ipc.show();
-                            } else {
-                                pv_ipc.open_url(&url, true);
-                            }
-                        }
-                    }
                     "pv_files_tab" => pv_ipc.open_kind_tab("files"),
                     "pv_open_file" => {
                         let path = msg["path"].as_str().unwrap_or("").to_string();
@@ -6742,162 +7228,7 @@ fn main() {
                         }
                     }
                     "pv_git_tab" => pv_ipc.open_kind_tab("git"),
-                    "pv_new_tab" => pv_ipc.new_tab(),
-                    "pv_new_private_tab" => pv_ipc.new_private_tab(),
-                    "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
-                    "pv_forward" => { let _ = pv_ipc.nav_tab(None, "forward"); }
-                    "pv_stop" => { pv_ipc.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
-                    "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
-                    "pv_reload_hard" => { pv_ipc.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
-                    "pv_reopen_tab" => pv_ipc.reopen_closed_tab(),
-                    "pv_print" => pv_ipc.print_active_tab(),
-                    "pv_find" => pv_ipc.find_query(msg["query"].as_str().unwrap_or("")),
-                    "pv_find_step" => pv_ipc.find_step(msg["next"].as_bool().unwrap_or(true)),
-                    "pv_find_close" => pv_ipc.find_close(),
-                    "pv_adblock_toggle" => {
-                        let next = !pv_ipc.st.borrow().adblock;
-                        pv_ipc.set_adblock(next, true);
-                    }
-                    "pv_downloads_list" => pv_ipc.push_downloads(),
-                    "pv_download_cancel" => {
-                        if let Some(id) = msg["id"].as_u64() { pv_ipc.cancel_download(id); }
-                    }
-                    "pv_download_open" => {
-                        let path = msg["path"].as_str().unwrap_or("").to_string();
-                        if !path.is_empty() && Path::new(&path).exists() {
-                            std::thread::spawn(move || platform::open_path(&path, "default"));
-                        }
-                    }
-                    "pv_download_folder" => {
-                        let path = msg["path"].as_str().unwrap_or("").to_string();
-                        if !path.is_empty() {
-                            std::thread::spawn(move || platform::open_path(&path, "folder"));
-                        }
-                    }
-                    "pv_download_remove" => {
-                        if let Some(id) = msg["id"].as_u64() { pv_ipc.remove_download(id); }
-                    }
-                    "pv_download_clear" => pv_ipc.clear_downloads(),
-                    "pv_zoom" => pv_ipc.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
                     "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
-                    "pv_bookmark_toggle" => pv_ipc.toggle_bookmark(),
-                    "pv_bookmark_remove" => {
-                        if let Some(u) = msg["url"].as_str() {
-                            pv_ipc.remove_bookmark(u);
-                        }
-                    }
-                    "pv_thumb" => {
-                        let url = msg["url"].as_str().unwrap_or("");
-                        let data = thumbnail_data_url(url);
-                        eval(&format!(
-                            "window.__pvThumb && window.__pvThumb({}, {})",
-                            serde_json::to_string(url).unwrap(),
-                            serde_json::to_string(&data).unwrap()
-                        ));
-                    }
-                    "pv_history" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        let query = msg["query"].as_str().unwrap_or("");
-                        let limit = msg["limit"].as_u64().unwrap_or(8).clamp(1, 30) as usize;
-                        let items = history_matches(&history_load(), query, limit);
-                        eval(&format!(
-                            "window.__pvHistory && window.__pvHistory({id}, {})",
-                            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
-                        ));
-                    }
-                    "pv_history_page" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        eval(&history_page_js(
-                            id,
-                            msg["query"].as_str().unwrap_or(""),
-                            msg["page"].as_u64().unwrap_or(0) as usize,
-                            msg["limit"].as_u64().unwrap_or(25) as usize,
-                        ));
-                    }
-                    "pv_history_delete" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        let urls: Vec<String> = msg["urls"].as_array()
-                            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-                            .unwrap_or_default();
-                        let mut entries = history_load();
-                        history_remove(&mut entries, &urls);
-                        history_save(&entries);
-                        eval(&history_page_js(
-                            id,
-                            msg["query"].as_str().unwrap_or(""),
-                            msg["page"].as_u64().unwrap_or(0) as usize,
-                            msg["limit"].as_u64().unwrap_or(25) as usize,
-                        ));
-                    }
-                    "pv_history_clear" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        history_save(&[]);
-                        eval(&history_page_js(
-                            id,
-                            msg["query"].as_str().unwrap_or(""),
-                            msg["page"].as_u64().unwrap_or(0) as usize,
-                            msg["limit"].as_u64().unwrap_or(25) as usize,
-                        ));
-                    }
-                    "pv_select_tab" => {
-                        if let Some(id) = msg["tab"].as_u64() {
-                            pv_ipc.select(id);
-                            pv_ipc.show();
-                        }
-                    }
-                    "pv_close_tab" => {
-                        if let Some(id) = msg["tab"].as_u64() {
-                            pv_ipc.close_tab(id);
-                        }
-                    }
-                    "pv_pin_tab" => {
-                        if let Some(id) = msg["tab"].as_u64() {
-                            pv_ipc.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
-                        }
-                    }
-                    "pv_cred_save" => pv_ipc.cred_save(),
-                    "pv_cred_dismiss" => pv_ipc.cred_dismiss(),
-                    "pv_cred_delete" => {
-                        pv_ipc.cred_delete(
-                            msg["host"].as_str().unwrap_or(""),
-                            msg["username"].as_str().unwrap_or(""),
-                        );
-                    }
-                    "pv_cred_reveal" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        let pw = cred_password(msg["host"].as_str().unwrap_or(""), msg["username"].as_str().unwrap_or(""))
-                            .unwrap_or_default();
-                        eval(&format!(
-                            "window.__pvCredPass && window.__pvCredPass({id}, {})",
-                            serde_json::to_string(&pw).unwrap()
-                        ));
-                    }
-                    "pv_cred_copy" => {
-                        let id = msg["id"].as_u64().unwrap_or(0);
-                        let field = msg["field"].as_str().unwrap_or("password");
-                        let host = msg["host"].as_str().unwrap_or("");
-                        let user = msg["username"].as_str().unwrap_or("");
-                        let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
-                        if !text.is_empty() {
-                            gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
-                        }
-                        eval(&format!(
-                            "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
-                            serde_json::to_string(field).unwrap()
-                        ));
-                    }
-                    "pv_cred_add" => {
-                        let host = normalize_cred_host(msg["host"].as_str().unwrap_or(""));
-                        let password = msg["password"].as_str().unwrap_or("");
-                        let ok = !host.is_empty() && !password.is_empty();
-                        if ok {
-                            let mut entries = passwords_load();
-                            passwords_upsert(&mut entries, &host, msg["username"].as_str().unwrap_or("").trim(), password);
-                            passwords_save(&entries);
-                            pv_ipc.push_state();
-                        }
-                        eval(&format!("window.__pvCredAdded && window.__pvCredAdded({ok})"));
-                    }
                     "pv_close_pane" => pv_ipc.hide(),
                     "pv_fill" => pv_ipc.toggle_fill(),
                     "pv_undock" => pv_ipc.toggle_undock(),
@@ -6907,6 +7238,9 @@ fn main() {
                         }
                     }
                     "pv_width_done" => pv_ipc.save_width(),
+                    cmd if cmd.starts_with("pv_") => {
+                        pv_ipc.handle_browser_ipc(&msg, &eval);
+                    }
                     "ds_ask" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let sid = msg["sid"].as_str().unwrap_or("").to_string();
@@ -6940,6 +7274,7 @@ fn main() {
                         pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                         pv_ipc.set_vertical(msg["config"]["pvVertical"].as_bool().unwrap_or(false));
                         pv_ipc.set_adblock(msg["config"]["adBlock"].as_bool().unwrap_or(true), false);
+                        pv_ipc.set_bmbar(msg["config"]["showBookmarksBar"].as_bool().unwrap_or(false), false);
                         let folders = folders_from_config(&msg["config"]);
                         let changed = {
                             let mut lf = last_folders.borrow_mut();
@@ -8379,24 +8714,6 @@ mod tests {
     }
 
     #[test]
-    fn bookmarks_toggle_adds_removes_and_caps() {
-        let mut v: Vec<Value> = Vec::new();
-        assert!(bookmarks_toggle(&mut v, "https://a.example/", "A"));
-        assert!(bookmarks_contains(&v, "https://a.example/"));
-        assert!(!bookmarks_toggle(&mut v, "https://a.example/", "A"));
-        assert!(!bookmarks_contains(&v, "https://a.example/"));
-        assert!(!bookmarks_toggle(&mut v, "about:blank", ""));
-        assert!(v.is_empty());
-        for i in 0..(BOOKMARKS_MAX + 3) {
-            bookmarks_toggle(&mut v, &format!("https://b{i}.example/"), "B");
-        }
-        assert_eq!(v.len(), BOOKMARKS_MAX);
-        assert!(bookmarks_remove(&mut v, "https://b5.example/"));
-        assert!(!bookmarks_remove(&mut v, "https://b5.example/"));
-        assert!(!bookmarks_contains(&v, "https://b5.example/"));
-    }
-
-    #[test]
     fn thumbnail_downscale_keeps_aspect_and_is_png() {
         let src = cairo::ImageSurface::create(cairo::Format::ARgb32, 100, 50).unwrap();
         let ctx = cairo::Context::new(&src).unwrap();
@@ -8491,8 +8808,8 @@ mod tests {
         passwords_upsert(&mut v, "example.com", "alice", "pw1");
         passwords_upsert(&mut v, "example.com", "bob", "pw2");
         assert_eq!(v.len(), 2);
-        assert_eq!(passwords_match(&v, "example.com").unwrap()["password"], json!("pw2"));
-        assert!(passwords_match(&v, "other.com").is_none());
+        assert_eq!(passwords_match_all(&v, "example.com").len(), 2);
+        assert!(passwords_match_all(&v, "other.com").is_empty());
         // Same host+username replaces, other usernames stay.
         passwords_upsert(&mut v, "example.com", "alice", "new");
         assert_eq!(v.len(), 2);
@@ -8507,12 +8824,17 @@ mod tests {
     }
 
     #[test]
-    fn cred_script_embeds_quoted_credentials_and_installs_capture() {
-        let s = cred_script(Some(&json!({ "username": "a\"b", "password": "p\\w" })));
-        assert!(s.contains("window.__hlCredInit"));
-        assert!(s.contains(r#""u":"a\"b""#));
-        assert!(s.contains(r#""p":"p\\w""#));
-        assert!(cred_script(None).contains("const c = null;"));
+    fn cred_script_supports_single_and_multi_account() {
+        let single = cred_script(&[json!({ "username": "a\"b", "password": "p\\w" })]);
+        assert!(single.contains("window.__hlCredInit"));
+        assert!(single.contains(r#""u":"a\"b""#));
+        assert!(single.contains(r#""p":"p\\w""#));
+        assert!(cred_script(&[]).contains("const list = [];"));
+        let multi = cred_script(&[
+            json!({ "username": "alice", "password": "p1" }),
+            json!({ "username": "bob", "password": "p2" }),
+        ]);
+        assert!(multi.contains("__hl_acct_picker"));
     }
 
     #[test]

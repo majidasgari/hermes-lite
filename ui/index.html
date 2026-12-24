@@ -101,6 +101,7 @@
       <div id="pv-urlview"></div>
       <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
     </div>
+    <div id="pv-bmbar" hidden></div>
     <input id="pv-path" type="text" spellcheck="false" autocomplete="off" hidden dir="ltr">
     <div id="pv-credsave" hidden>
       <span id="pv-credsave-text"></span>
@@ -129,6 +130,8 @@
       <div id="pc-head">
         <span id="pc-heading" data-i18n="savedPasswords">Saved passwords</span>
         <span id="pc-count"></span>
+        <span id="pc-enc-badge" hidden title="Encrypted" data-i18n-title="pwEncrypted">🔒</span>
+        <button id="pc-import-btn" class="pc-hdr-btn" data-i18n="importCsv">Import CSV</button>
         <button id="pc-add-btn">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
           <span class="pc-add-t" data-i18n="addPassword">Add password</span>
@@ -142,7 +145,10 @@
       <div id="pc-form" hidden>
         <input id="pc-f-host" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="example.com" data-i18n-ph="pwSitePh">
         <input id="pc-f-user" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="Username" data-i18n-ph="pwUserPh">
-        <input id="pc-f-pass" type="password" dir="ltr" autocomplete="new-password" placeholder="Password" data-i18n-ph="pwPassPh">
+        <div id="pc-f-passwrap">
+          <input id="pc-f-pass" type="password" dir="ltr" autocomplete="new-password" placeholder="Password" data-i18n-ph="pwPassPh">
+          <button id="pc-gen-btn" type="button" data-i18n="pwGenerate">Generate</button>
+        </div>
         <div id="pc-form-btns">
           <button id="pc-f-save" data-i18n="save">Save</button>
           <button id="pc-f-cancel" data-i18n="cancel">Cancel</button>
@@ -162,14 +168,37 @@
     <div id="pb-head">
       <span data-i18n="bookmarksTitle">Bookmarks</span>
       <span id="pb-count"></span>
+      <div class="pb-head-acts">
+        <button id="pb-bar-toggle" class="pb-btn" data-i18n="bookmarksBar">Bar</button>
+        <button id="pb-add-btn" class="pb-btn" data-i18n="addBookmark">+ Add</button>
+        <button id="pb-import-btn" class="pb-btn" data-i18n="importBookmarks">Import</button>
+        <button id="pb-export-btn" class="pb-btn" data-i18n="exportBookmarks">Export</button>
+      </div>
     </div>
+    <div id="pb-toolbar">
+      <input id="pb-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search bookmarks…" data-i18n-ph="searchBookmarks">
+      <div id="pb-folders"></div>
+    </div>
+    <div id="pb-form" hidden>
+      <input id="pb-f-title" type="text" placeholder="Title" data-i18n-ph="bmTitlePh">
+      <input id="pb-f-url" type="text" dir="ltr" placeholder="https://…" data-i18n-ph="bmUrlPh">
+      <input id="pb-f-folder" type="text" list="pb-folder-list" placeholder="Folder (optional)" data-i18n-ph="bmFolderPh">
+      <datalist id="pb-folder-list"></datalist>
+      <label class="pb-check"><input id="pb-f-bar" type="checkbox" checked> <span data-i18n="bmShowOnBar">Show on bar</span></label>
+      <div class="pb-form-btns">
+        <button id="pb-f-save" data-i18n="save">Save</button>
+        <button id="pb-f-cancel" data-i18n="cancel">Cancel</button>
+      </div>
+    </div>
+    <div id="pb-import-status" hidden></div>
     <div id="pb-list"></div>
   </div>
   <div id="pv-history" hidden>
     <div id="ph-rail">
       <div id="ph-rail-title" data-i18n="historyTitle">History</div>
-      <button class="ph-nav on" data-i18n="historyRail">Browser history</button>
+      <button class="ph-nav on" id="ph-hist-nav" data-i18n="historyRail">Browser history</button>
       <button class="ph-nav" id="ph-clear-nav" data-i18n="deleteBrowsingData">Delete browsing data</button>
+      <button class="ph-nav" id="ph-perms-nav" data-i18n="sitePermissions">Site permissions</button>
     </div>
     <div id="ph-main">
       <div id="ph-head">
@@ -190,6 +219,33 @@
         <button id="ph-bar-cancel" data-i18n="cancel">Cancel</button>
       </div>
       <div id="ph-list"></div>
+      <div id="ph-clear-view" hidden>
+        <div class="ph-panel-card">
+          <label class="ph-field">
+            <span data-i18n="clearRange">Time range</span>
+            <select id="ph-clear-range">
+              <option value="3600" data-i18n="rangeHour">Last hour</option>
+              <option value="86400" data-i18n="rangeDay">Last 24 hours</option>
+              <option value="604800" data-i18n="rangeWeek">Last 7 days</option>
+              <option value="0" selected data-i18n="rangeAll">All time</option>
+            </select>
+          </label>
+          <label class="ph-check"><input id="ph-clr-hist" type="checkbox" checked> <span data-i18n="clrHistory">Browsing history</span></label>
+          <label class="ph-check"><input id="ph-clr-cookies" type="checkbox"> <span data-i18n="clrCookies">Cookies &amp; sign-ins</span></label>
+          <label class="ph-check"><input id="ph-clr-cache" type="checkbox"> <span data-i18n="clrCache">Cached files &amp; site storage</span></label>
+          <div class="ph-clear-acts">
+            <button id="ph-clr-run" class="ph-danger-btn" data-i18n="clearDataBtn">Clear data</button>
+            <span id="ph-clr-status"></span>
+          </div>
+        </div>
+        <div class="ph-panel-card" id="ph-clr-site-box" hidden>
+          <div class="ph-site-lbl" id="ph-clr-site-lbl"></div>
+          <button id="ph-clr-site-btn" class="pb-btn" data-i18n="clearSiteData">Clear cookies &amp; storage for this site</button>
+        </div>
+      </div>
+      <div id="ph-perms-view" hidden>
+        <div id="ph-perms-list"></div>
+      </div>
     </div>
   </div>
   <div id="pv-downloads" hidden>
@@ -705,6 +761,10 @@
                     <label class="set-row">
                       <span data-i18n="adblockSetting">Block ads &amp; trackers in Hermes Browser</span>
                       <input id="set-adblock" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="bmbarSetting">Show bookmarks bar</span>
+                      <input id="set-bmbar" type="checkbox">
                     </label>
                   </div>
                 </section>
