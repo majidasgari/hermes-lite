@@ -85,14 +85,14 @@ written in Rust. Linux only.
   the tab pills collapse into a Chrome-mobile-style tab sheet: a count button in the tab row
   opens a page of tab cards (`#pv-tabsheet`) with page-preview thumbnails, close × and a New
   tab card. New tabs show **bookmarks as cards** (star button in the header adds/removes the
-  current page; persisted in `~/.local/share/hermes-lite/bookmarks.json`; each card shows a
-  cached preview thumbnail of the page if it was loaded before, stored by URL hash in
-  `~/.local/share/hermes-lite/thumbs/`). A **saved session** option (Settings → General,
-  `savedSession`, on by default) persists open tabs, the active tab and pane visibility in
-  `~/.local/share/hermes-lite/session.json` and reloads them at launch. The address bar
-  suggests **browsing history** once you start typing: prefix match against URL, host/path
-  and page title (↑/↓ + Enter; history in `~/.local/share/hermes-lite/history.json`, one
-  entry per URL, 500 max). It is also a side WebKitGTK view
+  current page; bookmarks live in the same SQLite database as history, with folders and an
+  optional bookmarks bar; each card shows a cached preview thumbnail of the page if it was
+  loaded before, stored by URL hash in `~/.local/share/hermes-lite/thumbs/`). A **saved
+  session** option (Settings → General, `savedSession`, on by default) persists open tabs,
+  the active tab and pane visibility in `~/.local/share/hermes-lite/session.json` and reloads
+  them at launch. The address bar suggests **browsing history** once you start typing: prefix
+  match against URL, host/path and page title (↑/↓ + Enter; history is in
+  `~/.local/share/hermes-lite/browser.db`, one entry per URL). It is also a side WebKitGTK view
   Hermes opens and drives with its preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
   (elements/click/hover/type/press/scroll/back/forward/reload, `screenshot` returning the
   pane image, `script` for arbitrary JS with DOM access and awaited promises). The tools
@@ -100,6 +100,28 @@ written in Rust. Linux only.
   ACP `session/new` / `session/load`, so they appear as
   `mcp__editor_preview_<tag>__desktop_preview` / `...__drive_preview` (no Hermes config
   change). The pane is closed with its × button or `desktop_preview action=close`.
+- **Hermes Browser — full browser controls**: the header has ad-blocker, downloads and
+  browser-menu buttons; the menu opens **Browser Settings** (`#pv-bsettings`: General —
+  default search engine, restore tabs, bookmarks bar, vertical tabs; Reading & Display —
+  Persian font on websites and forced dark on light sites; Privacy & Security — ad blocker,
+  clear browsing data by time range, site permissions, password manager; UserScripts &
+  Styles — custom CSS/JS rules matched by host or glob; Shortcuts), bookmarks/history
+  management with **import from Firefox / Chrome / HTML / CSV and export HTML** (SQLite in
+  `~/.local/share/hermes-lite/browser.db`: history, bookmarks + folders/bar, site
+  permissions). **Ad blocker** uses WebKit's content-filter API with the bundled
+  `assets/adblock-rules.json` list; **downloads** land in `~/Downloads` (de-duplicated names)
+  and are listed with progress/open/show-folder/cancel in the downloads menu
+  (`downloads.json`). **Private tabs** (`Ctrl+Shift+N`) skip history, password saving and
+  persisted state. **Find in page** (`Ctrl+F`). **PDF links** open in a built-in local PDF
+  viewer (served by the app's file server, theme-aware, zoomable; cached under
+  `~/.cache/hermes-lite/web-pdfs/`) instead of downloading. Tabs can be pinned, muted (audio
+  indicator) and shown as a vertical strip. Right-clicking a page selection (or page) offers
+  **Explain / Translate / Summarize with Hermes**, which sends the selected text (or page
+  title/URL/snippet) straight to the active chat. Saving a login prompts once per site and
+  stores it encrypted with GPG + OS keyring (`passwords.enc`), with copy/edit/delete in
+  Browser Settings; cookies and site storage use the same GPG + keyring protection.
+  In-browser shortcuts: `Ctrl+T/W/Shift+T/L/R/Shift+R/D/Shift+B/H/J/P/F`, `Ctrl+Shift+N`,
+  `Ctrl+Tab`/`Ctrl+1–9`, `Alt+←/→`, `F11`, `Ctrl+K`.
 - **File browser tab in the preview pane**: the folder button next to `+` opens a
   read-only file browser (starting at the active project or session folder) in the same
   left pane — folders navigate in place (symlinked folders too; broken links are marked),
@@ -247,8 +269,10 @@ and app launcher use `assets/icon.svg` / `assets/icon.png`.
 
 ```
 src/main.rs       GTK window, ACP child process pump, IPC (config, fonts, sessions, images, snapshots)
+src/browser_db.rs SQLite browser store (history, bookmarks, site permissions) + importers/exporters
 src/platform.rs   OS integration: XDG desktop apps, GTK icons, KGlobalAccel shortcuts, open-with
 src/launcher.rs   Launcher search: app matching + SQLite file-name index over configured folders
+assets/adblock-rules.json  bundled ad/tracker filter list for Hermes Browser
 ui/index.html     layout: title bar, sidebar, chat card, composer, settings, resize handles
 ui/app.css        Antigravity-like palette, layout, responsive drawer
 ui/app.js         ACP client, rendering, model picker, attachments, titlebar/resize IPC
@@ -258,6 +282,7 @@ docs/screenshots/ light/dark theme screenshots used in this README
 scripts/preview_mcp.py  MCP stdio shim: desktop_preview / drive_preview -> unix socket
 scripts/mana_tts.py     read-aloud helper daemon: portal TTS stack over line-JSON stdin/stdout
 vendor/tinyasr/   embedded voice engine (tinyasr-cli, en-fa model, Silero VAD, GPL-3.0)
+vendor/openwakeword/  openWakeWord ONNX models (mel + embedding + Hey Jarvis/Alexa/Hey Mycroft, Apache-2.0)
 tests/check.js    node tests/check.js
 ```
 
@@ -274,11 +299,13 @@ tests/check.js    node tests/check.js
   clarify questions (same as Skip), so a turn runs to its end without waiting for clicks.
 - Opening a session uses `session/load`; the same session is not reloaded when switching
   back within the app (its view is kept in memory).
-- New files/dirs: config in `~/.config/hermes-lite/`, icon cache and browser state
-  (`history.json`, `bookmarks.json`, `session.json`, `thumbs/`) in
-  `~/.local/share/hermes-lite/`,
+- New files/dirs: config in `~/.config/hermes-lite/` (`config.json`, `userscripts.json`),
+  browser state in `~/.local/share/hermes-lite/` (`browser.db`, `session.json`,
+  `downloads.json`, `passwords.enc`, `thumbs/`), web-PDF cache in
+  `~/.cache/hermes-lite/web-pdfs/`, ad-block store in `~/.cache/hermes-lite/adblock-store/`,
   preview bridge socket in `~/.cache/hermes-lite/preview.sock` (0600), installed MCP shim
-  at `~/.local/share/hermes-lite/preview_mcp.py`, unpacked read-aloud helper at
+  at `~/.local/share/hermes-lite/preview_mcp.py`, unpacked wake models in
+  `~/.local/share/hermes-lite/tinyasr/`, unpacked read-aloud helper at
   `~/.cache/hermes-lite/mana_tts.py` and the Hermes-chat → DeepSeek-chat map at
   `~/.cache/hermes-lite/ds_chats.json`.
 - Read-aloud needs the Najm portal backend checkout with its Python venv and TTS models
