@@ -1388,6 +1388,34 @@ fn set_session_archived(sid: &str, archived: bool) -> bool {
     .unwrap_or(false)
 }
 
+/// Rename a conversation (state.db `sessions.title`, source `user` so the auto-titler keeps off it).
+/// Titles are unique: a row already holding the wanted title is cleared first.
+fn rename_session_in(conn: &mut rusqlite::Connection, sid: &str, title: &str) -> bool {
+    let Ok(tx) = conn.transaction() else { return false };
+    tx.execute(
+        "UPDATE sessions SET title = NULL, title_source = NULL WHERE title = ?1 AND id != ?2",
+        rusqlite::params![title, sid],
+    )
+    .is_ok()
+        && tx
+            .execute(
+                "UPDATE sessions SET title = ?1, title_source = 'user' WHERE id = ?2",
+                rusqlite::params![title, sid],
+            )
+            .map(|n| n > 0)
+            .unwrap_or(false)
+        && tx.commit().is_ok()
+}
+
+fn set_session_title(sid: &str, title: &str) -> bool {
+    let title: String = title.chars().take(100).collect();
+    let Ok(mut conn) = rusqlite::Connection::open(home().join(".hermes/state.db")) else {
+        return false;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+    rename_session_in(&mut conn, sid, &title)
+}
+
 fn drafts_path() -> PathBuf {
     home().join(".cache/hermes-lite/drafts.json")
 }
@@ -1479,6 +1507,10 @@ fn save_geometry(w: &gtk::ApplicationWindow) {
 fn font_families() -> Vec<String> {
     // UI text is Persian: a family without Arabic glyphs silently falls back for it.
     fc_families(&[":lang=fa", "family"])
+}
+
+fn latin_font_families() -> Vec<String> {
+    fc_families(&[":lang=en", "family"])
 }
 
 fn mono_font_families() -> Vec<String> {
@@ -2291,6 +2323,401 @@ fn font_content_type(file: &str) -> &'static str {
     }
 }
 
+fn arabic_mark_shift(name: &str) -> Option<i16> {
+    match name {
+        "maddaar" => Some(255),
+        "gafsarkashabovear" => Some(220),
+        "gafsarkashabovear.short" => Some(164),
+        "threedotsupabovear" => Some(-115),
+        "fathaar" => Some(-280),
+        "dammaar" => Some(-280),
+        "kasraar" => Some(-180),
+        "shaddaar" => Some(-42),
+        _ => None,
+    }
+}
+
+fn shift_glyf_y(gb: &[u8], dy: i16) -> Option<Vec<u8>> {
+    if gb.len() < 10 || dy == 0 {
+        return Some(gb.to_vec());
+    }
+    let read_i16 = |b: &[u8], off: usize| -> Option<i16> {
+        Some(i16::from_be_bytes([*b.get(off)?, *b.get(off + 1)?]))
+    };
+    let read_u16 = |b: &[u8], off: usize| -> Option<u16> {
+        Some(u16::from_be_bytes([*b.get(off)?, *b.get(off + 1)?]))
+    };
+    let nc = read_i16(gb, 0)?;
+    let y1 = read_i16(gb, 4)?;
+    let y2 = read_i16(gb, 8)?;
+    if nc < 0 {
+        // Composite glyph
+        let mut out = Vec::with_capacity(gb.len() + 8);
+        out.extend_from_slice(&gb[..10]);
+        out[4..6].copy_from_slice(&y1.wrapping_add(dy).to_be_bytes());
+        out[8..10].copy_from_slice(&y2.wrapping_add(dy).to_be_bytes());
+        let mut pos = 10;
+        while pos + 4 <= gb.len() {
+            let flags = read_u16(gb, pos)?;
+            let gid = read_u16(gb, pos + 2)?;
+            pos += 4;
+            let flag_pos = out.len();
+            out.extend_from_slice(&flags.to_be_bytes());
+            out.extend_from_slice(&gid.to_be_bytes());
+            if flags & 0x0002 != 0 {
+                // ARGS_ARE_XY_VALUES
+                if flags & 0x0001 != 0 {
+                    // ARG_1_AND_2_ARE_WORDS
+                    let dx = read_i16(gb, pos)?;
+                    let cy = read_i16(gb, pos + 2)?;
+                    pos += 4;
+                    out.extend_from_slice(&dx.to_be_bytes());
+                    out.extend_from_slice(&cy.wrapping_add(dy).to_be_bytes());
+                } else {
+                    let dx = *gb.get(pos)? as i8;
+                    let cy = *gb.get(pos + 1)? as i8;
+                    pos += 2;
+                    let ny = cy as i16 + dy;
+                    if (-128..=127).contains(&ny) {
+                        out.push(dx as u8);
+                        out.push(ny as i8 as u8);
+                    } else {
+                        out[flag_pos..flag_pos + 2]
+                            .copy_from_slice(&(flags | 0x0001).to_be_bytes());
+                        out.extend_from_slice(&(dx as i16).to_be_bytes());
+                        out.extend_from_slice(&ny.to_be_bytes());
+                    }
+                }
+            } else {
+                let n = if flags & 0x0001 != 0 { 4 } else { 2 };
+                out.extend_from_slice(gb.get(pos..pos + n)?);
+                pos += n;
+            }
+            let extra = if flags & 0x0008 != 0 {
+                2
+            } else if flags & 0x0040 != 0 {
+                4
+            } else if flags & 0x0080 != 0 {
+                8
+            } else {
+                0
+            };
+            if extra > 0 {
+                out.extend_from_slice(gb.get(pos..pos + extra)?);
+                pos += extra;
+            }
+            if flags & 0x0020 == 0 {
+                break;
+            }
+        }
+        if pos < gb.len() {
+            out.extend_from_slice(&gb[pos..]);
+        }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        return Some(out);
+    }
+
+    // Simple glyph
+    let nc = nc as usize;
+    if nc == 0 {
+        return Some(gb.to_vec());
+    }
+    let end_pts_end = 10 + nc * 2;
+    if gb.len() < end_pts_end + 2 {
+        return None;
+    }
+    let last_pt = read_u16(gb, end_pts_end - 2)? as usize;
+    let n_pts = last_pt + 1;
+    let inst_len = read_u16(gb, end_pts_end)? as usize;
+    let flags_start = end_pts_end + 2 + inst_len;
+    if flags_start > gb.len() {
+        return None;
+    }
+    let mut pos = flags_start;
+    let mut flags = Vec::with_capacity(n_pts);
+    while flags.len() < n_pts {
+        let f = *gb.get(pos)?;
+        pos += 1;
+        flags.push(f);
+        if f & 0x08 != 0 {
+            let rep = *gb.get(pos)? as usize;
+            pos += 1;
+            for _ in 0..rep {
+                flags.push(f);
+            }
+        }
+    }
+    if flags.len() != n_pts {
+        return None;
+    }
+    let x_start = pos;
+    for &f in &flags {
+        if f & 0x02 != 0 {
+            pos += 1;
+        } else if f & 0x10 == 0 {
+            pos += 2;
+        }
+    }
+    let y_start = pos;
+    if y_start > gb.len() {
+        return None;
+    }
+    let mut ys = Vec::with_capacity(n_pts);
+    for &f in &flags {
+        if f & 0x04 != 0 {
+            let v = *gb.get(pos)? as i16;
+            pos += 1;
+            ys.push(if f & 0x20 != 0 { v } else { -v });
+        } else if f & 0x20 != 0 {
+            ys.push(0);
+        } else {
+            ys.push(read_i16(gb, pos)?);
+            pos += 2;
+        }
+    }
+    // Only shift point 0; all subsequent points are relative deltas.
+    ys[0] = ys[0].wrapping_add(dy);
+    let mut new_flags = Vec::with_capacity(n_pts);
+    let mut new_y = Vec::with_capacity(n_pts * 2);
+    for (&f, &yv) in flags.iter().zip(ys.iter()) {
+        let mut nf = f & !(0x08 | 0x04 | 0x20);
+        if yv == 0 {
+            nf |= 0x20;
+        } else if (-255..=255).contains(&yv) {
+            nf |= 0x04;
+            if yv > 0 {
+                nf |= 0x20;
+            }
+            new_y.push(yv.unsigned_abs() as u8);
+        } else {
+            new_y.extend_from_slice(&yv.to_be_bytes());
+        }
+        new_flags.push(nf);
+    }
+    let mut out = Vec::with_capacity(gb.len() + n_pts);
+    out.extend_from_slice(&gb[..10]);
+    out[4..6].copy_from_slice(&y1.wrapping_add(dy).to_be_bytes());
+    out[8..10].copy_from_slice(&y2.wrapping_add(dy).to_be_bytes());
+    out.extend_from_slice(&gb[10..flags_start]);
+    out.extend_from_slice(&new_flags);
+    out.extend_from_slice(&gb[x_start..y_start]);
+    out.extend_from_slice(&new_y);
+    while out.len() % 4 != 0 {
+        out.push(0);
+    }
+    Some(out)
+}
+
+fn sfnt_checksum(data: &[u8]) -> u32 {
+    let mut sum = 0u32;
+    let mut i = 0;
+    while i < data.len() {
+        let mut word = [0u8; 4];
+        for j in 0..4 {
+            if i + j < data.len() {
+                word[j] = data[i + j];
+            }
+        }
+        sum = sum.wrapping_add(u32::from_be_bytes(word));
+        i += 4;
+    }
+    sum
+}
+
+/// WebKitGTK 2.52.6 drops HarfBuzz `y_offset` for Arabic GPOS marks, collapsing `آ` and `گ`
+/// in fonts that decompose them via `ccmp` + `mark` (e.g. `Google Sans 18pt`). Bake those
+/// vertical offsets directly into the font's `glyf` outlines in memory without touching disk.
+fn patch_webkit_arabic_marks(raw: &[u8]) -> Option<Vec<u8>> {
+    if raw.len() < 12 {
+        return None;
+    }
+    let nt = u16::from_be_bytes([raw[4], raw[5]]) as usize;
+    if raw.len() < 12 + nt * 16 {
+        return None;
+    }
+    let mut tbls: std::collections::BTreeMap<[u8; 4], Vec<u8>> = std::collections::BTreeMap::new();
+    for i in 0..nt {
+        let e = 12 + i * 16;
+        let tag = [raw[e], raw[e + 1], raw[e + 2], raw[e + 3]];
+        let off = u32::from_be_bytes([raw[e + 8], raw[e + 9], raw[e + 10], raw[e + 11]]) as usize;
+        let len = u32::from_be_bytes([raw[e + 12], raw[e + 13], raw[e + 14], raw[e + 15]]) as usize;
+        if off.checked_add(len)? > raw.len() {
+            return None;
+        }
+        tbls.insert(tag, raw[off..off + len].to_vec());
+    }
+    let post = tbls.get(b"post")?;
+    if post.len() < 34 || u32::from_be_bytes([post[0], post[1], post[2], post[3]]) != 0x0002_0000 {
+        return None;
+    }
+    let num_glyphs_post = u16::from_be_bytes([post[32], post[33]]) as usize;
+    let names_start = 34 + num_glyphs_post * 2;
+    if post.len() < names_start {
+        return None;
+    }
+    let mut extra_names = Vec::new();
+    let mut p = names_start;
+    while p < post.len() {
+        let ln = post[p] as usize;
+        p += 1;
+        if p + ln > post.len() {
+            break;
+        }
+        extra_names.push(std::str::from_utf8(&post[p..p + ln]).unwrap_or(""));
+        p += ln;
+    }
+    let mut shifts: HashMap<usize, i16> = HashMap::new();
+    for gid in 0..num_glyphs_post {
+        let idx = u16::from_be_bytes([post[34 + gid * 2], post[35 + gid * 2]]) as usize;
+        if idx >= 258 {
+            if let Some(name) = extra_names.get(idx - 258) {
+                if let Some(dy) = arabic_mark_shift(name) {
+                    shifts.insert(gid, dy);
+                }
+            }
+        }
+    }
+    if shifts.is_empty() {
+        return None;
+    }
+
+    let head = tbls.get(b"head")?;
+    let loca = tbls.get(b"loca")?;
+    let glyf = tbls.get(b"glyf")?;
+    if head.len() < 54 {
+        return None;
+    }
+    let loc_fmt = i16::from_be_bytes([head[50], head[51]]);
+    let offsets: Vec<usize> = match loc_fmt {
+        0 => {
+            if loca.len() < 4 || loca.len() % 2 != 0 {
+                return None;
+            }
+            (0..loca.len() / 2)
+                .map(|i| u16::from_be_bytes([loca[i * 2], loca[i * 2 + 1]]) as usize * 2)
+                .collect()
+        }
+        1 => {
+            if loca.len() < 8 || loca.len() % 4 != 0 {
+                return None;
+            }
+            (0..loca.len() / 4)
+                .map(|i| {
+                    u32::from_be_bytes([
+                        loca[i * 4],
+                        loca[i * 4 + 1],
+                        loca[i * 4 + 2],
+                        loca[i * 4 + 3],
+                    ]) as usize
+                })
+                .collect()
+        }
+        _ => return None,
+    };
+    let num_g = offsets.len() - 1;
+    let mut new_glyf = Vec::with_capacity(glyf.len() + 256);
+    let mut new_offsets = Vec::with_capacity(num_g + 1);
+    for gid in 0..num_g {
+        new_offsets.push(new_glyf.len() as u32);
+        let start = offsets[gid];
+        let end = offsets[gid + 1];
+        if start > end || end > glyf.len() {
+            return None;
+        }
+        let gb = &glyf[start..end];
+        if let Some(&dy) = shifts.get(&gid) {
+            let shifted = shift_glyf_y(gb, dy)?;
+            new_glyf.extend_from_slice(&shifted);
+        } else {
+            new_glyf.extend_from_slice(gb);
+            while new_glyf.len() % 4 != 0 {
+                new_glyf.push(0);
+            }
+        }
+    }
+    new_offsets.push(new_glyf.len() as u32);
+    let mut new_loca = Vec::with_capacity(new_offsets.len() * 4);
+    for o in new_offsets {
+        new_loca.extend_from_slice(&o.to_be_bytes());
+    }
+    let mut new_head = head.clone();
+    new_head[8..12].copy_from_slice(&[0u8; 4]);
+    new_head[50..52].copy_from_slice(&1i16.to_be_bytes());
+    tbls.insert(*b"head", new_head);
+    tbls.insert(*b"loca", new_loca);
+    tbls.insert(*b"glyf", new_glyf);
+
+    let nt = tbls.len() as u16;
+    let mut entry_sel = 0u16;
+    while (1u32 << (entry_sel + 1)) <= nt as u32 {
+        entry_sel += 1;
+    }
+    let search_range = (1u16 << entry_sel) * 16;
+    let range_shift = nt * 16 - search_range;
+
+    let mut out = Vec::with_capacity(raw.len() + 2048);
+    out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+    out.extend_from_slice(&nt.to_be_bytes());
+    out.extend_from_slice(&search_range.to_be_bytes());
+    out.extend_from_slice(&entry_sel.to_be_bytes());
+    out.extend_from_slice(&range_shift.to_be_bytes());
+
+    let dir_start = out.len();
+    out.resize(dir_start + nt as usize * 16, 0);
+    let mut head_file_off = 0usize;
+    for (idx, (tag, data)) in tbls.iter().enumerate() {
+        let off = out.len();
+        if tag == b"head" {
+            head_file_off = off;
+        }
+        let len = data.len();
+        let cs = sfnt_checksum(data);
+        out.extend_from_slice(data);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        let e = dir_start + idx * 16;
+        out[e..e + 4].copy_from_slice(tag);
+        out[e + 4..e + 8].copy_from_slice(&cs.to_be_bytes());
+        out[e + 8..e + 12].copy_from_slice(&(off as u32).to_be_bytes());
+        out[e + 12..e + 16].copy_from_slice(&(len as u32).to_be_bytes());
+    }
+    let total = sfnt_checksum(&out);
+    let adj = 0xB1B0_AFBAu32.wrapping_sub(total);
+    out[head_file_off + 8..head_file_off + 12].copy_from_slice(&adj.to_be_bytes());
+    Some(out)
+}
+
+fn webkit_font_fix_bytes() -> &'static Option<Vec<u8>> {
+    static PATCHED: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    PATCHED.get_or_init(|| {
+        let path = pick_fc_face(&font_catalog(), "google sans 18pt", 400, false)
+            .map(|f| f.file.clone())
+            .or_else(|| {
+                Command::new("fc-match")
+                    .args(["-f", "%{file}", "Google Sans 18pt"])
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })?;
+        let raw = std::fs::read(&path).ok()?;
+        patch_webkit_arabic_marks(&raw)
+    })
+}
+
+fn webkit_font_fix_css() -> String {
+    let Some(bytes) = webkit_font_fix_bytes().as_ref() else {
+        return String::new();
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!(
+        "@font-face {{\n  font-family: \"Google Sans 18pt\";\n  src: url(\"data:font/ttf;base64,{b64}\") format(\"truetype\");\n  font-weight: 400 700;\n  font-style: normal;\n}}\n"
+    )
+}
+
 fn http_fonts(stream: &mut std::net::TcpStream, route: &str, q: &HashMap<&str, &str>, head_only: bool) {
     if route == "/fonts/families" {
         let body = json!(font_family_list(&font_catalog())).to_string();
@@ -2311,8 +2738,20 @@ fn http_fonts(stream: &mut std::net::TcpStream, route: &str, q: &HashMap<&str, &
     let Some(face) = pick_fc_face(&faces, &family, weight, italic).cloned() else {
         return http_404(stream);
     };
-    let Ok(bytes) = std::fs::read(&face.file) else {
-        return http_404(stream);
+    let bytes: std::borrow::Cow<'_, [u8]> = if family.eq_ignore_ascii_case("google sans 18pt") {
+        if let Some(patched) = webkit_font_fix_bytes().as_ref() {
+            std::borrow::Cow::Borrowed(patched.as_slice())
+        } else {
+            let Ok(b) = std::fs::read(&face.file) else {
+                return http_404(stream);
+            };
+            std::borrow::Cow::Owned(b)
+        }
+    } else {
+        let Ok(b) = std::fs::read(&face.file) else {
+            return http_404(stream);
+        };
+        std::borrow::Cow::Owned(b)
     };
     let hdr = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
@@ -2690,6 +3129,9 @@ fn read_result_json(out: &str, start: usize, count: usize) -> String {
 struct PvTab {
     id: u64,
     kind: &'static str,
+    /// Private tab: its own ephemeral WebKit context — nothing it loads or stores hits disk,
+    /// and it shares no cookies/storage with the normal tabs or with other private tabs.
+    private: bool,
     view: wry::WebView,
     wv: webkit2gtk::WebView,
     wrap: gtk::Box,
@@ -2897,7 +3339,7 @@ struct PreviewCtl {
     overlay: gtk::Overlay,
     window: gtk::ApplicationWindow,
     chat: Rc<RefCell<Option<wry::WebView>>>,
-    popups: mpsc::Sender<String>,
+    popups: mpsc::Sender<(String, bool)>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
     ctx: Rc<RefCell<wry::WebContext>>,
     /// Set while the browser lives in its own top-level window.
@@ -3275,7 +3717,28 @@ fn passwords_remove(entries: &mut Vec<Value>, host: &str, username: &str) -> boo
 
 /// Credentials as the chat UI may see them: never the passwords themselves.
 fn passwords_public(entries: &[Value]) -> Vec<Value> {
-    entries.iter().map(|e| json!({ "host": e["host"], "username": e["username"] })).collect()
+    let favs = favicons_load();
+    entries.iter().map(|e| {
+        let host = e["host"].as_str().unwrap_or("");
+        json!({
+            "host": e["host"], "username": e["username"],
+            "favicon": favs.get(host).cloned().unwrap_or_default(),
+        })
+    }).collect()
+}
+/// Password for an exact host+username pair (only for the reveal/copy commands).
+fn cred_password(host: &str, username: &str) -> Option<String> {
+    passwords_load().into_iter()
+        .find(|e| e["host"].as_str() == Some(host) && e["username"].as_str() == Some(username))
+        .and_then(|e| e["password"].as_str().map(String::from))
+}
+/// Normalize a user-typed site for a new credential: strips scheme, path, port and www.
+fn normalize_cred_host(input: &str) -> String {
+    let t = input.trim();
+    if t.is_empty() { return String::new(); }
+    let s = if t.contains("://") { t.to_string() } else { format!("https://{}", t) };
+    let h = url_host(&s);
+    if h.is_empty() || h.chars().any(|c| c.is_whitespace()) { String::new() } else { h }
 }
 
 /// Injected into each loaded page: installs the login-capture listener once and fills the
@@ -3434,12 +3897,44 @@ fn history_matches(entries: &[Value], query: &str, limit: usize) -> Vec<Value> {
     out
 }
 
+/// Panel search: every whitespace-separated token must appear in the title or the URL.
+fn history_filter(entries: &[Value], query: &str) -> Vec<Value> {
+    let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
+    if tokens.is_empty() { return entries.to_vec(); }
+    entries.iter().filter(|e| {
+        let hay = format!("{} {}", e["title"].as_str().unwrap_or(""), e["url"].as_str().unwrap_or("")).to_lowercase();
+        tokens.iter().all(|t| hay.contains(t))
+    }).cloned().collect()
+}
+
 /// One page of history for the history panel: newest first, 0-based `page`.
-fn history_page(entries: &[Value], page: usize, limit: usize) -> Value {
-    let limit = limit.clamp(1, 100);
+fn history_page(entries: &[Value], query: &str, page: usize, limit: usize) -> Value {
+    let limit = limit.clamp(1, HISTORY_MAX);
+    let hits = history_filter(entries, query);
     let start = page.saturating_mul(limit);
-    let items: Vec<Value> = entries.iter().skip(start).take(limit).cloned().collect();
-    json!({ "page": page, "limit": limit, "total": entries.len(), "items": items })
+    let items: Vec<Value> = hits.iter().skip(start).take(limit).cloned().collect();
+    json!({ "page": page, "limit": limit, "total": hits.len(), "items": items })
+}
+
+/// Drop the given URLs from history; returns how many entries went.
+fn history_remove(entries: &mut Vec<Value>, urls: &[String]) -> usize {
+    let before = entries.len();
+    entries.retain(|e| !urls.iter().any(|u| e["url"].as_str() == Some(u.as_str())));
+    before - entries.len()
+}
+
+/// JS call that answers the history panel with one page plus each item's cached favicon.
+fn history_page_js(id: u64, query: &str, page: usize, limit: usize) -> String {
+    let mut data = history_page(&history_load(), query, page, limit);
+    let favs = favicons_load();
+    if let Some(items) = data["items"].as_array_mut() {
+        for it in items {
+            let u = it["url"].as_str().unwrap_or("");
+            it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
+        }
+    }
+    format!("window.__pvHistoryPage && window.__pvHistoryPage({id}, {})",
+        serde_json::to_string(&data).unwrap_or_else(|_| "null".into()))
 }
 
 fn favicons_path() -> PathBuf {
@@ -3576,11 +4071,11 @@ impl PreviewCtl {
                             let d = surface_png_data_url(&surface);
                             if !d.is_empty() && *f != d {
                                 *f = d;
-                                favicon_store(&t.url.borrow(), f.as_str());
+                                if !t.private { favicon_store(&t.url.borrow(), f.as_str()); }
                             }
                         }
                         // Restored/pinned tabs show their cached icon immediately, before load.
-                        if f.is_empty() {
+                        if f.is_empty() && !t.private {
                             let cached = favicon_for(&favs, &t.url.borrow());
                             if !cached.is_empty() { *f = cached; }
                         }
@@ -3590,6 +4085,7 @@ impl PreviewCtl {
                 json!({
                     "id": t.id,
                     "kind": t.kind,
+                    "private": t.private,
                     "url": t.url.borrow().clone(),
                     "title": t.title.borrow().clone(),
                     "status": t.status.borrow().clone(),
@@ -3695,6 +4191,11 @@ impl PreviewCtl {
         // only gets typing after the UI WebView grabs focus back (JS focus() alone can't).
         self.focus_address();
     }
+    fn new_private_tab(&self) {
+        let id = self.add_private_tab("about:blank");
+        self.select(id);
+        self.focus_address();
+    }
     /// Ctrl+W: close the active tab (its `close_tab` hides the pane when it was the last one).
     fn close_active_tab(&self) {
         if !self.st.borrow().open { return; }
@@ -3740,15 +4241,15 @@ impl PreviewCtl {
     /// Zoom the page of `tab_id` (or the active tab): dir +1/-1 steps the Chrome zoom ladder,
     /// 0 resets to 100%. Saved per host so reloads/restarts keep the site's zoom.
     fn zoom_tab(&self, tab_id: Option<u64>, dir: i32) {
-        let (id, url, cur) = {
+        let (id, url, cur, private) = {
             let s = self.st.borrow();
             let t = match tab_id {
                 Some(id) => s.tabs.iter().find(|t| t.id == id),
                 None => s.tabs.iter().find(|t| t.id == s.active),
             };
-            let Some(t) = t else { return };
+            let Some(t) = t else { return; };
             if t.kind != "web" { return; }
-            let out = (t.id, t.url.borrow().clone(), t.wv.zoom_level());
+            let out = (t.id, t.url.borrow().clone(), t.wv.zoom_level(), t.private);
             out
         };
         let next = if dir == 0 { 1.0 } else { zoom_step(cur, dir) };
@@ -3760,7 +4261,7 @@ impl PreviewCtl {
             }
         }
         let host = url_host(&url);
-        if !host.is_empty() {
+        if !host.is_empty() && !private {
             let mut m = pagezoom_load();
             if (next - 1.0).abs() < 0.001 { m.remove(&host); } else { m.insert(host, next); }
             pagezoom_save(&m);
@@ -3776,7 +4277,7 @@ impl PreviewCtl {
         {
             let s = self.st.borrow();
             for t in &s.tabs {
-                if t.kind == "web" && url_host(&t.url.borrow()) == host {
+                if t.kind == "web" && !t.private && url_host(&t.url.borrow()) == host {
                     let mut f = t.favicon.borrow_mut();
                     if f.is_empty() {
                         *f = href.to_string();
@@ -3838,6 +4339,8 @@ impl PreviewCtl {
         let mut tabs = Vec::new();
         let mut active = 0usize;
         for (i, t) in s.tabs.iter().enumerate() {
+            // Private tabs are never written to session.json (and never restored).
+            if t.private { continue; }
             let url = t.url.borrow().clone();
             if t.kind == "web" && (url.is_empty() || url == "about:blank") {
                 continue;
@@ -4221,7 +4724,8 @@ impl PreviewCtl {
             "pv_navigate" => {
                 let url = normalize_url(msg["url"].as_str().unwrap_or(""));
                 if !url.is_empty() {
-                    if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
+                    if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url(&url, true); }
+                    else if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
                     else { self.open_url(&url, true); }
                 }
             }
@@ -4229,6 +4733,7 @@ impl PreviewCtl {
             "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
             "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
             "pv_new_tab" => self.new_tab(),
+            "pv_new_private_tab" => self.new_private_tab(),
             "pv_select_tab" => { if let Some(id) = msg["tab"].as_u64() { self.select(id); } }
             "pv_close_tab" => { if let Some(id) = msg["tab"].as_u64() { self.close_tab(id); } }
             "pv_pin_tab" => {
@@ -4246,6 +4751,41 @@ impl PreviewCtl {
                 msg["host"].as_str().unwrap_or(""),
                 msg["username"].as_str().unwrap_or(""),
             ),
+            "pv_cred_reveal" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let pw = cred_password(msg["host"].as_str().unwrap_or(""), msg["username"].as_str().unwrap_or(""))
+                    .unwrap_or_default();
+                eval(&format!(
+                    "window.__pvCredPass && window.__pvCredPass({id}, {})",
+                    serde_json::to_string(&pw).unwrap()
+                ));
+            }
+            "pv_cred_copy" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let field = msg["field"].as_str().unwrap_or("password");
+                let host = msg["host"].as_str().unwrap_or("");
+                let user = msg["username"].as_str().unwrap_or("");
+                let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
+                if !text.is_empty() {
+                    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
+                }
+                eval(&format!(
+                    "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
+                    serde_json::to_string(field).unwrap()
+                ));
+            }
+            "pv_cred_add" => {
+                let host = normalize_cred_host(msg["host"].as_str().unwrap_or(""));
+                let password = msg["password"].as_str().unwrap_or("");
+                let ok = !host.is_empty() && !password.is_empty();
+                if ok {
+                    let mut entries = passwords_load();
+                    passwords_upsert(&mut entries, &host, msg["username"].as_str().unwrap_or("").trim(), password);
+                    passwords_save(&entries);
+                    self.push_state();
+                }
+                eval(&format!("window.__pvCredAdded && window.__pvCredAdded({ok})"));
+            }
             "pv_history" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
                 let query = msg["query"].as_str().unwrap_or("");
@@ -4258,19 +4798,36 @@ impl PreviewCtl {
             }
             "pv_history_page" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
-                let page = msg["page"].as_u64().unwrap_or(0) as usize;
-                let limit = msg["limit"].as_u64().unwrap_or(25) as usize;
-                let mut data = history_page(&history_load(), page, limit);
-                let favs = favicons_load();
-                if let Some(items) = data["items"].as_array_mut() {
-                    for it in items {
-                        let u = it["url"].as_str().unwrap_or("");
-                        it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
-                    }
-                }
-                eval(&format!(
-                    "window.__pvHistoryPage && window.__pvHistoryPage({id}, {})",
-                    serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
+                ));
+            }
+            "pv_history_delete" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let urls: Vec<String> = msg["urls"].as_array()
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .unwrap_or_default();
+                let mut entries = history_load();
+                history_remove(&mut entries, &urls);
+                history_save(&entries);
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
+                ));
+            }
+            "pv_history_clear" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                history_save(&[]);
+                eval(&history_page_js(
+                    id,
+                    msg["query"].as_str().unwrap_or(""),
+                    msg["page"].as_u64().unwrap_or(0) as usize,
+                    msg["limit"].as_u64().unwrap_or(25) as usize,
                 ));
             }
             "pv_thumb" => {
@@ -4329,7 +4886,15 @@ impl PreviewCtl {
     fn add_tab(&self, url: &str) -> u64 {
         self.add_tab_kind(url, "web")
     }
+    /// A private tab gets a fresh ephemeral WebContext of its own from wry (no disk data,
+    /// nothing shared with other tabs — private ones included).
+    fn add_private_tab(&self, url: &str) -> u64 {
+        self.add_tab_kind_full(url, "web", true)
+    }
     fn add_tab_kind(&self, url: &str, kind: &'static str) -> u64 {
+        self.add_tab_kind_full(url, kind, false)
+    }
+    fn add_tab_kind_full(&self, url: &str, kind: &'static str, private: bool) -> u64 {
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         wrap.set_widget_name("pv-page");
@@ -4354,8 +4919,11 @@ impl PreviewCtl {
         let ctl_ipc = self.clone();
         let url_ipc = url_rc.clone();
         let mut ctx = self.ctx.borrow_mut();
-        let first_tab = !COOKIE_STORAGE_SET.swap(true, Ordering::Relaxed);
+        // A private tab has its own context, so it registers its own download handlers.
+        let first_tab = private || !COOKIE_STORAGE_SET.swap(true, Ordering::Relaxed);
         let mut builder = WebViewBuilder::new_with_web_context(&mut ctx)
+            // private=true makes wry ignore the shared ctx and use a per-tab ephemeral context.
+            .with_incognito(private)
             .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
                 host: "127.0.0.1".into(),
                 port: PROXY_PORT.to_string(),
@@ -4363,7 +4931,7 @@ impl PreviewCtl {
             .with_visible(true)
             .with_devtools(true)
             .with_ipc_handler(move |req: wry::http::Request<String>| {
-                if kind != "web" { return; }
+                if kind != "web" || private { return; }
                 let Ok(v) = serde_json::from_str::<Value>(req.body()) else { return; };
                 let tab_host = url_host(&url_ipc.borrow());
                 let claimed = v["host"].as_str().unwrap_or("");
@@ -4382,7 +4950,7 @@ impl PreviewCtl {
                 }
             })
             .with_new_window_req_handler(move |u, _| {
-                let _ = popups.send(u);
+                let _ = popups.send((u, private));
                 wry::NewWindowResponse::Deny
             })
             .with_on_page_load_handler(move |ev, u| {
@@ -4392,7 +4960,7 @@ impl PreviewCtl {
                     *title_load.borrow_mut() = tab_caption(&u);
                 }
                 let t_now = title_load.borrow().clone();
-                history_record(&u, &t_now);
+                if !private { history_record(&u, &t_now); }
                 ctl_load.push_state();
             });
         // wry always registers a download handler on the shared context, so the destination is
@@ -4437,9 +5005,12 @@ impl PreviewCtl {
             });
         }
         // Detached window resize edges are handled by GTK overlay handles (add_browser_resize_handles).
-        // Cookie jar → RAM (tmpfs), once per WebContext (the undocked window has its own).
-        if let Some(ctx) = wv.context() {
-            cookie_storage_once(&ctx);
+        // Cookie jar → RAM (tmpfs), once per WebContext. Never on a private tab: its ephemeral
+        // context keeps its own in-memory jar and must not be wired to the shared one.
+        if !private {
+            if let Some(ctx) = wv.context() {
+                cookie_storage_once(&ctx);
+            }
         }
         // Page permissions: ask (remembered per session), deny by default.
         let url_perm = url_rc.clone();
@@ -4455,7 +5026,7 @@ impl PreviewCtl {
             true
         });
         // WebKit only fetches page favicons once the context has a favicon database directory.
-        if !FAVICON_DB_SET.swap(true, Ordering::Relaxed) {
+        if !private && !FAVICON_DB_SET.swap(true, Ordering::Relaxed) {
             if let Some(ctx) = wv.context() {
                 let dir = home().join(".local/share/hermes-lite/webdata/favicons");
                 let _ = std::fs::create_dir_all(&dir);
@@ -4476,7 +5047,7 @@ impl PreviewCtl {
             if !t.is_empty() {
                 *title_t.borrow_mut() = t.clone();
                 let u = url_t.borrow().clone();
-                if kind == "web" {
+                if kind == "web" && !private {
                     history_record(&u, &t);
                 }
                 ctl_t.push_state();
@@ -4484,7 +5055,7 @@ impl PreviewCtl {
         });
         // Cache a small preview after each finished load for the bookmarks home cards.
         wv.connect_load_changed(move |view, ev| {
-            if !matches!(ev, webkit2gtk::LoadEvent::Finished) { return; }
+            if !matches!(ev, webkit2gtk::LoadEvent::Finished) || private { return; }
             let view = view.clone();
             // Let the page paint its first frame before snapshotting.
             gtk::glib::timeout_add_local_once(Duration::from_millis(900), move || {
@@ -4520,8 +5091,9 @@ impl PreviewCtl {
                 webkit2gtk::LoadEvent::Finished => "",
                 _ => return,
             };
-            // After each finished load, install the login-capture script and fill a saved login.
-            if next.is_empty() {
+            // After each finished load, install the login-capture script and fill a saved login
+            // (never in a private tab: that would offer to save its passwords).
+            if next.is_empty() && !private {
                 if let Some(u) = view.uri() {
                     let cred = passwords_match(&passwords_load(), &url_host(&u)).cloned();
                     view.run_javascript(&cred_script(cred.as_ref()), None::<&gtk::gio::Cancellable>, |_| {});
@@ -4542,7 +5114,7 @@ impl PreviewCtl {
             ctl_f.push_state();
             false
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc });
         if !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -4637,6 +5209,7 @@ impl PreviewCtl {
         let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
             "id": t.id,
             "kind": t.kind,
+            "private": t.private,
             "url": t.url.borrow().clone(),
             "title": t.title.borrow().clone(),
             "active": t.id == s.active,
@@ -4721,7 +5294,7 @@ fn ask_deepseek(pv: &PreviewCtl, question: &str, orig: &str, sid: &str, done: im
     let known = ds_chat_get(sid);
     let existing = {
         let s = pv.st.borrow();
-        s.tabs.iter().find(|t| t.kind == "web" && t.url.borrow().contains("chat.deepseek.com")).map(|t| t.id)
+        s.tabs.iter().find(|t| t.kind == "web" && !t.private && t.url.borrow().contains("chat.deepseek.com")).map(|t| t.id)
     };
     let tab = match existing {
         Some(id) => id,
@@ -4886,6 +5459,35 @@ impl ksni::Tray for HermesTray {
     }
 }
 
+/// URL (or local path) passed on the command line — how the desktop entry hands us a link
+/// when Hermes Browser is the system default browser. Plain words are ignored.
+fn cli_url(args: &[String]) -> Option<String> {
+    args.iter().find_map(|raw| {
+        let v = raw.trim();
+        let low = v.to_lowercase();
+        if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://")
+            || low.starts_with("about:") || v.starts_with('/') || v.starts_with("~/")
+        {
+            Some(normalize_url(v))
+        } else {
+            None
+        }
+    })
+}
+
+/// Hand a link to the already-running window over the preview bridge socket (the same path
+/// the agent's browser tool uses), so clicking a link never kills the live chat window.
+fn forward_url_to_running(url: &str) -> bool {
+    use std::os::unix::net::UnixStream;
+    let Ok(mut s) = UnixStream::connect(preview_sock_path()) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let req = json!({ "method": "open", "params": { "url": url, "new_tab": true, "undock": true } });
+    if writeln!(s, "{req}").is_err() { return false; }
+    let mut line = String::new();
+    if BufReader::new(&s).read_line(&mut line).is_err() { return false; }
+    serde_json::from_str::<Value>(&line).map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
+}
+
 // Single instance by takeover: a fresh launch kills any older hermes-lite process (its ACP
 // child exits on stdin EOF) instead of handing activation to the old window.
 fn kill_older_instances() {
@@ -4919,6 +5521,12 @@ fn kill_older_instances() {
 }
 
 fn main() {
+    let url_arg = cli_url(&std::env::args().skip(1).collect::<Vec<_>>());
+    if let Some(u) = &url_arg {
+        if forward_url_to_running(u) {
+            return;
+        }
+    }
     kill_older_instances();
     // Everything the app writes (WebKit's plain-text cookie jar, caches, config) is private:
     // 0077 makes every file/dir created by this process (and its WebKit children) owner-only.
@@ -4947,6 +5555,14 @@ fn main() {
     // reachable but does not reply (stale at-spi-bus), crashing the app at startup.
     if std::env::var_os("NO_AT_BRIDGE").is_none() {
         std::env::set_var("NO_AT_BRIDGE", "1");
+    }
+    // Enable subtle FreeType stem darkening (tuned below FreeType's heavy default) so
+    // unhinted/variable fonts match Chromium/Skia regular weight without looking semi-bold.
+    if std::env::var_os("FREETYPE_PROPERTIES").is_none() {
+        std::env::set_var(
+            "FREETYPE_PROPERTIES",
+            "autofitter:no-stem-darkening=0 autofitter:darkening-parameters=500,120,1000,80,1667,50,2333,0 cff:no-stem-darkening=0 cff:darkening-parameters=500,120,1000,80,1667,50,2333,0",
+        );
     }
 
     let preview_mcp = preview_mcp_spec();
@@ -4986,8 +5602,9 @@ fn main() {
         });
     }
 
+    let css = format!("{}\n{}", webkit_font_fix_css(), CSS);
     let html = HTML
-        .replace("/*__CSS__*/", CSS)
+        .replace("/*__CSS__*/", &css)
         .replace("/*__COLOR__*/", COLOR_JS)
         .replace("/*__MD__*/", MD_JS)
         .replace("/*__PURE__*/", PURE_JS)
@@ -5019,6 +5636,14 @@ fn main() {
         if !*bridge_started.borrow() {
             *bridge_started.borrow_mut() = true;
             start_preview_bridge(bridge_tx.clone());
+        }
+        // Override X11's hintfull + rgb so WebKitGTK uses slight hinting + grayscale AA
+        // with FreeType stem darkening (matching OpenCode / Antigravity).
+        if let Some(s) = gtk::Settings::default() {
+            s.set_gtk_xft_antialias(1);
+            s.set_gtk_xft_hinting(1);
+            s.set_gtk_xft_hintstyle(Some("hintslight"));
+            s.set_gtk_xft_rgba(Some("none"));
         }
         let window = gtk::ApplicationWindow::builder()
             .application(app)
@@ -5091,7 +5716,7 @@ fn main() {
         pv_host.set_margin_top(pv_top(load_config()["pvVertical"].as_bool().unwrap_or(false), false));
         pv_host.set_margin_bottom(10);
 
-        let (popup_tx, popup_rx) = mpsc::channel::<String>();
+        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool)>();
         let pv_state = Rc::new(RefCell::new(PvState {
             tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
             rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
@@ -5198,7 +5823,8 @@ fn main() {
                     "pv_navigate" => {
                         let url = normalize_url(msg["url"].as_str().unwrap_or(""));
                         if !url.is_empty() {
-                            if let Some(id) = pv_ipc.active_id() {
+                            if msg["new_tab"].as_bool().unwrap_or(false) { pv_ipc.open_url(&url, true); }
+                            else if let Some(id) = pv_ipc.active_id() {
                                 pv_ipc.load_tab(id, &url);
                                 pv_ipc.show();
                             } else {
@@ -5220,6 +5846,7 @@ fn main() {
                     }
                     "pv_git_tab" => pv_ipc.open_kind_tab("git"),
                     "pv_new_tab" => pv_ipc.new_tab(),
+                    "pv_new_private_tab" => pv_ipc.new_private_tab(),
                     "pv_back" => { let _ = pv_ipc.nav_tab(None, "back"); }
                     "pv_reload" => { let _ = pv_ipc.nav_tab(None, "reload"); }
                     "pv_zoom" => pv_ipc.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
@@ -5251,19 +5878,36 @@ fn main() {
                     }
                     "pv_history_page" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
-                        let page = msg["page"].as_u64().unwrap_or(0) as usize;
-                        let limit = msg["limit"].as_u64().unwrap_or(25) as usize;
-                        let mut data = history_page(&history_load(), page, limit);
-                        let favs = favicons_load();
-                        if let Some(items) = data["items"].as_array_mut() {
-                            for it in items {
-                                let u = it["url"].as_str().unwrap_or("");
-                                it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
-                            }
-                        }
-                        eval(&format!(
-                            "window.__pvHistoryPage && window.__pvHistoryPage({id}, {})",
-                            serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                        eval(&history_page_js(
+                            id,
+                            msg["query"].as_str().unwrap_or(""),
+                            msg["page"].as_u64().unwrap_or(0) as usize,
+                            msg["limit"].as_u64().unwrap_or(25) as usize,
+                        ));
+                    }
+                    "pv_history_delete" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let urls: Vec<String> = msg["urls"].as_array()
+                            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                            .unwrap_or_default();
+                        let mut entries = history_load();
+                        history_remove(&mut entries, &urls);
+                        history_save(&entries);
+                        eval(&history_page_js(
+                            id,
+                            msg["query"].as_str().unwrap_or(""),
+                            msg["page"].as_u64().unwrap_or(0) as usize,
+                            msg["limit"].as_u64().unwrap_or(25) as usize,
+                        ));
+                    }
+                    "pv_history_clear" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        history_save(&[]);
+                        eval(&history_page_js(
+                            id,
+                            msg["query"].as_str().unwrap_or(""),
+                            msg["page"].as_u64().unwrap_or(0) as usize,
+                            msg["limit"].as_u64().unwrap_or(25) as usize,
                         ));
                     }
                     "pv_select_tab" => {
@@ -5289,6 +5933,41 @@ fn main() {
                             msg["host"].as_str().unwrap_or(""),
                             msg["username"].as_str().unwrap_or(""),
                         );
+                    }
+                    "pv_cred_reveal" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let pw = cred_password(msg["host"].as_str().unwrap_or(""), msg["username"].as_str().unwrap_or(""))
+                            .unwrap_or_default();
+                        eval(&format!(
+                            "window.__pvCredPass && window.__pvCredPass({id}, {})",
+                            serde_json::to_string(&pw).unwrap()
+                        ));
+                    }
+                    "pv_cred_copy" => {
+                        let id = msg["id"].as_u64().unwrap_or(0);
+                        let field = msg["field"].as_str().unwrap_or("password");
+                        let host = msg["host"].as_str().unwrap_or("");
+                        let user = msg["username"].as_str().unwrap_or("");
+                        let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
+                        if !text.is_empty() {
+                            gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
+                        }
+                        eval(&format!(
+                            "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
+                            serde_json::to_string(field).unwrap()
+                        ));
+                    }
+                    "pv_cred_add" => {
+                        let host = normalize_cred_host(msg["host"].as_str().unwrap_or(""));
+                        let password = msg["password"].as_str().unwrap_or("");
+                        let ok = !host.is_empty() && !password.is_empty();
+                        if ok {
+                            let mut entries = passwords_load();
+                            passwords_upsert(&mut entries, &host, msg["username"].as_str().unwrap_or("").trim(), password);
+                            passwords_save(&entries);
+                            pv_ipc.push_state();
+                        }
+                        eval(&format!("window.__pvCredAdded && window.__pvCredAdded({ok})"));
                     }
                     "pv_close_pane" => pv_ipc.hide(),
                     "pv_fill" => pv_ipc.toggle_fill(),
@@ -5449,6 +6128,17 @@ fn main() {
                     }
                     "drafts_save" => save_drafts(&msg["drafts"]),
                     "log" => eprintln!("[js] {}", msg["text"].as_str().unwrap_or("")),
+                    "session_rename" => {
+                        let sid = msg["session"].as_str().unwrap_or("").to_string();
+                        let title = msg["title"].as_str().unwrap_or("").trim().to_string();
+                        let ok = !sid.is_empty() && !title.is_empty() && set_session_title(&sid, &title);
+                        eval(&format!(
+                            "window.__renamed && window.__renamed({}, {}, {})",
+                            serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+                            serde_json::to_string(&title).unwrap_or_else(|_| "\"\"".into()),
+                            ok
+                        ));
+                    }
                     "session_archive" => {
                         let sid = msg["session"].as_str().unwrap_or("").to_string();
                         let archived = msg["archived"].as_bool().unwrap_or(false);
@@ -5701,6 +6391,7 @@ fn main() {
                             "config": load_config(),
                             "osTheme": os_theme(),
                             "fonts": font_families(),
+                            "latinfonts": latin_font_families(),
                             "monofonts": mono_font_families(),
                             "models": load_models_cache(),
                             "drafts": load_drafts(),
@@ -5784,6 +6475,8 @@ fn main() {
                                         serde_json::to_string(&paths).unwrap()
                                     ));
                                 }
+                            } else if let Some(view) = &*view2.borrow() {
+                                let _ = view.evaluate_script("window.__picked && window.__picked([])");
                             }
                             d.close();
                         });
@@ -6034,9 +6727,11 @@ fn main() {
         let bridge_rx = bridge_rx.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
             // Popup windows (window.open / target=_blank) open as new preview tabs.
-            let popup_urls: Vec<String> = popup_rx.borrow_mut().try_iter().collect();
-            for u in popup_urls {
-                let id = pv_br.add_tab(&u);
+            let popup_urls: Vec<(String, bool)> = popup_rx.borrow_mut().try_iter().collect();
+            for (u, private) in popup_urls {
+                // shortcut: a popup from a private tab is its own isolated private tab, so
+                // window.open logins don't share the opener's session (per-tab isolation).
+                let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab(&u) };
                 pv_br.select(id);
                 pv_br.show();
             }
@@ -6054,14 +6749,24 @@ fn main() {
                             continue;
                         }
                         let new_tab = params["new_tab"].as_bool().unwrap_or(false);
-                        let id = pv_br.open_url(&url, new_tab);
+                        let id = if params["private"].as_bool().unwrap_or(false) {
+                            let id = pv_br.add_private_tab(&url);
+                            pv_br.select(id);
+                            pv_br.show();
+                            id
+                        } else {
+                            pv_br.open_url(&url, new_tab)
+                        };
+                        if params["undock"].as_bool().unwrap_or(false) && pv_br.undock.borrow().is_none() {
+                            pv_br.undock();
+                        }
                         let _ = reply.send(ok(json!({ "success": true, "url": url, "tab": id, "label": params["label"] })));
                     }
                     "new_tab" => {
                         let raw = params["url"].as_str().unwrap_or("");
                         let url = normalize_url(raw);
                         let u = if url.is_empty() { "about:blank".to_string() } else { url };
-                        let id = pv_br.add_tab(&u);
+                        let id = if params["private"].as_bool().unwrap_or(false) { pv_br.add_private_tab(&u) } else { pv_br.add_tab(&u) };
                         pv_br.select(id);
                         pv_br.show();
                         let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": u })));
@@ -6302,13 +7007,21 @@ fn main() {
         });
 
         window.show_all();
-        window.present();
-        if start_maximized {
-            window.maximize();
+        if let Some(u) = &url_arg {
+            // Launched for a link (default browser): show only the browser window, keep the
+            // chat in the tray — it is still alive and the tray icon brings it back.
+            pvctl.open_url(u, true);
+            pvctl.undock();
+            window.hide();
+        } else {
+            window.present();
+            if start_maximized {
+                window.maximize();
+            }
         }
     });
 
-    let _ = app.run();
+    let _ = app.run_with_args::<&str>(&[]);
     snapshot_cookie_jar();
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
@@ -6336,6 +7049,127 @@ mod tests {
         assert!(pick_fc_face(&faces, "Nope", 400, false).is_none());
         let names = font_family_list(&faces);
         assert_eq!(names, vec!["Noto Sans Arabic".to_string()]);
+    }
+
+    #[test]
+    fn patch_webkit_arabic_marks_validates_and_fixes_checksum() {
+        assert!(patch_webkit_arabic_marks(&[]).is_none());
+        assert!(patch_webkit_arabic_marks(b"not a font").is_none());
+
+        let build_minimal_sfnt = |with_mark: bool| -> Vec<u8> {
+            let mut head = vec![0u8; 54];
+            head[50..52].copy_from_slice(&0i16.to_be_bytes()); // indexToLocFormat = 0
+
+            // Glyph 0: empty, Glyph 1: simple 1-contour 2-point glyph at y=[100..200]
+            let mut g1 = Vec::new();
+            g1.extend_from_slice(&1i16.to_be_bytes()); // nc
+            g1.extend_from_slice(&0i16.to_be_bytes()); // xMin
+            g1.extend_from_slice(&100i16.to_be_bytes()); // yMin
+            g1.extend_from_slice(&50i16.to_be_bytes()); // xMax
+            g1.extend_from_slice(&200i16.to_be_bytes()); // yMax
+            g1.extend_from_slice(&1u16.to_be_bytes()); // endPtsOfContours[0] = 1
+            g1.extend_from_slice(&0u16.to_be_bytes()); // instLen = 0
+            g1.push(0x02 | 0x20 | 0x04 | 0x20); // pt 0: x_short+, y_short+
+            g1.push(0x02 | 0x20 | 0x04 | 0x20); // pt 1: x_short+, y_short+
+            g1.push(10); // x0
+            g1.push(40); // dx1
+            g1.push(100); // y0
+            g1.push(100); // dy1
+            while g1.len() % 4 != 0 {
+                g1.push(0);
+            }
+            let loca: Vec<u8> = [0u16, 0u16, (g1.len() / 2) as u16]
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect();
+
+            let mut post = vec![0u8; 32];
+            post[0..4].copy_from_slice(&0x0002_0000u32.to_be_bytes());
+            post.extend_from_slice(&2u16.to_be_bytes()); // numGlyphs
+            post.extend_from_slice(&0u16.to_be_bytes()); // gid 0 -> .notdef
+            post.extend_from_slice(&258u16.to_be_bytes()); // gid 1 -> custom name 0
+            let name = if with_mark { b"maddaar" } else { b"plainxx" };
+            post.push(name.len() as u8);
+            post.extend_from_slice(name);
+
+            let mut tbls: std::collections::BTreeMap<[u8; 4], Vec<u8>> =
+                std::collections::BTreeMap::new();
+            tbls.insert(*b"glyf", g1);
+            tbls.insert(*b"head", head);
+            tbls.insert(*b"loca", loca);
+            tbls.insert(*b"post", post);
+
+            let nt = tbls.len() as u16;
+            let mut out = Vec::new();
+            out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+            out.extend_from_slice(&nt.to_be_bytes());
+            out.extend_from_slice(&64u16.to_be_bytes());
+            out.extend_from_slice(&2u16.to_be_bytes());
+            out.extend_from_slice(&0u16.to_be_bytes());
+            let dir = out.len();
+            out.resize(dir + nt as usize * 16, 0);
+            for (idx, (tag, data)) in tbls.iter().enumerate() {
+                let off = out.len();
+                let cs = sfnt_checksum(data);
+                out.extend_from_slice(data);
+                while out.len() % 4 != 0 {
+                    out.push(0);
+                }
+                let e = dir + idx * 16;
+                out[e..e + 4].copy_from_slice(tag);
+                out[e + 4..e + 8].copy_from_slice(&cs.to_be_bytes());
+                out[e + 8..e + 12].copy_from_slice(&(off as u32).to_be_bytes());
+                out[e + 12..e + 16].copy_from_slice(&(data.len() as u32).to_be_bytes());
+            }
+            out
+        };
+
+        assert!(patch_webkit_arabic_marks(&build_minimal_sfnt(false)).is_none());
+        let patched = patch_webkit_arabic_marks(&build_minimal_sfnt(true)).unwrap();
+        assert_eq!(sfnt_checksum(&patched), 0xB1B0_AFBA);
+
+        // Verify real GoogleSans-18pt-Arabic.ttf if installed on this machine.
+        let real = home().join(".local/share/fonts/google-sans/GoogleSans-18pt-Arabic.ttf");
+        if let Ok(raw) = std::fs::read(&real) {
+            let out = patch_webkit_arabic_marks(&raw).expect("should patch Google Sans 18pt");
+            assert_eq!(sfnt_checksum(&out), 0xB1B0_AFBA);
+            let nt = u16::from_be_bytes([out[4], out[5]]) as usize;
+            let mut head_off = 0usize;
+            for i in 0..nt {
+                let e = 12 + i * 16;
+                if &out[e..e + 4] == b"head" {
+                    head_off = u32::from_be_bytes([out[e + 8], out[e + 9], out[e + 10], out[e + 11]]) as usize;
+                }
+            }
+            assert_eq!(i16::from_be_bytes([out[head_off + 50], out[head_off + 51]]), 1);
+        }
+    }
+
+    #[test]
+    fn rename_session_sets_user_title_and_frees_a_clash() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, title_source TEXT);
+             CREATE UNIQUE INDEX idx_sessions_title_unique ON sessions(title) WHERE title IS NOT NULL;
+             INSERT INTO sessions VALUES ('a', 'Old', 'llm'), ('b', 'Taken', 'user');",
+        )
+        .unwrap();
+        let get = |c: &rusqlite::Connection, id: &str| -> (String, String) {
+            c.query_row(
+                "SELECT COALESCE(title,''), COALESCE(title_source,'') FROM sessions WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert!(rename_session_in(&mut conn, "a", "Fresh"));
+        assert_eq!(get(&conn, "a"), ("Fresh".into(), "user".into()));
+        // taking another row's title frees that row first (unique title index)
+        assert!(rename_session_in(&mut conn, "a", "Taken"));
+        assert_eq!(get(&conn, "b"), ("".into(), "".into()));
+        assert_eq!(get(&conn, "a"), ("Taken".into(), "user".into()));
+        assert!(!rename_session_in(&mut conn, "nope", "X"));
+        assert_eq!(get(&conn, "a"), ("Taken".into(), "user".into()));
     }
 
     #[test]
@@ -6583,14 +7417,29 @@ mod tests {
         let v: Vec<Value> = (0..55)
             .map(|i| json!({ "url": format!("https://p{i}.example/"), "title": "T", "ts": i }))
             .collect();
-        let p0 = history_page(&v, 0, 25);
+        let p0 = history_page(&v, "", 0, 25);
         assert_eq!(p0["total"], 55);
         assert_eq!(p0["items"].as_array().unwrap().len(), 25);
         assert_eq!(p0["items"][0]["url"], "https://p0.example/");
-        let p2 = history_page(&v, 2, 25);
+        let p2 = history_page(&v, "", 2, 25);
         assert_eq!(p2["items"].as_array().unwrap().len(), 5);
         assert_eq!(p2["items"][0]["url"], "https://p50.example/");
-        assert_eq!(history_page(&v, 9, 25)["items"].as_array().unwrap().len(), 0);
+        assert_eq!(history_page(&v, "", 9, 25)["items"].as_array().unwrap().len(), 0);
+        let hits = history_page(&v, "P1 EXAMPLE", 0, 25);
+        assert_eq!(hits["total"], 11); // p1, p10..p19
+        assert_eq!(hits["items"][0]["url"], "https://p1.example/");
+    }
+
+    #[test]
+    fn history_remove_drops_only_given_urls() {
+        let mut v: Vec<Value> = vec![
+            json!({ "url": "https://a.example/", "title": "A", "ts": 1 }),
+            json!({ "url": "https://b.example/", "title": "B", "ts": 2 }),
+        ];
+        let n = history_remove(&mut v, &["https://a.example/".to_string()]);
+        assert_eq!(n, 1);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0]["url"], "https://b.example/");
     }
 
     #[test]
@@ -6760,6 +7609,16 @@ mod tests {
         assert_eq!(alt["outbounds"][0]["protocol"], json!("http"));
         assert!(!alt["routing"]["rules"].to_string().contains("geoip:ir"));
         assert!(upstream_outbound("garbage").is_none());
+    }
+
+    #[test]
+    fn cli_url_accepts_only_urls_and_paths() {
+        let a = |s: &str| vec![s.to_string()];
+        assert_eq!(cli_url(&["--foo".into(), "https://example.com/x".into()]).as_deref(), Some("https://example.com/x"));
+        assert_eq!(cli_url(&a("file:///tmp/a.html")).as_deref(), Some("file:///tmp/a.html"));
+        assert_eq!(cli_url(&a("/etc/hosts")).as_deref(), Some("file:///etc/hosts"));
+        assert_eq!(cli_url(&a("hello")), None);
+        assert_eq!(cli_url(&[]), None);
     }
 
     #[test]

@@ -62,6 +62,7 @@ PREVIEW_TOOL = {
         "open: show a URL in the active tab (or a new tab with new_tab=true); bare domains, "
         "localhost dev servers and file paths are fine. "
         "new_tab: open a fresh tab (optional url; blank tab otherwise). "
+        "private=true (open/new_tab): open a private tab — ephemeral, its own isolated session, nothing saved to disk. "
         "tabs: list every tab with its id, url, title and which one is active. "
         "switch_tab: make tab <tab> active. close_tab: close tab <tab>. "
         "close: hide the pane (tabs stay alive and reopen with the same content). "
@@ -76,6 +77,7 @@ PREVIEW_TOOL = {
             "url": {"type": "string", "description": "open/new_tab: the target URL or file path."},
             "label": {"type": "string", "description": "open: optional tab label."},
             "new_tab": {"type": "boolean", "description": "open: open the url in a new tab instead of the active one."},
+            "private": {"type": "boolean", "description": "open/new_tab: open as a private tab (ephemeral, isolated per tab, nothing saved to disk)."},
             "tab": {"type": "integer", "description": "read/switch_tab/close_tab: tab id from action='tabs' (default: active tab)."},
             "start": {"type": "integer", "description": "read: 0-indexed char offset."},
             "count": {"type": "integer", "description": "read: chars to return."},
@@ -138,9 +140,9 @@ def call_tool(name, args):
             if not url:
                 return text_content({"success": False, "error": "url is required"}), True
             r = bridge("open", {"url": url, "label": (args.get("label") or "").strip(),
-                                "new_tab": bool(args.get("new_tab"))})
+                                "new_tab": bool(args.get("new_tab")), "private": bool(args.get("private"))})
         elif action == "new_tab":
-            r = bridge("new_tab", {"url": normalize_target(args.get("url") or "")})
+            r = bridge("new_tab", {"url": normalize_target(args.get("url") or ""), "private": bool(args.get("private"))})
         elif action == "close":
             r = bridge("close", {})
         elif action == "tabs":

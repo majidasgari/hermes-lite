@@ -22,5 +22,21 @@ Categories=Utility;Development;
 StartupWMClass=ac.najm.hermes-lite
 EOF
 
+BROWSER="$HOME/.local/share/applications/ac.najm.hermes-lite-browser.desktop"
+cat > "$BROWSER" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Hermes Browser
+Name[fa]=مرورگر هرمس
+Comment=Open links in the Hermes browser window (hermes-lite)
+Exec=hermes-lite %u
+Icon=hermes-lite
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/about;
+StartupWMClass=ac.najm.hermes-lite
+NoDisplay=true
+EOF
+
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 echo "installed: $(command -v hermes-lite || echo "$HOME/.local/bin/hermes-lite")"
