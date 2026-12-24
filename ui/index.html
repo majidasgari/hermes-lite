@@ -9,41 +9,400 @@
 <body data-theme="light">
   <div id="pv-chrome" hidden>
     <div id="pv-head-row">
-      <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
-      <span id="pv-path" hidden dir="ltr"></span>
-      <button id="pv-newtab" title="New tab" data-i18n-title="newTab">+</button>
-      <button id="pv-files-btn" title="Project files" data-i18n-title="filesTab">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>
-      </button>
       <button id="pv-pane-close" title="Close preview" data-i18n-title="closePreview">×</button>
-    </div>
-    <div id="pv-tabs-row">
-      <div id="pv-tabs"></div>
-    </div>
-  </div>
-  <div id="pv-files" hidden>
-    <div id="pf-head">
-      <button id="pf-back" title="Back" data-i18n-title="filesBack">
+      <button id="pv-zoom-btn" hidden title="Reset zoom">100%</button>
+      <button id="pv-back" title="Back" data-i18n-title="filesBack">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
       </button>
-      <span id="pf-title" dir="ltr"></span>
+      <button id="pv-forward" title="Forward" data-i18n-title="forwardTab">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
+      </button>
+      <button id="pv-reload" title="Reload" data-i18n-title="reloadTab">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>
+      </button>
+      <button id="pv-star" title="Bookmark" data-i18n-title="bookmark">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8l1.9 3.8 4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4 4.9 9.2l-3-3 4.2-.6z"/></svg>
+      </button>
+      <button id="pv-adblock-btn" title="Ad blocker" data-i18n-title="adblockTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8 13 3.8v4c0 3.2-2.1 5.4-5 6.4-2.9-1-5-3.2-5-6.4v-4z"/></svg>
+      </button>
+      <button id="pv-dl-btn" title="Downloads" data-i18n-title="downloadsTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4v7.2M5 7l3 3 3-3M2.8 12.6h10.4"/></svg>
+        <span id="pv-dl-dot" hidden></span>
+      </button>
+      <button id="pv-menu-btn" title="Browser menu" data-i18n-title="browserMenu">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.2" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="8" cy="12.8" r="1.25"/></svg>
+      </button>
+      <div id="pf-views" hidden>
+        <button id="pf-v-details" title="Details" data-i18n-title="filesViewDetails">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.4 4h1.4M6.2 4h7.4M2.4 8h1.4M6.2 8h7.4M2.4 12h1.4M6.2 12h7.4"/></svg>
+        </button>
+        <button id="pf-v-thumbs" title="Thumbnails" data-i18n-title="filesViewThumbs">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.4" y="2.4" width="4.8" height="4.8" rx="1"/><rect x="8.8" y="2.4" width="4.8" height="4.8" rx="1"/><rect x="2.4" y="8.8" width="4.8" height="4.8" rx="1"/><rect x="8.8" y="8.8" width="4.8" height="4.8" rx="1"/></svg>
+        </button>
+        <button id="pf-v-columns" title="Columns" data-i18n-title="filesViewColumns">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.9" y="2.8" width="3.4" height="10.4" rx="1"/><rect x="6.3" y="2.8" width="3.4" height="10.4" rx="1"/><rect x="10.7" y="2.8" width="3.4" height="10.4" rx="1"/></svg>
+        </button>
+      </div>
       <button id="pf-hidden" title="Show hidden files" data-i18n-title="filesHidden">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>
       </button>
-    </div>
-    <div id="pf-body"></div>
-  </div>
-  <div id="pv-git" hidden>
-    <div id="pg-head">
+      <button id="pf-back" title="Back" data-i18n-title="filesBack">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
+      </button>
+      <button id="pf-up" title="Up one folder" data-i18n-title="filesUp">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.6V4.2"/><path d="M4.3 7.7 8 4l3.7 3.7"/></svg>
+      </button>
       <button id="pg-back" title="Back" data-i18n-title="filesBack">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
       </button>
-      <span id="pg-title" dir="ltr"></span>
       <div id="pg-mode" hidden>
         <button id="pg-view" data-i18n="changesView">View</button>
         <button id="pg-diff" data-i18n="changesDiff">Changes</button>
       </div>
     </div>
+    <div id="pv-tabs-row">
+      <div id="pv-tabs"></div>
+      <button id="pv-newtab" title="New tab" data-i18n-title="newTab">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
+      </button>
+      <button id="pv-vertical-btn" title="Vertical tabs" data-i18n-title="verticalTabs">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+      </button>
+      <button id="pv-fill" title="Fill window" data-i18n-title="fillWindow">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2V2.5h3.7"/><path d="M13.5 9.8v3.7h-3.7"/><path d="M2.5 2.5 6.3 6.3"/><path d="M13.5 13.5 9.7 9.7"/></svg>
+      </button>
+      <button id="pv-undock" title="Open browser in a new window" data-i18n-title="undock">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 2.5h4.1v4.1"/><path d="M13.5 2.5 7.8 8.2"/><path d="M6.6 3.4H4.3c-.8 0-1.4.6-1.4 1.4v7c0 .8.6 1.4 1.4 1.4h7c.8 0 1.4-.6 1.4-1.4V9.4"/></svg>
+      </button>
+      <button id="pv-tabcount" title="Tabs" data-i18n-title="tabsSheet">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="4.5" width="9.5" height="9.5" rx="2"/><path d="M5 4.5V3.4A1.4 1.4 0 0 1 6.4 2h6.2A1.4 1.4 0 0 1 14 3.4v6.2A1.4 1.4 0 0 1 12.6 11h-1.1"/></svg>
+        <span id="pv-tabcount-n">1</span>
+      </button>
+      <div id="pv-winctl" hidden>
+        <button class="pvwc" id="pv-wc-min" title="Minimize" data-i18n-title="minimize">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+        <button class="pvwc" id="pv-wc-max" title="Maximize" data-i18n-title="maximize">
+          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+        </button>
+        <button class="pvwc close" id="pv-wc-close" title="Close" data-i18n-title="close">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="pv-urlwrap" dir="ltr">
+      <div id="pv-urlview"></div>
+      <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
+    </div>
+    <div id="pv-bmbar" hidden></div>
+    <input id="pv-path" type="text" spellcheck="false" autocomplete="off" hidden dir="ltr">
+    <div id="pv-credsave" hidden>
+      <span id="pv-credsave-text"></span>
+      <button id="pv-credsave-yes" data-i18n="save">Save</button>
+      <button id="pv-credsave-no" data-i18n="neverSave">Never</button>
+    </div>
+  </div>
+  <div id="pv-vtabs" hidden></div>
+  <div id="pv-creds" hidden>
+    <div id="pc-rail">
+      <div id="pc-rail-title" data-i18n="passwordsTitle">Password manager</div>
+      <button class="ph-nav on" data-i18n="savedPasswords">Saved passwords</button>
+    </div>
+    <div id="pc-main">
+      <div id="pc-head">
+        <span id="pc-heading" data-i18n="savedPasswords">Saved passwords</span>
+        <span id="pc-count"></span>
+        <span id="pc-enc-badge" hidden title="Encrypted" data-i18n-title="pwEncrypted">🔒</span>
+        <button id="pc-import-btn" class="pc-hdr-btn" data-i18n="importCsv">Import CSV</button>
+        <button id="pc-add-btn">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
+          <span class="pc-add-t" data-i18n="addPassword">Add password</span>
+        </button>
+        <button id="pc-close" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div id="pc-searchwrap">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3.1 3.1"/></svg>
+        <input id="pc-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search passwords" data-i18n-ph="searchPasswords">
+      </div>
+      <div id="pc-form" hidden>
+        <input id="pc-f-host" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="example.com" data-i18n-ph="pwSitePh">
+        <input id="pc-f-user" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="Username" data-i18n-ph="pwUserPh">
+        <div id="pc-f-passwrap">
+          <input id="pc-f-pass" type="password" dir="ltr" autocomplete="new-password" placeholder="Password" data-i18n-ph="pwPassPh">
+          <button id="pc-gen-btn" type="button" data-i18n="pwGenerate">Generate</button>
+        </div>
+        <div id="pc-form-btns">
+          <button id="pc-f-save" data-i18n="save">Save</button>
+          <button id="pc-f-cancel" data-i18n="cancel">Cancel</button>
+        </div>
+      </div>
+      <div id="pc-list"></div>
+    </div>
+  </div>
+  <div id="pv-tabsheet" hidden>
+    <div id="pv-sheet-head">
+      <span data-i18n="webPreview">Hermes Browser</span>
+      <span id="pv-sheet-count"></span>
+    </div>
+    <div id="pv-sheet-list"></div>
+  </div>
+  <div id="pv-bookmarks" hidden>
+    <div id="pb-head">
+      <span data-i18n="bookmarksTitle">Bookmarks</span>
+      <span id="pb-count"></span>
+      <div class="pb-head-acts">
+        <button id="pb-bar-toggle" class="pb-btn" data-i18n="bookmarksBar">Bar</button>
+        <button id="pb-add-btn" class="pb-btn" data-i18n="addBookmark">+ Add</button>
+        <button id="pb-import-btn" class="pb-btn" data-i18n="importBookmarks">Import</button>
+        <button id="pb-export-btn" class="pb-btn" data-i18n="exportBookmarks">Export</button>
+      </div>
+    </div>
+    <div id="pb-toolbar">
+      <input id="pb-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search bookmarks…" data-i18n-ph="searchBookmarks">
+      <div id="pb-folders"></div>
+    </div>
+    <div id="pb-form" hidden>
+      <input id="pb-f-title" type="text" placeholder="Title" data-i18n-ph="bmTitlePh">
+      <input id="pb-f-url" type="text" dir="ltr" placeholder="https://…" data-i18n-ph="bmUrlPh">
+      <input id="pb-f-folder" type="text" list="pb-folder-list" placeholder="Folder (optional)" data-i18n-ph="bmFolderPh">
+      <datalist id="pb-folder-list"></datalist>
+      <label class="pb-check"><input id="pb-f-bar" type="checkbox" checked> <span data-i18n="bmShowOnBar">Show on bar</span></label>
+      <div class="pb-form-btns">
+        <button id="pb-f-save" data-i18n="save">Save</button>
+        <button id="pb-f-cancel" data-i18n="cancel">Cancel</button>
+      </div>
+    </div>
+    <div id="pb-import-status" hidden></div>
+    <div id="pb-list"></div>
+  </div>
+  <div id="pv-history" hidden>
+    <div id="ph-rail">
+      <div id="ph-rail-title" data-i18n="historyTitle">History</div>
+      <button class="ph-nav on" id="ph-hist-nav" data-i18n="historyRail">Browser history</button>
+      <button class="ph-nav" id="ph-clear-nav" data-i18n="deleteBrowsingData">Delete browsing data</button>
+      <button class="ph-nav" id="ph-perms-nav" data-i18n="sitePermissions">Site permissions</button>
+    </div>
+    <div id="ph-main">
+      <div id="ph-head">
+        <span id="ph-heading" data-i18n="historyTitle">History</span>
+        <span id="ph-count"></span>
+        <button id="ph-clear-btn" title="Delete browsing data" data-i18n-title="deleteBrowsingData">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4 4.2l.7 8.8h6.6l.7-8.8M6.7 6.7v3.6M9.3 6.7v3.6"/></svg>
+        </button>
+        <button id="ph-close" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div id="ph-searchwrap">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3.1 3.1"/></svg>
+        <input id="ph-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search history" data-i18n-ph="searchHistory">
+      </div>
+      <div id="ph-bar" hidden>
+        <span id="ph-bar-text"></span>
+        <button id="ph-bar-ok"></button>
+        <button id="ph-bar-cancel" data-i18n="cancel">Cancel</button>
+      </div>
+      <div id="ph-list"></div>
+      <div id="ph-clear-view" hidden>
+        <div class="ph-panel-card">
+          <label class="ph-field">
+            <span data-i18n="clearRange">Time range</span>
+            <select id="ph-clear-range">
+              <option value="3600" data-i18n="rangeHour">Last hour</option>
+              <option value="86400" data-i18n="rangeDay">Last 24 hours</option>
+              <option value="604800" data-i18n="rangeWeek">Last 7 days</option>
+              <option value="0" selected data-i18n="rangeAll">All time</option>
+            </select>
+          </label>
+          <label class="ph-check"><input id="ph-clr-hist" type="checkbox" checked> <span data-i18n="clrHistory">Browsing history</span></label>
+          <label class="ph-check"><input id="ph-clr-cookies" type="checkbox"> <span data-i18n="clrCookies">Cookies &amp; sign-ins</span></label>
+          <label class="ph-check"><input id="ph-clr-cache" type="checkbox"> <span data-i18n="clrCache">Cached files &amp; site storage</span></label>
+          <div class="ph-clear-acts">
+            <button id="ph-clr-run" class="ph-danger-btn" data-i18n="clearDataBtn">Clear data</button>
+            <span id="ph-clr-status"></span>
+          </div>
+        </div>
+        <div class="ph-panel-card" id="ph-clr-site-box" hidden>
+          <div class="ph-site-lbl" id="ph-clr-site-lbl"></div>
+          <button id="ph-clr-site-btn" class="pb-btn" data-i18n="clearSiteData">Clear cookies &amp; storage for this site</button>
+        </div>
+      </div>
+      <div id="ph-perms-view" hidden>
+        <div id="ph-perms-list"></div>
+      </div>
+    </div>
+  </div>
+  <div id="pv-downloads" hidden>
+    <div id="pd-rail">
+      <div id="pd-rail-title" data-i18n="downloadsTitle">Downloads</div>
+      <button class="ph-nav on" data-i18n="downloadsTitle">Downloads</button>
+      <button class="ph-nav" id="pd-clear-nav" data-i18n="clearDownloads">Clear finished</button>
+    </div>
+    <div id="pd-main">
+      <div id="pd-head">
+        <span id="pd-heading" data-i18n="downloadsTitle">Downloads</span>
+        <span id="pd-count"></span>
+        <button id="pd-clear-btn" title="Clear finished" data-i18n-title="clearDownloads">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4 4.2l.7 8.8h6.6l.7-8.8M6.7 6.7v3.6M9.3 6.7v3.6"/></svg>
+        </button>
+        <button id="pd-close" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div id="pd-list"></div>
+    </div>
+  </div>
+  <div id="pv-bsettings" hidden>
+    <div id="pbs-rail">
+      <div id="pbs-rail-title" data-i18n="browserSettings">Browser Settings</div>
+      <button class="ph-nav on" data-pbs="general" data-i18n="bsGeneral">General</button>
+      <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
+      <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="scripts" data-i18n="bsScripts">UserScripts &amp; Styles</button>
+      <button class="ph-nav" data-pbs="shortcuts" data-i18n="bsShortcuts">Shortcuts</button>
+    </div>
+    <div id="pbs-main">
+      <div id="pbs-head">
+        <span id="pbs-heading" data-i18n="bsGeneral">General</span>
+        <button id="pbs-close" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-general">
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="searchEngine">Default search engine</span>
+            <select id="pbs-search">
+              <option value="google">Google</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="bing">Bing</option>
+              <option value="brave">Brave</option>
+              <option value="yandex">Yandex</option>
+            </select>
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="savedSessionSetting">Restore Hermes Browser tabs from the last session</span>
+            <input id="pbs-session" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="bmbarSetting">Show bookmarks bar</span>
+            <input id="pbs-bmbar" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="verticalTabs">Vertical tabs</span>
+            <input id="pbs-vertical" type="checkbox">
+          </label>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-reading" hidden>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="webPersianFontSetting">Apply Persian font on websites</div>
+              <div class="pbs-note" data-i18n="webPersianFontNote">Uses your configured Persian font while keeping code and icon fonts intact.</div>
+            </div>
+            <input id="pbs-persian-font" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="webForceDarkSetting">Force dark mode on light websites</div>
+              <div class="pbs-note" data-i18n="webForceDarkNote">Smart invert filter that keeps photos and videos in normal colors.</div>
+            </div>
+            <input id="pbs-force-dark" type="checkbox">
+          </label>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-privacy" hidden>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="adblockSetting">Block ads &amp; trackers in Hermes Browser</span>
+            <input id="pbs-adblock" type="checkbox">
+          </label>
+          <div class="pbs-row">
+            <span data-i18n="clearBrowsingData">Clear browsing data</span>
+            <button class="pb-btn" id="pbs-open-clear" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="sitePermissions">Site permissions</span>
+            <button class="pb-btn" id="pbs-open-perms" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="passwordsTitle">Password manager</span>
+            <button class="pb-btn" id="pbs-open-creds" data-i18n="openBtn">Open</button>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="bookmarksTitle">Bookmarks</span>
+            <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>
+          </div>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-scripts" hidden>
+        <div class="pbs-scripts-bar">
+          <span class="pbs-note" data-i18n="usHint">Custom CSS styles and JS scripts injected on matching sites.</span>
+          <button class="pb-btn" id="us-add-btn" data-i18n="usAdd">+ Add rule</button>
+        </div>
+        <div id="us-form" hidden>
+          <div class="us-form-row">
+            <input id="us-f-name" type="text" placeholder="Rule name" data-i18n-ph="usNamePh">
+            <select id="us-f-kind">
+              <option value="css">CSS</option>
+              <option value="js">JS</option>
+            </select>
+          </div>
+          <input id="us-f-match" type="text" dir="ltr" placeholder="*.example.com or *" data-i18n-ph="usMatchPh">
+          <textarea id="us-f-code" dir="ltr" spellcheck="false" rows="6" placeholder="/* CSS or JS code */"></textarea>
+          <div class="pb-form-btns">
+            <button id="us-f-save" data-i18n="save">Save</button>
+            <button id="us-f-cancel" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+        <div id="us-list"></div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-shortcuts" hidden>
+        <div class="pbs-card pbs-kgrid">
+          <div class="pbs-krow"><span data-i18n="newTab">New tab</span><kbd>Ctrl+T</kbd></div>
+          <div class="pbs-krow"><span data-i18n="newPrivateTab">New private tab</span><kbd>Ctrl+Shift+N</kbd></div>
+          <div class="pbs-krow"><span data-i18n="closeTab">Close tab</span><kbd>Ctrl+W</kbd></div>
+          <div class="pbs-krow"><span data-i18n="reopenClosedTab">Reopen closed tab</span><kbd>Ctrl+Shift+T</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scFocusAddr">Focus address bar</span><kbd>Ctrl+L</kbd></div>
+          <div class="pbs-krow"><span data-i18n="findInPage">Find in page</span><kbd>Ctrl+F</kbd></div>
+          <div class="pbs-krow"><span data-i18n="reloadTab">Reload</span><kbd>Ctrl+R / F5</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scHardReload">Hard reload</span><kbd>Ctrl+Shift+R</kbd></div>
+          <div class="pbs-krow"><span data-i18n="bookmark">Bookmark</span><kbd>Ctrl+D</kbd></div>
+          <div class="pbs-krow"><span data-i18n="bookmarksBar">Bookmarks bar</span><kbd>Ctrl+Shift+B</kbd></div>
+          <div class="pbs-krow"><span data-i18n="historyTitle">History</span><kbd>Ctrl+H</kbd></div>
+          <div class="pbs-krow"><span data-i18n="downloadsTitle">Downloads</span><kbd>Ctrl+J</kbd></div>
+          <div class="pbs-krow"><span data-i18n="printPage">Print / Save PDF</span><kbd>Ctrl+P</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scSwitchTab">Switch tabs</span><kbd>Ctrl+Tab / 1–9</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scBackFwd">Back / Forward</span><kbd>Alt+← / →</kbd></div>
+          <div class="pbs-krow"><span data-i18n="fullscreen">Fullscreen</span><kbd>F11</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scLauncher">Launcher (search tabs)</span><kbd>Ctrl+K</kbd></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="pv-about" hidden>
+    <div id="pba-head">
+      <span data-i18n="aboutBrowser">About Hermes Browser</span>
+      <button id="pba-close" title="Close" data-i18n-title="close">×</button>
+    </div>
+    <div id="pba-body">
+      <div id="pba-hero">
+        <div id="pba-emblem">
+          <svg width="32" height="32" viewBox="0 0 16 16"><path d="M1.2 14C2.8 6.8 5.4 2 8 2s5.2 4.8 6.8 12h-2.6C11 9.6 9.5 7.2 8 7.2S5 9.6 3.8 14H1.2z" fill="currentColor"/></svg>
+        </div>
+        <h2 id="pba-title" data-i18n="webPreview">Hermes Browser</h2>
+        <span id="pba-ver">v0.1.0</span>
+        <p id="pba-tag" data-i18n="aboutTagline">Fast, private, AI-integrated desktop browser built on WebKitGTK.</p>
+      </div>
+      <div id="pba-grid"></div>
+      <div id="pba-foot">
+        <button class="pb-btn" id="pba-open-settings" data-i18n="browserSettings">Browser Settings</button>
+        <button class="pb-btn" id="pba-open-repo">GitHub</button>
+      </div>
+    </div>
+  </div>
+  <div id="pv-ctx" hidden></div>
+  <div id="pv-suggest" hidden></div>
+  <div id="pv-files" hidden>
+    <div id="pf-body"></div>
+  </div>
+  <div id="pv-git" hidden>
     <div id="pg-body"></div>
   </div>
   <div id="preview-resizer" hidden></div>
@@ -51,6 +410,9 @@
   <div id="bg-img"></div>
   <div id="titlebar">
     <div id="win-controls">
+      <button class="wc" id="wc-full" title="Fullscreen" data-i18n-title="fullscreen">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.6V2h3.6M14 5.6V2h-3.6M2 10.4V14h3.6M14 10.4V14h-3.6"/></svg>
+      </button>
       <button class="wc" id="wc-min" title="Minimize" data-i18n-title="minimize">
         <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
       </button>
@@ -72,8 +434,17 @@
     <button id="search-btn" title="Search chats" data-i18n-title="searchChats">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>
     </button>
-    <button id="preview-btn" title="Web preview" data-i18n-title="webPreview">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2"/><path d="M8 2.5v11"/></svg>
+    <button id="preview-btn" title="Hermes Browser" data-i18n-title="webPreview">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.8 1.7 2.7 3.6 2.7 5.8s-.9 4.1-2.7 5.8c-1.8-1.7-2.7-3.6-2.7-5.8S6.2 3.9 8 2.2z"/></svg>
+    </button>
+    <div id="proc-wrap">
+      <button id="proc-btn" title="Running terminals & queue" data-i18n-title="procTitle">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2.2"/><path d="M4.4 6.4 6.6 8l-2.2 1.6M8 10h3.4"/></svg>
+      </button>
+      <div id="proc-menu" hidden></div>
+    </div>
+    <button id="float-btn" title="Float sidebar" data-i18n-title="floatSidebar" aria-pressed="false">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="4.2" width="12.4" height="9.4" rx="2"/><path d="M4.2 4.2V3.4A1.4 1.4 0 0 1 5.6 2h7A1.4 1.4 0 0 1 14 3.4v.8" opacity=".55"/><path d="M10.2 4.2v9.4"/></svg>
     </button>
     <button id="tb-menu" title="Toggle sidebar" data-i18n-title="toggleSidebar">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2"/><path d="M10.2 2.5v11"/></svg>
@@ -186,6 +557,10 @@
                   </button>
                   <div id="branch-menu" hidden></div>
                 </div>
+                <button id="chat-proc-btn" hidden title="Running terminals in this chat" data-i18n-title="procChatTitle">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2.2"/><path d="M4.4 6.4 6.6 8l-2.2 1.6M8 10h3.4"/></svg>
+                  <span id="chat-proc-count"></span>
+                </button>
                 <button id="changes-btn" hidden title="Code changes" data-i18n-title="changesTab">
                   <span id="changes-add"></span>
                   <span id="changes-del"></span>
@@ -200,235 +575,430 @@
             <h2 data-i18n="settings">Settings</h2>
             <button id="settings-close" data-i18n="done">Done</button>
           </div>
-          <div class="set-tabs">
-            <button class="set-tab active" data-set-tab="appearance" data-i18n="secAppearance">Appearance</button>
-            <button class="set-tab" data-set-tab="language" data-i18n="secLanguage">Language &amp; greeting</button>
-            <button class="set-tab" data-set-tab="chats" data-i18n="secChatList">Chat list</button>
-            <button class="set-tab" data-set-tab="behaviour" data-i18n="secBehaviour">Behaviour</button>
-            <button class="set-tab" data-set-tab="colors" data-i18n="colorsTab">Colors</button>
-            <button class="set-tab" data-set-tab="launcher" data-i18n="launcherTab">Launcher</button>
-          </div>
-          <div class="set-pane" id="set-pane-appearance">
-          <label class="set-row">
-            <span data-i18n="theme">Theme</span>
-            <select id="set-theme">
-              <option value="light" data-i18n="light">Light</option>
-              <option value="dark" data-i18n="dark">Dark</option>
-              <option value="paper" data-i18n="themePaper">Book paper</option>
-              <option value="rose" data-i18n="themeRose">Rose</option>
-              <option value="ocean" data-i18n="themeOcean">Ocean</option>
-              <option value="midnight" data-i18n="themeMidnight">Midnight</option>
-              <option value="forest" data-i18n="themeForest">Forest</option>
-              <option value="system" data-i18n="systemTheme">System</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="font">Font</span>
-            <select id="set-font"></select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="codeFont">Code font</span>
-            <select id="set-mono"></select>
-          </label>
-          <label class="set-row">
-            <span><span data-i18n="fontSize">Font size</span> <em id="set-size-val"></em></span>
-            <input id="set-size" type="range" min="12" max="22" step="1">
-          </label>
-          <label class="set-row">
-            <span><span data-i18n="zoom">Zoom</span> <em id="set-zoom-val"></em></span>
-            <input id="set-zoom" type="range" min="50" max="200" step="10">
-          </label>
-          <label class="set-row">
-            <span data-i18n="widthLabel">Text width</span>
-            <select id="set-width">
-              <option value="comfortable" data-i18n="widthComfortable">Comfortable</option>
-              <option value="wide" data-i18n="widthWide">Wide</option>
-              <option value="full" data-i18n="widthFull">Full</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="effect">Background effect</span>
-            <select id="set-effect">
-              <option value="none" data-i18n="effectNone">Off</option>
-              <option value="snow" data-i18n="effectSnow">Snow</option>
-              <option value="galaxy" data-i18n="effectGalaxy">Galaxy</option>
-              <option value="rain" data-i18n="effectRain">Rain</option>
-              <option value="fireflies" data-i18n="effectFireflies">Fireflies</option>
-              <option value="aquarium" data-i18n="effectAquarium">Aquarium</option>
-              <option value="music" data-i18n="effectMusic">Music waves</option>
-              <option value="musicWater" data-i18n="effectMusicWater">Music waves on water</option>
-              <option value="tide" data-i18n="effectTide">Tide</option>
-              <option value="pour" data-i18n="effectPour">Pouring water</option>
-              <option value="water" data-i18n="effectWater">Full water</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="sideTex">Sidebar material</span>
-            <select id="set-sidetex">
-              <option value="none" data-i18n="sideTexNone">Plain</option>
-              <option value="metal" data-i18n="sideTexMetal">Brushed metal</option>
-              <option value="paper" data-i18n="sideTexPaper">Paper</option>
-              <option value="fabric" data-i18n="sideTexFabric">Fabric</option>
-              <option value="stone" data-i18n="sideTexStone">Marble</option>
-              <option value="wood" data-i18n="sideTexWood">Wood</option>
-              <option value="leather" data-i18n="sideTexLeather">Leather</option>
-              <option value="glass" data-i18n="sideTexGlass">Glass</option>
-              <option value="velvet" data-i18n="sideTexVelvet">Velvet</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="titlePos">Header title</span>
-            <select id="set-titlepos">
-              <option value="start" data-i18n="titlePosStart">Beside the icon</option>
-              <option value="center" data-i18n="titlePosCenter">Centered</option>
-              <option value="off" data-i18n="titlePosOff">None</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="titleLogo">Logo in the header</span>
-            <input id="set-titlelogo" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="titleText">Title text</span>
-            <input id="set-titletext" type="text" dir="auto" placeholder="هرمس لایت" data-i18n-ph="titleTextPh">
-          </label>
-          <div class="set-row">
-            <span data-i18n="bgTitle">Background image</span>
-            <span class="bg-pick">
-              <button id="set-bgpick" data-i18n="bgPick">Choose image…</button>
-              <button id="set-bgclear" data-i18n="bgClear">Remove</button>
-            </span>
-          </div>
-          <label class="set-row">
-            <span><span data-i18n="bgOpacity">Image opacity</span> <em id="set-bgop-val"></em></span>
-            <input id="set-bgop" type="range" min="1" max="100" step="1">
-          </label>
-          <label class="set-row">
-            <span data-i18n="bgScope">Image coverage</span>
-            <select id="set-bgscope">
-              <option value="chat" data-i18n="bgScopeChat">Chat only</option>
-              <option value="chat+side" data-i18n="bgScopeSide">Chat and chat list</option>
-              <option value="window" data-i18n="bgScopeWindow">Whole window (with header)</option>
-            </select>
-          </label>
-          </div>
-          <div class="set-pane" id="set-pane-language" hidden>
-          <label class="set-row">
-            <span data-i18n="language">Language</span>
-            <select id="set-lang">
-              <option value="en">English</option>
-              <option value="fa">فارسی</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="nameLabel">Name in greeting</span>
-            <input id="set-name" type="text" dir="auto" placeholder="Empty shows a plain hello" data-i18n-ph="namePh">
-          </label>
-          </div>
-          <div class="set-pane" id="set-pane-chats" hidden>
-          <label class="set-row">
-            <span data-i18n="showProjects">Show projects above Conversations</span>
-            <input id="set-showprojects" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="projLimit">Projects shown above Conversations</span>
-            <input id="set-projlimit" type="number" min="1" max="50" step="1">
-          </label>
-          <label class="set-row">
-            <span data-i18n="dotModeSetting">Chat dots</span>
-            <select id="set-dotmode">
-              <option value="color" data-i18n="dotModeColor">Coloured</option>
-              <option value="mono" data-i18n="dotModeMono">One colour</option>
-              <option value="work-color" data-i18n="dotModeWorkColor">Coloured, working only</option>
-              <option value="work-mono" data-i18n="dotModeWorkMono">One colour, working only</option>
-              <option value="off" data-i18n="dotModeOff">Off</option>
-            </select>
-          </label>
-          <label class="set-row">
-            <span data-i18n="dotRingSetting">Ring around chat dots</span>
-            <input id="set-dotring" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="showProviderSetting">Show provider name next to the model</span>
-            <input id="set-showprovider" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="hoverTimesSetting">Show chat times only on hover</span>
-            <input id="set-hovertimes" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="resumeLastSetting">Reopen the last chat on launch</span>
-            <input id="set-resume" type="checkbox">
-          </label>
-          </div>
-          <div class="set-pane" id="set-pane-behaviour" hidden>
-          <label class="set-row">
-            <span data-i18n="autoCollapse">Auto-collapse thinking</span>
-            <input id="set-autocollapse" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="steerSetting">Send immediately while replying (steer)</span>
-            <input id="set-steer" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="turboSetting">Turbo mode (auto-approve without asking)</span>
-            <input id="set-turbo" type="checkbox">
-          </label>
-          <label class="set-row">
-            <span data-i18n="wakeSetting">Listen for «Hey Hermes» (offline)</span>
-            <input id="set-wake" type="checkbox">
-          </label>
-          <p class="set-hint" data-i18n="wakeHint">Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; turn this off to stop listening.</p>
-          <label class="set-row">
-            <span data-i18n="readAloudSetting">Read the final answer aloud (Mana voice)</span>
-            <input id="set-readaloud" type="checkbox">
-          </label>
-          <p class="set-hint" id="readaloud-hint" hidden></p>
-          <button id="readaloud-download" class="set-btn" hidden data-i18n="readAloudDownload">Download voice model (1.3 GB)</button>
-          </div>
-          <div class="set-pane" id="set-pane-colors" hidden>
-            <div class="set-row">
-              <span data-i18n="accentColor">Accent color</span>
-              <span class="set-inline">
-                <span class="accent-swatches" id="accent-swatches">
-                  <button class="accent-dot" data-color="#da4453" style="--c:#da4453"></button>
-                  <button class="accent-dot" data-color="#f47750" style="--c:#f47750"></button>
-                  <button class="accent-dot" data-color="#fdbc4b" style="--c:#fdbc4b"></button>
-                  <button class="accent-dot" data-color="#2ecc71" style="--c:#2ecc71"></button>
-                  <button class="accent-dot" data-color="#1abc9c" style="--c:#1abc9c"></button>
-                  <button class="accent-dot" data-color="#3daee9" style="--c:#3daee9"></button>
-                  <button class="accent-dot" data-color="#9b59b6" style="--c:#9b59b6"></button>
-                  <button class="accent-dot" data-color="#e93a9a" style="--c:#e93a9a"></button>
-                  <label class="accent-dot custom" id="set-accent-custom" data-i18n-title="accentCustom" title="Custom color">
-                    <input id="set-accent" type="color" aria-label="Custom color">
-                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13l-2.6.6L3 11z"/></svg>
-                  </label>
-                </span>
-                <button id="set-accent-reset" class="set-btn" data-i18n="accentReset">Theme default</button>
-              </span>
+          <div class="set-layout">
+            <nav class="set-tabs">
+              <button class="set-tab active" data-set-tab="appearance">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"/></svg>
+                <span data-i18n="secAppearance">Appearance</span>
+              </button>
+              <button class="set-tab" data-set-tab="colors">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c1 0 1.6-.6 1.6-1.4 0-.5-.2-.8-.5-1.1-.3-.3-.4-.6-.4-1 0-.8.6-1.4 1.5-1.4h1.6A2.4 2.4 0 0 0 14.2 7 6.2 6.2 0 0 0 8 1.8z"/><circle cx="5.2" cy="7.2" r=".7" fill="currentColor" stroke="none"/><circle cx="7.4" cy="4.8" r=".7" fill="currentColor" stroke="none"/><circle cx="10.4" cy="5.4" r=".7" fill="currentColor" stroke="none"/></svg>
+                <span data-i18n="colorsTab">Colors</span>
+              </button>
+              <button class="set-tab" data-set-tab="chats">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.6h11M2.5 8h11M2.5 12.4h7.5"/></svg>
+                <span data-i18n="secChatList">Chat list</span>
+              </button>
+              <button class="set-tab" data-set-tab="behaviour">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h8M12 4.5h2M2 8h3M7 8h7M2 11.5h7M11 11.5h3"/><circle cx="11" cy="4.5" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="11.5" r="1.2"/></svg>
+                <span data-i18n="secBehaviour">Behaviour</span>
+              </button>
+              <button class="set-tab" data-set-tab="language">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2.3 8h11.4M8 2c1.6 1.7 2.4 3.8 2.4 6S9.6 12.3 8 14M8 2C6.4 3.7 5.6 5.8 5.6 8S6.4 12.3 8 14"/></svg>
+                <span data-i18n="secLanguage">Language &amp; greeting</span>
+              </button>
+              <button class="set-tab" data-set-tab="launcher">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3.1 3.1"/></svg>
+                <span data-i18n="launcherTab">Launcher</span>
+              </button>
+              <button class="set-tab" data-set-tab="proxy">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5 2v4c0 3.3-2.1 5.6-5 6.4-2.9-.8-5-3.1-5-6.4v-4z"/><path d="M5.8 8.2l1.6 1.6 3-3.2"/></svg>
+                <span data-i18n="secProxy">Proxy</span>
+              </button>
+            </nav>
+            <div class="set-content">
+              <div class="set-pane" id="set-pane-appearance">
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpThemeType">Theme &amp; typography</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="theme">Theme</span>
+                      <select id="set-theme">
+                        <option value="light" data-i18n="light">Light</option>
+                        <option value="dark" data-i18n="dark">Dark</option>
+                        <option value="paper" data-i18n="themePaper">Book paper</option>
+                        <option value="rose" data-i18n="themeRose">Rose</option>
+                        <option value="ocean" data-i18n="themeOcean">Ocean</option>
+                        <option value="midnight" data-i18n="themeMidnight">Midnight</option>
+                        <option value="forest" data-i18n="themeForest">Forest</option>
+                        <option value="system" data-i18n="systemTheme">System</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="font">Font</span>
+                      <select id="set-font"></select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="latinFont">English font</span>
+                      <select id="set-latin-font"></select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="codeFont">Code font</span>
+                      <select id="set-mono"></select>
+                    </label>
+                    <label class="set-row">
+                      <span><span data-i18n="fontSize">Font size</span> <em id="set-size-val"></em></span>
+                      <input id="set-size" type="range" min="12" max="22" step="1">
+                    </label>
+                    <div class="set-row">
+                      <span data-i18n="zoom">Zoom</span>
+                      <div class="zoom-ctl" dir="ltr">
+                        <button id="set-zoom-dec" type="button" title="Zoom out" data-i18n-title="zoomOut">−</button>
+                        <select id="set-zoom" aria-label="Zoom">
+                          <option value="50">50%</option>
+                          <option value="60">60%</option>
+                          <option value="70">70%</option>
+                          <option value="75">75%</option>
+                          <option value="80">80%</option>
+                          <option value="90">90%</option>
+                          <option value="100">100%</option>
+                          <option value="110">110%</option>
+                          <option value="120">120%</option>
+                          <option value="125">125%</option>
+                          <option value="130">130%</option>
+                          <option value="140">140%</option>
+                          <option value="150">150%</option>
+                          <option value="175">175%</option>
+                          <option value="200">200%</option>
+                        </select>
+                        <button id="set-zoom-inc" type="button" title="Zoom in" data-i18n-title="zoomIn">+</button>
+                      </div>
+                    </div>
+                    <label class="set-row">
+                      <span data-i18n="widthLabel">Text width</span>
+                      <select id="set-width">
+                        <option value="comfortable" data-i18n="widthComfortable">Comfortable</option>
+                        <option value="wide" data-i18n="widthWide">Wide</option>
+                        <option value="full" data-i18n="widthFull">Full</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpHeaderSide">Header &amp; sidebar</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="sideTex">Sidebar material</span>
+                      <select id="set-sidetex">
+                        <option value="none" data-i18n="sideTexNone">Plain</option>
+                        <option value="metal" data-i18n="sideTexMetal">Brushed metal</option>
+                        <option value="paper" data-i18n="sideTexPaper">Paper</option>
+                        <option value="fabric" data-i18n="sideTexFabric">Fabric</option>
+                        <option value="stone" data-i18n="sideTexStone">Marble</option>
+                        <option value="wood" data-i18n="sideTexWood">Wood</option>
+                        <option value="leather" data-i18n="sideTexLeather">Leather</option>
+                        <option value="glass" data-i18n="sideTexGlass">Glass</option>
+                        <option value="velvet" data-i18n="sideTexVelvet">Velvet</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="titlePos">Header title</span>
+                      <select id="set-titlepos">
+                        <option value="start" data-i18n="titlePosStart">Beside the icon</option>
+                        <option value="center" data-i18n="titlePosCenter">Centered</option>
+                        <option value="off" data-i18n="titlePosOff">None</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="titleLogo">Logo in the header</span>
+                      <input id="set-titlelogo" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="titleText">Title text</span>
+                      <input id="set-titletext" type="text" dir="auto" placeholder="هرمس لایت" data-i18n-ph="titleTextPh">
+                    </label>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpBgEffects">Background &amp; effects</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="effect">Background effect</span>
+                      <select id="set-effect">
+                        <option value="none" data-i18n="effectNone">Off</option>
+                        <option value="snow" data-i18n="effectSnow">Snow</option>
+                        <option value="galaxy" data-i18n="effectGalaxy">Galaxy</option>
+                        <option value="rain" data-i18n="effectRain">Rain</option>
+                        <option value="fireflies" data-i18n="effectFireflies">Fireflies</option>
+                        <option value="aquarium" data-i18n="effectAquarium">Aquarium</option>
+                        <option value="music" data-i18n="effectMusic">Music waves</option>
+                        <option value="musicWater" data-i18n="effectMusicWater">Music waves on water</option>
+                        <option value="tide" data-i18n="effectTide">Tide</option>
+                        <option value="pour" data-i18n="effectPour">Pouring water</option>
+                        <option value="water" data-i18n="effectWater">Full water</option>
+                      </select>
+                    </label>
+                    <div class="set-row">
+                      <span data-i18n="bgTitle">Background image</span>
+                      <span class="bg-pick">
+                        <button id="set-bgpick" data-i18n="bgPick">Choose image…</button>
+                        <button id="set-bgclear" data-i18n="bgClear">Remove</button>
+                      </span>
+                    </div>
+                    <label class="set-row">
+                      <span><span data-i18n="bgOpacity">Image opacity</span> <em id="set-bgop-val"></em></span>
+                      <input id="set-bgop" type="range" min="1" max="100" step="1">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="bgScope">Image coverage</span>
+                      <select id="set-bgscope">
+                        <option value="chat" data-i18n="bgScopeChat">Chat only</option>
+                        <option value="chat+side" data-i18n="bgScopeSide">Chat and chat list</option>
+                        <option value="window" data-i18n="bgScopeWindow">Whole window (with header)</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-colors" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpAccents">Theme accents</h3>
+                  <div class="set-card">
+                    <div class="set-row">
+                      <span data-i18n="accentColor">Accent color</span>
+                      <span class="set-inline">
+                        <span class="accent-swatches" id="accent-swatches">
+                          <button class="accent-dot" data-color="#da4453" style="--c:#da4453"></button>
+                          <button class="accent-dot" data-color="#f47750" style="--c:#f47750"></button>
+                          <button class="accent-dot" data-color="#fdbc4b" style="--c:#fdbc4b"></button>
+                          <button class="accent-dot" data-color="#2ecc71" style="--c:#2ecc71"></button>
+                          <button class="accent-dot" data-color="#1abc9c" style="--c:#1abc9c"></button>
+                          <button class="accent-dot" data-color="#3daee9" style="--c:#3daee9"></button>
+                          <button class="accent-dot" data-color="#9b59b6" style="--c:#9b59b6"></button>
+                          <button class="accent-dot" data-color="#e93a9a" style="--c:#e93a9a"></button>
+                          <label class="accent-dot custom" id="set-accent-custom" data-i18n-title="accentCustom" title="Custom color">
+                            <input id="set-accent" type="color" aria-label="Custom color">
+                            <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13l-2.6.6L3 11z"/></svg>
+                          </label>
+                        </span>
+                        <button id="set-accent-reset" class="set-btn" data-i18n="accentReset">Theme default</button>
+                      </span>
+                    </div>
+                    <div class="set-row">
+                      <span data-i18n="waterColor">Water colour</span>
+                      <span class="set-inline">
+                        <span class="accent-swatches" id="water-swatches">
+                          <button class="accent-dot" data-color="#60a5fa" style="--c:#60a5fa"></button>
+                          <button class="accent-dot" data-color="#3b82f6" style="--c:#3b82f6"></button>
+                          <button class="accent-dot" data-color="#1d4ed8" style="--c:#1d4ed8"></button>
+                          <button class="accent-dot" data-color="#3daee9" style="--c:#3daee9"></button>
+                          <button class="accent-dot" data-color="#22d3ee" style="--c:#22d3ee"></button>
+                          <button class="accent-dot" data-color="#1abc9c" style="--c:#1abc9c"></button>
+                          <button class="accent-dot" data-color="#14b8a6" style="--c:#14b8a6"></button>
+                          <button class="accent-dot" data-color="#6366f1" style="--c:#6366f1"></button>
+                          <label class="accent-dot custom" id="set-water-dot" data-i18n-title="accentCustom" title="Custom colour">
+                            <input id="set-water" type="color" aria-label="Water colour">
+                            <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13l-2.6.6L3 11z"/></svg>
+                          </label>
+                        </span>
+                        <button id="set-water-reset" class="set-btn" data-i18n="waterReset">Default</button>
+                      </span>
+                    </div>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpChatColors">Chat topic colours</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="colorizeChats">Color chats from their title</span>
+                      <input id="set-colorize" type="checkbox">
+                    </label>
+                    <p class="set-row-note" data-i18n="colorsHint">Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.</p>
+                    <div id="color-rows"></div>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-chats" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpProjects">Projects</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="showProjects">Show projects above Conversations</span>
+                      <input id="set-showprojects" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="projLimit">Projects shown above Conversations</span>
+                      <input id="set-projlimit" type="number" min="1" max="50" step="1">
+                    </label>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpIndicators">Indicators &amp; display</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="dotModeSetting">Chat dots</span>
+                      <select id="set-dotmode">
+                        <option value="color" data-i18n="dotModeColor">Coloured</option>
+                        <option value="mono" data-i18n="dotModeMono">One colour</option>
+                        <option value="work-color" data-i18n="dotModeWorkColor">Coloured, working only</option>
+                        <option value="work-mono" data-i18n="dotModeWorkMono">One colour, working only</option>
+                        <option value="off" data-i18n="dotModeOff">Off</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="dotRingSetting">Ring around chat dots</span>
+                      <input id="set-dotring" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="showProviderSetting">Show provider name next to the model</span>
+                      <input id="set-showprovider" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="hoverTimesSetting">Show chat times only on hover</span>
+                      <input id="set-hovertimes" type="checkbox">
+                    </label>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpStartup">Startup &amp; session</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="resumeLastSetting">Reopen the last chat on launch</span>
+                      <input id="set-resume" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="savedSessionSetting">Restore Hermes Browser tabs from the last session</span>
+                      <input id="set-saved-tabs" type="checkbox">
+                    </label>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-behaviour" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpChatSearch">Chat &amp; search</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="searchEngine">Default search engine</span>
+                      <select id="set-search">
+                        <option value="google">Google</option>
+                        <option value="duckduckgo">DuckDuckGo</option>
+                        <option value="bing">Bing</option>
+                        <option value="brave">Brave</option>
+                        <option value="yandex">Yandex</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="autoCollapse">Auto-collapse thinking</span>
+                      <input id="set-autocollapse" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="steerSetting">Send immediately while replying (steer)</span>
+                      <input id="set-steer" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="turboSetting">Turbo mode (auto-approve without asking)</span>
+                      <input id="set-turbo" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="adblockSetting">Block ads &amp; trackers in Hermes Browser</span>
+                      <input id="set-adblock" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="bmbarSetting">Show bookmarks bar</span>
+                      <input id="set-bmbar" type="checkbox">
+                    </label>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpVoiceAudio">Voice &amp; audio</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="wakeSetting">Listen for «Hey Hermes» (offline)</span>
+                      <input id="set-wake" type="checkbox">
+                    </label>
+                    <p class="set-row-note" data-i18n="wakeHint">Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; turn this off to stop listening.</p>
+                    <label class="set-row">
+                      <span data-i18n="wakeEngineSetting">Wake-word engine</span>
+                      <select id="set-wake-engine">
+                        <option value="hermes" data-i18n="wakeEngineHermes">Hermes — «Hey Hermes» (TinyASR)</option>
+                        <option value="light" data-i18n="wakeEngineLight">Light — openWakeWord (fixed English phrase)</option>
+                      </select>
+                    </label>
+                    <label class="set-row" id="set-wake-model-row" hidden>
+                      <span data-i18n="wakeModelSetting">Light wake phrase</span>
+                      <select id="set-wake-model">
+                        <option value="hey_jarvis">Hey Jarvis</option>
+                        <option value="alexa">Alexa</option>
+                        <option value="hey_mycroft">Hey Mycroft</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="readAloudSetting">Read the final answer aloud (Mana voice)</span>
+                      <input id="set-readaloud" type="checkbox">
+                    </label>
+                    <p class="set-row-note" id="readaloud-hint" hidden></p>
+                    <button id="readaloud-download" class="set-btn" hidden data-i18n="readAloudDownload">Download voice model (1.3 GB)</button>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-language" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="secLanguage">Language &amp; greeting</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="language">Language</span>
+                      <select id="set-lang">
+                        <option value="en">English</option>
+                        <option value="fa">فارسی</option>
+                      </select>
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="nameLabel">Name in greeting</span>
+                      <input id="set-name" type="text" dir="auto" placeholder="Empty shows a plain hello" data-i18n-ph="namePh">
+                    </label>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-launcher" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpFolders">Indexed folders</h3>
+                  <div class="set-card">
+                    <p class="set-row-note top" data-i18n="launcherFoldersHint">Add several folders if you like; files inside them are indexed by name for the launcher.</p>
+                    <div id="launcher-folders"></div>
+                    <div class="set-card-foot">
+                      <button id="launcher-add-folder" class="set-btn" data-i18n="launcherAddFolder">Add folder…</button>
+                    </div>
+                  </div>
+                </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpShortcuts">Global shortcuts</h3>
+                  <div class="set-card">
+                    <p class="set-row-note top" data-i18n="launcherShortcutsHint">Global shortcuts: Meta+H show · Ctrl+Alt+Space launcher · Meta+Shift+H voice (change them in System Settings → Shortcuts).</p>
+                  </div>
+                </section>
+              </div>
+              <div class="set-pane" id="set-pane-proxy" hidden>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpProxyRouting">Routing &amp; proxy</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="proxyUpstream">Upstream proxy</span>
+                      <input id="set-proxy-upstream" type="text" dir="ltr" placeholder="socks5://127.0.0.1:10808">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="proxyIran">Iranian sites direct</span>
+                      <input id="set-proxy-iran" type="checkbox">
+                    </label>
+                    <label class="set-row stack">
+                      <span data-i18n="proxyDirect">Direct sites (one per line)</span>
+                      <textarea id="set-proxy-direct" dir="ltr" rows="5" placeholder="example.com&#10;1.2.3.0/24"></textarea>
+                    </label>
+                  </div>
+                  <p class="set-hint" data-i18n="proxyHint">Nothing here yet.</p>
+                  <p class="set-error" id="proxy-error" hidden></p>
+                </section>
+              </div>
             </div>
-            <label class="set-row">
-              <span data-i18n="waterColor">Water colour</span>
-              <span class="set-inline">
-                <label class="accent-dot custom" id="set-water-dot" title="Water colour">
-                  <input id="set-water" type="color" aria-label="Water colour">
-                </label>
-                <button id="set-water-reset" class="set-btn" data-i18n="waterReset">Default</button>
-              </span>
-            </label>
-            <label class="set-row">
-              <span data-i18n="colorizeChats">Color chats from their title</span>
-              <input id="set-colorize" type="checkbox">
-            </label>
-            <p class="set-hint" data-i18n="colorsHint">Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.</p>
-            <div id="color-rows"></div>
           </div>
-          <div class="set-pane" id="set-pane-launcher" hidden>
-            <p class="set-hint" data-i18n="launcherFoldersHint">Add several folders if you like; files inside them are indexed by name for the launcher.</p>
-            <div id="launcher-folders"></div>
-            <button id="launcher-add-folder" class="set-btn" data-i18n="launcherAddFolder">Add folder…</button>
-            <p class="set-hint" data-i18n="launcherShortcutsHint">Global shortcuts: Meta+H show · Ctrl+Alt+Space launcher · Meta+Shift+H voice (change them in System Settings → Shortcuts).</p>
+        </div>
+
+        <div id="proc-view" hidden>
+          <div class="set-head">
+            <h2 data-i18n="procTerminal">Terminal</h2>
+            <button id="proc-view-close" data-i18n="done">Done</button>
           </div>
+          <div id="proc-view-meta" dir="ltr"></div>
+          <pre id="proc-out" dir="ltr"></pre>
         </div>
       </div>
     </main>
@@ -459,6 +1029,7 @@
 
   <script>/*__COLOR__*/</script>
   <script>/*__MD__*/</script>
+  <script>/*__PURE__*/</script>
   <script>/*__APP__*/</script>
 </body>
 </html>

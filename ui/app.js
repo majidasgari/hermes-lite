@@ -43,18 +43,77 @@
   const I18N = {
     en: {
       appTitle: 'Hermes Lite',
-      toggleSidebar: 'Toggle sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
+      toggleSidebar: 'Toggle sidebar', floatSidebar: 'Float sidebar', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close',
       newConversation: 'New Conversation', projects: 'Projects', newProject: 'New Project', conversations: 'Conversations',
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close preview', newTab: 'New tab',
+      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', newTab: 'New tab', newPrivateTab: 'New private tab', privateTab: 'Private', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
+      fillWindow: 'Fill the window', restorePane: 'Restore the side pane', fullscreen: 'Fullscreen',
+      bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
+      pinTab: 'Pin tab', unpinTab: 'Unpin tab', verticalTabs: 'Vertical tabs', savedPasswords: 'Saved passwords',
+      forwardTab: 'Forward', stopLoading: 'Stop loading', printPage: 'Print / Save PDF',
+      downloadsTitle: 'Downloads', downloadsEmpty: 'No downloads yet.', clearDownloads: 'Clear finished',
+      dlActive: 'Downloading…', dlDone: 'Done', dlFailed: 'Failed', dlCancelled: 'Cancelled',
+      dlOpen: 'Open', dlShowFolder: 'Folder', dlCancel: 'Cancel', dlRemove: 'Remove',
+      findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
+      findInPage: 'Find in page', browserMenu: 'Browser menu',
+      browserSettings: 'Browser Settings', aboutBrowser: 'About Hermes Browser',
+      aboutTagline: 'Fast, private, AI-integrated desktop browser built on WebKitGTK.',
+      bsGeneral: 'General', bsReading: 'Reading & Display', bsPrivacy: 'Privacy & Security', bsScripts: 'UserScripts & Styles', bsShortcuts: 'Shortcuts',
+      webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
+      webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
+      openBtn: 'Open', usHint: 'Custom CSS styles and JS scripts injected on matching sites.',
+      usAdd: '+ Add rule', usNamePh: 'Rule name', usMatchPh: '*.example.com or *', usEmpty: 'No custom scripts or styles yet.',
+      muteTab: 'Mute tab', unmuteTab: 'Unmute tab', tabPlayingAudio: 'Playing audio — click to mute', tabMuted: 'Muted — click to unmute',
+      scFocusAddr: 'Focus address bar', scHardReload: 'Hard reload', scSwitchTab: 'Switch tabs', scBackFwd: 'Back / Forward', scLauncher: 'Launcher (search tabs)',
+      launcherSwitchTab: 'Switch to open tab', launcherTabBadge: 'Tab',
+      aboutEngine: 'Engine', aboutToolkit: 'UI Toolkit', aboutAdblock: 'Ad Blocker', aboutVault: 'Password Vault',
+      aboutDb: 'Local Database', aboutProxy: 'Local Proxy', aboutScripts: 'UserScripts & Styles', aboutFeatures: 'Built-in Features',
+      aboutEncrypted: 'GPG + Keyring (Encrypted)', aboutPlain: 'Plaintext', aboutOn: 'Active', aboutOff: 'Off',
+      adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
+      bmbarSetting: 'Show bookmarks bar', bookmarksBar: 'Bar', addBookmark: '+ Add', importBookmarks: 'Import', exportBookmarks: 'Export',
+      importHtmlFile: 'From HTML file…', searchBookmarks: 'Search bookmarks…', bmTitlePh: 'Title', bmUrlPh: 'https://…',
+      bmFolderPh: 'Folder (optional)', bmShowOnBar: 'Show on bookmarks bar', bmAllFolders: 'All', bmRootFolder: 'No folder',
+      importDone: 'Imported {n} items', importFailed: 'Import failed: ', importNoSources: 'No browser profiles detected',
+      sitePermissions: 'Site permissions', clearRange: 'Time range', rangeHour: 'Last hour', rangeDay: 'Last 24 hours',
+      rangeWeek: 'Last 7 days', rangeAll: 'All time', clrHistory: 'Browsing history', clrCookies: 'Cookies & sign-ins',
+      clrCache: 'Cached files & site storage', clearDataBtn: 'Clear data', dataCleared: 'Cleared',
+      clearSiteData: 'Clear cookies & storage for this site', clearSiteLabel: 'Current site: {host}', siteCleared: 'Cleared data for {host}',
+      permsEmpty: 'No saved site permissions yet.', permAllow: 'Allowed', permDeny: 'Blocked',
+      perm_mic: 'Microphone', perm_camera: 'Camera', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
+      perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
+      pwEncrypted: 'Passwords are encrypted with GPG + keyring', importCsv: 'Import CSV', pwGenerate: 'Generate', editPassword: 'Edit',
+      switchToTab: 'Switch to tab', editBookmark: 'Edit',
+      zoomReset: 'Reset zoom',
+      savePasswordPrompt: 'Save the password for {host}?', save: 'Save', neverSave: 'Never',
+      savedPasswordsEmpty: 'No saved passwords yet — sign in to a site and Hermes Browser offers to save it.',
+      passwordsTitle: 'Password manager', searchPasswords: 'Search passwords', addPassword: 'Add password',
+      pwSitePh: 'example.com', pwUserPh: 'Username', pwPassPh: 'Password',
+      passwordsNoResults: 'No matching passwords', copyPassword: 'Copy password', copyUsername: 'Copy username',
+      showPassword: 'Show password', hidePassword: 'Hide password', openSite: 'Open site', deletePassword: 'Delete password',
+      pvConnecting: 'Connecting…', pvRedirecting: 'Redirecting…', pvLoading: 'Loading…', pvFailed: 'Connection failed',
+      bookmarksEmpty: 'No bookmarks yet — open a page and press the star to save it here.',
+      historyTitle: 'History', reopenClosedTab: 'Reopen closed tab',
+      searchHistory: 'Search history', historyNoResults: 'No results found', today: 'Today', yesterday: 'Yesterday',
+      historyRail: 'Browser history', deleteBrowsingData: 'Delete browsing data', clearHistory: 'Delete all history',
+      clearHistoryConfirm: 'Delete all browsing history?', selectedCount: '{n} selected', selectPage: 'Select this page', moreOptions: 'More', removeFromHistory: 'Remove from history',
+      historyEmpty: 'No history yet.',
       askAnything: 'Ask anything…', queueMessage: 'Queue a message…', steerReply: 'Steer the current reply…',
-      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
-      webPreview: 'Web preview',
-      filesTab: 'Files', filesBack: 'Back', filesEmpty: 'This folder is empty',
+      steerQueued: '⏩ Steer queued for the active turn: {text}',
+      procTitle: 'Running terminals & queue', procChatTitle: 'Running terminals in this chat', procProcs: 'Running terminals', procQueue: 'Queue',
+      procNone: 'No terminals running', procQueueEmpty: 'Queue is empty', procCurrent: 'This chat',
+      procTerminal: 'Terminal', procLoading: 'Loading…', procNoOutput: 'No output yet',
+      attachImages: 'Attach images', project: 'Project', noProject: 'No Project', model: 'Model', searchModels: 'Search models…', recentModels: 'Recently used', allModels: 'Other models', reasoning: 'Reasoning effort', effortFailed: 'Could not change reasoning effort: ', send: 'Send', done: 'Done', branch: 'Branch', branchFailed: 'Could not switch branch: ',
+      webPreview: 'Hermes Browser',
+      filesTab: 'Files', filesBack: 'Back', filesUp: 'Up one folder', filesEmpty: 'This folder is empty',
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
+      filesNoPreview: 'No preview for this file type', filesAudioError: 'Could not play this audio',
+      filesVideoError: 'Could not play this video in this browser', filesPreparingVideo: 'Preparing video…',
+      filesArchiveCount: '{n} entries in the archive', filesHtmlView: 'View', filesHtmlCode: 'Code',
       filesTruncated: 'Showing the first {n} entries', filesHidden: 'Show hidden files', filesBroken: 'Broken link',
+      filesViewDetails: 'Details', filesViewThumbs: 'Thumbnails', filesViewColumns: 'Columns',
+      filesName: 'Name', filesSize: 'Size', filesModified: 'Modified',
       changesTab: 'Changes', changesView: 'File', changesDiff: 'Changes',
       changesEmpty: 'No uncommitted changes', changesFailed: 'Could not read changes',
       searchChats: 'Search chats', searchPlaceholder: 'Search all messages…',
@@ -64,15 +123,21 @@
       voiceRecording: 'Recording… click or press Space to send, or say «دستور تمام» / «تمام هرمس»',
       voiceRecordingShortcut: 'Recording… press the shortcut again (or click) to stop',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
-      font: 'Font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
+      font: 'Persian font', latinFont: 'English font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', zoomOut: 'Zoom out', zoomIn: 'Zoom in', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
-      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch',
-      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', secColors: 'Colours',
+      dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch', savedSessionSetting: 'Restore Hermes Browser tabs from the last session',
+      effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', searchEngine: 'Default search engine', secColors: 'Colours',
+      grpThemeType: 'Theme & typography', grpHeaderSide: 'Header & sidebar', grpBgEffects: 'Background & effects', grpAccents: 'Theme accents', grpChatColors: 'Chat topic colours', grpProjects: 'Projects', grpIndicators: 'Indicators & display', grpStartup: 'Startup & session', grpChatSearch: 'Chat & search', grpVoiceAudio: 'Voice & audio', grpFolders: 'Indexed folders', grpShortcuts: 'Global shortcuts', grpProxyRouting: 'Routing & proxy',
       turboSetting: 'Turbo mode (auto-approve without asking)',
       wakeSetting: 'Listen for «Hey Hermes» / «هی هرمس» (offline)',
       wakeHint: 'Fully offline: the microphone stays on and speech is transcribed on this laptop only — nothing is sent or stored. Every nearby utterance costs a brief CPU burst (battery). Anyone near the laptop can open the window and start recording by saying the phrase; say «دستور تمام» or «تمام هرمس» to end a recording and send it; turn this off to stop listening.',
       voiceWake: 'Voice command — «Hey Hermes» offline listening is on',
+      voiceWakeLight: 'Voice command — light wake listening is on',
+      wakeEngineSetting: 'Wake-word engine',
+      wakeEngineHermes: 'Hermes — «Hey Hermes» (TinyASR)',
+      wakeEngineLight: 'Light — openWakeWord (fixed English phrase)',
+      wakeModelSetting: 'Light wake phrase',
       readAloudSetting: 'Read the final answer aloud (Mana voice)',
       readAloudDownload: 'Download voice model (1.3 GB)', readAloudDownloading: 'Downloading the voice model…',
       readAloudMissing: 'The Mana voice model is not installed yet. Download it to enable read-aloud.',
@@ -83,10 +148,12 @@
       reconnectNow: 'Reconnect now', reconnectFailed: 'Reconnect failed: ',
       generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
+      secProxy: 'Proxy', proxyUpstream: 'Upstream proxy', proxyIran: 'Iranian sites direct', proxyDirect: 'Direct sites (one per line)',
+      proxyHint: 'What is neither Iranian nor in your direct list leaves through the upstream proxy; empty upstream = everything direct. One rule per line: a domain (example.com), a full:/domain:/geosite: rule, or an IP range (1.2.3.0/24). Covers the in-app browser and the model (LLM) traffic.',
       colorTopic: 'Topic words',
       reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
       remove: 'Remove', removeFromQueue: 'Remove from queue', noProjectLower: 'No project', archive: 'Archive', unarchive: 'Unarchive',
-      moveToProject: 'Move to project…', deleteChat: 'Delete chat…', deleteTitle: 'Delete this conversation?',
+      renameChat: 'Rename', moveToProject: 'Move to project…', deleteChat: 'Delete chat…', deleteTitle: 'Delete this conversation?',
       deleteBody: 'This permanently removes the chat and its messages on this machine.', cancel: 'Cancel', delete: 'Delete',
       renameChat: 'Rename chat', renameEmpty: 'Title cannot be empty', renameTooLong: 'Title is longer than 100 characters',
       renameTaken: 'Another chat already has this title', renameNotFound: 'Chat not found',
@@ -96,7 +163,7 @@
       sudoTitle: 'Enter your sudo password', sudoCommand: 'Command: {cmd}', sudoPlaceholder: 'Password',
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
       attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
-      exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state',
+      exited: 'Hermes process exited', couldNotUpdateArchive: 'Could not update archive state', couldNotRenameChat: 'Could not rename chat',
       backendUp: 'Hermes backend is up — click to restart it', backendDown: 'Hermes backend is down — click to restart it',
       backendRestarting: 'Restarting the Hermes backend…',
       couldNotUpdateProject: 'Could not update project', couldNotCreateProject: 'Could not create project', couldNotRenameProject: 'Could not rename project',
@@ -125,18 +192,77 @@
     },
     fa: {
       appTitle: 'هرمس لایت',
-      toggleSidebar: 'نمایش/پنهان سایدبار', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
+      toggleSidebar: 'نمایش/پنهان سایدبار', floatSidebar: 'سایدبار شناور', minimize: 'کوچک کردن', maximize: 'بزرگ کردن', restore: 'بازگردانی', close: 'بستن',
       newConversation: 'گفتگوی جدید', projects: 'پروژه‌ها', newProject: 'پروژهٔ جدید', conversations: 'گفتگوها',
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن پیش‌نمایش', newTab: 'زبانهٔ جدید',
+      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', newTab: 'زبانهٔ جدید', newPrivateTab: 'زبانهٔ ناشناس جدید', privateTab: 'ناشناس', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
+      fillWindow: 'گرفتن تمام پنجره', restorePane: 'بازگشت به پنل کنار', fullscreen: 'تمام صفحه',
+      bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
+      pinTab: 'سنجاق کردن زبانه', unpinTab: 'برداشتن سنجاق', verticalTabs: 'زبانه‌های عمودی', savedPasswords: 'رمزهای ذخیره‌شده',
+      forwardTab: 'جلو', stopLoading: 'توقف بارگذاری', printPage: 'چاپ / ذخیره PDF',
+      downloadsTitle: 'دانلودها', downloadsEmpty: 'هنوز دانلودی ندارید.', clearDownloads: 'پاک کردن پایان‌یافته‌ها',
+      dlActive: 'در حال دانلود…', dlDone: 'تکمیل شد', dlFailed: 'ناموفق', dlCancelled: 'لغو شد',
+      dlOpen: 'باز کردن', dlShowFolder: 'پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
+      findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
+      findInPage: 'جستجو در صفحه', browserMenu: 'منوی مرورگر',
+      browserSettings: 'تنظیمات مرورگر', aboutBrowser: 'دربارهٔ مرورگر هرمس',
+      aboutTagline: 'مرورگر دسکتاپ سریع، خصوصی و یکپارچه با هوش مصنوعی هرمس بر پایهٔ WebKitGTK.',
+      bsGeneral: 'عمومی', bsReading: 'خواندن و نمایش', bsPrivacy: 'حریم خصوصی و امنیت', bsScripts: 'اسکریپت و استایل', bsShortcuts: 'میان‌برها',
+      webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
+      webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
+      openBtn: 'باز کردن', usHint: 'استایل‌های CSS و اسکریپت‌های JS دلخواه برای تزریق روی سایت‌های مشخص.',
+      usAdd: '+ افزودن قانون', usNamePh: 'نام قانون', usMatchPh: '*.example.com یا *', usEmpty: 'هنوز هیچ اسکریپت یا استایلی ثبت نشده است.',
+      muteTab: 'بی‌صدا کردن تب', unmuteTab: 'پخش صدای تب', tabPlayingAudio: 'در حال پخش صدا — کلیک برای بی‌صدا کردن', tabMuted: 'بی‌صدا — کلیک برای پخش صدا',
+      scFocusAddr: 'فوکوس روی نوار آدرس', scHardReload: 'بارگذاری کامل', scSwitchTab: 'جابه‌جایی بین تب‌ها', scBackFwd: 'عقب / جلو', scLauncher: 'لانچر (جستجوی تب‌ها)',
+      launcherSwitchTab: 'رفتن به تب باز', launcherTabBadge: 'تب',
+      aboutEngine: 'موتور رندر', aboutToolkit: 'چارچوب رابط', aboutAdblock: 'مسدودکننده تبلیغات', aboutVault: 'گاوصندوق رمزها',
+      aboutDb: 'پایگاه‌داده محلی', aboutProxy: 'پروکسی محلی', aboutScripts: 'اسکریپت و استایل', aboutFeatures: 'امکانات داخلی',
+      aboutEncrypted: 'GPG + Keyring (رمزنگاری‌شده)', aboutPlain: 'متن ساده', aboutOn: 'فعال', aboutOff: 'خاموش',
+      adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
+      bmbarSetting: 'نمایش نوار بوکمارک', bookmarksBar: 'نوار', addBookmark: '+ افزودن', importBookmarks: 'وارد کردن', exportBookmarks: 'خروجی',
+      importHtmlFile: 'از فایل HTML…', searchBookmarks: 'جستجو در بوکمارک‌ها…', bmTitlePh: 'عنوان', bmUrlPh: 'https://…',
+      bmFolderPh: 'پوشه (اختیاری)', bmShowOnBar: 'نمایش در نوار بوکمارک', bmAllFolders: 'همه', bmRootFolder: 'بدون پوشه',
+      importDone: '{n} مورد وارد شد', importFailed: 'خطا در وارد کردن: ', importNoSources: 'پروفایل مرورگر دیگری پیدا نشد',
+      sitePermissions: 'مجوزهای سایت‌ها', clearRange: 'بازهٔ زمانی', rangeHour: '۱ ساعت گذشته', rangeDay: '۲۴ ساعت گذشته',
+      rangeWeek: '۷ روز گذشته', rangeAll: 'همهٔ زمان‌ها', clrHistory: 'تاریخچهٔ مرور', clrCookies: 'کوکی‌ها و ورودها',
+      clrCache: 'کش و حافظهٔ سایت‌ها', clearDataBtn: 'پاک کردن داده‌ها', dataCleared: 'پاک شد',
+      clearSiteData: 'پاک کردن کوکی و حافظهٔ این سایت', clearSiteLabel: 'سایت فعلی: {host}', siteCleared: 'داده‌های {host} پاک شد',
+      permsEmpty: 'هنوز مجوزی برای سایت‌ها ذخیره نشده.', permAllow: 'مجاز', permDeny: 'مسدود',
+      perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
+      perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
+      pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
+      switchToTab: 'رفتن به زبانه', editBookmark: 'ویرایش',
+      zoomReset: 'بازنشانی زوم',
+      savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
+      savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
+      passwordsTitle: 'مدیریت رمزها', searchPasswords: 'جستجو در رمزها', addPassword: 'افزودن رمز',
+      pwSitePh: 'example.com', pwUserPh: 'نام کاربری', pwPassPh: 'رمز',
+      passwordsNoResults: 'رمزی پیدا نشد', copyPassword: 'کپی رمز', copyUsername: 'کپی نام کاربری',
+      showPassword: 'نمایش رمز', hidePassword: 'پنهان کردن رمز', openSite: 'باز کردن سایت', deletePassword: 'حذف رمز',
+      pvConnecting: 'در حال اتصال…', pvRedirecting: 'در حال هدایت…', pvLoading: 'در حال بارگذاری…', pvFailed: 'اتصال ناموفق',
+      bookmarksEmpty: 'هنوز بوکمارکی نداری — صفحه‌ای را باز کن و روی ستاره بزن تا اینجا کارتی شود.',
+      historyTitle: 'تاریخچه', reopenClosedTab: 'باز کردن آخرین تب بسته‌شده',
+      searchHistory: 'جستجو در تاریخچه', historyNoResults: 'نتیجه‌ای پیدا نشد', today: 'امروز', yesterday: 'دیروز',
+      historyRail: 'تاریخچهٔ مرورگر', deleteBrowsingData: 'پاک کردن داده‌های مرور', clearHistory: 'پاک کردن همهٔ تاریخچه',
+      clearHistoryConfirm: 'همهٔ تاریخچهٔ مرور پاک شود؟', selectedCount: '{n} مورد انتخاب شده', selectPage: 'انتخاب این صفحه', moreOptions: 'بیشتر', removeFromHistory: 'حذف از تاریخچه',
+      historyEmpty: 'هنوز تاریخی نداری.',
       askAnything: 'هر چیزی بپرس…', queueMessage: 'پیامی در صف بنویس…', steerReply: 'به پاسخ فعلی راهنمایی بده…',
-      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
-      webPreview: 'پیش‌نمایش وب',
-      filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesEmpty: 'این پوشه خالی است',
+      steerQueued: '⏩ راهنمایی برای نوبت فعال در صف قرار گرفت: {text}',
+      procTitle: 'ترمینال‌های در حال اجرا و صف', procChatTitle: 'ترمینال‌های در حال اجرای این گفتگو', procProcs: 'ترمینال‌های در حال اجرا', procQueue: 'در صف',
+      procNone: 'ترمینالی در حال اجرا نیست', procQueueEmpty: 'صف خالی است', procCurrent: 'همین گفتگو',
+      procTerminal: 'ترمینال', procLoading: 'در حال خواندن…', procNoOutput: 'هنوز خروجی‌ای ندارد',
+      attachImages: 'پیوست تصویر', project: 'پروژه', noProject: 'بدون پروژه', model: 'مدل', searchModels: 'جستجوی مدل…', recentModels: 'اخیراً استفاده‌شده', allModels: 'سایر مدل‌ها', reasoning: 'میزان تفکر', effortFailed: 'تغییر میزان تفکر ناموفق بود: ', send: 'ارسال', done: 'تمام', branch: 'برنچ', branchFailed: 'تغییر برنچ ناموفق بود: ',
+      webPreview: 'مرورگر هرمس',
+      filesTab: 'فایل‌ها', filesBack: 'بازگشت', filesUp: 'رفتن به پوشهٔ بالایی', filesEmpty: 'این پوشه خالی است',
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
+      filesNoPreview: 'پیش‌نمایشی برای این نوع فایل نیست', filesAudioError: 'این صدا پخش نشد',
+      filesVideoError: 'این ویدیو در مرورگر پخش نشد', filesPreparingVideo: 'آماده‌سازی ویدیو…',
+      filesArchiveCount: '{n} مورد در آرشیو', filesHtmlView: 'نمایش', filesHtmlCode: 'کد',
       filesTruncated: 'فقط {n} مورد اول نمایش داده شد', filesHidden: 'نمایش فایل‌های مخفی', filesBroken: 'پیوند شکسته',
+      filesViewDetails: 'جزئیات', filesViewThumbs: 'بندانگشتی', filesViewColumns: 'ستون‌ها',
+      filesName: 'نام', filesSize: 'حجم', filesModified: 'تغییر',
       changesTab: 'تغییرات', changesView: 'فایل', changesDiff: 'تغییرات',
       changesEmpty: 'تغییر ثبت‌نشده‌ای نیست', changesFailed: 'تغییرات خوانده نشد',
       searchChats: 'جستجو در گفتگوها', searchPlaceholder: 'جستجو در همهٔ پیام‌ها…',
@@ -146,15 +272,21 @@
       voiceRecording: 'در حال ضبط صدا… کلیک/Space برای ارسال، یا بگو «دستور تمام» یا «تمام هرمس»',
       voiceRecordingShortcut: 'در حال ضبط صدا… برای توقف دوباره میان‌بر را بزن یا کلیک کن',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
-      font: 'فونت', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
+      font: 'فونت فارسی', latinFont: 'فونت انگلیسی', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', zoomOut: 'کوچک‌نمایی', zoomIn: 'بزرگ‌نمایی', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
-      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره',
-      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', secColors: 'رنگ‌ها',
+      dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره', savedSessionSetting: 'بازگردانی تب‌های مرورگر هرمس از سشن قبل',
+      effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', searchEngine: 'موتور جستجوی پیش‌فرض', secColors: 'رنگ‌ها',
+      grpThemeType: 'پوسته و تایپوگرافی', grpHeaderSide: 'هدر و سایدبار', grpBgEffects: 'پس‌زمینه و جلوه‌ها', grpAccents: 'رنگ‌های اصلی', grpChatColors: 'رنگ‌بندی موضوعی گفتگوها', grpProjects: 'پروژه‌ها', grpIndicators: 'نشانگرها و نمایش', grpStartup: 'شروع و نشست', grpChatSearch: 'گفتگو و جستجو', grpVoiceAudio: 'صدا و گفتار', grpFolders: 'پوشه‌های ایندکس‌شده', grpShortcuts: 'میان‌برهای سراسری', grpProxyRouting: 'مسیریابی و پروکسی',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
       wakeSetting: 'شنیدن «هی هرمس» (آفلاین)',
       wakeHint: 'کاملاً آفلاین: میکروفون همیشه گوش می‌دهد و صدا فقط روی همین لپ‌تاپ و بدون اینترنت پردازش می‌شود؛ جایی فرستاده یا ذخیره نمی‌شود. هر بار که کسی نزدیک دستگاه صحبت کند، پردازش کوتاهی روی CPU انجام می‌شود (هزینهٔ باتری). هر کسی نزدیک دستگاه با گفتن «هی هرمس» می‌تواند پنجره را باز کند و ضبط را شروع کند؛ برای پایان ضبط بگو «دستور تمام» یا «تمام هرمس»؛ برای خاموش‌کردن این گزینه را بردارید.',
       voiceWake: 'دستور صوتی — شنیدن آفلاین «هی هرمس» روشن است',
+      voiceWakeLight: 'دستور صوتی — شنیدن بیدارباش سبک روشن است',
+      wakeEngineSetting: 'موتور کلمهٔ بیدارباش',
+      wakeEngineHermes: 'هرمس — «هی هرمس» (TinyASR)',
+      wakeEngineLight: 'سبک — openWakeWord (عبارت انگلیسی ثابت)',
+      wakeModelSetting: 'عبارت بیدارباش سبک',
       readAloudSetting: 'خواندن پاسخ نهایی با صدا (صدای مانا)',
       readAloudDownload: 'دانلود مدل صدا (۱٫۳ گیگ)', readAloudDownloading: 'در حال دانلود مدل صدا…',
       readAloudMissing: 'مدل صدای مانا هنوز نصب نیست. برای فعال‌کردن، آن را دانلود کن.',
@@ -165,10 +297,12 @@
       reconnectNow: 'همین حالا وصل شو', reconnectFailed: 'اتصال دوباره ناموفق بود: ',
       generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
+      secProxy: 'پروکسی', proxyUpstream: 'پروکسی بالادستی', proxyIran: 'سایت‌های ایران مستقیم', proxyDirect: 'سایت‌های مستقیم (هر خط یکی)',
+      proxyHint: 'هر ترافیکی که نه ایرانی باشد نه در لیست مستقیم، از پروکسی بالادستی رد می‌شود؛ بالادستی خالی = همه مستقیم. هر خط یکی: دامنه (example.com)، قاعدهٔ full:/domain:/geosite:، یا رنج IP (1.2.3.0/24). هم روی مرورگر هرمس و هم روی ترافیک مدل (LLM) اعمال می‌شود.',
       colorTopic: 'کلمات موضوعی',
       reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
       remove: 'حذف', removeFromQueue: 'حذف از صف', noProjectLower: 'بدون پروژه', archive: 'آرشیو', unarchive: 'خروج از آرشیو',
-      moveToProject: 'انتقال به پروژه…', deleteChat: 'حذف گفتگو…', deleteTitle: 'این گفتگو حذف شود؟',
+      renameChat: 'تغییر نام', moveToProject: 'انتقال به پروژه…', deleteChat: 'حذف گفتگو…', deleteTitle: 'این گفتگو حذف شود؟',
       deleteBody: 'این گفتگو و پیام‌هایش برای همیشه از این رایانه پاک می‌شود.', cancel: 'انصراف', delete: 'حذف',
       renameChat: 'تغییر نام گفتگو', renameEmpty: 'عنوان نمی‌تواند خالی باشد', renameTooLong: 'عنوان بیشتر از ۱۰۰ نویسه است',
       renameTaken: 'گفتگوی دیگری همین عنوان را دارد', renameNotFound: 'گفتگو پیدا نشد',
@@ -178,7 +312,7 @@
       sudoTitle: 'رمز عبور sudo را وارد کنید', sudoCommand: 'فرمان: {cmd}', sudoPlaceholder: 'رمز عبور',
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
       attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
-      exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود',
+      exited: 'پروسهٔ هرمس بسته شد', couldNotUpdateArchive: 'به‌روزرسانی وضعیت آرشیو ناموفق بود', couldNotRenameChat: 'تغییر نام گفتگو ناموفق بود',
       backendUp: 'بک‌اند هرمس بالاست — برای ری‌استارت کلیک کن', backendDown: 'بک‌اند هرمس پایین است — برای ری‌استارت کلیک کن',
       backendRestarting: 'بک‌اند هرمس در حال ری‌استارت است…',
       couldNotUpdateProject: 'به‌روزرسانی پروژه ناموفق بود', couldNotCreateProject: 'ساخت پروژه ناموفق بود', couldNotRenameProject: 'تغییر نام پروژه ناموفق بود',
@@ -247,10 +381,13 @@
     renderSessions();
     renderQueue(activeId ? views.get(activeId) : null);
     updateComposer();
+    renderPvChrome();
+    if (pvHistOpen) renderHistoryPanel();
   }
-  let config = { font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
+  let config = { font: 'Inter', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
   let cachedModels = null;
+  let dbRecentModels = [];
   let cachedEffort = null; // last known reasoning_effort option, persisted as config.effortCache
   let previewMcp = null;
   let drafts = {};
@@ -393,6 +530,42 @@
   window.__filesList = (id, payload) => {
     const r = ipcWait.get('l' + id);
     ipcWait.delete('l' + id);
+    if (r) r(payload || { ok: false });
+  };
+  function ipcFileUrl(path) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('u' + id, res);
+      send({ cmd: 'file_url', id, path });
+    });
+  }
+  window.__fileUrl = (id, payload) => {
+    const r = ipcWait.get('u' + id);
+    ipcWait.delete('u' + id);
+    if (r) r(payload || null);
+  };
+  function ipcFileArchive(path) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('a' + id, res);
+      send({ cmd: 'file_archive', id, path });
+    });
+  }
+  window.__fileArchive = (id, payload) => {
+    const r = ipcWait.get('a' + id);
+    ipcWait.delete('a' + id);
+    if (r) r(payload || { ok: false });
+  };
+  function ipcVideoPrepare(path) {
+    return new Promise((res) => {
+      const id = nextIpc++;
+      ipcWait.set('v' + id, res);
+      send({ cmd: 'video_prepare', id, path });
+    });
+  }
+  window.__videoPrepare = (id, payload) => {
+    const r = ipcWait.get('v' + id);
+    ipcWait.delete('v' + id);
     if (r) r(payload || { ok: false });
   };
   function ipcGitDiff(root, path, untracked) {
@@ -971,7 +1144,7 @@
     if (!cur || cur.timer) return;
     cur.timer = setTimeout(() => {
       cur.timer = 0;
-      cur.el.innerHTML = window.renderMarkdown(cur.text);
+      cur.el.innerHTML = mdHtml(cur.text);
       applyDir(cur.el);
       hydrateImages(cur.el);
       scrollIfActive(v);
@@ -1334,7 +1507,7 @@
       const wrap = el('div', 'msg assistant');
       if (item.rid) wrap.dataset.rid = item.rid;
       const md = el('div', 'md');
-      md.innerHTML = window.renderMarkdown(item.text);
+      md.innerHTML = mdHtml(item.text);
       applyDir(md);
       hydrateImages(md);
       wrap.appendChild(md);
@@ -1349,7 +1522,7 @@
       box.open = !config.autoCollapseThinking;
       box.appendChild(el('summary', '', t('thinking')));
       const body = el('div', 'body md');
-      body.innerHTML = window.renderMarkdown(item.text);
+      body.innerHTML = mdHtml(item.text);
       applyDir(body);
       hydrateImages(body);
       box.appendChild(body);
@@ -1900,7 +2073,7 @@
         row.onclick = () => openSession(s.id);
         row.oncontextmenu = (e) => {
           e.preventDefault();
-          openSessionMenu(s, e.clientX, e.clientY);
+          openSessionMenu(s, e.clientX, e.clientY, row);
         };
       }
       box.appendChild(row);
@@ -1953,7 +2126,7 @@
   if (window.ResizeObserver) new ResizeObserver(fitSessions).observe($('#sessions'));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSessions);
 
-  // Right-click menu on a chat row: rename, archive/unarchive, move, or delete.
+  // Right-click menu on a chat row: rename, archive/unarchive, move or delete.
   let ctxMenu = null;
   let renamingSid = null; // chat whose title input is open; the session poll skips rebuilds
   const renamePending = {}; // sid -> title before the edit, to roll back a refused rename
@@ -1963,7 +2136,7 @@
       ctxMenu = null;
     }
   }
-  function openSessionMenu(s, x, y) {
+  function openSessionMenu(s, x, y, row) {
     closeCtxMenu();
     const menu = el('div', 'ctx-menu');
     const mk = (label, cls, fn) => {
@@ -1975,10 +2148,7 @@
       };
       menu.appendChild(b);
     };
-    mk(t('renameChat'), '', () => {
-      const row = $('#sessions').querySelector(`.session[data-sid="${CSS.escape(s.id)}"]`);
-      if (row) startRenameSession(s, row);
-    });
+    mk(t('renameChat'), '', () => startRenameSession(s, row));
     mk(s.archived ? t('unarchive') : t('archive'), '', () => archiveSession(s, !s.archived));
     mk(t('moveToProject'), '', () => openProjectPicker(s.id));
     mk(t('deleteChat'), 'danger', () => confirmDeleteSession(s));
@@ -1988,39 +2158,31 @@
     menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
     ctxMenu = menu;
   }
-  // Inline title edit in the sidebar: Enter/blur saves, Escape cancels.
   function startRenameSession(s, row) {
-    if (!s || !s.id || !row || renamingSid) return;
-    const ttl = row.querySelector('.t');
-    if (!ttl) return;
+    const nameEl = row && row.querySelector('.t');
+    if (!nameEl) return;
     const old = s.title || '';
-    const unnamed = !old || old === 'New chat' || old === 'New Conversation';
+    const named = old && old !== 'New chat' && old !== 'New Conversation';
     const inp = document.createElement('input');
-    inp.className = 'session-rename';
-    inp.value = unnamed ? '' : old;
-    inp.setAttribute('dir', 'auto');
+    inp.className = 't-rename';
+    inp.value = named ? old : '';
     inp.maxLength = 100;
-    inp.placeholder = t('newChatTitle');
-    ttl.replaceWith(inp);
-    renamingSid = s.id;
+    inp.setAttribute('dir', 'auto');
+    nameEl.replaceWith(inp);
     inp.focus();
     inp.select();
     let done = false;
     const finish = (save) => {
       if (done) return;
       done = true;
-      const title = inp.value.trim();
-      if (save && title && title !== old) {
-        renamePending[s.id] = old;
-        s.title = title;
-        send({ cmd: 'session_rename', session: s.id, title });
+      const name = inp.value.trim();
+      if (save && name && name !== old) {
+        s.title = name;
+        send({ cmd: 'session_rename', session: s.id, title: name });
       }
-      if (renamingSid === s.id) renamingSid = null;
       renderSessions();
-      updateComposer();
     };
     inp.onclick = (e) => e.stopPropagation();
-    inp.ondblclick = (e) => e.stopPropagation();
     inp.onkeydown = (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
@@ -2033,22 +2195,10 @@
     };
     inp.onblur = () => finish(true);
   }
-  window.__titleRenamed = (sid, res) => {
-    const s = sessionsList.find((x) => x.id === sid);
-    const prev = renamePending[sid];
-    delete renamePending[sid];
-    if (res && res.ok) {
-      if (s && res.title) s.title = res.title;
-    } else {
-      if (s && prev !== undefined) s.title = prev;
-      const code = (res && res.error) || '';
-      const why = {
-        empty: t('renameEmpty'), too_long: t('renameTooLong'), taken: t('renameTaken'),
-        not_found: t('renameNotFound'), bot: t('renameBot'),
-      }[code];
-      setStatus(why || t('renameFailed'));
-    }
-    renderSessions();
+  window.__renamed = (sid, title, ok) => {
+    if (ok) return;
+    refreshSidebar();
+    setStatus(t('couldNotRenameChat'));
   };
   function archiveSession(s, archived) {
     send({ cmd: 'session_archive', session: s.id, archived });
@@ -2174,7 +2324,7 @@
     b.title = gwTitle();
   };
   setInterval(() => {
-    if (!document.hidden) pollGateway();
+    if (!document.hidden && !browserWin()) pollGateway();
   }, 3000);
   pollGateway();
   $('#gw-dot').onclick = () => {
@@ -2186,8 +2336,13 @@
   };
   // Turns running in another window change the busy flag with no focus event here.
   setInterval(() => {
-    if (!document.hidden) send({ cmd: 'sessions_list' });
+    if (!document.hidden && !browserWin()) send({ cmd: 'sessions_list' });
   }, 3000);
+  // Background terminals can start/finish without a turn (another window, gateway).
+  setInterval(() => {
+    if (!document.hidden && !browserWin()) send({ cmd: 'bg_procs' });
+  }, 3000);
+  send({ cmd: 'bg_procs' });
   window.addEventListener('focus', refreshSidebar);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshSidebar();
@@ -2451,6 +2606,55 @@
     }
   }
 
+  const MAX_RECENT_MODELS = 10;
+  const MAX_RECENT_MODELS_STORED = 30;
+  function rememberModel(modelId) {
+    if (!modelId) return;
+    const prev = Array.isArray(config.recentModels) ? config.recentModels : [];
+    if (prev[0] === modelId && prev.length <= MAX_RECENT_MODELS_STORED) return;
+    config.recentModels = [modelId, ...prev.filter((id) => id !== modelId)].slice(0, MAX_RECENT_MODELS_STORED);
+    saveConfig();
+  }
+
+  function resolveRecentModels(models, configRecent, dbRecent, limit = MAX_RECENT_MODELS) {
+    const byId = new Map(models.map((m) => [m.modelId, m]));
+    const bySuffix = new Map();
+    for (const m of models) {
+      const id = m.modelId || '';
+      const sep = id.lastIndexOf(':');
+      if (sep < 0) continue;
+      const tail = id.slice(sep + 1);
+      bySuffix.set(tail, bySuffix.has(tail) ? null : m);
+    }
+    const seen = new Set();
+    const recents = [];
+    const pushModel = (m) => {
+      if (!m || seen.has(m.modelId)) return recents.length >= limit;
+      seen.add(m.modelId);
+      recents.push(m);
+      return recents.length >= limit;
+    };
+    for (const id of (Array.isArray(configRecent) ? configRecent : [])) {
+      if (pushModel(byId.get(id))) return recents;
+    }
+    for (const entry of (Array.isArray(dbRecent) ? dbRecent : [])) {
+      const model = entry && entry.model;
+      const provider = entry && entry.provider;
+      if (!model || (model === 'default' && !provider)) continue;
+      let match = null;
+      if (provider) {
+        match = byId.get(provider + ':' + model) || null;
+        if (!match && !provider.startsWith('custom:')) {
+          match = byId.get('custom:' + provider + ':' + model) || null;
+        }
+      }
+      if (!match) match = byId.get(model) || null;
+      if (!match && !provider) match = bySuffix.get(model) || null;
+      if (pushModel(match)) return recents;
+    }
+    return recents;
+  }
+
   function openModelMenu() {
     const v = activeId ? views.get(activeId) : null;
     const menu = $('#model-menu');
@@ -2459,6 +2663,7 @@
     const models = (mm && mm.availableModels) || [];
     let search = null;
     const items = [];
+    const sections = [];
     if (!models.length) {
       menu.appendChild(el('div', 'model-item loading', t('loadingModels')));
       // Models arrive from session/new, a session/load reply, or the background primer in Rust.
@@ -2470,42 +2675,64 @@
       search.oninput = () => {
         const q = search.value.trim().toLowerCase();
         for (const { item, hay } of items) item.hidden = !!q && !hay.includes(q);
+        for (const sec of sections) {
+          if (sec.head) sec.head.hidden = !!q || !sec.items.some(({ item }) => !item.hidden);
+        }
       };
       menu.appendChild(search);
     }
-    for (const m of models) {
-      const item = el('div', 'model-item');
-      const info = el('div', 'info');
-      const mn = el('div', 'mn');
-      const raw = m.name || m.modelId;
-      const sep = raw.indexOf(' · ');
-      if (sep > 0) {
-        mn.appendChild(el('span', 'prov', raw.slice(0, sep)));
-        mn.appendChild(document.createTextNode(' · ' + raw.slice(sep + 3)));
-      } else {
-        mn.textContent = raw;
+    const renderSection = (key, list, cls) => {
+      if (!list.length) return;
+      const head = key ? el('div', 'model-section' + (cls ? ' ' + cls : ''), t(key)) : null;
+      if (head) menu.appendChild(head);
+      const sec = { head, items: [] };
+      sections.push(sec);
+      for (const m of list) {
+        const item = el('div', 'model-item');
+        const info = el('div', 'info');
+        const mn = el('div', 'mn');
+        const raw = m.name || m.modelId;
+        const sep = raw.indexOf(' · ');
+        if (sep > 0) {
+          mn.appendChild(el('span', 'prov', raw.slice(0, sep)));
+          mn.appendChild(document.createTextNode(' · ' + raw.slice(sep + 3)));
+        } else {
+          mn.textContent = raw;
+        }
+        setAutoDir(mn);
+        const prov = sep > 0 ? raw.slice(0, sep) : raw;
+        const mhead = el('div', 'mhead');
+        const ico = el('span', 'mico');
+        ico.innerHTML = providerIcon(prov);
+        mhead.append(ico, mn);
+        info.appendChild(mhead);
+        // Hermes inventory descriptions often start with "Provider: X", which just repeats
+        // the already-shown provider prefix; drop that part and keep any real description.
+        const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
+        if (desc) {
+          const d2 = setAutoDir(el('div', 'md2', desc));
+          info.appendChild(d2);
+        }
+        item.appendChild(info);
+        if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
+        item.onclick = () => pickModel(m.modelId, m);
+        const entry = { item, hay: (raw + ' ' + (m.modelId || '')).toLowerCase() };
+        items.push(entry);
+        sec.items.push(entry);
+        menu.appendChild(item);
       }
-      setAutoDir(mn);
-      const prov = sep > 0 ? raw.slice(0, sep) : raw;
-      const head = el('div', 'mhead');
-      const ico = el('span', 'mico');
-      ico.innerHTML = providerIcon(prov);
-      head.append(ico, mn);
-      info.appendChild(head);
-      // Hermes inventory descriptions often start with "Provider: X", which just repeats
-      // the already-shown provider prefix; drop that part and keep any real description.
-      const desc = (m.description || '').replace(/^Provider:\s*[^·\n]*(·\s*)?/i, '').trim();
-      if (desc) {
-        const d2 = setAutoDir(el('div', 'md2', desc));
-        info.appendChild(d2);
-      }
-      item.appendChild(info);
-      if (mm.currentModelId === m.modelId) item.appendChild(el('span', 'tick', '✓'));
-      item.onclick = () => pickModel(m.modelId, m);
-      items.push({ item, hay: (raw + ' ' + (m.modelId || '')).toLowerCase() });
-      menu.appendChild(item);
+    };
+    const recents = resolveRecentModels(models, config.recentModels, dbRecentModels, MAX_RECENT_MODELS);
+    const recentIds = new Set(recents.map((m) => m.modelId));
+    const rest = models.filter((m) => !recentIds.has(m.modelId));
+    if (recents.length) {
+      renderSection('recentModels', recents, 'recent');
+      renderSection('allModels', rest, 'all');
+    } else {
+      renderSection(null, models, '');
     }
     menu.hidden = false;
+    menu.scrollTop = 0;
     if (search) search.focus();
   }
 
@@ -2514,7 +2741,10 @@
     closeModelMenu();
     if (!v) return;
     const mm = v.models || cachedModels;
-    if (mm && mm.currentModelId === modelId) return;
+    if (mm && mm.currentModelId === modelId) {
+      rememberModel(modelId);
+      return;
+    }
     try {
       await attachSession(v); // needed before session/set_model on a DB-only view
       await rpc('session/set_model', { sessionId: v.sid, modelId });
@@ -2523,10 +2753,63 @@
       if (!cur.availableModels.length && pickedModel) cur.availableModels = [pickedModel];
       cachedModels = cur;
       send({ cmd: 'save_models', models: cur });
+      rememberModel(modelId);
       updateComposer();
     } catch (e) {
       setStatus(t('modelSwitchFailed') + (e.message || ''));
     }
+  }
+
+  // ---------- composer undo ----------
+  // WebKitGTK never fires the textarea's native undo for Ctrl+Z, so the composer keeps its own
+  // snapshot stack: a typing burst is one step, pauses / pastes / attachments start a new one.
+  const undoStack = [];
+  let undoIndex = -1;
+  let undoBurst = 0;
+
+  function snapshotComposer() {
+    const len = input.value.length;
+    const snap = { v: input.value, s: input.selectionStart ?? len, e: input.selectionEnd ?? len };
+    const cur = undoStack[undoIndex];
+    if (cur && cur.v === snap.v) {
+      cur.s = snap.s;
+      cur.e = snap.e;
+      return;
+    }
+    const now = Date.now();
+    const merge = undoIndex > 0 && undoIndex === undoStack.length - 1 && cur && now - undoBurst < 600
+      && Math.abs(snap.v.length - cur.v.length) === 1;
+    undoBurst = now;
+    undoStack.length = undoIndex + 1;
+    if (merge) {
+      undoStack[undoIndex] = snap;
+      return;
+    }
+    undoStack.push(snap);
+    if (undoStack.length > 200) undoStack.shift();
+    undoIndex = undoStack.length - 1;
+  }
+
+  function resetComposerUndo() {
+    const len = input.value.length;
+    undoStack.length = 0;
+    undoStack.push({ v: input.value, s: input.selectionStart ?? len, e: input.selectionEnd ?? len });
+    undoIndex = 0;
+    undoBurst = 0;
+  }
+
+  function applyComposerUndo(step) {
+    const next = undoIndex + step;
+    if (next < 0 || next >= undoStack.length) return;
+    undoIndex = next;
+    const snap = undoStack[undoIndex];
+    input.value = snap.v;
+    input.selectionStart = snap.s;
+    input.selectionEnd = snap.e;
+    undoBurst = 0;
+    autosize();
+    updateComposer();
+    scheduleDraftSave();
   }
 
   // ---------- attachments ----------
@@ -2535,6 +2818,7 @@
     const e = input.selectionEnd ?? s;
     input.value = input.value.slice(0, s) + text + input.value.slice(e);
     input.selectionStart = input.selectionEnd = s + text.length;
+    snapshotComposer();
   }
 
   function renderAttachments() {
@@ -2548,6 +2832,7 @@
       x.onclick = () => {
         attachments.splice(i, 1);
         input.value = input.value.replace('@' + a.name + ' ', '');
+        snapshotComposer();
         renderAttachments();
         autosize();
         updateComposer();
@@ -2590,6 +2875,7 @@
     renderAttachments();
     autosize();
     updateComposer();
+    resetComposerUndo();
   }
 
   function addAttachment(path, name) {
@@ -2618,9 +2904,23 @@
   let bgPickPending = false;
 
   // ---------- actions ----------
+  const narrowMq = window.matchMedia('(max-width: 760px)');
+  const syncFloating = () => {
+    document.body.classList.toggle('sidebar-floating', !!config.sidebarFloat || narrowMq.matches);
+  };
+  narrowMq.addEventListener('change', syncFloating);
+
+  let sidePeek = false;
   function closeSidebar() {
+    sidePeek = false;
     document.body.classList.remove('sidebar-open');
   }
+  $('#sidebar').addEventListener('mouseenter', () => {
+    if (!document.body.classList.contains('sidebar-floating') || document.body.classList.contains('sidebar-open')) return;
+    sidePeek = true;
+    document.body.classList.add('sidebar-open');
+  });
+  $('#sidebar').addEventListener('mouseleave', () => { if (sidePeek) closeSidebar(); });
 
   $('#theme-btn').onclick = () => {
     config.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -2632,9 +2932,21 @@
     openLauncher();
   };
 
+  $('#float-btn').onclick = (e) => {
+    e.stopPropagation();
+    config.sidebarFloat = !config.sidebarFloat;
+    if (config.sidebarFloat) {
+      document.body.classList.remove('sidebar-collapsed');
+      document.body.classList.add('sidebar-open');
+    } else {
+      document.body.classList.remove('sidebar-open');
+    }
+    applyConfig();
+    saveConfig();
+  };
   $('#tb-menu').onclick = (e) => {
     e.stopPropagation();
-    if (window.matchMedia('(max-width: 760px)').matches) {
+    if (document.body.classList.contains('sidebar-floating')) {
       document.body.classList.toggle('sidebar-open');
     } else {
       document.body.classList.toggle('sidebar-collapsed');
@@ -2773,6 +3085,42 @@
     }
   }
 
+  // Clicking a MEDIA: output-file chip in a message opens that file in the preview pane.
+  document.addEventListener('click', (e) => {
+    const chip = e.target.closest && e.target.closest('.md-file[data-media]');
+    if (!chip || !chip.dataset.media) return;
+    send({ cmd: 'pv_open_file', path: chip.dataset.media });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const chip = e.target.closest && e.target.closest('.md-file[data-media]');
+    if (!chip || !chip.dataset.media) return;
+    e.preventDefault();
+    send({ cmd: 'pv_open_file', path: chip.dataset.media });
+  });
+  window.__filesOpenPath = (path) => {
+    if (!path) return;
+    const dir = path.lastIndexOf('/') > 0 ? path.slice(0, path.lastIndexOf('/')) : '/';
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    pvFiles.root = filesRoot();
+    pvFiles.want = dir;
+    pvFiles.path = dir;
+    pvFiles.file = null;
+    pvFiles.error = '';
+    pvFiles.cols = [];
+    filesFetch(dir).then((r) => {
+      if (pvFiles.want !== dir) return;
+      if (r.ok) pvFiles.path = r.path;
+      filesApply(pvFiles, r);
+      renderFilesPanel();
+      filesOpenFile(name, dir);
+    });
+  };
+  function mdHtml(text) {
+    const s = String(text || '');
+    return window.renderMarkdown(s.replace(/^⏩ Steer queued for the active turn: ([\s\S]*)$/, (_, rest) => t('steerQueued').replace('{text}', rest)));
+  }
+
   function queueLabels(files) {
     return (files || []).map((f) => '🖼 ' + (f.name || (f.path || '').split('/').pop())).join(' ');
   }
@@ -2803,6 +3151,168 @@
       row.append(qtxt, x);
       box.appendChild(row);
     });
+    renderProcMenu();
+  }
+
+  // Running background terminals (Hermes process registry) + queued prompts, in one popover
+  // on the composer (the terminal button).
+  let bgProcs = [];
+  let procMenuScope = 'all';
+  let procMenuAnchor = null;
+  function chatBgProcs() {
+    return activeId ? bgProcs.filter((p) => p.session && p.session === activeId) : [];
+  }
+  function updateChatProcBtn() {
+    const btn = $('#chat-proc-btn');
+    if (!btn) return;
+    const n = chatBgProcs().length;
+    btn.hidden = !n;
+    $('#chat-proc-count').textContent = n ? String(n) : '';
+  }
+  function fmtUptime(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    if (sec < 60) return sec + 's';
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + 'm';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  function closeProcMenu() {
+    const m = $('#proc-menu');
+    if (m) m.hidden = true;
+  }
+  function renderProcMenu() {
+    const menu = $('#proc-menu');
+    if (!menu || menu.hidden) return;
+    menu.textContent = '';
+    const v = activeId ? views.get(activeId) : null;
+    const q = (v && v.sid === activeId && v.queued) || [];
+    menu.appendChild(el('div', 'proc-head', t('procQueue') + (q.length ? ` (${q.length})` : '')));
+    if (!q.length) menu.appendChild(el('div', 'proc-empty', t('procQueueEmpty')));
+    q.forEach((item, i) => {
+      const row = el('div', 'proc-row');
+      const qt = el('span', 'qt', item.text + (item.files && item.files.length ? ' ' + queueLabels(item.files) : ''));
+      applyDir(qt);
+      const x = el('button', 'qx', '×');
+      x.title = t('removeFromQueue');
+      x.onclick = (e) => {
+        e.stopPropagation();
+        v.queued.splice(i, 1);
+        renderQueue(v);
+        renderProcMenu();
+      };
+      row.append(qt, x);
+      menu.appendChild(row);
+    });
+    const list = procMenuScope === 'chat' ? chatBgProcs() : bgProcs;
+    menu.appendChild(el('div', 'proc-head', t('procProcs') + (list.length ? ` (${list.length})` : '')));
+    if (!list.length) menu.appendChild(el('div', 'proc-empty', t('procNone')));
+    const now = Date.now() / 1000;
+    for (const p of list) {
+      const row = el('div', 'proc-row');
+      row.appendChild(el('span', 'proc-dot'));
+      const info = el('div', 'proc-info');
+      const cmd = el('div', 'proc-cmd', p.cmd || '');
+      cmd.title = p.cmd || '';
+      const dir = (p.cwd || '').split('/').filter(Boolean).pop() || '';
+      const bits = [dir, p.started ? fmtUptime(now - p.started) : ''].filter(Boolean);
+      const cur = !!p.session && p.session === activeId;
+      if (cur) row.classList.add('proc-cur');
+      const meta = el('div', 'proc-meta');
+      if (cur) meta.appendChild(el('span', 'proc-cur-tag', t('procCurrent')));
+      if (bits.length) meta.appendChild(document.createTextNode((cur ? ' · ' : '') + bits.join(' · ')));
+      info.append(cmd, meta);
+      row.appendChild(info);
+      if (p.session) {
+        row.classList.add('proc-click');
+        row.onclick = () => openProcView(p);
+      }
+      menu.appendChild(row);
+    }
+  }
+  window.__bgProcs = (items) => {
+    bgProcs = items || [];
+    updateChatProcBtn();
+    renderProcMenu();
+  };
+  function placeProcMenu(anchor) {
+    const m = $('#proc-menu');
+    if (!m) return;
+    m.style.cssText = '';
+    if (anchor !== 'chat') return;
+    const btn = $('#chat-proc-btn');
+    if (!btn || btn.hidden) return;
+    const r = btn.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - 380 - 8));
+    m.style.insetInlineEnd = 'auto';
+    m.style.left = left + 'px';
+    m.style.right = 'auto';
+    m.style.top = 'auto';
+    m.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + 'px';
+  }
+  function toggleProcMenu(anchor = 'title') {
+    const m = $('#proc-menu');
+    if (!m) return;
+    if (!m.hidden && procMenuAnchor === anchor) {
+      closeProcMenu();
+      return;
+    }
+    closeProcMenu();
+    closeModelMenu();
+    procMenuAnchor = anchor;
+    procMenuScope = anchor === 'chat' ? 'chat' : 'all';
+    m.hidden = false;
+    placeProcMenu(anchor);
+    renderProcMenu();
+    send({ cmd: 'bg_procs' });
+  }
+
+  // Live output of one running background terminal: the gateway's process.list tail
+  // (ACP bridge, _hermes_lite/process_output), refreshed every second while open.
+  let procView = null;
+  function closeProcView() {
+    if (procView) clearInterval(procView.timer);
+    procView = null;
+    const view = $('#proc-view');
+    if (view && !view.hidden) {
+      view.hidden = true;
+      $('#chat').hidden = false;
+    }
+  }
+  async function refreshProcOutput() {
+    if (!procView) return;
+    const p = procView.p;
+    try {
+      const r = await rpc('_hermes_lite/process_output', { sessionId: p.session, processId: p.id });
+      if (!procView || procView.p !== p) return;
+      const out = $('#proc-out');
+      if (!r.ok) {
+        $('#proc-view-meta').textContent = [p.cmd, r.error || ''].filter(Boolean).join('  ·  ');
+        return;
+      }
+      $('#proc-view-meta').textContent = [r.command || p.cmd, r.status || '', r.exit_code != null ? 'exit ' + r.exit_code : '']
+        .filter(Boolean).join('  ·  ');
+      const stick = !procView.loaded || out.scrollTop + out.clientHeight >= out.scrollHeight - 40;
+      const text = r.output_tail || t('procNoOutput');
+      if (out.textContent !== text) {
+        out.textContent = text;
+        if (stick) out.scrollTop = out.scrollHeight;
+      }
+      procView.loaded = true;
+    } catch (e) {
+      $('#proc-view-meta').textContent = [p.cmd, (e && e.message) || e].filter(Boolean).join('  ·  ');
+    }
+  }
+  function openProcView(p) {
+    closeProcMenu();
+    closeProcView();
+    $('#chat').hidden = true;
+    $('#settings').hidden = true;
+    $('#proc-view').hidden = false;
+    procView = { p, timer: 0, loaded: false };
+    $('#proc-view-meta').textContent = p.cmd || '';
+    $('#proc-out').textContent = t('procLoading');
+    refreshProcOutput();
+    procView.timer = setInterval(refreshProcOutput, 1000);
   }
 
   // Only a message that starts with "?" / "؟" goes to DeepSeek's free web chat (logged in in the
@@ -2840,7 +3350,7 @@
     if (res && res.ok) {
       const ans = String(res.text || '');
       rawText.set(wrap, ans);
-      md.innerHTML = window.renderMarkdown(ans);
+      md.innerHTML = mdHtml(ans);
       applyDir(md);
       hydrateImages(md);
       markFinalSpeak(v.root);
@@ -2860,6 +3370,7 @@
     renderAttachments();
     input.value = '';
     autosize();
+    resetComposerUndo();
     saveDraftNow();
     const dsq = deepseekRoute(text);
     if (!activeId) {
@@ -2882,6 +3393,7 @@
           renderAttachments();
           autosize();
           updateComposer();
+          resetComposerUndo();
         }
         return;
       }
@@ -2903,6 +3415,8 @@
     }
     if (v.busy && config.steerWhileBusy && files.length === 0) {
       // /steer injects guidance into the running turn right now instead of queueing a turn.
+      const usedModel = (v.models && v.models.currentModelId) || (cachedModels && cachedModels.currentModelId);
+      if (usedModel) rememberModel(usedModel);
       addUser(v, text, []);
       v.cur = null;
       updateComposer();
@@ -2936,6 +3450,8 @@
     if (unread.length) setStatus(t('couldNotReadImage') + unread.join(', '));
     try {
       await attachSession(v);
+      const usedModel = (v.models && v.models.currentModelId) || (cachedModels && cachedModels.currentModelId);
+      if (usedModel) rememberModel(usedModel);
       await rpc('session/prompt', { sessionId: v.sid, prompt: blocks });
       if (!windowFocused() || v.sid !== activeId) notify('Hermes', t('notifyReady'));
     } catch (e) {
@@ -3014,7 +3530,16 @@
   function updateComposer() {
     // dir="auto" on an empty textarea resolves to LTR, so the Persian placeholder would sit
     // left-aligned; while empty follow the UI direction, once there is a value let auto decide.
-    input.dir = input.value ? dirOf(input.value) : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
+    // WebKitGTK moves the caret to the end of the text when `dir` is assigned while typing, so
+    // only touch the attribute on a real change and put the caret back where it was.
+    const dir = input.value ? dirOf(input.value) : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
+    if (input.dir !== dir) {
+      const focused = document.activeElement === input;
+      const s = input.selectionStart;
+      const e = input.selectionEnd;
+      input.dir = dir;
+      if (focused && s != null) input.setSelectionRange(s, e);
+    }
     const v = activeId ? views.get(activeId) : null;
     const busy = !!(v && v.busy);
     const hasText = input.value.trim().length > 0;
@@ -3026,9 +3551,10 @@
     sendBtn.classList.toggle('ready', showStop || hasText);
     input.disabled = acpDead;
     if (!acpDead) {
-      input.placeholder = busy
+      const ph = busy
         ? (config.steerWhileBusy ? t('steerReply') : t('queueMessage'))
         : (hero.hidden ? t('askAnything') : greetingText());
+      if (input.placeholder !== ph) input.placeholder = ph;
     }
     let name = t('model');
     let providerName = '';
@@ -3079,6 +3605,7 @@
     refreshBranches();
     refreshChanges();
     filesFollowRoot();
+    updateChatProcBtn();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
@@ -3240,15 +3767,37 @@
   function waterColor() {
     return /^#[0-9a-fA-F]{6}$/.test(config.waterColor || '') ? config.waterColor : '#60a5fa';
   }
+  function waterDots() {
+    return [...document.querySelectorAll('#water-swatches .accent-dot[data-color]')];
+  }
+  function syncWaterDots() {
+    const cur = waterColor().toLowerCase();
+    let matched = false;
+    for (const b of waterDots()) {
+      const on = b.dataset.color.toLowerCase() === cur;
+      b.classList.toggle('on', on);
+      matched = matched || on;
+    }
+    const custom = $('#set-water-dot');
+    if (!custom) return;
+    custom.classList.toggle('on', !matched);
+    custom.style.background = cur;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(cur.slice(i, i + 2), 16));
+    custom.style.color = 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? '#141414' : '#ffffff';
+    const wi = $('#set-water');
+    if (wi) wi.value = cur;
+  }
   function waterRgba(a) {
     const h = waterColor();
     return `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
   }
   function applyConfig() {
-    document.documentElement.style.setProperty(
-      '--font',
-      `"${String(config.font).replace(/["\\]/g, '')}", "Noto Sans Arabic", "Google Sans Flex", Inter, sans-serif`
-    );
+    const faFont = String(config.font || 'Noto Sans Arabic').replace(/["\\]/g, '');
+    const latFont = String(config.latinFont || 'Inter').replace(/["\\]/g, '');
+    const fontStack = latFont && !faFontSet.has(latFont)
+      ? `"${latFont}", "${faFont}", "Noto Sans Arabic", "Inter", "Noto Sans", sans-serif`
+      : `"${faFont}", "${latFont}", "Noto Sans Arabic", "Inter", "Noto Sans", sans-serif`;
+    document.documentElement.style.setProperty('--font', fontStack);
     document.documentElement.style.setProperty(
       '--mono',
       `"${String(config.mono || 'JetBrains Mono').replace(/["\\]/g, '')}", "DejaVu Sans Mono", ui-monospace, monospace`
@@ -3258,12 +3807,7 @@
     document.body.dataset.theme = DARK_THEMES.includes(effTheme) ? 'dark' : 'light';
     document.body.dataset.palette = effTheme;
     applyAccent();
-    const wdot = $('#set-water-dot');
-    if (wdot) {
-      wdot.style.background = waterColor();
-      const wi = $('#set-water');
-      if (wi) wi.value = waterColor();
-    }
+    syncWaterDots();
     const themeSel = $('#set-theme');
     if (themeSel) themeSel.value = config.theme === 'system' || THEMES.includes(config.theme) ? config.theme : 'light';
     document.body.dataset.msgWidth = MSG_WIDTHS.includes(config.msgWidth) ? config.msgWidth : 'comfortable';
@@ -3282,6 +3826,12 @@
     applyBg();
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
+    syncFloating();
+    const fbtn = $('#float-btn');
+    if (fbtn) {
+      fbtn.classList.toggle('on', !!config.sidebarFloat);
+      fbtn.setAttribute('aria-pressed', String(!!config.sidebarFloat));
+    }
     applyZoom();
     fitSessions();
   }
@@ -3295,12 +3845,41 @@
   function bgOpacity() {
     return Math.min(100, Math.max(1, Number(config.bgOpacity) || 30));
   }
+  let bgCachePath = '', bgCacheUrl = '', bgLoadGen = 0;
   function applyBg() {
     const bg = config.bgImage || '';
     const el = document.getElementById('bg-img');
-    if (el) el.style.backgroundImage = bg ? `url("${bg.replace(/["\\]/g, '\\$&')}")` : '';
-    document.body.dataset.bgScope = bg && BG_SCOPES.includes(config.bgScope) ? config.bgScope : (bg ? 'chat' : '');
     document.documentElement.style.setProperty('--bg-op', String(bgOpacity() / 100));
+    if (!bg) {
+      bgLoadGen++;
+      bgCachePath = '';
+      bgCacheUrl = '';
+      if (el) el.style.backgroundImage = '';
+      document.body.dataset.bgScope = '';
+      return;
+    }
+    const scope = BG_SCOPES.includes(config.bgScope) ? config.bgScope : 'chat';
+    document.body.dataset.bgScope = scope;
+    if (/^(data:|https?:)/i.test(bg)) {
+      if (el) el.style.backgroundImage = `url("${bg.replace(/["\\]/g, '\\$&')}")`;
+      return;
+    }
+    if (bg === bgCachePath && bgCacheUrl) {
+      if (el) el.style.backgroundImage = `url("${bgCacheUrl}")`;
+      return;
+    }
+    const gen = ++bgLoadGen;
+    readImageFile(bg).then((img) => {
+      if (gen !== bgLoadGen) return;
+      if (img && img.data) {
+        bgCachePath = bg;
+        bgCacheUrl = `data:${img.mime || 'image/png'};base64,${img.data}`;
+        if (el) el.style.backgroundImage = `url("${bgCacheUrl}")`;
+      } else {
+        if (el) el.style.backgroundImage = '';
+        document.body.dataset.bgScope = '';
+      }
+    });
   }
   function dotMode() {
     const m = config.dotMode || (config.monoDots === true ? 'mono' : 'color');
@@ -3319,14 +3898,36 @@
     }
     return true;
   }
+  function syncZoomSelect(pct) {
+    const sel = $('#set-zoom');
+    if (sel) {
+      const key = String(pct);
+      const existingCustom = sel.querySelector('option[data-custom]');
+      const presetMatch = Array.from(sel.options).find((o) => !o.dataset.custom && o.value === key);
+      if (presetMatch) {
+        if (existingCustom) existingCustom.remove();
+      } else {
+        const opt = existingCustom || el('option');
+        opt.dataset.custom = '1';
+        opt.value = key;
+        opt.textContent = pct + '%';
+        if (!existingCustom) {
+          const after = Array.from(sel.options).find((o) => Number(o.value) > pct);
+          sel.insertBefore(opt, after || null);
+        }
+      }
+      sel.value = key;
+    }
+    const dec = $('#set-zoom-dec'), inc = $('#set-zoom-inc');
+    if (dec) dec.disabled = pct <= Math.round(ZOOM_MIN * 100);
+    if (inc) inc.disabled = pct >= Math.round(ZOOM_MAX * 100);
+  }
   function applyZoom() {
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((Number(config.zoom) || 1) * 100) / 100));
     config.zoom = z;
     send({ cmd: 'zoom', zoom: z });
     const pct = Math.round(z * 100);
-    const val = $('#set-zoom-val'), range = $('#set-zoom');
-    if (val) val.textContent = pct + '%';
-    if (range) range.value = pct;
+    syncZoomSelect(pct);
     applyPvWidth();
   }
   function setZoom(level, persist) {
@@ -3351,14 +3952,30 @@
     send({ cmd: 'config', config });
   }
 
+  let faFontSet = new Set();
   function fillFonts(fonts) {
-    const popular = ['Inter', 'Google Sans Flex', 'Vazirmatn', 'Noto Sans Arabic', 'Sahel', 'Ubuntu', 'DejaVu Sans'];
+    faFontSet = new Set(fonts);
+    const popular = ['Google Sans 18pt', 'Vazirmatn', 'Noto Sans Arabic', 'Sahel', 'IBM Plex Sans Arabic', 'DejaVu Sans'];
     const rest = [...new Set([...popular.filter((f) => fonts.includes(f)), ...fonts])];
     const sel = $('#set-font');
     sel.textContent = '';
     for (const f of rest) sel.appendChild(el('option', '', f));
     if (!rest.includes(config.font)) sel.appendChild(el('option', '', config.font));
     sel.value = config.font;
+  }
+
+  function fillLatinFonts(fonts, hasSavedLatin) {
+    const popular = ['Inter', 'Noto Sans', 'IBM Plex Sans', 'Ubuntu Sans', 'Roboto', 'Cantarell', 'Google Sans Flex', 'Liberation Sans', 'DejaVu Sans'];
+    const rest = [...new Set([...popular.filter((f) => fonts.includes(f)), ...fonts])];
+    if (!hasSavedLatin && fonts.length && !fonts.includes(config.latinFont)) {
+      config.latinFont = popular.find((f) => fonts.includes(f)) || fonts[0];
+    }
+    const sel = $('#set-latin-font');
+    if (!sel) return;
+    sel.textContent = '';
+    for (const f of rest) sel.appendChild(el('option', '', f));
+    if (config.latinFont && !rest.includes(config.latinFont)) sel.appendChild(el('option', '', config.latinFont));
+    sel.value = config.latinFont || 'Inter';
   }
 
   function fillMonoFonts(fonts) {
@@ -3372,11 +3989,13 @@
   }
 
   function showSettings() {
+    closeProcView();
     $('#chat').hidden = true;
     $('#settings').hidden = false;
     $('#set-size-val').textContent = config.size + 'px';
     $('#set-size').value = config.size;
-    $('#set-zoom').value = Math.round((Number(config.zoom) || 1) * 100);
+    syncZoomSelect(Math.round((Number(config.zoom) || 1) * 100));
+    if ($('#set-latin-font')) $('#set-latin-font').value = config.latinFont || 'Inter';
     $('#set-theme').value = config.theme || 'light';
     $('#set-width').value = document.body.dataset.msgWidth;
     $('#set-autocollapse').checked = !!config.autoCollapseThinking;
@@ -3385,13 +4004,21 @@
     $('#set-showprovider').checked = config.showProvider !== false;
     $('#set-hovertimes').checked = config.hoverTimes === true;
     $('#set-resume').checked = config.resumeLast !== false;
+    $('#set-saved-tabs').checked = config.savedSession !== false;
     $('#set-dotmode').value = dotMode();
     $('#set-readaloud').checked = !!config.readAloud;
     $('#readaloud-hint').hidden = true;
     $('#readaloud-download').hidden = true;
     $('#readaloud-download').disabled = false;
     $('#set-turbo').checked = !!config.turbo;
+    const abSet = $('#set-adblock');
+    if (abSet) abSet.checked = config.adBlock !== false;
+    const bmSet = $('#set-bmbar');
+    if (bmSet) bmSet.checked = !!config.showBookmarksBar;
     $('#set-wake').checked = config.wakeWord !== false;
+    $('#set-wake-engine').value = config.wakeEngine === 'light' ? 'light' : 'hermes';
+    $('#set-wake-model').value = ['hey_jarvis', 'alexa', 'hey_mycroft'].includes(config.wakeModel) ? config.wakeModel : 'hey_jarvis';
+    $('#set-wake-model-row').hidden = config.wakeEngine !== 'light';
     $('#set-effect').value = $('#set-effect').querySelector(`option[value="${config.effect}"]`) ? config.effect : 'snow';
     $('#set-sidetex').value = SIDETEXES.includes(config.sideTex) ? config.sideTex : 'none';
     $('#set-titlepos').value = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
@@ -3404,9 +4031,13 @@
     $('#set-projlimit').value = Number(config.projectLimit) || 6;
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
     $('#set-name').value = config.name || '';
+    $('#set-proxy-upstream').value = config.proxyUpstream || '';
+    $('#set-search').value = [...$('#set-search').options].some((o) => o.value === config.searchEngine) ? config.searchEngine : 'google';
+    $('#set-proxy-iran').checked = config.proxyIran !== false;
+    $('#set-proxy-direct').value = config.proxyDirect || '';
+    $('#proxy-error').hidden = true;
     $('#set-accent').value = accentInputValue();
-    $('#set-water').value = waterColor();
-    $('#set-water-dot').style.background = waterColor();
+    syncWaterDots();
     showSetTab('appearance');
     fillColorSettings();
     closeModelMenu();
@@ -3459,7 +4090,11 @@
   // ---------- window chrome ----------
   const tb = $('#titlebar');
   tb.addEventListener('mousedown', (e) => {
-    if (e.button === 0 && !e.target.closest('button')) send({ cmd: 'drag' });
+    if (e.button === 0 && !e.target.closest('button')) {
+      e.preventDefault();
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      send({ cmd: 'drag' });
+    }
   });
   tb.addEventListener('dblclick', (e) => {
     if (!e.target.closest('button')) send({ cmd: 'win', action: 'max' });
@@ -3496,8 +4131,13 @@
   });
   window.__winState = (max) => {
     document.body.classList.toggle('maximized', !!max);
-    $('#wc-max').innerHTML = max ? RESTORE_SVG : MAX_SVG;
-    $('#wc-max').title = max ? t('restore') : t('maximize');
+    const icon = max ? RESTORE_SVG : MAX_SVG;
+    for (const id of ['wc-max', 'pv-wc-max']) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      b.innerHTML = icon;
+      b.title = max ? t('restore') : t('maximize');
+    }
   };
 
   // Background primer (Rust thread) pushed the discovered model list once it was ready.
@@ -3523,6 +4163,7 @@
     fxBands = Array.isArray(a) ? a : [];
   };
   function startFx() {
+    if (browserWin()) { stopFx(); return; }
     const card = $('#card');
     if (!card) return;
     const kind = config.effect;
@@ -3542,6 +4183,7 @@
       cv.id = 'fx';
       card.appendChild(cv);
     }
+    cv.dataset.kind = kind;
     const ctx = cv.getContext('2d');
     let w = 1;
     let h = 1;
@@ -3886,17 +4528,28 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
+    if (data.browserWindow) {
+      // The detached browser window is only the preview chrome over the native page.
+      config.pvVertical = false;
+      applyConfig();
+      applyLang();
+      const wc = document.getElementById('pv-winctl');
+      if (wc) wc.hidden = false;
+      return;
+    }
     cachedModels = data.models && data.models.availableModels ? data.models : null;
+    dbRecentModels = Array.isArray(data.dbRecentModels) ? data.dbRecentModels : [];
     cachedEffort = config.effortCache && Array.isArray(config.effortCache.options) ? config.effortCache : null;
     drafts = data.drafts && typeof data.drafts === 'object' ? data.drafts : {};
     projectsList = data.projects || [];
     sessionsList = data.sessions || [];
     home = data.home || '';
-    applyConfig();
     fillFonts(data.fonts || []);
+    fillLatinFonts(data.latinfonts || data.fonts || [], !!(data.config && data.config.latinFont));
     fillMonoFonts(data.monofonts || data.fonts || []);
+    applyConfig();
     applyLang();
     restoreDraftFor('');
     renderProjects();
@@ -3958,14 +4611,37 @@
   };
   $('#settings-btn').onclick = showSettings;
   $('#settings-close').onclick = hideSettings;
+  $('#proc-view-close').onclick = closeProcView;
   $('#attach').onclick = () => {
+    bgPickPending = false;
     if (!acpDead) send({ cmd: 'pick_images' });
   };
+  $('#proc-btn').onclick = (e) => {
+    e.stopPropagation();
+    toggleProcMenu('title');
+  };
+  $('#chat-proc-btn').onclick = (e) => {
+    e.stopPropagation();
+    toggleProcMenu('chat');
+  };
   // ---------- preview browser chrome (HTML; pages are GTK WebKit behind it) ----------
-  let pvW = Math.min(760, Math.max(280, Number(config.previewWidth) || 360));
+  // No upper cap: the pane may grow up to the window width, keeping 240 CSS px of chat visible.
+  const pvMaxW = () => Math.max(280, Math.round((window.innerWidth - 240) * (Number(config.zoom) || 1)));
+  const rawPvW = (v) => Math.max(280, Number(v) || 360);
+  const clampPvW = (v) => Math.min(pvMaxW(), rawPvW(v));
+  // Rust owns the pane width (native host geometry); JS copies it as-is. Clamping here (or in
+  // __previewState/__previewSpace) desyncs the HTML chrome from the WebKit host until a later
+  // state push, so the page paints past the pane. Only the viewport-driven paths that also
+  // send pv_width to Rust (resize, drag) clamp.
+  let pvW = rawPvW(config.previewWidth);
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
+  let pvNewTabMode = false, pvDetachedFull = false;
+  let pvActiveSeen = 0, pvOverlaySent = false;
   function applyPvWidth() {
-    const z = Number(config.zoom) || 1;
+    // The detached browser window's chrome webview is NOT zoomed like the chat webview, so
+    // its HTML must stay at 1x (a 1/zoom inverse would shrink the chrome and leave a
+    // transparent gap above the page host).
+    const z = browserWin() ? 1 : (Number(config.zoom) || 1);
     document.documentElement.style.setProperty('--pv-inv', String(1 / z));
     // Dot, gap and ring border are all whole device px and the same parity, so the ring centres.
     const dotPx = Math.round(5 * z), edgePx = Math.max(1, Math.round(z));
@@ -3973,16 +4649,74 @@
     document.documentElement.style.setProperty('--dot-ring-in', (2 * edgePx / z) + 'px');
     document.documentElement.style.setProperty('--dot-ring-bw', (edgePx / z) + 'px');
     document.documentElement.style.setProperty('--pv-w', pvW + 'px');
+    document.documentElement.style.setProperty('--pv-vstrip', (config.pvVertical ? 34 : 0) + 'px');
+    document.body.classList.toggle('pv-open', !!pvState.open);
+    document.body.classList.toggle('pv-vertical', !!config.pvVertical);
+    const fill = !!pvState.open && !!pvState.fill;
+    document.body.classList.toggle('pv-fill', fill);
+    // Narrow panes collapse the pill strip into one tabs button (Chrome-mobile style): tapping it
+    // opens the tab-card sheet (#pv-tabsheet). pvW is device px, so compare in CSS px; a filled
+    // pane spans the window, so its width is the viewport's.
+    const wide = fill || browserWin();
+    const narrow = (wide ? window.innerWidth : pvW / z) < 420;
+    const chrome = document.getElementById('pv-chrome');
+    if (chrome) chrome.classList.toggle('narrow', narrow);
+    if (!narrow || !pvState.open) closeTabSheet();
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
-    document.getElementById('app').style.marginInlineEnd = pvState.open ? (pvW / z) + 'px' : '';
+    document.getElementById('app').style.marginInlineEnd = pvState.open && !fill ? (pvW / z) + 'px' : '';
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
-  const FILE_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/></svg>';
-  let pvFiles = { path: '', parent: null, entries: [], truncated: false, error: '', file: null, want: '', showHidden: false };
+  // Incognito mask shown instead of a favicon on private tabs.
+  const PRIVATE_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.3 3.6 3.7h8.8l1.4 3.6"/><circle cx="5.2" cy="10.3" r="2"/><circle cx="10.8" cy="10.3" r="2"/><path d="M7.2 10.3h1.6"/></svg>';
+  // Pure icon subset (assets/pure, inlined into ui/pure-icons.js) — same extension map as max-file-manager.
+  const PURE_KIND = {
+    png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', svg: 'image',
+    bmp: 'image', avif: 'image', ico: 'image',
+    mp4: 'video', m4v: 'video', mkv: 'video', mov: 'video', webm: 'video', avi: 'video',
+    wmv: 'video', flv: 'video', ogv: 'video', m2ts: 'video', mpg: 'video', mpeg: 'video', '3gp': 'video',
+    mp3: 'audio', flac: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio', opus: 'audio',
+    zip: 'archive', tar: 'archive', gz: 'archive', xz: 'archive', '7z': 'archive',
+    rar: 'archive', bz2: 'archive', zst: 'archive',
+    txt: 'text', md: 'text', log: 'text', ttl: 'text', rtf: 'text',
+    doc: 'doc', docx: 'doc', odt: 'doc', pdf: 'pdf',
+    xls: 'sheet', xlsx: 'sheet', csv: 'sheet', ods: 'sheet',
+    ppt: 'slides', pptx: 'slides', odp: 'slides',
+    ts: 'code', tsx: 'code', js: 'code', jsx: 'code', py: 'code', rs: 'code', c: 'code', h: 'code',
+    cpp: 'code', hpp: 'code', java: 'code', go: 'code', rb: 'code', sh: 'code', css: 'code',
+    html: 'code', json: 'code', yml: 'code', yaml: 'code', toml: 'code', sql: 'code',
+  };
+  function fileIcon(ent) {
+    const ext = ent.name.includes('.') ? ent.name.split('.').pop().toLowerCase() : '';
+    const img = el('img', 'pf-ipic');
+    img.alt = '';
+    img.src = window.PURE_ICONS[ent.dir ? 'dir' : (PURE_KIND[ext] || 'file')];
+    return img;
+  }
+  let pvFiles = { path: '', parent: null, entries: [], truncated: false, error: '', file: null, want: '', root: '', showHidden: false, cols: [] };
   const joinPath = (a, b) => a.replace(/\/+$/, '') + '/' + b;
   const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 102.4) / 10 + ' KB' : Math.round(n / 104857.6) / 10 + ' MB';
+  const FILES_VIEWS = ['details', 'thumbs', 'columns'];
+  const filesView = () => (FILES_VIEWS.includes(config.filesView) ? config.filesView : 'details');
+  const FILE_IMG_RE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
+  const FILE_PDF_RE = /\.pdf$/i;
+  const FILE_DOCX_RE = /\.docx$/i;
+  const FILE_PPTX_RE = /\.pptx$/i;
+  const FILE_XLSX_RE = /\.xlsx$/i;
+  const FILE_EPUB_RE = /\.epub$/i;
+  const FILE_MD_RE = /\.(md|markdown|mdx)$/i;
+  const FILE_HTML_RE = /\.(html?|xhtml)$/i;
+  const FILE_AUDIO_RE = /\.(mp3|flac|wav|ogg|m4a|opus)$/i;
+  const FILE_VIDEO_RE = /\.(mp4|m4v|mkv|webm|mov|avi|ogv|wmv|flv|m2ts|mpg|mpeg|3gp)$/i;
+  const FILE_ARCHIVE_RE = /\.(zip|tar|gz|tgz|bz2|tbz2|xz|txz|zst|7z|rar|iso|cbz|cbr|cb7)$/i;
+  const THUMB_MAX = 4 * 1024 * 1024;
+  function fmtDate(secs) {
+    if (!secs) return '';
+    const d = new Date(secs * 1000);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
   function filesRoot() {
     const proj = projectsList.find((x) => x.id === currentProjectId());
     const v = activeId ? views.get(activeId) : null;
@@ -4001,7 +4735,25 @@
     pvFiles.truncated = false;
     pvFiles.error = '';
     pvFiles.file = null;
+    pvFiles.cols = [];
     filesOpenDir(root);
+  }
+  function filesFetch(path) {
+    return ipcFilesList(path, pvFiles.showHidden).then((r) => {
+      if (r && r.ok) {
+        return { ok: true, path: r.path, parent: r.parent || null, entries: r.entries || [], truncated: !!r.truncated };
+      }
+      return { ok: false, error: t('filesError') };
+    });
+  }
+  function filesApply(dir, r) {
+    dir.entries = r.ok ? r.entries : [];
+    dir.truncated = r.ok ? r.truncated : false;
+    dir.error = r.ok ? '' : r.error;
+    if (r.ok) dir.parent = r.parent;
+  }
+  function filesCol(path, parent, entries, truncated, error) {
+    return { path, parent, entries: entries || [], truncated: !!truncated, error: error || '', sel: '' };
   }
   function filesOpenDir(path) {
     if (!path) return;
@@ -4009,77 +4761,355 @@
     pvFiles.path = path;
     pvFiles.file = null;
     pvFiles.error = '';
+    pvFiles.cols = [];
     renderFilesPanel();
-    ipcFilesList(path, pvFiles.showHidden).then((r) => {
+    filesFetch(path).then((r) => {
       if (pvFiles.want !== path) return;
-      if (r && r.ok) {
-        pvFiles.path = r.path;
-        pvFiles.parent = r.parent || null;
-        pvFiles.entries = r.entries || [];
-        pvFiles.truncated = !!r.truncated;
-        pvFiles.error = '';
-      } else {
-        pvFiles.entries = [];
-        pvFiles.error = t('filesError');
-      }
+      if (r.ok) pvFiles.path = r.path;
+      filesApply(pvFiles, r);
+      if (filesView() === 'columns') pvFiles.cols = [filesCol(pvFiles.path, pvFiles.parent, pvFiles.entries, pvFiles.truncated, pvFiles.error)];
       renderFilesPanel();
     });
   }
-  function filesOpenFile(name) {
-    const path = joinPath(pvFiles.path, name);
-    pvFiles.file = { name, path, text: '', error: '', loading: true };
+  // Miller columns: a folder click extends the column strip to its right.
+  function filesOpenCol(col, ent) {
+    const dirPath = joinPath(col.path, ent.name);
+    pvFiles.want = dirPath;
+    pvFiles.cols = pvFiles.cols.slice(0, pvFiles.cols.indexOf(col) + 1);
+    col.sel = ent.name;
     renderFilesPanel();
-    readTextFile(path).then((text) => {
-      if (!pvFiles.file || pvFiles.file.path !== path) return;
-      pvFiles.file.loading = false;
-      if (text == null) pvFiles.file.error = t('fileUnreadable');
-      else pvFiles.file.text = text;
+    filesFetch(dirPath).then((r) => {
+      if (pvFiles.want !== dirPath) return;
+      const next = filesCol(r.ok ? r.path : dirPath, col.path, [], false, '');
+      if (r.ok) next.parent = r.parent;
+      filesApply(next, r);
+      pvFiles.cols.push(next);
+      pvFiles.path = next.path;
+      pvFiles.parent = next.parent;
+      pvFiles.entries = next.entries;
+      pvFiles.truncated = next.truncated;
+      pvFiles.error = next.error;
       renderFilesPanel();
     });
+  }
+  function filesOpenFile(name, dirPath) {
+    const path = joinPath(dirPath || pvFiles.path, name);
+    const dir = dirPath || pvFiles.path;
+    if (FILE_IMG_RE.test(name)) {
+      pvFiles.file = { name, path, dir, img: true };
+      renderFilesPanel();
+      return;
+    }
+    if (FILE_PDF_RE.test(name) || FILE_EPUB_RE.test(name) || FILE_MD_RE.test(name)) {
+      const kind = FILE_PDF_RE.test(name) ? 'pdf' : FILE_EPUB_RE.test(name) ? 'epub' : 'md';
+      pvFiles.file = { kind, name, path, dir };
+      renderFilesPanel();
+      return;
+    }
+    if (FILE_DOCX_RE.test(name) || FILE_PPTX_RE.test(name) || FILE_XLSX_RE.test(name)) {
+      const kind = FILE_DOCX_RE.test(name) ? 'docx' : FILE_PPTX_RE.test(name) ? 'pptx' : 'xlsx';
+      pvFiles.file = { kind, name, path, dir };
+      renderFilesPanel();
+      return;
+    }
+    if (FILE_AUDIO_RE.test(name) || FILE_VIDEO_RE.test(name)) {
+      pvFiles.file = { kind: FILE_AUDIO_RE.test(name) ? 'audio' : 'video', name, path, dir };
+      renderFilesPanel();
+      return;
+    }
+    if (FILE_ARCHIVE_RE.test(name)) {
+      pvFiles.file = { kind: 'archive', name, path, dir, entries: [], count: 0, format: '', capped: false, error: '', loading: true };
+      renderFilesPanel();
+      ipcFileArchive(path).then((r) => {
+        const f = pvFiles.file;
+        if (!f || f.path !== path) return;
+        f.loading = false;
+        f.ok = !!(r && r.ok);
+        if (r) {
+          f.entries = r.entries || [];
+          f.count = r.count || 0;
+          f.format = r.format || '';
+          f.capped = !!r.capped;
+          f.error = r.error || '';
+        }
+        renderFilesPanel();
+      });
+      return;
+    }
+    pvFiles.file = { name, path, dir, text: '', error: '', loading: true };
+    renderFilesPanel();
+    readTextFile(path).then((text) => {
+      const f = pvFiles.file;
+      if (!f || f.path !== path) return;
+      f.loading = false;
+      f.text = text;
+      renderFilesPanel();
+    });
+  }
+  function filesPick(ent, col) {
+    if (col) {
+      if (ent.dir) { filesOpenCol(col, ent); return; }
+      if (col.sel === ent.name) { filesOpenFile(ent.name, col.path); return; }
+      col.sel = ent.name;
+      pvFiles.cols = pvFiles.cols.slice(0, pvFiles.cols.indexOf(col) + 1);
+      renderFilesPanel();
+      return;
+    }
+    if (ent.dir) filesOpenDir(joinPath(pvFiles.path, ent.name));
+    else filesOpenFile(ent.name);
+  }
+  function filesRow(ent, col) {
+    const row = el('div', 'pf-row' + (ent.dir ? ' dir' : '') + (ent.symlink ? ' link' : '') + (ent.broken ? ' broken' : '')
+      + (col && col.sel === ent.name ? ' sel' : ''));
+    const ico = el('span', 'pf-ico');
+    ico.appendChild(fileIcon(ent));
+    const name = el('span', 'pf-name', ent.name);
+    name.setAttribute('dir', 'auto');
+    row.append(ico, name);
+    if (ent.symlink && !col) {
+      const target = el('span', 'pf-target', '→ ' + (ent.link || ''));
+      target.title = ent.broken ? t('filesBroken') + ': ' + (ent.link || '') : (ent.link || '');
+      row.append(target);
+    }
+    if (!ent.dir && !col) {
+      row.append(el('span', 'pf-size', fmtSize(ent.size)));
+      row.append(el('span', 'pf-date', fmtDate(ent.mtime)));
+    }
+    row.onclick = () => filesPick(ent, col);
+    return row;
   }
   function renderFilesPanel() {
     const panel = $('#pv-files');
     if (!panel || panel.hidden) return;
     const f = pvFiles.file;
-    const title = $('#pf-title');
     const body = $('#pf-body');
     const pp = $('#pv-path');
-    if (pp) pp.textContent = pvFiles.path || '';
+    if (pp && document.activeElement !== pp) pp.value = (f ? f.path : pvFiles.path) || '';
+    const view = filesView();
     $('#pf-hidden').classList.toggle('on', pvFiles.showHidden);
-    $('#pf-back').disabled = !f && !pvFiles.parent;
-    title.textContent = f ? f.name : (pvFiles.path.split('/').filter(Boolean).pop() || pvFiles.path || '');
-    title.title = f ? f.path : (pvFiles.path || '');
+    $('#pf-back').disabled = !f && !pvFiles.parent && !(view === 'columns' && pvFiles.cols.length > 1);
+    $('#pf-up').disabled = !(f ? f.dir : pvFiles.parent);
+    for (const v of FILES_VIEWS) $('#pf-v-' + v).classList.toggle('on', view === v);
     body.textContent = '';
+    body.className = '';
     if (f) {
+      if (f.img) { renderFilesImage(body, f); return; }
       if (f.loading) { body.appendChild(el('div', 'pf-empty', '…')); return; }
       if (f.error) { body.appendChild(el('div', 'pf-empty', f.error)); return; }
+      if (f.kind === 'pdf' || f.kind === 'epub' || f.kind === 'md' || f.kind === 'docx' || f.kind === 'pptx' || f.kind === 'xlsx') { renderFilesFrame(body, f); return; }
+      if (f.kind === 'audio' || f.kind === 'video') { renderFilesMedia(body, f); return; }
+      if (f.kind === 'archive') { renderFilesArchive(body, f); return; }
+      if (f.text == null) { body.appendChild(el('div', 'pf-empty', t('filesNoPreview'))); return; }
+      if (FILE_HTML_RE.test(f.name)) { renderFilesHtml(body, f); return; }
       body.appendChild(codeBlock(f.text, f.name));
       return;
     }
+    if (view === 'columns') { renderFilesColumns(body); return; }
     if (pvFiles.error) { body.appendChild(el('div', 'pf-empty', pvFiles.error)); return; }
     if (!pvFiles.entries.length) { body.appendChild(el('div', 'pf-empty', t('filesEmpty'))); return; }
-    for (const ent of pvFiles.entries) {
-      const row = el('div', 'pf-row' + (ent.dir ? ' dir' : '') + (ent.symlink ? ' link' : '') + (ent.broken ? ' broken' : ''));
+    if (view === 'thumbs') renderFilesThumbs(body); else renderFilesDetails(body);
+  }
+  function cleanHtml(html) {
+    // same rule as max-file-manager: preview, never execute
+    return String(html)
+      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+      .replace(/<script\b[^>]*>/gi, '')
+      .replace(/<(iframe|object|embed|frame|frameset)\b[^>]*>/gi, '')
+      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
+      .replace(/javascript:/gi, '');
+  }
+  // URL + base of the loopback preview file server; cached per open file.
+  function fileUrlFor(f, then) {
+    if (f.urlPayload) { then(f.urlPayload); return; }
+    ipcFileUrl(f.path).then((p) => {
+      if (!pvFiles.file || pvFiles.file.path !== f.path) return;
+      f.urlPayload = p;
+      then(p);
+    });
+  }
+  function renderFilesFrame(body, f) {
+    body.className = 'pf-frame-mode';
+    const wrap = el('div', 'pf-frame-wrap');
+    body.appendChild(wrap);
+    fileUrlFor(f, (p) => {
+      if (!p || !p.url) { wrap.appendChild(el('div', 'pf-empty', t('fileUnreadable'))); return; }
+      wrap.textContent = '';
+      const theme = document.body.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      const frame = el('iframe', 'pf-frame');
+      frame.src = p.base + '/v/viewer.html?k=' + f.kind + '&u=' + encodeURIComponent(p.url)
+        + '&theme=' + theme + '&lang=' + (config.lang === 'en' ? 'en' : 'fa')
+        + '&z=' + (Number(config.zoom) || 1);
+      wrap.appendChild(frame);
+    });
+  }
+  function renderFilesMedia(body, f) {
+    body.className = 'pf-media-mode';
+    const wrap = el('div', 'pf-mediawrap');
+    body.appendChild(wrap);
+    const isVideo = f.kind === 'video';
+    const showError = () => {
+      wrap.textContent = '';
+      wrap.appendChild(el('div', 'pf-empty', t(isVideo ? 'filesVideoError' : 'filesAudioError')));
+    };
+    const mount = (url) => {
+      if (!pvFiles.file || pvFiles.file.path !== f.path) return;
+      wrap.textContent = '';
+      const media = el(isVideo ? 'video' : 'audio', isVideo ? 'pf-video' : 'pf-audio');
+      media.controls = true;
+      media.preload = 'metadata';
+      media.src = url;
+      media.addEventListener('error', () => {
+        if (!pvFiles.file || pvFiles.file.path !== f.path) return;
+        if (!isVideo || f.prepareTried) { showError(); return; }
+        // WebKit/GStreamer cannot demux or decode this file: let ffmpeg remux/transcode it once.
+        f.prepareTried = true;
+        wrap.textContent = '';
+        wrap.appendChild(el('div', 'pf-empty', t('filesPreparingVideo')));
+        ipcVideoPrepare(f.path).then((r) => {
+          if (!pvFiles.file || pvFiles.file.path !== f.path) return;
+          if (r && r.ok && r.url) {
+            f.urlPayload = Object.assign({}, f.urlPayload || {}, { url: r.url });
+            mount(r.url);
+          } else showError();
+        });
+      });
+      wrap.appendChild(media);
+    };
+    fileUrlFor(f, (p) => {
+      if (!p || !p.url) { wrap.appendChild(el('div', 'pf-empty', t('fileUnreadable'))); return; }
+      mount(p.url);
+    });
+  }
+  function renderFilesArchive(body, f) {
+    const head = el('div', 'pf-arch-head',
+      t('filesArchiveCount', { n: f.count }) + (f.format ? ' · ' + f.format : ''));
+    body.appendChild(head);
+    if (!f.ok) { body.appendChild(el('div', 'pf-empty', f.error || t('fileUnreadable'))); return; }
+    for (const x of f.entries) {
+      const row = el('div', 'pf-row pf-arch-row' + (x.dir ? ' dir' : ''));
       const ico = el('span', 'pf-ico');
-      ico.innerHTML = ent.dir ? FOLDER_SVG : FILE_SVG;
-      const name = el('span', 'pf-name', ent.name);
+      ico.appendChild(fileIcon(x));
+      const name = el('span', 'pf-name', x.name);
       name.setAttribute('dir', 'auto');
       row.append(ico, name);
-      if (ent.symlink) {
-        const target = el('span', 'pf-target', '→ ' + (ent.link || ''));
-        target.title = ent.broken ? t('filesBroken') + ': ' + (ent.link || '') : (ent.link || '');
-        row.append(target);
-      }
-      if (!ent.dir) row.append(el('span', 'pf-size', fmtSize(ent.size)));
-      row.onclick = () => (ent.dir ? filesOpenDir(joinPath(pvFiles.path, ent.name)) : filesOpenFile(ent.name));
+      if (!x.dir) row.appendChild(el('span', 'pf-size', fmtSize(x.size)));
       body.appendChild(row);
     }
+    if (f.capped) body.appendChild(el('div', 'pf-empty', t('filesTruncated', { n: f.entries.length })));
+  }
+  function renderFilesHtml(body, f) {
+    const bar = el('div', 'pf-toggle');
+    const viewB = el('button', f.htmlCode ? '' : 'on', t('filesHtmlView'));
+    const codeB = el('button', f.htmlCode ? 'on' : '', t('filesHtmlCode'));
+    viewB.onclick = () => { f.htmlCode = false; renderFilesPanel(); };
+    codeB.onclick = () => { f.htmlCode = true; renderFilesPanel(); };
+    bar.append(viewB, codeB);
+    body.appendChild(bar);
+    if (f.htmlCode) { body.appendChild(codeBlock(f.text || '', f.name)); return; }
+    body.className = 'pf-frame-mode';
+    const wrap = el('div', 'pf-frame-wrap');
+    const frame = el('iframe', 'pf-frame');
+    frame.setAttribute('sandbox', '');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.srcdoc = cleanHtml(f.text || '');
+    wrap.appendChild(frame);
+    body.appendChild(wrap);
+  }
+  function renderFilesDetails(body) {
+    const head = el('div', 'pf-row pf-dhead');
+    head.append(el('span', 'pf-ico'), el('span', 'pf-name', t('filesName')),
+      el('span', 'pf-size', t('filesSize')), el('span', 'pf-date', t('filesModified')));
+    body.appendChild(head);
+    for (const ent of pvFiles.entries) body.appendChild(filesRow(ent));
     if (pvFiles.truncated) body.appendChild(el('div', 'pf-empty', t('filesTruncated', { n: pvFiles.entries.length })));
+  }
+  function renderFilesThumbs(body) {
+    const grid = el('div', 'pf-grid');
+    for (const ent of pvFiles.entries) {
+      const card = el('div', 'pf-card' + (ent.dir ? ' dir' : ''));
+      const thumb = el('div', 'pf-thumb');
+      thumb.appendChild(fileIcon(ent));
+      if (!ent.dir && FILE_IMG_RE.test(ent.name) && ent.size <= THUMB_MAX) {
+        const img = el('img', 'pf-timg');
+        img.dataset.local = joinPath(pvFiles.path, ent.name);
+        thumb.appendChild(img);
+        loadLocalImage(img);
+      }
+      const label = el('div', 'pf-card-name', ent.name);
+      label.setAttribute('dir', 'auto');
+      label.title = ent.name;
+      card.append(thumb, label);
+      if (!ent.dir) card.appendChild(el('div', 'pf-card-sub', fmtSize(ent.size)));
+      card.onclick = () => filesPick(ent);
+      grid.appendChild(card);
+    }
+    body.appendChild(grid);
+    if (pvFiles.truncated) body.appendChild(el('div', 'pf-empty', t('filesTruncated', { n: pvFiles.entries.length })));
+  }
+  // Gallery: the other images of this folder (same 4 MB cap as the thumbnails view, shared imgCache).
+  function filesImageList(f) {
+    const ents = f.dir === pvFiles.path ? pvFiles.entries
+      : ((pvFiles.cols.find((c) => c.path === f.dir) || {}).entries || []);
+    return ents.filter((e) => !e.dir && FILE_IMG_RE.test(e.name) && e.size <= THUMB_MAX);
+  }
+  // Prev/next through the gallery list, wrapping at the ends; shared by the arrows and arrow keys.
+  function filesImageStep(d) {
+    const f = pvFiles.file;
+    if (!f || !f.img || $('#pv-files').hidden) return false;
+    const list = filesImageList(f);
+    const i = list.findIndex((e) => e.name === f.name);
+    if (list.length < 2 || i < 0) return false;
+    filesOpenFile(list[(i + d + list.length) % list.length].name, f.dir);
+    return true;
+  }
+  function renderFilesImage(body, f) {
+    body.className = 'pf-img-mode';
+    const wrap = el('div', 'pf-imgwrap');
+    const img = el('img', 'pf-img');
+    img.alt = img.title = f.name;
+    img.dataset.local = f.path;
+    wrap.appendChild(img);
+    loadLocalImage(img);
+    body.appendChild(wrap);
+    const list = filesImageList(f);
+    if (list.length < 2) return;
+    for (const [cls, d, path] of [['prev', -1, 'M10 3 5 8l5 5'], ['next', 1, 'M6 3l5 5-5 5']]) {
+      const b = el('button', 'pf-nav ' + cls);
+      b.innerHTML = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+      b.onclick = () => filesImageStep(d);
+      wrap.appendChild(b);
+    }
+    const strip = el('div', 'pf-gallery');
+    for (const ent of list) {
+      const t = el('img', 'pf-gitem' + (ent.name === f.name ? ' sel' : ''));
+      t.alt = t.title = ent.name;
+      t.dataset.local = joinPath(f.dir, ent.name);
+      t.onclick = () => filesOpenFile(ent.name, f.dir);
+      strip.appendChild(t);
+      loadLocalImage(t);
+    }
+    body.appendChild(strip);
+  }
+  function renderFilesColumns(body) {
+    if (!pvFiles.cols.length) {
+      pvFiles.cols = [filesCol(pvFiles.path, pvFiles.parent, pvFiles.entries, pvFiles.truncated, pvFiles.error)];
+    }
+    body.className = 'pf-cols-mode';
+    const wrap = el('div', 'pf-cols');
+    for (const col of pvFiles.cols) {
+      const c = el('div', 'pf-col');
+      if (col.error) c.appendChild(el('div', 'pf-empty', col.error));
+      else if (!col.entries.length) c.appendChild(el('div', 'pf-empty', t('filesEmpty')));
+      for (const ent of col.entries) c.appendChild(filesRow(ent, col));
+      wrap.appendChild(c);
+    }
+    body.appendChild(wrap);
   }
   function codeBlock(text, name) {
     const allLines = text.split('\n');
     const ext = name.includes('.') ? name.split('.').pop() : '';
-    const fam = window.codeFamily ? window.codeFamily(ext) : null;
+    const fam = window.codeFamily ? (window.codeFamily(ext) || window.codeFamily(name)) : null;
     // Prose in Persian reads per-line right-to-left; code and ascii text stay LTR.
     if (!fam && allLines.some((l) => dirOf(l) === 'rtl')) {
       const box = el('div', 'pf-text');
@@ -4159,18 +5189,15 @@
     const panel = $('#pv-git');
     if (!panel || panel.hidden) return;
     const body = $('#pg-body');
-    const title = $('#pg-title');
     const f = pvGit.file;
     const d = changesData;
     const root = (d && d.root) || '';
     const pp = $('#pv-path');
-    if (pp) pp.textContent = root;
+    if (pp) pp.value = root;
     $('#pg-mode').hidden = !f;
     $('#pg-back').disabled = !f;
     $('#pg-view').classList.toggle('on', pvGit.mode === 'view');
     $('#pg-diff').classList.toggle('on', pvGit.mode !== 'view');
-    title.textContent = f ? f.path : t('changesTab');
-    title.title = f ? joinPath(root, f.path) : t('changesTab');
     body.textContent = '';
     if (f) {
       if (pvGit.loading) { body.appendChild(el('div', 'pf-empty', '…')); return; }
@@ -4193,68 +5220,1568 @@
       body.appendChild(row);
     }
   }
+  // Firefox-style two-tone address: host in strong ink, scheme + path muted (shown while
+  // not editing; focus swaps in the plain input for editing).
+  function setAddressView(url) {
+    const wrap = $('#pv-urlwrap');
+    const view = $('#pv-urlview');
+    const addr = $('#pv-address');
+    if (!wrap || !view) return;
+    const show = !!url && document.activeElement !== addr;
+    wrap.classList.toggle('viewing', show);
+    view.textContent = '';
+    if (!show) return;
+    let scheme = '', rest = url;
+    const m = /^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i.exec(rest);
+    if (m) { scheme = m[1]; rest = m[2]; }
+    const slash = rest.indexOf('/');
+    const host = slash >= 0 ? rest.slice(0, slash) : rest;
+    const tail = slash >= 0 ? rest.slice(slash) : '';
+    const add = (cls, text) => {
+      if (!text) return;
+      view.appendChild(el('span', cls, text));
+    };
+    if (scheme) add('pv-url-scheme', scheme);
+    // Chrome-style: scheme + subdomain muted, the registrable domain (eTLD+1) in full ink.
+    const hostNoPort = host.replace(/:\d+$/, '');
+    const labels = hostNoPort.split('.');
+    const TWO_PART_TLD = /^(co|ac|org|gov|com|net|edu|sch|id|nom)\.(uk|ir|jp|au|br|tr|cn|in|sa|ae|pk|eg|il)$/;
+    let main = host;
+    if (labels.length >= 2 && !/^\d+(\.\d+)+$/.test(hostNoPort)) {
+      const take = labels.length >= 3 && TWO_PART_TLD.test(labels.slice(-2).join('.')) ? 3 : 2;
+      main = labels.slice(-take).join('.') + host.slice(hostNoPort.length);
+    }
+    if (main && main !== host) add('pv-url-scheme', host.slice(0, host.length - main.length));
+    add('pv-url-host', main || host);
+    add('pv-url-path', tail);
+  }
+  // Favicon tile for a tab: the page icon, a glyph for the built-in panels, or a letter.
+  function pvTabIcon(tab) {
+    const box = el('span', 'pv-tab-fav');
+    if (tab.private) {
+      box.classList.add('priv');
+      box.innerHTML = PRIVATE_SVG;
+      return box;
+    }
+    if (tab.kind === 'files' || tab.kind === 'git') {
+      box.innerHTML = tab.kind === 'files' ? FOLDER_SVG : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 4h7M5 8h7M5 12h7"/><circle cx="2.6" cy="4" r=".7" fill="currentColor" stroke="none"/><circle cx="2.6" cy="8" r=".7" fill="currentColor" stroke="none"/><circle cx="2.6" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>';
+      return box;
+    }
+    if (tab.favicon) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.onerror = () => {
+        box.classList.add('letter');
+        box.textContent = pvTabLabel(tab).replace(/^https?:\/\/(www\.)?/, '').trim().charAt(0).toUpperCase() || '?';
+      };
+      img.src = tab.favicon;
+      box.appendChild(img);
+    } else {
+      box.classList.add('letter');
+      box.textContent = pvTabLabel(tab).replace(/^https?:\/\/(www\.)?/, '').trim().charAt(0).toUpperCase() || '?';
+    }
+    return box;
+  }
+  function pvTabLabel(tab) {
+    return tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab'));
+  }
+  const SPEAKER_ON_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2"/></svg>';
+  const SPEAKER_OFF_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11 6l3.5 4M14.5 6 11 10"/></svg>';
+  function makeTabAudioBtn(tab) {
+    if (tab.kind !== 'web' || (!tab.playingAudio && !tab.muted)) return null;
+    const b = el('button', 'pv-tab-audio' + (tab.muted ? ' muted' : ''));
+    b.innerHTML = tab.muted ? SPEAKER_OFF_SVG : SPEAKER_ON_SVG;
+    b.title = t(tab.muted ? 'tabMuted' : 'tabPlayingAudio');
+    b.onclick = (e) => {
+      e.stopPropagation();
+      send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted });
+    };
+    return b;
+  }
+  /// Right-click menu on a tab: pin/unpin, mute/unmute, and close.
+  function pvTabMenu(e, tab) {
+    e.preventDefault();
+    e.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const pin = el('button', 'pv-ctx-item', t(tab.pinned ? 'unpinTab' : 'pinTab'));
+    pin.onclick = () => { closePvCtx(); send({ cmd: 'pv_pin_tab', tab: tab.id, pinned: !tab.pinned }); };
+    m.appendChild(pin);
+    if (tab.kind === 'web') {
+      const mt = el('button', 'pv-ctx-item', t(tab.muted ? 'unmuteTab' : 'muteTab'));
+      mt.onclick = () => { closePvCtx(); send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }); };
+      m.appendChild(mt);
+    }
+    const close = el('button', 'pv-ctx-item', t('closeTab'));
+    close.onclick = () => { closePvCtx(); closePvTab(tab); };
+    m.appendChild(close);
+    pvCtxCommon(m);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  /// Vertical tab strip: favicon-only column; hovering expands it over the page with full titles.
+  function setPvVtabsOpen(on) {
+    if (on === pvVtabsOver) return;
+    pvVtabsOver = on;
+    const strip = $('#pv-vtabs');
+    if (strip) strip.classList.toggle('open', on);
+    syncOverlay();
+  }
+  /// In vertical-tab mode the tab row holds no tabs, so its buttons move into the bottom
+  /// button row (#pv-head-row) and the tab row hides — two chrome rows instead of three.
+  const PV_VERT_BTNS = ['pv-vertical-btn', 'pv-fill', 'pv-undock', 'pv-newtab'];
+  function layoutPvVertical(vertical) {
+    $('#pv-chrome').classList.toggle('vertical', !!vertical);
+    const row = $('#pv-tabs-row'), head = $('#pv-head-row');
+    for (const id of PV_VERT_BTNS) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      if (vertical) head.appendChild(b);
+      else if (id === 'pv-newtab') row.insertBefore(b, $('#pv-tabs').nextSibling);
+      else row.insertBefore(b, $('#pv-tabcount'));
+    }
+  }
+  function renderPvVertical(tabs) {
+    const strip = $('#pv-vtabs');
+    const on = !!config.pvVertical && !!pvState.open;
+    layoutPvVertical(!!config.pvVertical);
+    strip.hidden = !on;
+    if (!on) setPvVtabsOpen(false);
+    strip.textContent = '';
+    if (!on) return;
+    strip.onmouseenter = () => setPvVtabsOpen(true);
+    strip.onmouseleave = () => setPvVtabsOpen(false);
+    for (const tab of tabs) {
+      const item = el('button', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : ''));
+      item.appendChild(pvTabIcon(tab));
+      const label = el('span', 'pv-vtab-title', pvTabLabel(tab));
+      label.dir = 'auto';
+      item.appendChild(label);
+      const ab = makeTabAudioBtn(tab);
+      if (ab) item.appendChild(ab);
+      // collapse right away: the pointer is still inside the strip, so mouseleave won't fire
+      item.onclick = () => { setPvVtabsOpen(false); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+      item.oncontextmenu = (e) => pvTabMenu(e, tab);
+      strip.appendChild(item);
+    }
+  }
+  const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
+  const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
   function renderPvChrome() {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
-    $('#preview-resizer').hidden = !open;
+    $('#preview-resizer').hidden = !open || !!pvState.fill;
+    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
     const kind = open && active ? active.kind || 'web' : '';
     const filesMode = kind === 'files';
     const gitMode = kind === 'git';
+    const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
+    pvNewTabMode = newTabMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
-    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode);
-    $('#pv-address').hidden = filesMode || gitMode;
+    $('#pv-bookmarks').hidden = !newTabMode;
+    if (filesMode || gitMode) { closeTabSheet(); closeSuggest(); closeCredsPanel(); }
+    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode);
+    $('#pv-urlwrap').hidden = filesMode || gitMode;
+    $('#pv-urlwrap').classList.toggle('private', !!(active && active.private));
     $('#pv-path').hidden = !filesMode && !gitMode;
+    $('#pv-path').readOnly = !filesMode;
+    $('#pf-views').hidden = !filesMode;
+    $('#pf-hidden').hidden = !filesMode;
+    $('#pf-back').hidden = !filesMode;
+    $('#pf-up').hidden = !filesMode;
+    $('#pg-back').hidden = !gitMode;
+    $('#pg-mode').hidden = !gitMode || !pvGit.file;
+    $('#pv-back').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-forward').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-reload').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-dl-btn').hidden = filesMode || gitMode;
+    $('#pv-star').hidden = filesMode || gitMode || newTabMode;
+    $('#pv-adblock-btn').hidden = filesMode || gitMode;
+    $('#pv-fill').classList.toggle('on', !!pvState.fill);
+    $('#pv-fill').title = t(pvState.fill ? 'restorePane' : 'fillWindow');
+    $('#pv-undock').title = t(browserWin() ? 'dockBack' : 'undock');
+    $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
+    $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
+    $('#pv-forward').disabled = !active || active.kind !== 'web' || !active.can_forward;
+    const isLoading = !!(active && active.kind === 'web' && active.loading);
+    const rbtn = $('#pv-reload');
+    if (rbtn) {
+      rbtn.innerHTML = isLoading ? STOP_LOAD_SVG : RELOAD_SVG;
+      rbtn.title = t(isLoading ? 'stopLoading' : 'reloadTab');
+      rbtn.dataset.loading = isLoading ? '1' : '';
+    }
+    const dlDot = $('#pv-dl-dot');
+    if (dlDot) dlDot.hidden = !(pvState.activeDownloads > 0);
+    const abBtn = $('#pv-adblock-btn');
+    if (abBtn) {
+      const abOn = pvState.adblock !== false;
+      abBtn.classList.toggle('on', abOn);
+      abBtn.title = t(abOn ? 'adblockOn' : 'adblockOff');
+    }
+    document.body.style.setProperty('--pv-extra', (Number(pvState.chromeExtra) || 0) + 'px');
+    renderBookmarksBar();
+    const encBadge = $('#pc-enc-badge');
+    if (encBadge) encBadge.hidden = !pvState.passwordsEncrypted;
     if (!open) return;
     const box = $('#pv-tabs');
     box.textContent = '';
-    for (const tab of pvState.tabs || []) {
-      const item = el('div', 'pv-tab' + (tab.active ? ' active' : ''));
-      item.title = tab.url || '';
-      const label = el('span', 'pv-tab-label', tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || 'New tab'));
-      const close = el('button', 'pv-tab-close', '×');
-      item.appendChild(label);
-      item.appendChild(close);
+    // Pinned tabs come first, like Chrome; the vertical strip shares the same order.
+    const tabs = [...(pvState.tabs || [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+    for (const tab of tabs) {
+      const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
+      item.title = pvTabLabel(tab);
+      item.appendChild(pvTabIcon(tab));
+      const ab = makeTabAudioBtn(tab);
+      if (!tab.pinned) {
+        item.appendChild(el('span', 'pv-tab-label', pvTabLabel(tab)));
+        if (ab) item.appendChild(ab);
+        const close = el('button', 'pv-tab-close');
+        close.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>';
+        close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+        item.appendChild(close);
+      } else if (ab) {
+        item.appendChild(ab);
+      }
       item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
-      close.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_close_tab', tab: tab.id }); };
+      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+      item.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+      item.oncontextmenu = (e) => pvTabMenu(e, tab);
       box.appendChild(item);
     }
+    renderPvVertical(tabs);
+    // Save-password prompt row inside the chrome (Rust grows the WebKit host by the same 30px).
+    const pend = pvState.pendingCred;
+    $('#pv-credsave').hidden = !pend;
+    $('#pv-chrome').classList.toggle('prompt', !!pend);
+    document.body.classList.toggle('pv-prompt', !!pend);
+    if (pend) $('#pv-credsave-text').textContent = t('savePasswordPrompt').replace('{host}', pend.host || '');
+    renderCredsPanel();
+    $('#pv-tabcount-n').textContent = String((pvState.tabs || []).length);
+    if (pvSheetOpen) renderTabSheet();
+    const activeKey = active ? active.id : 0;
+    const activeChanged = activeKey !== pvActiveSeen;
+    pvActiveSeen = activeKey;
+    if (activeChanged) { closePvCtx(); closeAllPvPanels(); }
     const addr = $('#pv-address');
-    if (document.activeElement !== addr) {
+    if (document.activeElement !== addr || activeChanged) {
       addr.value = active && active.url && active.url !== 'about:blank' ? active.url : '';
     }
+    setAddressView(addr.value);
+    renderZoomBadge();
     applyPvWidth();
+    syncDetachedHeight();
     if (filesMode) {
       filesFollowRoot();
       renderFilesPanel();
     } else if (gitMode) {
       if (changesFor !== currentProjectId() || !changesData) refreshChanges(true);
       renderGitPanel();
+    } else if (newTabMode) {
+      renderBookmarksPanel();
     }
   }
-  window.__previewState = (state) => {
-    pvState = state || pvState;
-    if (pvState.width) pvW = Math.min(760, Math.max(280, Number(pvState.width) || pvW));
+  // Address-bar history suggestions: prefix match on visited URLs/titles; empty focus lists recent.
+  let pvSuggests = [], pvSuggestIdx = -1, pvHistSeq = 0, pvHistTimer = 0, pvSuggestShown = false;
+  function closeSuggest() {
+    clearTimeout(pvHistTimer);
+    pvHistSeq++;
+    pvSuggests = []; pvSuggestIdx = -1;
+    pvSuggestShown = false;
+    const box = $('#pv-suggest');
+    if (box) { box.hidden = true; box.textContent = ''; }
+    syncOverlay();
+  }
+  function highlightSuggest() {
+    const rows = document.querySelectorAll('#pv-suggest .pv-sg');
+    rows.forEach((r, i) => r.classList.toggle('on', i === pvSuggestIdx));
+    const on = rows[pvSuggestIdx];
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function chooseSuggest(i) {
+    const s = pvSuggests[i];
+    if (!s) return;
+    const addr = $('#pv-address');
+    addr.value = s.url || '';
+    closeSuggest();
+    if (s.kind === 'tab' && s.tabId != null) send({ cmd: 'pv_select_tab', tab: s.tabId });
+    else send({ cmd: 'pv_navigate', url: s.url });
+    addr.blur();
+  }
+  function renderSuggest(items) {
+    const box = $('#pv-suggest');
+    if (!box) return;
+    pvSuggests = (items || []).filter((s) => s && s.url);
+    pvSuggestIdx = -1;
+    box.textContent = '';
+    if (!pvSuggests.length || $('#pv-urlwrap').hidden) {
+      box.hidden = true;
+      pvSuggestShown = false;
+      syncOverlay();
+      return;
+    }
+    pvSuggests.forEach((s, i) => {
+      const row = el('div', 'pv-sg');
+      const title = el('span', 'pv-sg-title');
+      if (s.kind === 'tab') {
+        title.appendChild(el('span', 'pv-sg-badge', t('switchToTab')));
+      } else if (s.kind === 'bookmark') {
+        title.appendChild(el('span', 'pv-sg-badge', '★' + (s.folder ? ' ' + s.folder : '')));
+      }
+      title.appendChild(document.createTextNode(s.title || s.url));
+      title.dir = 'auto';
+      const url = el('span', 'pv-sg-url', (s.url || '').replace(/^https?:\/\//, ''));
+      url.dir = 'ltr';
+      row.append(title, url);
+      row.title = s.url || '';
+      row.onmousedown = (e) => { e.preventDefault(); chooseSuggest(i); };
+      box.appendChild(row);
+    });
+    box.hidden = false;
+    pvSuggestShown = true;
+    syncOverlay();
+  }
+  window.__pvHistory = (id, items) => {
+    if (id !== pvHistSeq) return;
+    renderSuggest(items);
+  };
+  function requestSuggestions(q) {
+    clearTimeout(pvHistTimer);
+    const id = ++pvHistSeq;
+    pvHistTimer = setTimeout(() => send({ cmd: 'pv_history', id, query: q, limit: 8 }), 110);
+  }
+  // Bookmarks start page + Bookmarks Bar + Folders + Import/Export
+  let pvThumbs = {}, pbSearchQuery = '', pbFolderFilter = '__all__', pbEditId = 0;
+  window.__pvThumb = (url, data) => {
+    if (!url || !data) return;
+    pvThumbs[url] = data;
+    document.querySelectorAll('.pv-thumb-card').forEach((c) => {
+      if (c.dataset.bmUrl !== url) return;
+      const th = c.querySelector('.pv-bm-thumb');
+      if (th) th.style.backgroundImage = `url("${data}")`;
+    });
+  };
+  function openBookmarkForm(bm) {
+    const form = $('#pb-form');
+    if (!form) return;
+    pbEditId = bm && bm.id ? bm.id : 0;
+    $('#pb-f-title').value = bm ? (bm.title || '') : '';
+    $('#pb-f-url').value = bm ? (bm.url || '') : '';
+    $('#pb-f-folder').value = bm ? (bm.folder || '') : (pbFolderFilter !== '__all__' && pbFolderFilter !== '' ? pbFolderFilter : '');
+    $('#pb-f-bar').checked = bm ? bm.on_bar !== false : true;
+    const dl = $('#pb-folder-list');
+    if (dl) {
+      dl.textContent = '';
+      for (const f of (pvState.bookmarkFolders || [])) {
+        const opt = document.createElement('option');
+        opt.value = f;
+        dl.appendChild(opt);
+      }
+    }
+    form.hidden = false;
+    $('#pb-f-title').focus();
+  }
+  function openBookmarkBarMenu(ev, bm) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const add = (label, fn) => {
+      const b = el('button', 'pv-ctx-item', label);
+      b.onclick = () => { closePvCtx(); fn(); };
+      m.appendChild(b);
+    };
+    add(t('newTab'), () => send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }));
+    add(t('editBookmark'), () => {
+      send({ cmd: 'pv_new_tab' });
+      setTimeout(() => openBookmarkForm(bm), 40);
+    });
+    add(t('bookmarkRemove'), () => send({ cmd: bm.id ? 'pv_bookmark_remove_id' : 'pv_bookmark_remove', id: bm.id, url: bm.url }));
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function openBookmarkFolderMenu(ev, folder, items) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    for (const bm of items) {
+      const b = el('button', 'pv-ctx-item', bm.title || bm.url);
+      b.title = bm.url;
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_navigate', url: bm.url }); };
+      b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); closePvCtx(); send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }); } };
+      m.appendChild(b);
+    }
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function renderBookmarksBar() {
+    const bar = $('#pv-bmbar');
+    if (!bar) return;
+    const show = !!(pvState.open && pvState.showBookmarksBar);
+    bar.hidden = !show;
+    if (!show) return;
+    bar.textContent = '';
+    const bms = (pvState.bookmarks || []).filter((b) => b.on_bar !== false);
+    const folders = new Map();
+    for (const bm of bms) {
+      const f = (bm.folder || '').trim();
+      if (f) {
+        if (!folders.has(f)) folders.set(f, []);
+        folders.get(f).push(bm);
+      } else {
+        const p = el('button', 'pv-bm-pill');
+        p.title = bm.url || '';
+        p.appendChild(pvTabIcon({ kind: 'web', url: bm.url, title: bm.title }));
+        p.appendChild(el('span', '', bm.title || bm.url));
+        p.onclick = () => send({ cmd: 'pv_navigate', url: bm.url });
+        p.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); send({ cmd: 'pv_navigate', url: bm.url, new_tab: true }); } };
+        p.oncontextmenu = (e) => openBookmarkBarMenu(e, bm);
+        bar.appendChild(p);
+      }
+    }
+    for (const [fname, items] of folders.entries()) {
+      const p = el('button', 'pv-bm-pill pv-bm-folder');
+      p.textContent = '▸ ' + fname;
+      p.onclick = (e) => {
+        const rect = p.getBoundingClientRect();
+        openBookmarkFolderMenu({ preventDefault() {}, stopPropagation() {}, clientX: rect.left, clientY: rect.bottom + 2 }, fname, items);
+      };
+      bar.appendChild(p);
+    }
+  }
+  function renderBookmarksPanel() {
+    const panel = $('#pv-bookmarks');
+    if (!panel || panel.hidden) return;
+    const barBtn = $('#pb-bar-toggle');
+    if (barBtn) barBtn.classList.toggle('on', !!pvState.showBookmarksBar);
+    const bms = pvState.bookmarks || [];
+    const folders = pvState.bookmarkFolders || [];
+    const fbox = $('#pb-folders');
+    if (fbox) {
+      fbox.textContent = '';
+      const addChip = (val, label) => {
+        const c = el('button', 'pb-chip' + (pbFolderFilter === val ? ' on' : ''), label);
+        c.onclick = () => { pbFolderFilter = val; renderBookmarksPanel(); };
+        fbox.appendChild(c);
+      };
+      if (folders.length) {
+        addChip('__all__', t('bmAllFolders'));
+        addChip('', t('bmRootFolder'));
+        for (const f of folders) addChip(f, f);
+      }
+    }
+    const q = pbSearchQuery.trim().toLowerCase();
+    const filtered = bms.filter((bm) => {
+      if (pbFolderFilter !== '__all__' && (bm.folder || '') !== pbFolderFilter) return false;
+      if (q && !((bm.title || '') + ' ' + (bm.url || '') + ' ' + (bm.folder || '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const list = $('#pb-list');
+    list.textContent = '';
+    $('#pb-count').textContent = bms.length ? String(q || pbFolderFilter !== '__all__' ? filtered.length + '/' + bms.length : bms.length) : '';
+    if (!filtered.length) {
+      list.appendChild(el('div', 'pb-empty', t('bookmarksEmpty')));
+      return;
+    }
+    for (const bm of filtered) {
+      const url = bm.url || '';
+      const card = el('div', 'pv-sheet-tab pv-thumb-card pv-bm-card');
+      card.title = url;
+      card.dataset.bmUrl = url;
+      const thumb = el('div', 'pv-bm-thumb');
+      if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+      else send({ cmd: 'pv_thumb', url });
+      const meta = el('div', 'pv-bm-meta');
+      const title = el('div', 'pv-sheet-title', bm.title || url);
+      title.dir = 'auto';
+      const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+      const sub = el('div', 'pv-sheet-url', bm.folder ? bm.folder + ' · ' + host : host);
+      sub.dir = 'ltr';
+      meta.append(title, sub);
+      const ed = el('button', 'pv-bm-edit', '✎');
+      ed.title = t('editBookmark');
+      ed.onclick = (e) => { e.stopPropagation(); openBookmarkForm(bm); };
+      const rm = el('button', 'pv-sheet-close', '×');
+      rm.title = t('bookmarkRemove');
+      card.append(thumb, meta, ed, rm);
+      card.onclick = () => { closeTabSheet(); closeSuggest(); send({ cmd: 'pv_navigate', url }); };
+      rm.onclick = (e) => { e.stopPropagation(); send({ cmd: bm.id ? 'pv_bookmark_remove_id' : 'pv_bookmark_remove', id: bm.id, url }); };
+      list.appendChild(card);
+    }
+  }
+  $('#pb-bar-toggle').onclick = () => send({ cmd: 'pv_bmbar_toggle' });
+  $('#pb-add-btn').onclick = () => openBookmarkForm(null);
+  $('#pb-f-cancel').onclick = () => { $('#pb-form').hidden = true; pbEditId = 0; };
+  $('#pb-f-save').onclick = () => {
+    const url = ($('#pb-f-url').value || '').trim();
+    if (!url) return;
+    const title = ($('#pb-f-title').value || '').trim();
+    const folder = ($('#pb-f-folder').value || '').trim();
+    const on_bar = $('#pb-f-bar').checked;
+    if (pbEditId > 0) send({ cmd: 'pv_bookmark_update', id: pbEditId, title, url, folder, on_bar });
+    else send({ cmd: 'pv_bookmark_add', title, url, folder, on_bar });
+    $('#pb-form').hidden = true;
+    pbEditId = 0;
+  };
+  $('#pb-search').addEventListener('input', (e) => { pbSearchQuery = e.target.value || ''; renderBookmarksPanel(); });
+  $('#pb-export-btn').onclick = () => send({ cmd: 'pv_bookmark_export_html' });
+  $('#pb-import-btn').onclick = () => send({ cmd: 'pv_bookmark_import_sources' });
+  window.__pvImportSources = (sources) => {
+    const btn = $('#pb-import-btn');
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    for (const s of (sources || [])) {
+      const b = el('button', 'pv-ctx-item', s.label || s.browser || s.id);
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_bookmark_import', sourceId: s.id }); };
+      m.appendChild(b);
+    }
+    const htmlBtn = el('button', 'pv-ctx-item', t('importHtmlFile'));
+    htmlBtn.onclick = () => { closePvCtx(); send({ cmd: 'pv_bookmark_import_html' }); };
+    m.appendChild(htmlBtn);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const mr = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - mr.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(r.bottom + 4, window.innerHeight - mr.height - 4)) + 'px';
+    syncOverlay();
+  };
+  window.__pvImportDone = (res) => {
+    const st = $('#pb-import-status');
+    const msg = res && res.ok
+      ? t('importDone').replace('{n}', String(res.count || 0))
+      : t('importFailed') + ((res && res.error) || '');
+    if (st) {
+      st.textContent = msg;
+      st.hidden = false;
+      setTimeout(() => { st.hidden = true; }, 4000);
+    }
+    setStatus(msg);
+  };
+  // Narrow-pane tab sheet (Chrome-mobile style): a page of tab cards instead of a pill row.
+  let pvSheetOpen = false;
+  let pvVtabsOver = false;
+  /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
+  function browserWin() { return document.body.dataset.window === 'browser'; }
+  /// Chrome-like zoom badge: shown while the active web page is not at 100%; click resets.
+  function renderZoomBadge() {
+    const b = $('#pv-zoom-btn');
+    if (!b) return;
+    const open = !!pvState.open;
+    const active = (pvState.tabs || []).find((t) => t.active);
+    const web = open && active && (active.kind || 'web') === 'web' && active.url && active.url !== 'about:blank';
+    const pct = Math.round((Number(active && active.zoom) || 1) * 100);
+    b.hidden = !(web && pct !== 100);
+    b.textContent = pct + '%';
+    b.title = t('zoomReset') + ' (Ctrl+0)';
+  }
+  window.__pvZoom = (id, zoom) => {
+    const tab = (pvState.tabs || []).find((x) => x.id === id);
+    if (tab) tab.zoom = zoom;
+    renderZoomBadge();
+  };
+  /// Page zoom is what the browser shortcuts drive when the browser chrome or detached
+  /// window has focus; elsewhere Ctrl+plus/minus/wheel still zooms the Hermes UI.
+  function pageZoomTarget(e) {
+    if (browserWin()) return true;
+    if (!pvState.open) return false;
+    const t = e && e.target;
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest'));
+  }
+  function wantPvOverlay() {
+    return pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || (!browserWin() && !launcherBackdrop.hidden);
+  }
+  /// In the detached window the chrome is its own webview stacked over the page, so an open
+  /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
+  function syncDetachedHeight() {
+    if (!browserWin()) return;
+    const full = wantPvOverlay() || pvNewTabMode;
+    if (full === pvDetachedFull) return;
+    pvDetachedFull = full;
+    send({ cmd: 'pv_chrome_h', full });
+  }
+  function syncOverlay() {
+    const want = wantPvOverlay();
+    if (!browserWin() && want !== pvOverlaySent) {
+      pvOverlaySent = want;
+      send({ cmd: 'pv_overlay', over: want });
+    }
+    syncDetachedHeight();
+  }
+  function closeTabSheet() {
+    if (!pvSheetOpen) return;
+    pvSheetOpen = false;
+    const sh = $('#pv-tabsheet');
+    if (sh) sh.hidden = true;
+    const tc = $('#pv-tabcount');
+    if (tc) tc.classList.remove('on');
+    syncOverlay();
+  }
+  function renderTabSheet() {
+    const list = $('#pv-sheet-list');
+    if (!list) return;
+    list.textContent = '';
+    const tabs = pvState.tabs || [];
+    $('#pv-sheet-count').textContent = String(tabs.length);
+    for (const tab of tabs) {
+      const card = el('div', 'pv-sheet-tab pv-thumb-card' + (tab.active ? ' active' : '') + (tab.private ? ' private' : ''));
+      const url = tab.kind === 'web' && tab.url && tab.url !== 'about:blank' ? tab.url : '';
+      card.title = url;
+      card.dataset.bmUrl = url;
+      const thumb = el('div', 'pv-bm-thumb');
+      if (url) {
+        if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+        else send({ cmd: 'pv_thumb', url });
+      }
+      const label = tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab'));
+      const title = el('div', 'pv-sheet-title', label);
+      title.dir = 'auto';
+      const host = url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab'));
+      const sub = el('div', 'pv-sheet-url', host);
+      if (tab.private) sub.textContent = host ? t('privateTab') + ' · ' + host : t('privateTab');
+      sub.dir = 'ltr';
+      const meta = el('div', 'pv-bm-meta');
+      meta.append(title, sub);
+      const close = el('button', 'pv-sheet-close', '×');
+      close.title = t('closeTab');
+      card.append(thumb, meta, close);
+      card.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+      close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+      list.appendChild(card);
+    }
+    for (const [key, cmd, priv] of [['newTab', 'pv_new_tab', false], ['newPrivateTab', 'pv_new_private_tab', true]]) {
+      const add = el('button', 'pv-sheet-tab pv-sheet-new');
+      const plus = el('span', 'pv-sheet-plus');
+      plus.innerHTML = priv ? PRIVATE_SVG : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>';
+      add.appendChild(plus);
+      add.appendChild(el('span', 'pv-sheet-newlabel', t(key)));
+      add.onclick = () => {
+        closeTabSheet();
+        const addr = $('#pv-address');
+        addr.value = '';
+        setAddressView('');
+        send({ cmd });
+        setTimeout(() => addr.focus(), 60);
+      };
+      list.appendChild(add);
+    }
+  }
+  // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
+  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvBsetOpen = false, pvAboutOpen = false, pvHistReq = 0, pvHistData = null;
+  const PV_HIST_PAGE = 50;
+  // History panel state: query, loaded page + rows (infinite scroll), selection, bar mode.
+  let pvHistQuery = '', pvHistPage = 0, pvHistItems = [], pvHistSel = new Set(), pvHistLoading = false, pvHistBar = '', phSearchTimer = 0;
+  const closePvTab = (tab) => {
+    send({ cmd: 'pv_close_tab', tab: tab.id });
+  };
+  function reopenLastTab() {
+    send({ cmd: 'pv_reopen_tab' });
+  }
+  function closePvCtx() {
+    if (!pvCtxOpen) return;
+    pvCtxOpen = false;
+    const m = $('#pv-ctx');
+    m.hidden = true;
+    m.textContent = '';
+    syncOverlay();
+  }
+  function closeAllPvPanels() {
+    closeHistoryPanel();
+    closeCredsPanel();
+    closeDownloadsPanel();
+    closeBrowserSettings();
+    closeBrowserAbout();
+  }
+  function pvMenuAdd(m, label, kbd, onClick, disabled) {
+    const b = el('button', 'pv-ctx-item');
+    b.appendChild(el('span', '', label));
+    if (kbd) b.appendChild(el('span', 'pv-ctx-kbd', kbd));
+    b.disabled = !!disabled;
+    b.onclick = () => { closePvCtx(); onClick(); };
+    m.appendChild(b);
+  }
+  function pvMenuSep(m) { m.appendChild(el('div', 'pv-ctx-sep')); }
+  function openPvMainMenu(anchor) {
+    if (pvCtxOpen) { closePvCtx(); return; }
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    pvMenuAdd(m, t('newTab'), 'Ctrl+T', () => $('#pv-newtab').click());
+    pvMenuAdd(m, t('newPrivateTab'), 'Ctrl+Shift+N', () => send({ cmd: 'pv_new_private_tab' }));
+    pvMenuAdd(m, t('reopenClosedTab'), 'Ctrl+Shift+T', () => reopenLastTab(), !pvState.canReopen);
+    pvMenuSep(m);
+    const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
+    pvMenuAdd(m, bmLabel, 'Ctrl+Shift+B', () => send({ cmd: 'pv_bmbar_toggle' }));
+    pvMenuAdd(m, t('historyTitle'), 'Ctrl+H', () => openHistoryPanel());
+    pvMenuAdd(m, t('downloadsTitle'), 'Ctrl+J', () => openDownloadsPanel());
+    pvMenuAdd(m, t('passwordsTitle'), '', () => openCredsPanel());
+    pvMenuSep(m);
+    pvMenuAdd(m, t('findInPage'), 'Ctrl+F', () => send({ cmd: 'pv_find_open' }));
+    pvMenuAdd(m, t('printPage'), 'Ctrl+P', () => send({ cmd: 'pv_print' }));
+    if (!browserWin()) {
+      pvMenuAdd(m, t('filesTab'), '', () => send({ cmd: 'pv_files_tab' }));
+    }
+    const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+    if (active) {
+      const h = histHost(active.url);
+      if (h) pvMenuAdd(m, t('clearSiteData'), '', () => send({ cmd: 'pv_clear_site_data', host: h }));
+    }
+    pvMenuSep(m);
+    pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
+    pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
+    m.hidden = false;
+    pvCtxOpen = true;
+    const ar = anchor.getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    const left = (ar.left + mr.width <= window.innerWidth - 4)
+      ? Math.max(4, ar.left)
+      : Math.max(4, Math.min(ar.right - mr.width, window.innerWidth - mr.width - 4));
+    m.style.left = left + 'px';
+    m.style.top = Math.max(4, Math.min(ar.bottom + 6, window.innerHeight - mr.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function pvCtxCommon(m) {
+    pvMenuSep(m);
+    pvMenuAdd(m, t('reopenClosedTab'), 'Ctrl+Shift+T', () => reopenLastTab(), !pvState.canReopen);
+    const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
+    pvMenuAdd(m, bmLabel, '', () => send({ cmd: 'pv_bmbar_toggle' }));
+    pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
+    pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
+  }
+  function openPvCtx(x, y) {
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    pvCtxCommon(m);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function closeHistoryPanel() {
+    if (!pvHistOpen) return;
+    pvHistOpen = false;
+    pvHistBar = '';
+    clearTimeout(phSearchTimer);
+    $('#pv-history').hidden = true;
+    syncOverlay();
+  }
+  function loadHistoryPage(page) {
+    pvHistPage = Math.max(0, page);
+    pvHistLoading = true;
+    send({ cmd: 'pv_history_page', id: ++pvHistReq, page: pvHistPage, limit: PV_HIST_PAGE, query: pvHistQuery });
+  }
+  function setHistoryView(mode) {
+    $('#ph-hist-nav').classList.toggle('on', mode === 'history');
+    $('#ph-clear-nav').classList.toggle('on', mode === 'clear');
+    $('#ph-perms-nav').classList.toggle('on', mode === 'perms');
+    $('#ph-searchwrap').hidden = mode !== 'history';
+    $('#ph-bar').hidden = mode !== 'history' || !pvHistBar;
+    $('#ph-list').hidden = mode !== 'history';
+    $('#ph-clear-view').hidden = mode !== 'clear';
+    $('#ph-perms-view').hidden = mode !== 'perms';
+    if (mode === 'clear') {
+      const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+      const host = active ? histHost(active.url) : '';
+      const box = $('#ph-clr-site-box');
+      if (box) box.hidden = !host;
+      if (host) $('#ph-clr-site-lbl').textContent = t('clearSiteLabel').replace('{host}', host);
+      $('#ph-clr-status').textContent = '';
+    } else if (mode === 'perms') {
+      send({ cmd: 'pv_perms_list' });
+    }
+  }
+  function openHistoryPanel(initialView) {
+    closeAllPvPanels();
+    pvHistOpen = true;
+    pvHistQuery = ''; pvHistItems = []; pvHistSel.clear(); pvHistData = null; pvHistBar = '';
+    const q = $('#ph-search');
+    if (q) q.value = '';
+    $('#pv-history').hidden = false;
+    setHistoryView(initialView || 'history');
+    updateHistoryBar();
+    $('#ph-list').textContent = '';
+    if (!initialView || initialView === 'history') loadHistoryPage(0);
+    syncOverlay();
+  }
+  window.__pvHistoryPage = (id, data) => {
+    if (id !== pvHistReq || !pvHistOpen) return;
+    pvHistLoading = false;
+    data = data || { page: 0, total: 0, items: [] };
+    pvHistItems = data.page > 0 ? pvHistItems.concat(data.items || []) : (data.items || []);
+    pvHistData = data;
+    renderHistoryPanel();
+  };
+  function updateHistoryBar() {
+    const bar = $('#ph-bar');
+    if (pvHistBar !== 'clear') pvHistBar = pvHistSel.size ? 'sel' : '';
+    if (!pvHistBar) { bar.hidden = true; return; }
+    bar.hidden = false;
+    if (pvHistBar === 'clear') {
+      $('#ph-bar-text').textContent = t('clearHistoryConfirm');
+      $('#ph-bar-ok').textContent = t('clearHistory');
+    } else {
+      $('#ph-bar-text').textContent = t('selectedCount').replace('{n}', String(pvHistSel.size));
+      $('#ph-bar-ok').textContent = t('removeFromHistory');
+    }
+  }
+  // Delete selected / clear all: Rust answers the refreshed first page under the same request id.
+  $('#ph-bar-ok').onclick = () => {
+    const extra = { query: pvHistQuery, page: 0, limit: PV_HIST_PAGE };
+    if (pvHistBar === 'clear') {
+      pvHistBar = '';
+      pvHistSel.clear();
+      send(Object.assign({ cmd: 'pv_history_clear', id: ++pvHistReq }, extra));
+    } else {
+      const urls = [...pvHistSel];
+      pvHistBar = '';
+      pvHistSel.clear();
+      send(Object.assign({ cmd: 'pv_history_delete', id: ++pvHistReq, urls }, extra));
+    }
+    pvHistPage = 0;
+    pvHistLoading = true;
+    updateHistoryBar();
+  };
+  $('#ph-bar-cancel').onclick = () => { pvHistBar = ''; pvHistSel.clear(); renderHistoryPanel(); };
+  function deleteHistoryUrl(url) {
+    pvHistSel.delete(url);
+    pvHistPage = 0;
+    pvHistLoading = true;
+    send({ cmd: 'pv_history_delete', id: ++pvHistReq, urls: [url], query: pvHistQuery, page: 0, limit: PV_HIST_PAGE });
+  }
+  function openHistoryRowMenu(ev, e) {
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const rm = el('button', 'pv-ctx-item', t('removeFromHistory'));
+    rm.onclick = () => { closePvCtx(); deleteHistoryUrl(e.url); };
+    m.appendChild(rm);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function histHost(url) {
+    return (url || '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^www\./, '').split(/[/?#]/)[0];
+  }
+  function histDayLabel(d, dayFmt) {
+    const now = new Date();
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const text = dayFmt ? dayFmt.format(d) : d.toDateString();
+    if (day.getTime() === new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) {
+      return t('today') + ' - ' + text;
+    }
+    if (day.getTime() === yest.getTime()) return t('yesterday') + ' - ' + text;
+    return text;
+  }
+  function renderHistoryPanel() {
+    const list = $('#ph-list');
+    const items = pvHistItems;
+    const total = (pvHistData && pvHistData.total) || 0;
+    list.textContent = '';
+    $('#ph-count').textContent = total ? String(total) : '';
+    updateHistoryBar();
+    if (!items.length) {
+      if (pvHistLoading) return;
+      list.appendChild(el('div', 'pb-empty', t(pvHistQuery ? 'historyNoResults' : 'historyEmpty')));
+      return;
+    }
+    let dayFmt = null, timeFmt = null;
+    try {
+      const loc = lang === 'en' ? 'en-US' : 'fa-IR';
+      dayFmt = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      timeFmt = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit' });
+    } catch (_) { /* no Intl: fall through to plain Date strings */ }
+    let card = null, lastKey = '';
+    for (const e of items) {
+      const d = new Date((e.ts || 0) * 1000);
+      const key = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+      if (key !== lastKey) {
+        lastKey = key;
+        card = el('div', 'ph-card');
+        const head = el('div', 'ph-date', histDayLabel(d, dayFmt));
+        head.dir = 'auto';
+        card.appendChild(head);
+        list.appendChild(card);
+      }
+      const picked = pvHistSel.has(e.url);
+      const row = el('div', 'ph-row' + (picked ? ' selected' : ''));
+      const cb = el('input', 'ph-check');
+      cb.type = 'checkbox';
+      cb.checked = picked;
+      cb.title = t('selectPage');
+      cb.onchange = () => {
+        if (cb.checked) pvHistSel.add(e.url); else pvHistSel.delete(e.url);
+        row.classList.toggle('selected', cb.checked);
+        updateHistoryBar();
+      };
+      const time = el('span', 'ph-time', timeFmt ? timeFmt.format(d) : d.toTimeString().slice(0, 5));
+      time.dir = 'ltr';
+      const info = el('span', 'ph-info');
+      const title = el('span', 'ph-title', e.title || e.url || '');
+      title.dir = 'auto';
+      const host = el('span', 'ph-host', histHost(e.url));
+      host.dir = 'ltr';
+      info.append(title, host);
+      const menu = el('button', 'ph-menu', '⋮');
+      menu.title = t('moreOptions');
+      menu.onclick = (ev) => { ev.stopPropagation(); openHistoryRowMenu(ev, e); };
+      row.title = e.url || '';
+      row.append(cb, time, pvTabIcon({ kind: 'web', url: e.url || '', title: e.title || '', favicon: e.favicon || '' }), info, menu);
+      row.onclick = (ev) => {
+        if (ev.target === cb) return;
+        closeHistoryPanel();
+        send({ cmd: 'pv_navigate', url: e.url });
+      };
+      card.appendChild(row);
+    }
+  }
+  // Infinite scroll: append the next page when the list nears the bottom.
+  $('#ph-list').addEventListener('scroll', () => {
+    if (!pvHistOpen || pvHistLoading || pvCtxOpen) return;
+    const box = $('#ph-list');
+    const total = (pvHistData && pvHistData.total) || 0;
+    if (pvHistItems.length >= total) return;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 160) loadHistoryPage(pvHistPage + 1);
+  });
+  // Search filters title + URL (server-side); the input reloads page 0 after a short pause.
+  $('#ph-search').addEventListener('input', () => {
+    clearTimeout(phSearchTimer);
+    phSearchTimer = setTimeout(() => {
+      pvHistQuery = ($('#ph-search').value || '').trim();
+      pvHistItems = []; pvHistSel.clear(); pvHistPage = 0; pvHistBar = '';
+      loadHistoryPage(0);
+    }, 140);
+  });
+  $('#ph-hist-nav').onclick = () => setHistoryView('history');
+  $('#ph-clear-nav').onclick = () => setHistoryView('clear');
+  $('#ph-clear-btn').onclick = () => setHistoryView('clear');
+  $('#ph-perms-nav').onclick = () => setHistoryView('perms');
+  $('#ph-clr-run').onclick = () => {
+    const rangeSecs = Number($('#ph-clear-range').value) || 0;
+    const history = $('#ph-clr-hist').checked;
+    const cookies = $('#ph-clr-cookies').checked;
+    const cache = $('#ph-clr-cache').checked;
+    if (!history && !cookies && !cache) return;
+    send({ cmd: 'pv_clear_browsing_data', rangeSecs, history, cookies, cache });
+  };
+  $('#ph-clr-site-btn').onclick = () => {
+    const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
+    const host = active ? histHost(active.url) : '';
+    if (host) send({ cmd: 'pv_clear_site_data', host });
+  };
+  window.__pvDataCleared = () => {
+    const st = $('#ph-clr-status');
+    if (st) st.textContent = t('dataCleared');
+    if (pvHistOpen) { pvHistItems = []; pvHistSel.clear(); loadHistoryPage(0); }
+  };
+  window.__pvSiteCleared = (host) => {
+    const msg = t('siteCleared').replace('{host}', host || '');
+    const st = $('#ph-clr-status');
+    if (st) st.textContent = msg;
+    setStatus(msg);
+  };
+  window.__pvPerms = (list) => {
+    const box = $('#ph-perms-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!list || !list.length) {
+      box.appendChild(el('div', 'pb-empty', t('permsEmpty')));
+      return;
+    }
+    for (const p of list) {
+      const row = el('div', 'perm-row');
+      const info = el('div', 'perm-info');
+      info.append(el('div', 'perm-host', p.host || ''), el('div', 'perm-kind', t('perm_' + p.kind) || p.kind));
+      const tog = el('button', 'pd-act', t(p.allow ? 'permAllow' : 'permDeny'));
+      tog.onclick = () => send({ cmd: 'pv_perm_set', host: p.host, kind: p.kind, allow: !p.allow });
+      const del = el('button', 'pd-act', '×');
+      del.onclick = () => send({ cmd: 'pv_perm_delete', host: p.host, kind: p.kind });
+      row.append(info, tog, del);
+      box.appendChild(row);
+    }
+  };
+  // Side rail appears only when the panel is wide enough for a full Chrome-style page.
+  { const panel = $('#pv-history');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  $('#pv-tabs-row').addEventListener('contextmenu', (e) => { e.preventDefault(); openPvCtx(e.clientX, e.clientY); });
+  // Saved passwords panel: searchable list with reveal/copy, row menu and an add form.
+  // Rust keeps the password out of pushed state; reveal and copy are explicit commands.
+  let pvCredsOpen = false, pcQuery = '', pcReq = 0, pcPasswords = {}, pcCopies = {}, pcReveal = null, pcEditTarget = null;
+  const EYE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.6-4.2 6.5-4.2S14.5 8 14.5 8s-2.6 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>';
+  const EYE_OFF_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.6-4.2 6.5-4.2S14.5 8 14.5 8s-2.6 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.6 2.6l10.8 10.8"/></svg>';
+  const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="5.2" y="5.2" width="8" height="8" rx="1.6"/><path d="M10.8 3.4H4.6c-.7 0-1.2.5-1.2 1.2v6.2"/></svg>';
+  function closeCredsPanel() {
+    if (!pvCredsOpen) return;
+    pvCredsOpen = false;
+    pcQuery = ''; pcPasswords = {}; pcReveal = null;
+    $('#pv-creds').hidden = true;
+    $('#pc-form').hidden = true;
+    $('#pc-search').value = '';
+    syncOverlay();
+  }
+  function openCredsPanel() {
+    closeAllPvPanels();
+    pvCredsOpen = true;
+    pcPasswords = {}; pcQuery = '';
+    $('#pc-search').value = '';
+    $('#pc-form').hidden = true;
+    renderCredsPanel();
+    syncOverlay();
+  }
+  function pcKey(c) { return (c.host || '') + '\u0000' + (c.username || ''); }
+  function pcCopy(c, field, btn) {
+    const id = ++pcReq;
+    pcCopies[id] = btn || null;
+    send({ cmd: 'pv_cred_copy', id, host: c.host || '', username: c.username || '', field });
+  }
+  window.__pvCredCopied = (id, field) => {
+    const btn = pcCopies[id];
+    delete pcCopies[id];
+    if (!btn) return;
+    btn.classList.add('done');
+    setTimeout(() => { if (btn.isConnected) btn.classList.remove('done'); }, 1200);
+  };
+  window.__pvCredPass = (id, password) => {
+    if (!pcReveal || pcReveal.id !== id) return;
+    pcPasswords[pcReveal.key] = password || '—';
+    pcReveal = null;
+    renderCredsPanel();
+  };
+  window.__pvCredAdded = (ok) => {
+    if (!ok) return;
+    $('#pc-form').hidden = true;
+    $('#pc-f-host').value = ''; $('#pc-f-user').value = ''; $('#pc-f-pass').value = '';
+    pcPasswords = {};
+  };
+  function openCredRowMenu(ev, c, copyBtn) {
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const add = (label, fn, disabled) => {
+      const b = el('button', 'pv-ctx-item', label);
+      b.disabled = !!disabled;
+      b.onclick = () => { closePvCtx(); fn(); };
+      m.appendChild(b);
+    };
+    add(t('copyUsername'), () => pcCopy(c, 'username', copyBtn), !c.username);
+    add(t('copyPassword'), () => pcCopy(c, 'password', copyBtn));
+    add(t('editPassword'), () => {
+      pcEditTarget = { host: c.host || '', username: c.username || '' };
+      $('#pc-f-host').value = c.host || '';
+      $('#pc-f-user').value = c.username || '';
+      $('#pc-f-pass').value = '';
+      $('#pc-form').hidden = false;
+      $('#pc-f-pass').focus();
+    });
+    add(t('openSite'), () => {
+      closeCredsPanel();
+      send({ cmd: 'pv_navigate', url: 'https://' + (c.host || ''), new_tab: true });
+    });
+    add(t('deletePassword'), () => send({ cmd: 'pv_cred_delete', host: c.host || '', username: c.username || '' }));
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  function renderCredsPanel() {
+    const panel = $('#pv-creds');
+    if (!panel) return;
+    if (!pvCredsOpen) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const list = $('#pc-list');
+    list.textContent = '';
+    const creds = pvState.creds || [];
+    const q = pcQuery.trim().toLowerCase();
+    const shown = q ? creds.filter((c) => ((c.host || '') + ' ' + (c.username || '')).toLowerCase().includes(q)) : creds;
+    $('#pc-count').textContent = creds.length ? String(q ? shown.length + '/' + creds.length : creds.length) : '';
+    if (!shown.length) {
+      list.appendChild(el('div', 'pb-empty', t(creds.length ? 'passwordsNoResults' : 'savedPasswordsEmpty')));
+      return;
+    }
+    const card = el('div', 'pc-card');
+    for (const c of shown) {
+      const key = pcKey(c);
+      const row = el('div', 'pc-row');
+      row.appendChild(pvTabIcon({ kind: 'web', url: 'https://' + (c.host || ''), title: c.host || '', favicon: c.favicon || '' }));
+      const info = el('span', 'pc-info');
+      const host = el('span', 'pc-host', c.host || '');
+      host.dir = 'ltr';
+      const user = el('span', 'pc-user', c.username || '—');
+      user.dir = 'auto';
+      info.append(host, user);
+      const revealed = pcPasswords[key] != null;
+      const pass = el('span', 'pc-pass' + (revealed ? ' shown' : ''), revealed ? pcPasswords[key] : '••••••••');
+      pass.dir = 'ltr';
+      const eye = el('button', 'pc-act' + (revealed ? ' on' : ''));
+      eye.innerHTML = revealed ? EYE_OFF_SVG : EYE_SVG;
+      eye.title = t(revealed ? 'hidePassword' : 'showPassword');
+      eye.onclick = (e) => {
+        e.stopPropagation();
+        if (revealed) { delete pcPasswords[key]; renderCredsPanel(); return; }
+        const id = ++pcReq;
+        pcReveal = { id, key };
+        send({ cmd: 'pv_cred_reveal', id, host: c.host || '', username: c.username || '' });
+      };
+      const copy = el('button', 'pc-act');
+      copy.innerHTML = COPY_SVG;
+      copy.title = t('copyPassword');
+      copy.onclick = (e) => { e.stopPropagation(); pcCopy(c, 'password', copy); };
+      const menu = el('button', 'pc-act');
+      menu.textContent = '⋮';
+      menu.title = t('moreOptions');
+      menu.onclick = (e) => { e.stopPropagation(); openCredRowMenu(e, c, copy); };
+      row.append(info, pass, eye, copy, menu);
+      card.appendChild(row);
+    }
+    list.appendChild(card);
+  }
+  const menuBtn = $('#pv-menu-btn');
+  if (menuBtn) menuBtn.onclick = () => openPvMainMenu(menuBtn);
+  $('#pc-close').onclick = () => closeCredsPanel();
+  $('#pc-search').oninput = () => { pcQuery = $('#pc-search').value || ''; renderCredsPanel(); };
+  $('#pc-add-btn').onclick = () => {
+    const f = $('#pc-form');
+    pcEditTarget = null;
+    $('#pc-f-host').value = ''; $('#pc-f-user').value = ''; $('#pc-f-pass').value = '';
+    f.hidden = !f.hidden;
+    if (!f.hidden) $('#pc-f-host').focus();
+  };
+  $('#pc-import-btn').onclick = () => send({ cmd: 'pv_cred_import_csv' });
+  $('#pc-gen-btn').onclick = () => {
+    const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_';
+    const arr = new Uint32Array(18);
+    crypto.getRandomValues(arr);
+    let pw = '';
+    for (let i = 0; i < arr.length; i++) pw += chars[arr[i] % chars.length];
+    const inp = $('#pc-f-pass');
+    inp.value = pw;
+    inp.type = 'text';
+  };
+  $('#pc-f-cancel').onclick = () => { $('#pc-form').hidden = true; pcEditTarget = null; $('#pc-f-pass').type = 'password'; };
+  $('#pc-f-save').onclick = () => {
+    const host = ($('#pc-f-host').value || '').trim();
+    const user = ($('#pc-f-user').value || '').trim();
+    const password = $('#pc-f-pass').value || '';
+    if (!host) return;
+    if (pcEditTarget) {
+      send({ cmd: 'pv_cred_edit', oldHost: pcEditTarget.host, oldUsername: pcEditTarget.username, host, username: user, password });
+      $('#pc-form').hidden = true;
+      pcEditTarget = null;
+      pcPasswords = {};
+      $('#pc-f-pass').type = 'password';
+    } else {
+      if (!password) return;
+      send({ cmd: 'pv_cred_add', host, username: user, password });
+      $('#pc-f-pass').type = 'password';
+    }
+  };
+  $('#pc-form').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#pc-f-save').click(); } });
+  // Wide mode: show the Chrome-style side rail (same breakpoint as the history page).
+  { const panel = $('#pv-creds');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  $('#pv-credsave-yes').onclick = () => send({ cmd: 'pv_cred_save' });
+  $('#pv-credsave-no').onclick = () => send({ cmd: 'pv_cred_dismiss' });
+  $('#pv-vertical-btn').onclick = () => {
+    config.pvVertical = !config.pvVertical;
+    saveConfig();
+    applyPvWidth();
     renderPvChrome();
   };
+  document.addEventListener('pointerdown', (e) => { if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeAllPvPanels(); } });
+  $('#ph-close').onclick = () => closeHistoryPanel();
+  // Browser Settings & UserScripts page
+  let pvUserscripts = [], usEditId = '';
+  const PBS_TITLES = { general: 'bsGeneral', reading: 'bsReading', privacy: 'bsPrivacy', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  function syncBrowserSettingsControls() {
+    const s = $('#pbs-search');
+    if (s) s.value = config.searchEngine || 'google';
+    const ss = $('#pbs-session');
+    if (ss) ss.checked = config.savedSession !== false;
+    const bm = $('#pbs-bmbar');
+    if (bm) bm.checked = !!pvState.showBookmarksBar;
+    const vt = $('#pbs-vertical');
+    if (vt) vt.checked = !!config.pvVertical;
+    const pf = $('#pbs-persian-font');
+    if (pf) pf.checked = !!pvState.webPersianFont;
+    const fd = $('#pbs-force-dark');
+    if (fd) fd.checked = !!pvState.webForceDark;
+    const ab = $('#pbs-adblock');
+    if (ab) ab.checked = pvState.adblock !== false;
+  }
+  function setBrowserSettingsTab(name) {
+    document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => b.classList.toggle('on', b.dataset.pbs === name));
+    document.querySelectorAll('.pbs-pane').forEach((p) => { p.hidden = p.id !== 'pbs-pane-' + name; });
+    const h = $('#pbs-heading');
+    if (h) h.textContent = t(PBS_TITLES[name] || 'bsGeneral');
+    if (name === 'scripts') send({ cmd: 'pv_userscripts_list' });
+  }
+  function closeBrowserSettings() {
+    if (!pvBsetOpen) return;
+    pvBsetOpen = false;
+    $('#pv-bsettings').hidden = true;
+    $('#us-form').hidden = true;
+    syncOverlay();
+  }
+  function openBrowserSettings(tab) {
+    closeAllPvPanels();
+    pvBsetOpen = true;
+    syncBrowserSettingsControls();
+    $('#pv-bsettings').hidden = false;
+    setBrowserSettingsTab(tab || 'general');
+    syncOverlay();
+  }
+  function renderUserscripts() {
+    const box = $('#us-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!pvUserscripts.length) {
+      box.appendChild(el('div', 'pbs-note', t('usEmpty')));
+      return;
+    }
+    for (const item of pvUserscripts) {
+      const row = el('div', 'us-item');
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = item.enabled !== false;
+      chk.onchange = () => send({ cmd: 'pv_userscript_toggle', id: item.id, enabled: chk.checked });
+      const meta = el('div', 'us-meta');
+      const ttl = el('div', 'us-title');
+      ttl.appendChild(el('span', 'us-kind', item.kind === 'js' ? 'JS' : 'CSS'));
+      ttl.appendChild(el('span', '', item.name || ''));
+      meta.append(ttl, el('div', 'us-match', item.match || '*'));
+      const edit = el('button', 'pb-btn', t('editBookmark') || 'Edit');
+      edit.onclick = () => {
+        usEditId = item.id || '';
+        $('#us-f-name').value = item.name || '';
+        $('#us-f-kind').value = item.kind === 'js' ? 'js' : 'css';
+        $('#us-f-match').value = item.match || '*';
+        $('#us-f-code').value = item.code || '';
+        $('#us-form').hidden = false;
+        $('#us-f-name').focus();
+      };
+      const del = el('button', 'pb-btn', '×');
+      del.onclick = () => send({ cmd: 'pv_userscript_delete', id: item.id });
+      row.append(chk, meta, edit, del);
+      box.appendChild(row);
+    }
+  }
+  window.__pvUserscriptsData = (list) => {
+    pvUserscripts = Array.isArray(list) ? list : [];
+    renderUserscripts();
+  };
+  document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => {
+    b.onclick = () => setBrowserSettingsTab(b.dataset.pbs);
+  });
+  $('#pbs-close').onclick = () => closeBrowserSettings();
+  $('#pbs-search').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'searchEngine', value: e.target.value });
+  $('#pbs-session').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'savedSession', value: e.target.checked });
+  $('#pbs-bmbar').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showBookmarksBar', value: e.target.checked });
+  $('#pbs-vertical').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: e.target.checked });
+  $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
+  $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
+  $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
+  $('#pbs-open-clear').onclick = () => openHistoryPanel('clear');
+  $('#pbs-open-perms').onclick = () => openHistoryPanel('perms');
+  $('#pbs-open-creds').onclick = () => openCredsPanel();
+  $('#pbs-open-bm').onclick = () => { closeBrowserSettings(); send({ cmd: 'pv_new_tab' }); };
+  $('#us-add-btn').onclick = () => {
+    usEditId = '';
+    $('#us-f-name').value = '';
+    $('#us-f-kind').value = 'css';
+    $('#us-f-match').value = '*';
+    $('#us-f-code').value = '';
+    $('#us-form').hidden = false;
+    $('#us-f-name').focus();
+  };
+  $('#us-f-cancel').onclick = () => { $('#us-form').hidden = true; usEditId = ''; };
+  $('#us-f-save').onclick = () => {
+    const name = ($('#us-f-name').value || '').trim();
+    const kind = $('#us-f-kind').value === 'js' ? 'js' : 'css';
+    const match = ($('#us-f-match').value || '*').trim() || '*';
+    const code = $('#us-f-code').value || '';
+    if (!name || !code.trim()) return;
+    send({ cmd: 'pv_userscript_save', id: usEditId, name, kind, match, code, enabled: true });
+    $('#us-form').hidden = true;
+    usEditId = '';
+  };
+  { const panel = $('#pv-bsettings');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  // Browser About page
+  function closeBrowserAbout() {
+    if (!pvAboutOpen) return;
+    pvAboutOpen = false;
+    $('#pv-about').hidden = true;
+    syncOverlay();
+  }
+  function openBrowserAbout() {
+    closeAllPvPanels();
+    pvAboutOpen = true;
+    $('#pv-about').hidden = false;
+    send({ cmd: 'pv_about_info' });
+    syncOverlay();
+  }
+  window.__pvAboutInfo = (info) => {
+    if (!info) return;
+    const ver = $('#pba-ver');
+    if (ver) ver.textContent = 'v' + (info.version || '0.1.0');
+    const grid = $('#pba-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const db = info.db || {};
+    const rows = [
+      [t('aboutEngine'), 'WebKitGTK ' + (info.webkit || '—')],
+      [t('aboutToolkit'), 'GTK ' + (info.gtk || '—')],
+      [t('aboutAdblock'), (info.adblock ? t('aboutOn') : t('aboutOff')) + ' (' + (info.adblockRules || 0) + ')'],
+      [t('aboutVault'), t(info.passwordsEncrypted ? 'aboutEncrypted' : 'aboutPlain')],
+      [t('aboutDb'), (db.bookmarks || 0) + ' · ' + (db.history || 0) + ' · ' + (db.permissions || 0)],
+      [t('aboutProxy'), '127.0.0.1:' + (info.proxyPort || '—')],
+      [t('aboutScripts'), String(info.userscriptsCount || 0)],
+      [t('aboutFeatures'), 'PDF Viewer · Hermes AI · UserScripts'],
+    ];
+    for (const [k, v] of rows) {
+      const r = el('div', 'pba-row');
+      r.append(el('span', 'pba-k', k), el('span', 'pba-v', v));
+      grid.appendChild(r);
+    }
+  };
+  $('#pba-close').onclick = () => closeBrowserAbout();
+  $('#pba-open-settings').onclick = () => openBrowserSettings('general');
+  $('#pba-open-repo').onclick = () => { closeBrowserAbout(); send({ cmd: 'pv_navigate', url: 'https://github.com/majidasgari/hermes-lite', new_tab: true }); };
+  // Downloads panel (Ctrl+J)
+  let pvDlItems = [];
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
+  }
+  function closeDownloadsPanel() {
+    if (!pvDlOpen) return;
+    pvDlOpen = false;
+    $('#pv-downloads').hidden = true;
+    $('#pv-dl-btn').classList.remove('on');
+    syncOverlay();
+  }
+  function openDownloadsPanel() {
+    closeAllPvPanels();
+    pvDlOpen = true;
+    $('#pv-downloads').hidden = false;
+    $('#pv-dl-btn').classList.add('on');
+    renderDownloadsPanel();
+    send({ cmd: 'pv_downloads_list' });
+    syncOverlay();
+  }
+  function renderDownloadsPanel() {
+    const list = $('#pd-list');
+    if (!list) return;
+    list.textContent = '';
+    $('#pd-count').textContent = pvDlItems.length ? String(pvDlItems.length) : '';
+    if (!pvDlItems.length) {
+      list.appendChild(el('div', 'pb-empty', t('downloadsEmpty')));
+      return;
+    }
+    for (const d of pvDlItems) {
+      const card = el('div', 'pd-card');
+      const row = el('div', 'pd-row');
+      const info = el('div', 'pd-info');
+      const nm = el('div', 'pd-name', d.filename || d.url || 'download');
+      const st = d.state || 'active';
+      let metaText = '';
+      if (st === 'active') {
+        metaText = d.total > 0 ? fmtBytes(d.received) + ' / ' + fmtBytes(d.total) : fmtBytes(d.received) + ' · ' + t('dlActive');
+      } else if (st === 'done') {
+        metaText = (d.total > 0 ? fmtBytes(d.total) + ' · ' : '') + t('dlDone');
+      } else if (st === 'cancelled') {
+        metaText = t('dlCancelled');
+      } else {
+        metaText = t('dlFailed') + (d.error ? ': ' + d.error : '');
+      }
+      const meta = el('div', 'pd-meta', metaText);
+      info.append(nm, meta);
+      const acts = el('div', 'pd-acts');
+      if (st === 'active') {
+        const c = el('button', 'pd-act', t('dlCancel'));
+        c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
+        acts.appendChild(c);
+      } else {
+        if (st === 'done' && d.path) {
+          const op = el('button', 'pd-act', t('dlOpen'));
+          op.onclick = () => send({ cmd: 'pv_download_open', path: d.path });
+          const fd = el('button', 'pd-act', t('dlShowFolder'));
+          fd.onclick = () => send({ cmd: 'pv_download_folder', path: d.path });
+          acts.append(op, fd);
+        }
+        const rm = el('button', 'pd-act', '×');
+        rm.title = t('dlRemove');
+        rm.onclick = () => send({ cmd: 'pv_download_remove', id: d.id });
+        acts.appendChild(rm);
+      }
+      row.append(info, acts);
+      card.appendChild(row);
+      if (st === 'active') {
+        const bar = el('div', 'pd-bar');
+        const fill = el('div', 'pd-fill');
+        const pct = Math.max(4, Math.min(100, Math.round((Number(d.progress) || 0) * 100)));
+        fill.style.width = pct + '%';
+        bar.appendChild(fill);
+        card.appendChild(bar);
+      }
+      list.appendChild(card);
+    }
+  }
+  window.__pvDownloads = (data) => {
+    pvDlItems = (data && Array.isArray(data.items)) ? data.items : [];
+    const activeCount = (data && data.activeCount) || 0;
+    pvState.activeDownloads = activeCount;
+    const dlDot = $('#pv-dl-dot');
+    if (dlDot) dlDot.hidden = !(activeCount > 0);
+    if (pvDlOpen) renderDownloadsPanel();
+  };
+  $('#pv-dl-btn').onclick = () => { if (pvDlOpen) closeDownloadsPanel(); else openDownloadsPanel(); };
+  $('#pd-close').onclick = () => closeDownloadsPanel();
+  $('#pd-clear-btn').onclick = () => send({ cmd: 'pv_download_clear' });
+  $('#pd-clear-nav').onclick = () => send({ cmd: 'pv_download_clear' });
+  { const panel = $('#pv-downloads');
+    if (panel && window.ResizeObserver) {
+      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
+    } }
+  $('#pv-adblock-btn').onclick = () => send({ cmd: 'pv_adblock_toggle' });
+  window.__pvConfigSync = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    Object.assign(config, patch);
+    const abSet = $('#set-adblock');
+    if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
+    const bmSet = $('#set-bmbar');
+    if (bmSet && 'showBookmarksBar' in patch) bmSet.checked = !!patch.showBookmarksBar;
+    if (pvBsetOpen) syncBrowserSettingsControls();
+    if ('pvVertical' in patch) { applyPvWidth(); renderPvChrome(); }
+  };
+  if (!browserWin()) {
+    window.__askHermesFromBrowser = (prompt) => {
+      if (pvState.open && pvState.fill) send({ cmd: 'pv_fill' });
+      hideSettings();
+      sendToHermes(prompt);
+    };
+  }
+  window.__pvTogglePanel = (name) => {
+    if (name === 'history') {
+      if (pvHistOpen) closeHistoryPanel(); else openHistoryPanel();
+    } else if (name === 'downloads') {
+      if (pvDlOpen) closeDownloadsPanel(); else openDownloadsPanel();
+    }
+  };
+  window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
+  window.__previewState = (state) => {
+    pvState = state || pvState;
+    if (!browserWin() && 'overlay' in pvState) pvOverlaySent = !!pvState.overlay;
+    if (pvState.width) pvW = rawPvW(pvState.width);
+    renderPvChrome();
+    syncOverlay();
+  };
   window.__previewSpace = (open, width) => {
-    if (width) pvW = Math.min(760, Math.max(280, Number(width) || pvW));
+    if (width) pvW = rawPvW(width);
     config.previewWidth = pvW;
     pvState.open = !!open;
     applyPvWidth();
     if (!open) renderPvChrome();
   };
   window.__previewSave = () => saveConfig();
+  window.__focusAddress = () => {
+    const path = $('#pv-path');
+    if (path && !path.hidden && !path.readOnly) { path.focus(); path.select(); return; }
+    const addr = $('#pv-address');
+    if (!addr || $('#pv-urlwrap').hidden) return;
+    addr.focus();
+    addr.select();
+  };
   $('#preview-btn').onclick = () => send({ cmd: 'preview_toggle' });
+  $('#wc-full').onclick = () => send({ cmd: 'win', action: 'full' });
   $('#pv-pane-close').onclick = () => send({ cmd: 'pv_close_pane' });
   $('#pv-newtab').onclick = () => {
+    const addr = $('#pv-address');
+    addr.value = '';
+    setAddressView('');
     send({ cmd: 'pv_new_tab' });
-    setTimeout(() => $('#pv-address').focus(), 60);
+    setTimeout(() => addr.focus(), 60);
   };
-  $('#pv-files-btn').onclick = () => send({ cmd: 'pv_files_tab' });
+  // Double-click on empty tab-bar space = new tab (maximize is only the max button).
+  $('#pv-tabs-row').addEventListener('dblclick', (e) => {
+    if (e.target.closest('.pv-tab, button')) return;
+    $('#pv-newtab').click();
+  });
+  // The detached window is frameless: dragging the empty tab strip moves the window.
+  $('#pv-tabs-row').addEventListener('mousedown', (e) => {
+    if (!browserWin() || e.button !== 0) return;
+    if (e.target.closest('.pv-tab, button')) return;
+    e.preventDefault();
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    send({ cmd: 'drag' });
+  });
+  $('#pv-wc-min').onclick = () => send({ cmd: 'win', action: 'min' });
+  $('#pv-wc-max').onclick = () => send({ cmd: 'win', action: 'max' });
+  $('#pv-wc-close').onclick = () => send({ cmd: 'win', action: 'close' });
+
+  $('#pv-fill').onclick = () => send({ cmd: 'pv_fill' });
+  $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
+  $('#pv-zoom-btn').onclick = () => send({ cmd: 'pv_zoom', dir: 0 });
+  window.addEventListener('resize', () => {
+    if (!pvState.open || pvState.fill) { applyPvWidth(); return; }
+    const c = clampPvW(pvW);
+    if (c !== pvW) { pvW = c; send({ cmd: 'pv_width', width: pvW }); }
+    applyPvWidth();
+  });
+  $('#pv-star').onclick = () => send({ cmd: 'pv_bookmark_toggle' });
+  $('#pv-back').onclick = () => send({ cmd: 'pv_back' });
+  $('#pv-forward').onclick = () => send({ cmd: 'pv_forward' });
+  $('#pv-reload').onclick = (e) => {
+    if ($('#pv-reload').dataset.loading) send({ cmd: 'pv_stop' });
+    else if (e && e.shiftKey) send({ cmd: 'pv_reload_hard' });
+    else send({ cmd: 'pv_reload' });
+  };
+  $('#pv-tabcount').onclick = () => {
+    if (pvSheetOpen) { closeTabSheet(); return; }
+    pvSheetOpen = true;
+    $('#pv-tabsheet').hidden = false;
+    $('#pv-tabcount').classList.add('on');
+    renderTabSheet();
+    syncOverlay();
+  };
   $('#changes-btn').onclick = () => {
     refreshChanges(true);
     send({ cmd: 'pv_git_tab' });
@@ -4269,19 +6796,111 @@
     if (pvGit.file && pvGit.mode !== 'diff') { pvGit.mode = 'diff'; loadGitFile(); }
   };
   $('#pf-back').onclick = () => {
-    if (pvFiles.file) { pvFiles.file = null; renderFilesPanel(); }
-    else if (pvFiles.parent) filesOpenDir(pvFiles.parent);
+    if (pvFiles.file) { pvFiles.file = null; renderFilesPanel(); return; }
+    if (filesView() === 'columns' && pvFiles.cols.length > 1) {
+      pvFiles.cols.pop();
+      const last = pvFiles.cols[pvFiles.cols.length - 1];
+      last.sel = '';
+      pvFiles.path = last.path; pvFiles.parent = last.parent;
+      pvFiles.entries = last.entries; pvFiles.truncated = last.truncated; pvFiles.error = last.error;
+      pvFiles.want = last.path;
+      renderFilesPanel();
+      return;
+    }
+    if (pvFiles.parent) filesOpenDir(pvFiles.parent);
+  };
+  $('#pf-up').onclick = () => {
+    // while a file is open "up" means its containing folder, not the grandparent
+    const up = pvFiles.file ? pvFiles.file.dir : pvFiles.parent;
+    if (up) filesOpenDir(up);
   };
   $('#pf-hidden').onclick = () => {
     pvFiles.showHidden = !pvFiles.showHidden;
     if (pvFiles.path) filesOpenDir(pvFiles.path);
   };
-  $('#pv-address').addEventListener('focus', (e) => e.target.select());
-  $('#pv-address').addEventListener('keydown', (e) => {
+  $('#pv-path').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const url = $('#pv-address').value.trim();
+      let val = e.target.value.trim();
+      if (val.startsWith('~')) val = (home || '') + val.slice(1);
+      if (val && !(pvFiles.file && val === pvFiles.file.path)) filesOpenDir(val);
+      e.target.blur();
+    } else if (e.key === 'Escape') {
+      e.target.value = (pvFiles.file ? pvFiles.file.path : pvFiles.path) || '';
+      e.target.blur();
+    }
+  });
+  for (const v of FILES_VIEWS) {
+    $('#pf-v-' + v).onclick = () => {
+      if (filesView() === v) return;
+      config.filesView = v;
+      saveConfig();
+      pvFiles.cols = v === 'columns' && pvFiles.path
+        ? [filesCol(pvFiles.path, pvFiles.parent, pvFiles.entries, pvFiles.truncated, pvFiles.error)] : [];
+      renderFilesPanel();
+    };
+  }
+  $('#pv-urlwrap').addEventListener('mousedown', (e) => {
+    const addr = $('#pv-address');
+    if (e.target === addr) return;
+    e.preventDefault();
+    $('#pv-urlwrap').classList.remove('viewing');
+    addr.focus();
+  });
+  $('#pv-address').addEventListener('focus', (e) => {
+    e.target.select();
+    closeSuggest();
+    setAddressView(e.target.value);
+  });
+  $('#pv-address').addEventListener('input', (e) => {
+    const q = e.target.value.trim();
+    if (!q) { closeSuggest(); return; }
+    requestSuggestions(q);
+  });
+  $('#pv-address').addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement !== $('#pv-address')) {
+        closeSuggest();
+        setAddressView($('#pv-address').value);
+      }
+    }, 150);
+  });
+  $('#pv-address').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && pvSuggests.length) {
+      e.preventDefault();
+      pvSuggestIdx = Math.min(pvSuggests.length - 1, pvSuggestIdx + 1);
+      highlightSuggest();
+      return;
+    }
+    if (e.key === 'ArrowUp' && pvSuggests.length) {
+      e.preventDefault();
+      pvSuggestIdx = Math.max(-1, pvSuggestIdx - 1);
+      highlightSuggest();
+      return;
+    }
+    if (e.key === 'Escape') { closeSuggest(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl && pvSuggestIdx >= 0 && pvSuggests[pvSuggestIdx]) { chooseSuggest(pvSuggestIdx); return; }
+      let url = $('#pv-address').value.trim();
+      const lowUrl = url.toLowerCase();
+      if (lowUrl === 'hermes://settings') {
+        openBrowserSettings('general');
+        closeSuggest();
+        $('#pv-address').blur();
+        return;
+      }
+      if (lowUrl === 'hermes://about') {
+        openBrowserAbout();
+        closeSuggest();
+        $('#pv-address').blur();
+        return;
+      }
+      // Ctrl+Enter completes a bare name with .com (like browsers do).
+      if (ctrl && url && !/\.com$/i.test(url)) url += '.com';
       if (url) send({ cmd: 'pv_navigate', url });
+      closeSuggest();
       $('#pv-address').blur();
     }
   });
@@ -4294,7 +6913,7 @@
       const dir = document.documentElement.dir === 'rtl' ? 1 : -1; // the pane's inner edge faces the drag
       document.body.classList.add('pv-dragging');
       const move = (ev) => {
-        pvW = Math.round(Math.min(760, Math.max(280, startW + dir * (ev.clientX - startX))));
+        pvW = Math.round(clampPvW(startW + dir * (ev.clientX - startX)));
         config.previewWidth = pvW;
         applyPvWidth();
         send({ cmd: 'pv_width', width: pvW });
@@ -4320,7 +6939,7 @@
     if (!voiceBtn) return;
     voiceBtn.classList.toggle('rec', state === 'recording');
     voiceBtn.classList.toggle('busy', state === 'transcribing');
-    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : config.wakeWord !== false ? t('voiceWake') : t('voice');
+    voiceBtn.title = state === 'recording' ? t('voiceStop') : state === 'transcribing' ? t('voiceBusy') : config.wakeWord !== false ? t(config.wakeEngine === 'light' ? 'voiceWakeLight' : 'voiceWake') : t('voice');
     if (voiceWave) {
       voiceWave.hidden = !(state === 'recording' || state === 'transcribing');
       voiceWave.classList.toggle('busy', state === 'transcribing');
@@ -4416,6 +7035,7 @@
   function openLauncher() {
     hideSettings();
     launcherBackdrop.hidden = false;
+    syncOverlay();
     launcherInput.value = '';
     launchState.req = 0;
     launchState.sel = 0;
@@ -4429,6 +7049,7 @@
   function closeLauncher() {
     launcherBackdrop.hidden = true;
     clearTimeout(launchState.timer);
+    syncOverlay();
   }
   function requestLauncher(q) {
     launchState.lastQuery = q;
@@ -4441,7 +7062,30 @@
     launchState.count = (payload && payload.count) || 0;
     let items = payload && Array.isArray(payload.items) ? payload.items.slice() : [];
     const q = launchState.lastQuery.trim();
-    if (q) items.push({ kind: 'hermes', name: q });
+    if (q) {
+      const ql = q.toLowerCase();
+      const tabMatches = (pvState.tabs || [])
+        .filter((tab) => (tab.kind || 'web') === 'web')
+        .map((tab) => ({
+          kind: 'btab',
+          tabId: tab.id,
+          title: pvTabLabel(tab),
+          url: tab.url || '',
+          favicon: tab.favicon || '',
+          private: !!tab.private,
+          playingAudio: !!tab.playingAudio,
+        }))
+        .filter((tb) => {
+          const hay = (tb.title + ' ' + tb.url).toLowerCase();
+          return hay.includes(ql);
+        })
+        .slice(0, 5);
+      if (tabMatches.length) {
+        const insertAt = items[0] && items[0].kind === 'calc' ? 1 : 0;
+        items.splice(insertAt, 0, ...tabMatches);
+      }
+      items.push({ kind: 'hermes', name: q });
+    }
     launchState.items = items;
     if (launchState.sel >= items.length) launchState.sel = 0;
     renderLauncher();
@@ -4513,6 +7157,23 @@
         const nm = el('div', 'lname', '= ' + item.value);
         nm.dir = 'ltr';
         const sb = el('div', 'lsub', item.expr);
+        sb.dir = 'ltr';
+        main.append(nm, sb);
+      } else if (item.kind === 'btab') {
+        if (item.favicon) {
+          const img = document.createElement('img');
+          img.src = item.favicon;
+          img.width = 16; img.height = 16;
+          img.style.borderRadius = '3px';
+          ic.appendChild(img);
+        } else {
+          ic.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.8 1.7 2.7 3.6 2.7 5.8s-.9 4.1-2.7 5.8c-1.8-1.7-2.7-3.6-2.7-5.8S6.2 3.9 8 2.2z"/></svg>';
+        }
+        const nm = el('div', 'lname');
+        launcherHighlight(nm, item.title || '', q);
+        nm.appendChild(el('span', 'lbadge', t('launcherTabBadge')));
+        setAutoDir(nm);
+        const sb = el('div', 'lsub', item.url || t('launcherSwitchTab'));
         sb.dir = 'ltr';
         main.append(nm, sb);
       } else if (item.kind === 'url') {
@@ -4603,6 +7264,9 @@
       send({ cmd: 'copy', text: item.value });
       closeLauncher();
       setStatus(t('copied'));
+    } else if (item.kind === 'btab') {
+      send({ cmd: 'pv_select_tab', tab: item.tabId });
+      closeLauncher();
     } else if (item.kind === 'url' || item.kind === 'web') {
       send({ cmd: 'open_url', url: item.url });
       closeLauncher();
@@ -4635,6 +7299,7 @@
         cur.currentModelId = lastModel;
         cachedModels = cur;
         send({ cmd: 'save_models', models: cur });
+        rememberModel(lastModel);
       }
       if (lastEffort) {
         const opt = effortOption(v);
@@ -4723,6 +7388,13 @@
       box.appendChild(row);
     });
   }
+  window.__proxyError = (msg) => {
+    const box = $('#proxy-error');
+    if (!box) return;
+    box.textContent = '⚠️ ' + msg;
+    box.hidden = false;
+  };
+
   window.__pickedFolders = (paths) => {
     if (!Array.isArray(paths) || !paths.length) return;
     const list = Array.isArray(config.launcherFolders) ? config.launcherFolders.slice() : [];
@@ -4764,6 +7436,7 @@
     if (!e.target.closest('#model-wrap')) closeModelMenu();
     if (!e.target.closest('#effort-wrap')) closeEffortMenu();
     if (!e.target.closest('#branch-wrap')) closeBranchMenu();
+    if (!e.target.closest('#proc-wrap') && !e.target.closest('#chat-proc-btn')) closeProcMenu();
     if (!e.target.closest('.ctx-menu')) closeCtxMenu();
     if (!e.target.closest('#conv-menu') && !e.target.closest('#conv-head .chev')) closeConvMenu();
   });
@@ -4771,6 +7444,13 @@
     if (voiceState === 'recording' && e.code === 'Space') {
       e.preventDefault();
       stopVoice(!voiceShortcut);
+      return;
+    }
+    // Arrow keys walk the open image gallery, unless the focus is in a text field.
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.metaKey && !e.altKey
+        && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]'))
+        && filesImageStep(e.key === 'ArrowRight' ? 1 : -1)) {
+      e.preventDefault();
       return;
     }
     if (e.key === 'Escape') {
@@ -4789,12 +7469,18 @@
     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) {
       e.preventDefault();
       newChat();
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd' || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract' || e.key === '0' || e.code === 'Numpad0')) {
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
       e.preventDefault();
-      const z = Number(config.zoom) || 1;
-      if (e.key === '0' || e.code === 'Numpad0') setZoom(1, true);
-      else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setZoom(z - 0.1, true);
-      else setZoom(z + 0.1, true);
+      const minus = e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract';
+      const zero = e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0';
+      if (pageZoomTarget(e)) {
+        send({ cmd: 'pv_zoom', dir: zero ? 0 : minus ? -1 : 1 });
+      } else {
+        const z = Number(config.zoom) || 1;
+        if (zero) setZoom(1, true);
+        else if (minus) setZoom(z - 0.1, true);
+        else setZoom(z + 0.1, true);
+      }
     }
   });
   // Persist drafts when the app closes or is hidden; input changes save after 150ms.
@@ -4811,6 +7497,11 @@
     applyConfig();
     saveConfig();
   };
+  $('#set-latin-font').onchange = (e) => {
+    config.latinFont = e.target.value;
+    applyConfig();
+    saveConfig();
+  };
   $('#set-mono').onchange = (e) => {
     config.mono = e.target.value;
     applyConfig();
@@ -4822,11 +7513,16 @@
     applyConfig();
   };
   $('#set-size').onchange = saveConfig;
-  $('#set-zoom').oninput = (e) => setZoom(Number(e.target.value) / 100, false);
-  $('#set-zoom').onchange = saveConfig;
+  $('#set-zoom').onchange = (e) => setZoom(Number(e.target.value) / 100, true);
+  $('#set-zoom-dec').onclick = () => setZoom((Number(config.zoom) || 1) - 0.1, true);
+  $('#set-zoom-inc').onclick = () => setZoom((Number(config.zoom) || 1) + 0.1, true);
   document.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();
+    if (pageZoomTarget(e)) {
+      if (e.deltaY) send({ cmd: 'pv_zoom', dir: e.deltaY < 0 ? 1 : -1 });
+      return;
+    }
     setZoom((Number(config.zoom) || 1) + (e.deltaY < 0 ? 0.1 : -0.1), true);
   }, { passive: false });
   $('#set-theme').onchange = (e) => {
@@ -4866,6 +7562,10 @@
     config.resumeLast = e.target.checked;
     saveConfig();
   };
+  $('#set-saved-tabs').onchange = (e) => {
+    config.savedSession = e.target.checked;
+    saveConfig();
+  };
   $('#set-dotmode').onchange = (e) => {
     config.dotMode = e.target.value;
     applyConfig();
@@ -4895,9 +7595,31 @@
     applyConfig();
     saveConfig();
   };
+  $('#set-adblock').onchange = (e) => {
+    config.adBlock = e.target.checked;
+    saveConfig();
+  };
+  $('#set-bmbar').onchange = (e) => {
+    config.showBookmarksBar = e.target.checked;
+    saveConfig();
+  };
+  $('#set-search').onchange = (e) => {
+    config.searchEngine = e.target.value;
+    saveConfig();
+  };
   $('#set-wake').onchange = (e) => {
     config.wakeWord = e.target.checked;
     applyConfig();
+    saveConfig();
+  };
+  $('#set-wake-engine').onchange = (e) => {
+    config.wakeEngine = e.target.value;
+    $('#set-wake-model-row').hidden = config.wakeEngine !== 'light';
+    applyConfig();
+    saveConfig();
+  };
+  $('#set-wake-model').onchange = (e) => {
+    config.wakeModel = e.target.value;
     saveConfig();
   };
   $('#set-effect').onchange = (e) => {
@@ -4964,10 +7686,16 @@
     $('#set-accent').value = accentInputValue();
     saveConfig();
   };
+  waterDots().forEach((b) => {
+    b.onclick = () => {
+      config.waterColor = b.dataset.color;
+      applyConfig();
+      saveConfig();
+    };
+  });
   $('#set-water').oninput = (e) => {
     config.waterColor = e.target.value;
-    const d = $('#set-water-dot');
-    if (d) d.style.background = config.waterColor;
+    syncWaterDots();
   };
   $('#set-water').onchange = saveConfig;
   $('#set-water-reset').onclick = () => {
@@ -5001,6 +7729,18 @@
     if (!input.value) updateComposer();
   };
   $('#set-name').onchange = saveConfig;
+  $('#set-proxy-upstream').onchange = (e) => {
+    config.proxyUpstream = e.target.value.trim();
+    saveConfig();
+  };
+  $('#set-proxy-iran').onchange = (e) => {
+    config.proxyIran = e.target.checked;
+    saveConfig();
+  };
+  $('#set-proxy-direct').onchange = (e) => {
+    config.proxyDirect = e.target.value;
+    saveConfig();
+  };
   document.querySelectorAll('.set-tab').forEach((b) => {
     b.onclick = () => showSetTab(b.dataset.setTab);
   });
@@ -5037,6 +7777,7 @@
   };
 
   input.addEventListener('input', () => {
+    snapshotComposer();
     autosize();
     updateComposer();
     scheduleDraftSave();
@@ -5055,6 +7796,12 @@
     });
   });
   input.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing
+        && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      applyComposerUndo(e.key === 'y' || e.key === 'Y' || e.shiftKey ? 1 : -1);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -5096,6 +7843,7 @@
       send({ cmd: 'open_url', url: a.href });
     }
   });
+  resetComposerUndo();
   input.focus();
   send({ cmd: 'boot' });
 })();

@@ -87,11 +87,12 @@ def normalize_target(raw):
 PREVIEW_TOOL = {
     "name": "desktop_preview",
     "description": (
-        "Control the hermes-lite preview pane: a tabbed in-app browser beside the chat. "
+        "Hermes Browser (هرمس براوزر) — control hermes-lite's tabbed in-app browser beside the chat. "
         "Tabs keep their own page/state; one is active at a time. "
         "open: show a URL in the active tab (or a new tab with new_tab=true); bare domains, "
         "localhost dev servers and file paths are fine. "
         "new_tab: open a fresh tab (optional url; blank tab otherwise). "
+        "private=true (open/new_tab): open a private tab — ephemeral, its own isolated session, nothing saved to disk. "
         "tabs: list every tab with its id, url, title and which one is active. "
         "switch_tab: make tab <tab> active. close_tab: close tab <tab>. "
         "close: hide the pane (tabs stay alive and reopen with the same content). "
@@ -106,6 +107,7 @@ PREVIEW_TOOL = {
             "url": {"type": "string", "description": "open/new_tab: the target URL or file path."},
             "label": {"type": "string", "description": "open: optional tab label."},
             "new_tab": {"type": "boolean", "description": "open: open the url in a new tab instead of the active one."},
+            "private": {"type": "boolean", "description": "open/new_tab: open as a private tab (ephemeral, isolated per tab, nothing saved to disk)."},
             "tab": {"type": "integer", "description": "read/switch_tab/close_tab: tab id from action='tabs' (default: active tab)."},
             "start": {"type": "integer", "description": "read: 0-indexed char offset."},
             "count": {"type": "integer", "description": "read: chars to return."},
@@ -117,16 +119,15 @@ PREVIEW_TOOL = {
 DRIVE_TOOL = {
     "name": "drive_preview",
     "description": (
-        "Interact with the hermes-lite preview pane (the page desktop_preview opens): "
+        "Interact with Hermes Browser (هرمس براوزر) — the page desktop_preview opens: "
         "log in, fill forms, click through flows, read the DOM. "
         "ALWAYS start with action='elements' — it inventories clickable/typable things as refs "
         "('btn-3') with role/label/value; act by ref, not guessed selectors. Refs die on "
         "navigation (you'll be told they're stale — call elements again). "
         "Actions: elements, click, hover, type (submit=true also presses Enter), press, scroll, "
-        "back, forward, reload, screenshot (returns the pane image), "
-        "script (run arbitrary JS with full DOM access; promises are awaited; the value is "
-        "JSON-serialized — use it for anything the other actions don't cover). "
-        "Page text only: desktop_preview action=read."
+        "back, forward, reload, screenshot (returns the pane image). "
+        "DOM only — there is no script/eval action, so a page's cookies and sessions are not "
+        "reachable through this tool. Page text only: desktop_preview action=read."
     ),
     "inputSchema": {
         "type": "object",
@@ -134,7 +135,7 @@ DRIVE_TOOL = {
             "action": {
                 "type": "string",
                 "enum": ["elements", "click", "hover", "type", "press", "scroll",
-                         "back", "forward", "reload", "screenshot", "script"],
+                         "back", "forward", "reload", "screenshot"],
                 "description": "Start with 'elements'.",
             },
             "ref": {"type": "string", "description": "Element ref from an earlier elements call."},
@@ -146,7 +147,6 @@ DRIVE_TOOL = {
             "to": {"type": "string", "enum": ["top", "bottom"], "description": "scroll: jump to top/bottom."},
             "max": {"type": "integer", "description": "elements: cap the inventory."},
             "full": {"type": "boolean", "description": "screenshot: capture the full document."},
-            "code": {"type": "string", "description": "script: JavaScript to evaluate in the page."},
             "tab": {"type": "integer", "description": "Which preview tab to act on (id from desktop_preview action='tabs'); default: the active tab."},
         },
         "required": ["action"],
@@ -170,9 +170,9 @@ def call_tool(name, args):
             if not url:
                 return text_content({"success": False, "error": "url is required"}), True
             r = bridge("open", {"url": url, "label": (args.get("label") or "").strip(),
-                                "new_tab": bool(args.get("new_tab"))})
+                                "new_tab": bool(args.get("new_tab")), "private": bool(args.get("private"))})
         elif action == "new_tab":
-            r = bridge("new_tab", {"url": normalize_target(args.get("url") or "")})
+            r = bridge("new_tab", {"url": normalize_target(args.get("url") or ""), "private": bool(args.get("private"))})
         elif action == "close":
             r = bridge("close", {})
         elif action == "tabs":
@@ -209,12 +209,7 @@ def call_tool(name, args):
             blocks = [{"type": "image", "data": res.get("png", ""), "mimeType": "image/png"},
                       {"type": "text", "text": json.dumps(meta, ensure_ascii=False)}]
             return blocks, False
-        if action == "script":
-            code = args.get("code")
-            if not isinstance(code, str) or not code.strip():
-                return text_content({"success": False, "error": "script needs code"}), True
-            r = bridge("script", {"code": code, "tab": tab}, timeout=90)
-        elif action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload"):
+        if action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload"):
             payload = {"action": action}
             for key in ("ref", "selector", "text", "submit", "key", "amount", "to", "max"):
                 if args.get(key) is not None:

@@ -1,0 +1,1178 @@
+// SQLite persistence for Hermes Browser (history, bookmarks with folders/bar, site permissions),
+// rich Omnibox suggestions, and pure-Rust Firefox/Chrome/HTML/CSV importers & exporters.
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn data_dir() -> PathBuf {
+    let home = std::env::var("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    home.join(".local/share/hermes-lite")
+}
+
+pub fn db_path() -> PathBuf {
+    data_dir().join("browser.db")
+}
+
+pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS history (
+            url TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
+            host TEXT NOT NULL DEFAULT '',
+            visit_count INTEGER NOT NULL DEFAULT 1,
+            last_visit INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_history_last_visit ON history(last_visit DESC);
+        CREATE INDEX IF NOT EXISTS idx_history_host ON history(host);
+
+        CREATE TABLE IF NOT EXISTS bookmarks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            folder TEXT NOT NULL DEFAULT '',
+            on_bar INTEGER NOT NULL DEFAULT 1,
+            pos INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_bookmarks_order ON bookmarks(folder, pos, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS permissions (
+            host TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            allow INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (host, kind)
+        );",
+    )
+}
+
+fn migrate_legacy_json(conn: &Connection, dir: &Path) {
+    let hist_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
+        .unwrap_or(0);
+    let legacy_hist = dir.join("history.json");
+    if hist_count == 0 && legacy_hist.exists() {
+        if let Ok(raw) = std::fs::read_to_string(&legacy_hist) {
+            if let Ok(entries) = serde_json::from_str::<Vec<Value>>(&raw) {
+                let mut ok = true;
+                for e in &entries {
+                    let url = e["url"].as_str().unwrap_or("");
+                    if url.is_empty() || url == "about:blank" {
+                        continue;
+                    }
+                    let title = e["title"].as_str().unwrap_or("");
+                    let ts = e["ts"].as_i64().unwrap_or_else(now_secs);
+                    let host = crate::url_host(url);
+                    if conn
+                        .execute(
+                            "INSERT OR IGNORE INTO history (url, title, host, visit_count, last_visit)
+                             VALUES (?1, ?2, ?3, 1, ?4)",
+                            params![url, title, host, ts],
+                        )
+                        .is_err()
+                    {
+                        ok = false;
+                    }
+                }
+                if ok {
+                    let _ = std::fs::rename(&legacy_hist, dir.join("history.json.migrated"));
+                }
+            }
+        }
+    }
+
+    let bm_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))
+        .unwrap_or(0);
+    let legacy_bm = dir.join("bookmarks.json");
+    if bm_count == 0 && legacy_bm.exists() {
+        if let Ok(raw) = std::fs::read_to_string(&legacy_bm) {
+            if let Ok(entries) = serde_json::from_str::<Vec<Value>>(&raw) {
+                let mut ok = true;
+                for (idx, e) in entries.iter().enumerate() {
+                    let url = e["url"].as_str().unwrap_or("");
+                    if url.is_empty() || url == "about:blank" {
+                        continue;
+                    }
+                    let title = e["title"].as_str().unwrap_or("");
+                    let ts = e["ts"].as_i64().unwrap_or_else(now_secs);
+                    if conn
+                        .execute(
+                            "INSERT OR IGNORE INTO bookmarks (url, title, folder, on_bar, pos, created_at)
+                             VALUES (?1, ?2, '', 1, ?3, ?4)",
+                            params![url, title, idx as i64, ts],
+                        )
+                        .is_err()
+                    {
+                        ok = false;
+                    }
+                }
+                if ok {
+                    let _ = std::fs::rename(&legacy_bm, dir.join("bookmarks.json.migrated"));
+                }
+            }
+        }
+    }
+}
+
+pub fn open_db() -> rusqlite::Result<Connection> {
+    static INIT: OnceLock<()> = OnceLock::new();
+    let dir = data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let conn = Connection::open(db_path())?;
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let _ = conn.execute_batch("PRAGMA journal_mode=WAL;");
+    INIT.get_or_init(|| {
+        if init_schema(&conn).is_ok() {
+            migrate_legacy_json(&conn, &dir);
+        }
+    });
+    Ok(conn)
+}
+
+// ---------- History ----------
+
+pub fn history_record_in(conn: &Connection, url: &str, title: &str, host: &str, ts: i64) {
+    if url.is_empty() || url == "about:blank" {
+        return;
+    }
+    let title = title.trim();
+    let _ = conn.execute(
+        "INSERT INTO history (url, title, host, visit_count, last_visit)
+         VALUES (?1, ?2, ?3, 1, ?4)
+         ON CONFLICT(url) DO UPDATE SET
+           title = CASE WHEN excluded.title != '' THEN excluded.title ELSE history.title END,
+           host = CASE WHEN excluded.host != '' THEN excluded.host ELSE history.host END,
+           visit_count = history.visit_count + 1,
+           last_visit = MAX(history.last_visit, excluded.last_visit)",
+        params![url, title, host, ts],
+    );
+}
+
+pub fn history_record(url: &str, title: &str, host: &str) {
+    if let Ok(conn) = open_db() {
+        history_record_in(&conn, url, title, host, now_secs());
+    }
+}
+
+pub fn history_page_in(conn: &Connection, query: &str, page: usize, limit: usize) -> Value {
+    let limit = limit.clamp(1, 200);
+    let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
+    let mut where_sql = String::new();
+    let mut binds: Vec<String> = Vec::new();
+    if !tokens.is_empty() {
+        where_sql.push_str(" WHERE ");
+        for (i, t) in tokens.iter().enumerate() {
+            if i > 0 {
+                where_sql.push_str(" AND ");
+            }
+            where_sql.push_str("(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(url) LIKE ? ESCAPE '\\')");
+            let esc = t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+            let pat = format!("%{esc}%");
+            binds.push(pat.clone());
+            binds.push(pat);
+        }
+    }
+    let count_sql = format!("SELECT COUNT(*) FROM history{where_sql}");
+    let total: i64 = conn
+        .query_row(&count_sql, rusqlite::params_from_iter(binds.iter()), |r| r.get(0))
+        .unwrap_or(0);
+    let offset = page.saturating_mul(limit) as i64;
+    let row_sql = format!(
+        "SELECT url, title, last_visit, visit_count FROM history{where_sql}
+         ORDER BY last_visit DESC LIMIT {limit} OFFSET {offset}"
+    );
+    let mut items = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(&row_sql) {
+        if let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(binds.iter()), |r| {
+            Ok(json!({
+                "url": r.get::<_, String>(0)?,
+                "title": r.get::<_, String>(1)?,
+                "ts": r.get::<_, i64>(2)?,
+                "visits": r.get::<_, i64>(3)?,
+            }))
+        }) {
+            for r in rows.flatten() {
+                items.push(r);
+            }
+        }
+    }
+    json!({ "page": page, "limit": limit, "total": total.max(0), "items": items })
+}
+
+pub fn history_page(query: &str, page: usize, limit: usize) -> Value {
+    match open_db() {
+        Ok(conn) => history_page_in(&conn, query, page, limit),
+        Err(_) => json!({ "page": page, "limit": limit, "total": 0, "items": [] }),
+    }
+}
+
+pub fn history_remove_in(conn: &Connection, urls: &[String]) -> usize {
+    let mut removed = 0usize;
+    for u in urls {
+        if let Ok(n) = conn.execute("DELETE FROM history WHERE url = ?1", params![u]) {
+            removed += n;
+        }
+    }
+    removed
+}
+
+pub fn history_remove(urls: &[String]) -> usize {
+    open_db().map(|c| history_remove_in(&c, urls)).unwrap_or(0)
+}
+
+pub fn history_clear_in(conn: &Connection, since_ts: Option<i64>) {
+    match since_ts {
+        Some(ts) => {
+            let _ = conn.execute("DELETE FROM history WHERE last_visit >= ?1", params![ts]);
+        }
+        None => {
+            let _ = conn.execute("DELETE FROM history", []);
+        }
+    }
+}
+
+pub fn history_clear(since_ts: Option<i64>) {
+    if let Ok(conn) = open_db() {
+        history_clear_in(&conn, since_ts);
+    }
+}
+
+// ---------- Bookmarks ----------
+
+pub fn bookmarks_list_in(conn: &Connection) -> Value {
+    let mut items = Vec::new();
+    let mut folders = BTreeSet::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT id, url, title, folder, on_bar, created_at
+         FROM bookmarks ORDER BY folder ASC, pos ASC, created_at DESC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            let folder: String = r.get(3)?;
+            Ok((
+                json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "url": r.get::<_, String>(1)?,
+                    "title": r.get::<_, String>(2)?,
+                    "folder": folder,
+                    "on_bar": r.get::<_, i64>(4)? != 0,
+                    "ts": r.get::<_, i64>(5)?,
+                }),
+                folder,
+            ))
+        }) {
+            for row in rows.flatten() {
+                if !row.1.is_empty() {
+                    folders.insert(row.1);
+                }
+                items.push(row.0);
+            }
+        }
+    }
+    let folder_list: Vec<String> = folders.into_iter().collect();
+    json!({ "items": items, "folders": folder_list })
+}
+
+pub fn bookmarks_list() -> Value {
+    match open_db() {
+        Ok(conn) => bookmarks_list_in(&conn),
+        Err(_) => json!({ "items": [], "folders": [] }),
+    }
+}
+
+pub fn bookmarks_contains_in(conn: &Connection, url: &str) -> bool {
+    conn.query_row("SELECT 1 FROM bookmarks WHERE url = ?1 LIMIT 1", params![url], |_| Ok(()))
+        .is_ok()
+}
+
+pub fn bookmarks_contains(url: &str) -> bool {
+    if url.is_empty() || url == "about:blank" {
+        return false;
+    }
+    open_db().map(|c| bookmarks_contains_in(&c, url)).unwrap_or(false)
+}
+
+pub fn bookmarks_toggle_in(conn: &Connection, url: &str, title: &str) -> bool {
+    if url.is_empty() || url == "about:blank" {
+        return false;
+    }
+    if bookmarks_contains_in(conn, url) {
+        let _ = conn.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]);
+        false
+    } else {
+        let t = if title.trim().is_empty() { url } else { title.trim() };
+        let _ = conn.execute(
+            "INSERT INTO bookmarks (url, title, folder, on_bar, pos, created_at)
+             VALUES (?1, ?2, '', 1, 0, ?3)",
+            params![url, t, now_secs()],
+        );
+        true
+    }
+}
+
+pub fn bookmarks_toggle(url: &str, title: &str) -> bool {
+    open_db().map(|c| bookmarks_toggle_in(&c, url, title)).unwrap_or(false)
+}
+
+pub fn bookmarks_upsert_in(conn: &Connection, url: &str, title: &str, folder: &str, on_bar: bool) -> bool {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return false;
+    }
+    let t = if title.trim().is_empty() { url } else { title.trim() };
+    let folder = folder.trim();
+    conn.execute(
+        "INSERT INTO bookmarks (url, title, folder, on_bar, pos, created_at)
+         VALUES (?1, ?2, ?3, ?4, 0, ?5)
+         ON CONFLICT(url) DO UPDATE SET
+           title = excluded.title,
+           folder = excluded.folder,
+           on_bar = excluded.on_bar",
+        params![url, t, folder, if on_bar { 1 } else { 0 }, now_secs()],
+    )
+    .is_ok()
+}
+
+pub fn bookmarks_upsert(url: &str, title: &str, folder: &str, on_bar: bool) -> bool {
+    open_db()
+        .map(|c| bookmarks_upsert_in(&c, url, title, folder, on_bar))
+        .unwrap_or(false)
+}
+
+pub fn bookmarks_update_in(conn: &Connection, id: i64, title: &str, url: &str, folder: &str, on_bar: bool) -> bool {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return false;
+    }
+    let t = if title.trim().is_empty() { url } else { title.trim() };
+    let folder = folder.trim();
+    conn.execute(
+        "UPDATE bookmarks SET title = ?1, url = ?2, folder = ?3, on_bar = ?4 WHERE id = ?5",
+        params![t, url, folder, if on_bar { 1 } else { 0 }, id],
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
+pub fn bookmarks_update(id: i64, title: &str, url: &str, folder: &str, on_bar: bool) -> bool {
+    open_db()
+        .map(|c| bookmarks_update_in(&c, id, title, url, folder, on_bar))
+        .unwrap_or(false)
+}
+
+pub fn bookmarks_remove_url(url: &str) -> bool {
+    open_db()
+        .and_then(|c| c.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]))
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+pub fn bookmarks_remove_id(id: i64) -> bool {
+    open_db()
+        .and_then(|c| c.execute("DELETE FROM bookmarks WHERE id = ?1", params![id]))
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+// ---------- Persistent Permissions ----------
+
+pub fn perm_get_in(conn: &Connection, host: &str, kind: &str) -> Option<bool> {
+    conn.query_row(
+        "SELECT allow FROM permissions WHERE host = ?1 AND kind = ?2",
+        params![host, kind],
+        |r| Ok(r.get::<_, i64>(0)? != 0),
+    )
+    .ok()
+}
+
+pub fn perm_get(host: &str, kind: &str) -> Option<bool> {
+    open_db().ok().and_then(|c| perm_get_in(&c, host, kind))
+}
+
+pub fn perm_set_in(conn: &Connection, host: &str, kind: &str, allow: bool) {
+    if host.is_empty() || kind.is_empty() {
+        return;
+    }
+    let _ = conn.execute(
+        "INSERT INTO permissions (host, kind, allow, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(host, kind) DO UPDATE SET allow = excluded.allow, updated_at = excluded.updated_at",
+        params![host, kind, if allow { 1 } else { 0 }, now_secs()],
+    );
+}
+
+pub fn perm_set(host: &str, kind: &str, allow: bool) {
+    if let Ok(conn) = open_db() {
+        perm_set_in(&conn, host, kind, allow);
+    }
+}
+
+pub fn perm_list_in(conn: &Connection) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT host, kind, allow, updated_at FROM permissions ORDER BY host ASC, kind ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(json!({
+                "host": r.get::<_, String>(0)?,
+                "kind": r.get::<_, String>(1)?,
+                "allow": r.get::<_, i64>(2)? != 0,
+                "ts": r.get::<_, i64>(3)?,
+            }))
+        }) {
+            for r in rows.flatten() {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+pub fn perm_list() -> Vec<Value> {
+    open_db().map(|c| perm_list_in(&c)).unwrap_or_default()
+}
+
+pub fn perm_delete_in(conn: &Connection, host: &str, kind: &str) -> bool {
+    conn.execute("DELETE FROM permissions WHERE host = ?1 AND kind = ?2", params![host, kind])
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+pub fn perm_delete(host: &str, kind: &str) -> bool {
+    open_db().map(|c| perm_delete_in(&c, host, kind)).unwrap_or(false)
+}
+
+// ---------- Rich Omnibox ----------
+
+pub fn omnibox_suggest_in(
+    conn: &Connection,
+    query: &str,
+    open_tabs: &[(u64, String, String)],
+    limit: usize,
+) -> Vec<Value> {
+    let limit = limit.clamp(1, 30);
+    let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
+    let ql = query.trim().to_lowercase();
+    let mut out = Vec::new();
+    let mut seen_urls: HashSet<String> = HashSet::new();
+
+    if !tokens.is_empty() {
+        // 1. Open tabs (Switch to tab)
+        for (tab_id, url, title) in open_tabs {
+            if url.is_empty() || url == "about:blank" {
+                continue;
+            }
+            let hay = format!("{} {}", title, url).to_lowercase();
+            if tokens.iter().all(|t| hay.contains(t)) {
+                out.push(json!({
+                    "kind": "tab",
+                    "tabId": tab_id,
+                    "url": url,
+                    "title": if title.is_empty() { url.as_str() } else { title.as_str() },
+                }));
+                if out.len() >= limit {
+                    return out;
+                }
+            }
+        }
+
+        // 2. Bookmarks
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT url, title, folder FROM bookmarks ORDER BY on_bar DESC, created_at DESC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                for (url, title, folder) in rows.flatten() {
+                    let hay = format!("{} {} {}", title, url, folder).to_lowercase();
+                    if tokens.iter().all(|t| hay.contains(t)) && seen_urls.insert(url.clone()) {
+                        out.push(json!({
+                            "kind": "bookmark",
+                            "url": url,
+                            "title": title,
+                            "folder": folder,
+                        }));
+                        if out.len() >= limit {
+                            return out;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. History (prefix ranked first when query is non-empty, then visits & recency)
+    let mut hist_candidates: Vec<(bool, i64, i64, String, String)> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT url, title, visit_count, last_visit FROM history ORDER BY last_visit DESC LIMIT 500",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        }) {
+            for (url, title, visits, ts) in rows.flatten() {
+                if seen_urls.contains(&url) {
+                    continue;
+                }
+                if tokens.is_empty() {
+                    hist_candidates.push((true, visits, ts, url, title));
+                } else {
+                    let hay = format!("{} {}", title, url).to_lowercase();
+                    if !tokens.iter().all(|t| hay.contains(t)) {
+                        continue;
+                    }
+                    let ul = url.to_lowercase();
+                    let stripped = ul
+                        .strip_prefix("https://")
+                        .or_else(|| ul.strip_prefix("http://"))
+                        .unwrap_or(&ul);
+                    let bare = stripped.strip_prefix("www.").unwrap_or(stripped);
+                    let is_prefix = ul.starts_with(&ql)
+                        || stripped.starts_with(&ql)
+                        || bare.starts_with(&ql)
+                        || title.to_lowercase().starts_with(&ql);
+                    hist_candidates.push((is_prefix, visits, ts, url, title));
+                }
+            }
+        }
+    }
+    hist_candidates.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    for (_, _, _, url, title) in hist_candidates {
+        if seen_urls.insert(url.clone()) {
+            out.push(json!({ "kind": "history", "url": url, "title": title }));
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub fn omnibox_suggest(query: &str, open_tabs: &[(u64, String, String)], limit: usize) -> Vec<Value> {
+    match open_db() {
+        Ok(conn) => omnibox_suggest_in(&conn, query, open_tabs, limit),
+        Err(_) => Vec::new(),
+    }
+}
+
+// ---------- Importers & Exporters ----------
+
+pub fn discover_import_sources() -> Vec<Value> {
+    let home = std::env::var("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let mut out = Vec::new();
+
+    // Firefox profiles
+    let ff_dir = home.join(".mozilla/firefox");
+    if let Ok(rd) = std::fs::read_dir(&ff_dir) {
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let p = e.path().join("places.sqlite");
+            if p.is_file() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                out.push(json!({
+                    "id": format!("firefox:{}", p.display()),
+                    "browser": "Firefox",
+                    "label": format!("Firefox ({name})"),
+                    "path": p.to_string_lossy(),
+                }));
+            }
+        }
+    }
+
+    // Chromium-family profiles
+    for (browser, base) in [
+        ("Chrome", home.join(".config/google-chrome")),
+        ("Chromium", home.join(".config/chromium")),
+        ("Brave", home.join(".config/BraveSoftware/Brave-Browser")),
+    ] {
+        let Ok(rd) = std::fs::read_dir(&base) else { continue; };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let dir = e.path();
+            let bm = dir.join("Bookmarks");
+            if !bm.is_file() {
+                continue;
+            }
+            let fallback = e.file_name().to_string_lossy().into_owned();
+            let display = std::fs::read_to_string(dir.join("Preferences"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v["profile"]["name"].as_str().map(String::from))
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(fallback);
+            out.push(json!({
+                "id": format!("chromium:{}", bm.display()),
+                "browser": browser,
+                "label": format!("{browser} ({display})"),
+                "path": bm.to_string_lossy(),
+            }));
+        }
+    }
+    out
+}
+
+fn walk_chrome_node(node: &Value, folder: &str, on_bar: bool, out: &mut Vec<(String, String, String, bool)>) {
+    match node["type"].as_str() {
+        Some("url") => {
+            let url = node["url"].as_str().unwrap_or("").trim();
+            if url.starts_with("http://") || url.starts_with("https://") {
+                let title = node["name"].as_str().unwrap_or("").trim();
+                out.push((url.to_string(), title.to_string(), folder.to_string(), on_bar));
+            }
+        }
+        Some("folder") => {
+            let name = node["name"].as_str().unwrap_or("").trim();
+            let next_folder = if folder.is_empty() { name.to_string() } else if name.is_empty() { folder.to_string() } else { format!("{folder}/{name}") };
+            if let Some(children) = node["children"].as_array() {
+                for ch in children {
+                    walk_chrome_node(ch, &next_folder, on_bar, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn parse_chrome_bookmarks_json(raw: &str) -> Vec<(String, String, String, bool)> {
+    let Ok(v) = serde_json::from_str::<Value>(raw) else { return Vec::new(); };
+    let mut out = Vec::new();
+    for (root_key, on_bar) in [("bookmark_bar", true), ("other", false), ("synced", false)] {
+        let root = &v["roots"][root_key];
+        if let Some(children) = root["children"].as_array() {
+            for ch in children {
+                walk_chrome_node(ch, "", on_bar, &mut out);
+            }
+        }
+    }
+    out
+}
+
+pub fn import_firefox_bookmarks_file(places_path: &Path) -> Result<Vec<(String, String, String, bool)>, String> {
+    if !places_path.is_file() {
+        return Err("places.sqlite not found".into());
+    }
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "hl-ff-import-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+    let dst = tmp_dir.join("places.sqlite");
+    std::fs::copy(places_path, &dst).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        e.to_string()
+    })?;
+    for ext in ["places.sqlite-wal", "places.sqlite-shm"] {
+        let src_side = places_path.with_file_name(ext);
+        if src_side.is_file() {
+            let _ = std::fs::copy(&src_side, tmp_dir.join(ext));
+        }
+    }
+    let res = (|| -> Result<Vec<(String, String, String, bool)>, String> {
+        let conn = Connection::open_with_flags(
+            &dst,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT p.url, COALESCE(NULLIF(b.title, ''), COALESCE(p.title, '')),
+                        COALESCE(parent.title, ''), COALESCE(parent.guid, '')
+                 FROM moz_bookmarks b
+                 JOIN moz_places p ON p.id = b.fk
+                 LEFT JOIN moz_bookmarks parent ON parent.id = b.parent
+                 WHERE b.type = 1
+                   AND (p.url LIKE 'http://%' OR p.url LIKE 'https://%')",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            let (url, title, parent_title, parent_guid) = row;
+            let (folder, on_bar) = match parent_guid.as_str() {
+                "toolbar_____" => (String::new(), true),
+                "menu________" | "unfiled_____" | "mobile______" | "root________" => (String::new(), false),
+                _ => (parent_title.trim().to_string(), false),
+            };
+            out.push((url, title.trim().to_string(), folder, on_bar));
+        }
+        Ok(out)
+    })();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    res
+}
+
+fn unescape_html(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn extract_attr(tag: &str, name: &str) -> Option<String> {
+    let low = tag.to_lowercase();
+    let needle = format!("{name}=");
+    let pos = low.find(&needle)?;
+    let rest = &tag[pos + needle.len()..];
+    if let Some(r) = rest.strip_prefix('"') {
+        let end = r.find('"')?;
+        Some(unescape_html(&r[..end]))
+    } else if let Some(r) = rest.strip_prefix('\'') {
+        let end = r.find('\'')?;
+        Some(unescape_html(&r[..end]))
+    } else {
+        let end = rest.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(rest.len());
+        Some(unescape_html(&rest[..end]))
+    }
+}
+
+pub fn parse_html_bookmarks(html: &str) -> Vec<(String, String, String, bool)> {
+    let mut out = Vec::new();
+    let mut folder_stack: Vec<String> = Vec::new();
+    let mut pending_folder: Option<String> = None;
+
+    for raw_line in html.lines() {
+        let line = raw_line.trim();
+        let low = line.to_lowercase();
+
+        if low.starts_with("<dl") {
+            if let Some(f) = pending_folder.take() {
+                folder_stack.push(f);
+            }
+            continue;
+        }
+        if low.starts_with("</dl") {
+            folder_stack.pop();
+            continue;
+        }
+        if let Some(h3_start) = low.find("<h3") {
+            if let Some(gt) = line[h3_start..].find('>') {
+                let after = &line[h3_start + gt + 1..];
+                let end = after.to_lowercase().find("</h3>").unwrap_or(after.len());
+                let name = unescape_html(after[..end].trim());
+                if !name.is_empty() {
+                    pending_folder = Some(name);
+                }
+            }
+            continue;
+        }
+        if let Some(a_start) = low.find("<a ") {
+            if let Some(gt) = line[a_start..].find('>') {
+                let tag = &line[a_start..a_start + gt + 1];
+                let after = &line[a_start + gt + 1..];
+                let end = after.to_lowercase().find("</a>").unwrap_or(after.len());
+                if let Some(href) = extract_attr(tag, "href") {
+                    if href.starts_with("http://") || href.starts_with("https://") {
+                        let title = unescape_html(after[..end].trim());
+                        let folder = folder_stack
+                            .iter()
+                            .filter(|f| {
+                                let fl = f.to_lowercase();
+                                fl != "bookmarks bar" && fl != "bookmarks toolbar" && fl != "other bookmarks"
+                            })
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("/");
+                        let on_bar = folder_stack.iter().any(|f| {
+                            let fl = f.to_lowercase();
+                            fl == "bookmarks bar" || fl == "bookmarks toolbar"
+                        }) || folder.is_empty();
+                        out.push((href, title, folder, on_bar));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn export_bookmarks_html(items: &[Value]) -> String {
+    let mut s = String::from(
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n\
+         <!-- This is an automatically generated file. -->\n\
+         <META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n\
+         <TITLE>Bookmarks</TITLE>\n\
+         <H1>Bookmarks</H1>\n\
+         <DL><p>\n",
+    );
+    let mut root_items = Vec::new();
+    let mut by_folder: std::collections::BTreeMap<String, Vec<&Value>> =
+        std::collections::BTreeMap::new();
+    for it in items {
+        let folder = it["folder"].as_str().unwrap_or("").trim();
+        if folder.is_empty() {
+            root_items.push(it);
+        } else {
+            by_folder.entry(folder.to_string()).or_default().push(it);
+        }
+    }
+    for it in root_items {
+        let url = escape_html(it["url"].as_str().unwrap_or(""));
+        let title = escape_html(it["title"].as_str().unwrap_or(""));
+        let ts = it["ts"].as_i64().unwrap_or(0);
+        s.push_str(&format!("    <DT><A HREF=\"{url}\" ADD_DATE=\"{ts}\">{title}</A>\n"));
+    }
+    for (folder, list) in by_folder {
+        s.push_str(&format!("    <DT><H3>{}</H3>\n    <DL><p>\n", escape_html(&folder)));
+        for it in list {
+            let url = escape_html(it["url"].as_str().unwrap_or(""));
+            let title = escape_html(it["title"].as_str().unwrap_or(""));
+            let ts = it["ts"].as_i64().unwrap_or(0);
+            s.push_str(&format!("        <DT><A HREF=\"{url}\" ADD_DATE=\"{ts}\">{title}</A>\n"));
+        }
+        s.push_str("    </DL><p>\n");
+    }
+    s.push_str("</DL><p>\n");
+    s
+}
+
+fn parse_csv_rows(input: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else {
+            match c {
+                '"' if field.is_empty() => in_quotes = true,
+                ',' => {
+                    row.push(std::mem::take(&mut field));
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(std::mem::take(&mut field));
+                    if row.iter().any(|x| !x.is_empty()) {
+                        rows.push(std::mem::take(&mut row));
+                    } else {
+                        row.clear();
+                    }
+                }
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    if row.iter().any(|x| !x.is_empty()) {
+                        rows.push(std::mem::take(&mut row));
+                    } else {
+                        row.clear();
+                    }
+                }
+                _ => field.push(c),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        if row.iter().any(|x| !x.is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+pub fn parse_passwords_csv(csv: &str) -> Vec<(String, String, String)> {
+    let csv = csv.strip_prefix('\u{feff}').unwrap_or(csv);
+    let rows = parse_csv_rows(csv);
+    if rows.len() < 2 {
+        return Vec::new();
+    }
+    let header: Vec<String> = rows[0].iter().map(|h| h.trim().to_lowercase()).collect();
+    let find_col = |names: &[&str]| -> Option<usize> {
+        header.iter().position(|h| names.iter().any(|n| h == n))
+    };
+    let Some(url_i) = find_col(&["url", "origin", "website", "uri", "host", "site"]) else {
+        return Vec::new();
+    };
+    let Some(user_i) = find_col(&["username", "login", "user", "email", "login_username"]) else {
+        return Vec::new();
+    };
+    let Some(pass_i) = find_col(&["password", "pass", "login_password"]) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for r in rows.iter().skip(1) {
+        let raw_url = r.get(url_i).map(String::as_str).unwrap_or("").trim();
+        let user = r.get(user_i).map(String::as_str).unwrap_or("").trim();
+        let pass = r.get(pass_i).map(String::as_str).unwrap_or("");
+        if raw_url.is_empty() || pass.is_empty() {
+            continue;
+        }
+        let host = crate::normalize_cred_host(raw_url);
+        if !host.is_empty() {
+            out.push((host, user.to_string(), pass.to_string()));
+        }
+    }
+    out
+}
+
+pub fn import_bookmarks_from_source(source_id: &str) -> Result<usize, String> {
+    let items = if let Some(p) = source_id.strip_prefix("firefox:") {
+        import_firefox_bookmarks_file(Path::new(p))?
+    } else if let Some(p) = source_id.strip_prefix("chromium:") {
+        let raw = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+        parse_chrome_bookmarks_json(&raw)
+    } else {
+        return Err("unknown import source".into());
+    };
+    let conn = open_db().map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    for (url, title, folder, on_bar) in items {
+        if bookmarks_upsert_in(&conn, &url, &title, &folder, on_bar) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+pub fn import_bookmarks_from_items(items: Vec<(String, String, String, bool)>) -> usize {
+    let Ok(conn) = open_db() else { return 0; };
+    let mut count = 0usize;
+    for (url, title, folder, on_bar) in items {
+        if bookmarks_upsert_in(&conn, &url, &title, &folder, on_bar) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn db_stats_in(conn: &Connection) -> Value {
+    let bookmarks: i64 = conn
+        .query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))
+        .unwrap_or(0);
+    let history: i64 = conn
+        .query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
+        .unwrap_or(0);
+    let permissions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM permissions", [], |r| r.get(0))
+        .unwrap_or(0);
+    json!({ "bookmarks": bookmarks, "history": history, "permissions": permissions })
+}
+
+pub fn db_stats() -> Value {
+    open_db().map(|c| db_stats_in(&c)).unwrap_or_else(|_| {
+        json!({ "bookmarks": 0, "history": 0, "permissions": 0 })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem_db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        init_schema(&c).unwrap();
+        c
+    }
+
+    #[test]
+    fn history_db_upsert_search_remove_clear_and_migration() {
+        let c = mem_db();
+        history_record_in(&c, "https://rust-lang.org/", "Rust", "rust-lang.org", 100);
+        history_record_in(&c, "https://rust-lang.org/", "", "rust-lang.org", 200);
+        history_record_in(&c, "https://docs.rs/", "Docs.rs", "docs.rs", 300);
+
+        let all = history_page_in(&c, "", 0, 10);
+        assert_eq!(all["total"], json!(2));
+        assert_eq!(all["items"][0]["url"], json!("https://docs.rs/"));
+        assert_eq!(all["items"][1]["title"], json!("Rust")); // empty title did not overwrite
+        assert_eq!(all["items"][1]["visits"], json!(2));
+
+        let found = history_page_in(&c, "rust lang", 0, 10);
+        assert_eq!(found["total"], json!(1));
+        assert_eq!(found["items"][0]["url"], json!("https://rust-lang.org/"));
+
+        assert_eq!(history_remove_in(&c, &["https://docs.rs/".into()]), 1);
+        assert_eq!(history_page_in(&c, "", 0, 10)["total"], json!(1));
+
+        history_record_in(&c, "https://old.example/", "Old", "old.example", 50);
+        history_clear_in(&c, Some(150));
+        let left = history_page_in(&c, "", 0, 10);
+        assert_eq!(left["total"], json!(1));
+        assert_eq!(left["items"][0]["url"], json!("https://old.example/"));
+
+        // Migration test
+        let dir = std::env::temp_dir().join(format!("hl-mig-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("history.json"), r#"[{"url":"https://a.example/","title":"A","ts":10}]"#).unwrap();
+        std::fs::write(dir.join("bookmarks.json"), r#"[{"url":"https://b.example/","title":"B","ts":20}]"#).unwrap();
+        let m = mem_db();
+        migrate_legacy_json(&m, &dir);
+        assert_eq!(history_page_in(&m, "", 0, 10)["total"], json!(1));
+        assert!(bookmarks_contains_in(&m, "https://b.example/"));
+        assert!(dir.join("history.json.migrated").exists());
+        assert!(dir.join("bookmarks.json.migrated").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bookmarks_db_folders_edit_toggle_and_bar() {
+        let c = mem_db();
+        assert!(bookmarks_toggle_in(&c, "https://a.example/", "A"));
+        assert!(bookmarks_contains_in(&c, "https://a.example/"));
+        assert!(!bookmarks_toggle_in(&c, "https://a.example/", "A"));
+        assert!(!bookmarks_contains_in(&c, "https://a.example/"));
+
+        assert!(bookmarks_upsert_in(&c, "https://x.example/", "X", "Dev", true));
+        let list = bookmarks_list_in(&c);
+        assert_eq!(list["items"].as_array().unwrap().len(), 1);
+        assert_eq!(list["folders"], json!(["Dev"]));
+        let id = list["items"][0]["id"].as_i64().unwrap();
+        assert!(bookmarks_update_in(&c, id, "X2", "https://x2.example/", "Work", false));
+        let list2 = bookmarks_list_in(&c);
+        assert_eq!(list2["items"][0]["title"], json!("X2"));
+        assert_eq!(list2["items"][0]["folder"], json!("Work"));
+        assert_eq!(list2["items"][0]["on_bar"], json!(false));
+        assert_eq!(list2["folders"], json!(["Work"]));
+    }
+
+    #[test]
+    fn permissions_db_persist_toggle_and_delete() {
+        let c = mem_db();
+        assert_eq!(perm_get_in(&c, "meet.example", "mic"), None);
+        perm_set_in(&c, "meet.example", "mic", true);
+        assert_eq!(perm_get_in(&c, "meet.example", "mic"), Some(true));
+        perm_set_in(&c, "meet.example", "mic", false);
+        assert_eq!(perm_get_in(&c, "meet.example", "mic"), Some(false));
+        assert_eq!(perm_list_in(&c).len(), 1);
+        assert!(perm_delete_in(&c, "meet.example", "mic"));
+        assert_eq!(perm_get_in(&c, "meet.example", "mic"), None);
+    }
+
+    #[test]
+    fn omnibox_ranks_tabs_bookmarks_and_history() {
+        let c = mem_db();
+        bookmarks_upsert_in(&c, "https://bm.rust-lang.org/", "Rust Book", "Dev", true);
+        history_record_in(&c, "https://other.example/rust-guide", "Guide to Rust", "other.example", 200);
+        history_record_in(&c, "https://rust-lang.org/", "Rust Home", "rust-lang.org", 100);
+        history_record_in(&c, "https://bm.rust-lang.org/", "Rust Book", "bm.rust-lang.org", 300);
+        let tabs = vec![(42u64, "https://tab.rust.example/".to_string(), "Rust Tab".to_string())];
+        let hits = omnibox_suggest_in(&c, "rust", &tabs, 10);
+        assert_eq!(hits[0]["kind"], json!("tab"));
+        assert_eq!(hits[0]["tabId"], json!(42));
+        assert_eq!(hits[1]["kind"], json!("bookmark"));
+        assert_eq!(hits[1]["url"], json!("https://bm.rust-lang.org/"));
+        // History deduplicated against bookmark and prefix ranked before substring
+        assert_eq!(hits[2]["kind"], json!("history"));
+        assert_eq!(hits[2]["url"], json!("https://rust-lang.org/"));
+        assert_eq!(hits[3]["url"], json!("https://other.example/rust-guide"));
+    }
+
+    #[test]
+    fn parse_chrome_bookmarks_json_preserves_folders_and_bar() {
+        let raw = r#"{
+          "roots": {
+            "bookmark_bar": {
+              "children": [
+                { "type": "url", "name": "Top", "url": "https://top.example/" },
+                { "type": "folder", "name": "News", "children": [
+                  { "type": "url", "name": "Daily", "url": "https://daily.example/" }
+                ]}
+              ]
+            },
+            "other": {
+              "children": [
+                { "type": "url", "name": "Misc", "url": "https://misc.example/" },
+                { "type": "url", "name": "Bad", "url": "javascript:alert(1)" }
+              ]
+            }
+          }
+        }"#;
+        let items = parse_chrome_bookmarks_json(raw);
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0], ("https://top.example/".into(), "Top".into(), "".into(), true));
+        assert_eq!(items[1], ("https://daily.example/".into(), "Daily".into(), "News".into(), true));
+        assert_eq!(items[2], ("https://misc.example/".into(), "Misc".into(), "".into(), false));
+    }
+
+    #[test]
+    fn parse_and_export_html_bookmarks_roundtrip() {
+        let items = vec![
+            json!({ "url": "https://a.example/?x=1&y=2", "title": "A & B", "folder": "", "ts": 100 }),
+            json!({ "url": "https://b.example/", "title": "B", "folder": "Work", "ts": 200 }),
+        ];
+        let html = export_bookmarks_html(&items);
+        let parsed = parse_html_bookmarks(&html);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].0, "https://a.example/?x=1&y=2");
+        assert_eq!(parsed[0].1, "A & B");
+        assert_eq!(parsed[0].2, "");
+        assert_eq!(parsed[1].0, "https://b.example/");
+        assert_eq!(parsed[1].2, "Work");
+    }
+
+    #[test]
+    fn parse_passwords_csv_handles_chrome_and_quoted_fields() {
+        let csv = "\u{feff}name,url,username,password,note\r\n\
+                   Example,https://example.com/login,\"user,1\",\"p\"\"ass\",hi\r\n\
+                   Empty,https://empty.com,u,\r\n";
+        let out = parse_passwords_csv(csv);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0], ("example.com".into(), "user,1".into(), "p\"ass".into()));
+    }
+
+    #[test]
+    fn db_stats_counts_rows() {
+        let c = mem_db();
+        history_record_in(&c, "https://example.com/", "Example", "example.com", 100);
+        bookmarks_upsert_in(&c, "https://rust-lang.org/", "Rust", "Dev", true);
+        bookmarks_upsert_in(&c, "https://docs.rs/", "Docs", "Dev", false);
+        perm_set_in(&c, "example.com", "notifications", true);
+        let st = db_stats_in(&c);
+        assert_eq!(st["history"], 1);
+        assert_eq!(st["bookmarks"], 2);
+        assert_eq!(st["permissions"], 1);
+    }
+}
