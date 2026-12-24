@@ -30,6 +30,7 @@ arboard = "3"
 rfd = "0.18"
 png = "0.18"
 cpal = "0.18"
+tract-onnx = { version = "0.23", default-features = false }
 
 [build-dependencies]
 png = "0.18"

@@ -22,7 +22,10 @@ use wry::WebViewBuilder;
 mod audio;
 mod browser_db;
 mod launcher;
+mod light_wake;
 mod platform;
+#[allow(dead_code)]
+mod preview_http;
 mod pv_data;
 mod winui;
 
@@ -405,7 +408,10 @@ fn start_wake_listener(js_tx: mpsc::Sender<String>) {
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
-        if !wake_listen_once(&js_tx) {
+        // Light engine (openWakeWord via tract) when the UI selected it; `listen_light`
+        // returns false when it is not selected or cannot run, so the tinyasr engine below
+        // stays the fallback.
+        if !light_wake::listen_light(&js_tx) && !wake_listen_once(&js_tx) {
             std::thread::sleep(Duration::from_millis(1000));
         }
     });
@@ -3041,6 +3047,7 @@ fn main() {
                 "config" => {
                     save_config(&msg["config"]);
                     WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
+                    light_wake::apply_config(&msg["config"]);
                     pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                     let folders = folders_from_config(&msg["config"]);
                     let changed = {
@@ -3602,6 +3609,7 @@ fn main() {
     let wake_cfg = load_config();
     let wake_on = wake_cfg["wakeWord"].as_bool().unwrap_or(true);
     WAKE_ENABLED.store(wake_on, Ordering::Relaxed);
+    light_wake::apply_config(&wake_cfg);
     if wake_on && wake_cfg["wakeNoticed"].as_bool() != Some(true) {
         platform::notify(
             "شنیدن «هی هرمس» فعال است — کاملاً آفلاین",
