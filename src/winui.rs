@@ -773,3 +773,100 @@ pub fn destroy_pip_window(hwnd: HWND) {
         }
     }
 }
+
+// ---------- detached browser window ----------
+
+unsafe extern "system" fn browser_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_NCCALCSIZE if wp.0 != 0 => LRESULT(0),
+            WM_GETMINMAXINFO => {
+                let mmi = &mut *(lp.0 as *mut MINMAXINFO);
+                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(monitor, &mut mi).as_bool() {
+                    let work = mi.rcWork;
+                    let mon = mi.rcMonitor;
+                    mmi.ptMaxPosition.x = work.left - mon.left;
+                    mmi.ptMaxPosition.y = work.top - mon.top;
+                    mmi.ptMaxSize.x = work.right - work.left;
+                    mmi.ptMaxSize.y = work.bottom - work.top;
+                }
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+/// Frameless top-level window for the undocked browser (its own chrome webview + page webviews).
+pub fn create_browser_window(title: &str, x: i32, y: i32, w: i32, h: i32) -> Option<HWND> {
+    let hinstance = unsafe { GetModuleHandleW(None).ok()? };
+    let class_name = w!("HermesLiteBrowser");
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
+        lpfnWndProc: Some(browser_wnd_proc),
+        hInstance: hinstance.into(),
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
+        hbrBackground: HBRUSH(std::ptr::null_mut()),
+        lpszClassName: class_name,
+        hIcon: WINDOW_ICON.get().map(|h| HICON(*h as *mut core::ffi::c_void)).unwrap_or_default(),
+        ..Default::default()
+    };
+    unsafe {
+        let _ = RegisterClassExW(&wc);
+    }
+    let wide_title = wide(title);
+    let style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN;
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_APPWINDOW,
+            class_name,
+            PCWSTR(wide_title.as_ptr()),
+            style,
+            x,
+            y,
+            w.max(480),
+            h.max(360),
+            None,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+    };
+    match hwnd {
+        Ok(win) => {
+            unsafe {
+                let _ = ShowWindow(win, SW_SHOW);
+                let _ = SetForegroundWindow(win);
+            }
+            Some(win)
+        }
+        Err(e) => {
+            eprintln!("CreateWindowExW (browser) failed: {e}");
+            None
+        }
+    }
+}
+
+pub fn destroy_window(hwnd: HWND) {
+    unsafe {
+        if !hwnd.0.is_null() {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
+
+pub fn is_window(hwnd: isize) -> bool {
+    unsafe {
+        if hwnd == 0 {
+            return false;
+        }
+        IsWindow(Some(HWND(hwnd as *mut core::ffi::c_void))).as_bool()
+    }
+}

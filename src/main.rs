@@ -2198,6 +2198,8 @@ struct PvState {
     find_query: String,
     /// HTML5 video fullscreen state.
     html_fullscreen: bool,
+    /// True while the browser lives in its own top-level window (the undocked browser window).
+    undocked: bool,
     /// Closed tabs stack (kind, url, container), newest last.
     closed_tabs: Vec<(String, String, u64)>,
     /// Saved browser containers and the next id to allocate (never reused after deletion).
@@ -2235,6 +2237,19 @@ struct PreviewCtl {
     container_ctxs: Rc<RefCell<HashMap<u64, Rc<RefCell<wry::WebContext>>>>>,
     /// The floating video PiP window, when open.
     pip: Rc<RefCell<Option<PipWin>>>,
+    /// The detached browser window, when undocked (its own chrome webview + the page webviews).
+    undock: Rc<RefCell<Option<UndockWin>>>,
+    /// The assembled UI HTML (for the detached window's chrome webview).
+    page_html: Rc<String>,
+    /// Preview commands queued from any chrome webview (chat or detached) for the UI timer loop.
+    queue: Rc<RefCell<Vec<Value>>>,
+}
+
+/// The undocked browser window: a second top-level window with its own chrome webview.
+struct UndockWin {
+    hwnd: isize,
+    win: winui::AppWin,
+    chrome: wry::WebView,
 }
 
 /// Host part of a URL (scheme://host:port/path -> host), lowercased, port and www. stripped.
@@ -2692,15 +2707,29 @@ impl PreviewCtl {
     /// save-password rows.
     fn host_top(&self) -> i32 {
         let s = self.st.borrow();
+        if s.undocked {
+            return 78 + (if s.show_bmbar { 26 } else { 0 }) + (if s.pending_cred.is_some() { 30 } else { 0 });
+        }
         let base = if s.fill { 78 } else if s.vertical { 120 } else { 156 };
         base + (if s.show_bmbar { 26 } else { 0 }) + (if s.pending_cred.is_some() { 30 } else { 0 })
     }
+    /// The window the page webviews live in right now (the detached browser window when undocked).
+    fn host_win(&self) -> winui::AppWin {
+        match self.undock.borrow().as_ref() {
+            Some(u) => u.win,
+            None => self.win,
+        }
+    }
     fn pane_rect(&self) -> wry::Rect {
+        let undocked = self.st.borrow().undocked;
         let (width, rtl, fill) = { let s = self.st.borrow(); (s.width, s.rtl, s.fill) };
-        let (cw, ch) = self.win.client_size();
-        let s = self.win.scale();
+        let host = self.host_win();
+        let (cw, ch) = host.client_size();
+        let s = host.scale();
         let top = self.host_top() as f64;
-        let (x, w) = if fill {
+        let (x, w) = if undocked {
+            (0.0, (cw as f64 / s).max(200.0))
+        } else if fill {
             (0.0, (cw as f64 / s).max(200.0))
         } else {
             let x = if rtl { 10.0 / s } else { ((cw as f64 - (width as f64 - 14.0) - 10.0) / s).max(0.0) };
@@ -2805,8 +2834,8 @@ impl PreviewCtl {
             }).collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 }) + (if s.pending_cred.is_some() { 30 } else { 0 });
             json!({
-                "open": s.open,
-                "undocked": false,
+                "open": s.open && !s.undocked,
+                "undocked": s.undocked,
                 "panelProject": s.panel_project,
                 "panelRoot": s.panel_root,
                 "overlay": s.overlay,
@@ -2838,10 +2867,18 @@ impl PreviewCtl {
                 "window.__previewState && window.__previewState({})", payload
             ));
         }
+        // The detached window's chrome is the same HTML: keep it in step too (always "open").
+        if let Some(u) = &*self.undock.borrow() {
+            let mut p = payload.clone();
+            if let Some(o) = p.as_object_mut() { o.insert("open".into(), json!(true)); }
+            let _ = u.chrome.evaluate_script(&format!(
+                "window.__previewState && window.__previewState({})", p
+            ));
+        }
         self.save_session();
     }
     fn sync_chat(&self) {
-        let (open, width) = { let s = self.st.borrow(); (s.open && !s.fill, s.width) };
+        let (open, width) = { let s = self.st.borrow(); (s.open && !s.fill && !s.undocked, s.width) };
         if let Some(chat) = &*self.chat.borrow() {
             set_chat_preview_space(chat, open, width);
         }
@@ -3036,12 +3073,20 @@ impl PreviewCtl {
                             *hover_ipc.borrow_mut() = v["url"].as_str().unwrap_or("").to_string();
                         }
                         "pip_open" => {
-                            if let Some(cfg) = pip_cfg_from_msg(&v) {
-                                ctl_ipc.open_pip(PipSource::Web(id), &cfg);
+                            // queued: an ipc callback must not create another WebView2 synchronously
+                            let mut m = v.clone();
+                            if let Some(o) = m.as_object_mut() {
+                                o.insert("cmd".into(), json!("pip_open_tab"));
+                                o.insert("tab".into(), json!(id));
                             }
+                            ctl_ipc.queue.borrow_mut().push(m);
                         }
                         "pip_close" | "pip_back" | "pip_drag" | "pip_resize" => {
-                            ctl_ipc.handle_pip_chrome_ipc(&v);
+                            let mut m = v.clone();
+                            if let Some(o) = m.as_object_mut() {
+                                o.insert("cmd".into(), json!("pip_ipc"));
+                            }
+                            ctl_ipc.queue.borrow_mut().push(m);
                         }
                         _ => {
                             if private { return; }
@@ -3095,7 +3140,7 @@ impl PreviewCtl {
                         ctl_title.push_state();
                     }
                 })
-                .build_as_child(&self.win)
+                .build_as_child(&self.host_win())
         };
         let view = match built {
             Ok(v) => Some(v),
@@ -3308,7 +3353,11 @@ impl PreviewCtl {
                         paused_ipc.set(paused);
                         return;
                     }
-                    ctl.handle_pip_chrome_ipc(&m);
+                    let mut mm = m.clone();
+                    if let Some(o) = mm.as_object_mut() {
+                        o.insert("cmd".into(), json!("pip_ipc"));
+                    }
+                    ctl.queue.borrow_mut().push(mm);
                 });
             if page_mode {
                 wb.with_on_page_load_handler(move |ev, _u| {
@@ -3436,6 +3485,179 @@ impl PreviewCtl {
         if hosted {
             self.pip_close(false, false);
         }
+    }
+
+    // ---------- detached browser window (undock / dock) ----------
+
+    /// Toggle the detached browser window: its own top-level window with a second chrome webview
+    /// (the same HTML in `browserWindow` mode) and every tab's page webview rebuilt inside it.
+    fn undock(&self) {
+        if self.undock.borrow().is_some() {
+            self.dock();
+            return;
+        }
+        if self.st.borrow().tabs.is_empty() {
+            return;
+        }
+        let (sw, sh) = (winui::screen_w(), winui::screen_h());
+        let w = (sw - 160).clamp(900, 1280);
+        let h = (sh - 120).clamp(560, 860);
+        let x = ((sw - w) / 2).max(0);
+        let y = ((sh - h) / 2).max(0);
+        let Some(hwnd) = winui::create_browser_window("Hermes Browser", x, y, w, h) else { return };
+        let dwin = winui::AppWin::from_hwnd(hwnd);
+        let html = self
+            .page_html
+            .replace(
+                "<body data-theme=\"light\">",
+                "<body data-theme=\"light\" data-window=\"browser\">",
+            );
+        let queue = self.queue.clone();
+        let ctl = self.clone();
+        let built = WebViewBuilder::new()
+            .with_html(html)
+            .with_transparent(true)
+            .with_devtools(true)
+            .with_ipc_handler(move |req: wry::http::Request<String>| {
+                let Ok(msg) = serde_json::from_str::<Value>(req.body()) else { return };
+                let cmd = msg["cmd"].as_str().unwrap_or("");
+                match cmd {
+                    "boot" => {
+                        let data = json!({ "config": load_config(), "osTheme": os_theme(), "browserWindow": true });
+                        if let Some(u) = &*ctl.undock.borrow() {
+                            let _ = u.chrome.evaluate_script(&format!(
+                                "window.__boot && window.__boot({})", data
+                            ));
+                            let _ = u.chrome.evaluate_script(&format!(
+                                "window.__winState && window.__winState({})",
+                                dwin.is_maximized()
+                            ));
+                        }
+                        ctl.push_state();
+                    }
+                    "win" => match msg["action"].as_str().unwrap_or("") {
+                        "min" => dwin.minimize(),
+                        "max" => dwin.toggle_maximize(),
+                        "close" => ctl.dock(),
+                        _ => {}
+                    },
+                    "drag" => dwin.drag(),
+                    "resize" => dwin.resize_edge(msg["edge"].as_str().unwrap_or("")),
+                    "pv_undock" | "pv_fill" | "preview_toggle" => ctl.dock(),
+                    "pv_chrome_h" => {}
+                    "config" => {
+                        save_config(&msg["config"]);
+                    }
+                    _ => {
+                        if is_preview_cmd(cmd) {
+                            queue.borrow_mut().push(msg);
+                        }
+                    }
+                }
+            })
+            .build(&dwin);
+        let chrome = match built {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("undock webview failed: {e}");
+                winui::destroy_window(hwnd);
+                return;
+            }
+        };
+        *self.undock.borrow_mut() = Some(UndockWin { hwnd: hwnd.0 as isize, win: dwin, chrome });
+        {
+            let mut s = self.st.borrow_mut();
+            s.undocked = true;
+            s.open = true;
+        }
+        self.rehost_tabs();
+        self.sync_chat();
+        self.push_state();
+    }
+
+    /// Dock the browser back into the main window (the detached window's tabs return as webviews
+    /// of the main window again).
+    fn dock(&self) {
+        let taken = self.undock.borrow_mut().take();
+        let Some(u) = taken else { return };
+        {
+            let mut s = self.st.borrow_mut();
+            s.undocked = false;
+        }
+        let UndockWin { hwnd, chrome, .. } = u;
+        drop(chrome);
+        winui::destroy_window(windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void));
+        self.rehost_tabs();
+        self.sync_chat();
+        self.push_state();
+    }
+
+    /// True when the detached window disappeared (Alt+F4): the timer then docks the browser.
+    fn undock_gone(&self) -> bool {
+        match self.undock.borrow().as_ref() {
+            Some(u) => !winui::is_window(u.hwnd),
+            None => false,
+        }
+    }
+
+    /// Rebuild every tab's webview inside the current host window. wry WebViews cannot be
+    /// reparented between windows, so the pages are recreated; order, metadata (pinned/group/
+    /// container/title/favicon/zoom) and the active tab are preserved (loaded pages reload).
+    fn rehost_tabs(&self) {
+        struct Snap {
+            kind: &'static str,
+            private: bool,
+            url: String,
+            title: String,
+            favicon: String,
+            pinned: bool,
+            group: u64,
+            container: u64,
+            unloaded: bool,
+            zoom: f64,
+        }
+        let (snaps, active_idx) = {
+            let s = self.st.borrow();
+            let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+            let snaps: Vec<Snap> = s.tabs.iter().map(|t| Snap {
+                kind: t.kind,
+                private: t.private,
+                url: t.url.borrow().clone(),
+                title: t.title.borrow().clone(),
+                favicon: t.favicon.borrow().clone(),
+                pinned: t.pinned.get(),
+                group: t.group,
+                container: t.container,
+                unloaded: t.unloaded.get(),
+                zoom: t.zoom.get(),
+            }).collect();
+            (snaps, active_idx)
+        };
+        if snaps.is_empty() { return; }
+        // The old webviews belong to the other window: drop them before creating the new ones.
+        self.st.borrow_mut().tabs.clear();
+        let mut ids = Vec::new();
+        for sn in &snaps {
+            let lazy = sn.kind == "web";
+            let id = self.add_tab_kind_full_opt(&sn.url, sn.kind, sn.private, lazy, sn.container);
+            let need_load = sn.kind == "web" && !sn.unloaded && !sn.url.is_empty() && sn.url != "about:blank";
+            {
+                let mut st = self.st.borrow_mut();
+                if let Some(t) = st.tabs.iter_mut().find(|t| t.id == id) {
+                    t.pinned.set(sn.pinned);
+                    t.group = sn.group;
+                    t.unloaded.set(sn.kind == "web" && !need_load);
+                    if !sn.title.is_empty() { *t.title.borrow_mut() = sn.title.clone(); }
+                    if !sn.favicon.is_empty() { *t.favicon.borrow_mut() = sn.favicon.clone(); }
+                    t.zoom.set(sn.zoom);
+                    if let Some(v) = &t.view { let _ = v.zoom(sn.zoom); }
+                }
+            }
+            if need_load { self.load_tab(id, &sn.url); }
+            ids.push(id);
+        }
+        let active = ids.get(active_idx.min(ids.len() - 1)).copied().unwrap_or(ids[0]);
+        self.select(active);
     }
 
     // ---------- containers ----------
@@ -3984,15 +4206,24 @@ impl PreviewCtl {
             let t = s.tabs.iter().find(|t| t.id == s.active)?;
             if t.kind != "web" || t.view.is_none() { return None; }
         }
-        let (cw, ch) = self.win.client_size();
-        let sc = self.win.scale();
-        let (width, rtl) = { let s = self.st.borrow(); (s.width, s.rtl) };
-        let (ox, oy) = winui::client_origin(self.win.hwnd());
-        let left = if rtl { 10.0 } else { (cw as f64 - (width as f64 - 14.0) - 10.0).max(0.0) };
-        let x = ox + (left * sc) as i32;
-        let y = oy + (120.0 * sc) as i32;
-        let w = (((width - 14) as f64) * sc) as i32;
-        let h = (((ch as f64) - 130.0) * sc) as i32;
+        let undocked = self.st.borrow().undocked;
+        let host = self.host_win();
+        let (cw, ch) = host.client_size();
+        let sc = host.scale();
+        let (ox, oy) = winui::client_origin(host.hwnd());
+        let (x, y, w, h) = if undocked {
+            let top = self.host_top() as f64;
+            (ox, oy + (top * sc) as i32, cw, ((ch as f64) - top).max(1.0) as i32)
+        } else {
+            let (width, rtl) = { let s = self.st.borrow(); (s.width, s.rtl) };
+            let left = if rtl { 10.0 } else { (cw as f64 - (width as f64 - 14.0) - 10.0).max(0.0) };
+            (
+                ox + (left * sc) as i32,
+                oy + (120.0 * sc) as i32,
+                (((width - 14) as f64) * sc) as i32,
+                (((ch as f64) - 130.0) * sc) as i32,
+            )
+        };
         winui::capture_rect(x, y, w, h)
     }
     fn cred_found(&self, host: &str, username: &str, password: &str) {
@@ -4040,6 +4271,11 @@ impl PreviewCtl {
     }
     // ---------- browser feature methods (ported from main) ----------
     fn eval_chrome(&self, js: &str) {
+        // While undocked the chrome (and every callback it waits on) lives in the detached window.
+        if let Some(u) = &*self.undock.borrow() {
+            let _ = u.chrome.evaluate_script(js);
+            return;
+        }
         if let Some(chat) = &*self.chat.borrow() {
             let _ = chat.evaluate_script(js);
         }
@@ -4066,6 +4302,8 @@ impl PreviewCtl {
         }
     }
     fn toggle_fill(&self) {
+        // fill is a docked-pane mode; while undocked the button docks the window
+        if self.undock.borrow().is_some() { self.dock(); return; }
         let fill = { let mut s = self.st.borrow_mut(); s.fill = !s.fill; s.fill };
         if fill { self.st.borrow_mut().open = true; }
         self.sync_content();
@@ -4561,7 +4799,7 @@ fn is_preview_cmd(cmd: &str) -> bool {
             | "pv_group_new" | "pv_group_update" | "pv_group_collapse" | "pv_group_ungroup"
             | "pv_group_close" | "pv_group_hibernate" | "pv_group_restore" | "pv_group_delete_h"
             | "pv_hibernate_all_groups" | "pv_group_new_tab" | "pv_tab_group" | "pv_tab_drop"
-            | "pv_panel_ctx" | "pip_open"
+            | "pv_panel_ctx" | "pip_open" | "pip_ipc" | "pip_open_tab"
     )
 }
 
@@ -4696,6 +4934,12 @@ fn run_preview_cmd(pv: &PreviewCtl, timers: &Timers, js_tx: &mpsc::Sender<String
                 pv.open_pip(PipSource::Files, &cfg);
             }
         }
+        "pip_open_tab" => {
+            if let (Some(id), Some(cfg)) = (msg["tab"].as_u64(), pip_cfg_from_msg(msg)) {
+                pv.open_pip(PipSource::Web(id), &cfg);
+            }
+        }
+        "pip_ipc" => pv.handle_pip_chrome_ipc(msg),
         "pv_select_tab" => {
             if let Some(id) = msg["tab"].as_u64() {
                 pv.select(id);
@@ -4721,7 +4965,7 @@ fn run_preview_cmd(pv: &PreviewCtl, timers: &Timers, js_tx: &mpsc::Sender<String
         "pv_overlay" => pv.set_overlay(msg["over"].as_bool().unwrap_or(false)),
         "pv_fill" => pv.toggle_fill(),
         // Detached browser window is not ported yet: keep the docked pane and report state.
-        "pv_undock" => pv.push_state(),
+        "pv_undock" => pv.undock(),
         "pv_chrome_h" => {}
         "pv_thumb" => pv.push_thumb(msg["url"].as_str().unwrap_or("")),
         "pv_open_file" => pv.open_file_path(msg["path"].as_str().unwrap_or("")),
@@ -5512,6 +5756,7 @@ fn main() {
         find_open: false,
         find_query: String::new(),
         html_fullscreen: false,
+        undocked: false,
         closed_tabs: Vec::new(),
         containers: {
             let (_, list) = containers_load();
@@ -5536,6 +5781,7 @@ fn main() {
         s.container_next = next_c;
         s.hib_next = next_h;
     }
+    let pv_queue: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
     let pvctl = PreviewCtl {
         st: pv_state,
         win,
@@ -5548,6 +5794,9 @@ fn main() {
         },
         container_ctxs: Rc::new(RefCell::new(HashMap::new())),
         pip: Rc::new(RefCell::new(None)),
+        undock: Rc::new(RefCell::new(None)),
+        page_html: Rc::new(html.clone()),
+        queue: pv_queue.clone(),
     };
     let ipc_view = webview.clone();
     let pv_ipc = pvctl.clone();
@@ -5556,7 +5805,6 @@ fn main() {
     let win_ipc = win;
     let js_tx_ipc = js_tx_ui.clone();
     let preview_mcp_ipc = preview_mcp.clone();
-    let pv_queue: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
     let pv_queue_ipc = pv_queue.clone();
     // Active voice recording (WASAPI capture -> wav file).
     let voice_rec: Rc<RefCell<Option<audio::WavRecorder>>> = Rc::new(RefCell::new(None));
@@ -6262,6 +6510,10 @@ fn main() {
         };
         for m in pending {
             run_preview_cmd(&pv_cmd_ctl, &pv_cmd_timers, &js_tx_pv, &m);
+        }
+        // the detached browser window was closed natively (Alt+F4): bring the tabs home
+        if pv_cmd_ctl.undock_gone() {
+            pv_cmd_ctl.dock();
         }
         true
     });
