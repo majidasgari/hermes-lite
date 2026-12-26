@@ -610,6 +610,7 @@
     const v = document.querySelector('#pv-files .pf-video');
     if (!v) return;
     cfg = cfg || {};
+    if (cfg.src && (v.currentSrc || v.src) !== cfg.src) return;
     try { v.currentTime = Math.max(0, cfg.time || 0); } catch (e) {}
     if (cfg.play) {
       const p = v.play();
@@ -3665,16 +3666,28 @@
     refreshBranches();
     refreshChanges();
     filesFollowRoot();
+    syncPanelCtx();
     updateChatProcBtn();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
   function currentProjectId() {
+    if (browserWin()) return (pvState && pvState.panelProject) || '';
     if (activeId) {
       const s = sessionsList.find((x) => x.id === activeId);
       return (s && s.project) || '';
     }
     return pendingProject || '';
+  }
+  let panelCtxSent = '';
+  function syncPanelCtx() {
+    if (browserWin()) return;
+    const project = currentProjectId();
+    const root = filesRoot();
+    const key = project + '\u0000' + root;
+    if (key === panelCtxSent) return;
+    panelCtxSent = key;
+    send({ cmd: 'pv_panel_ctx', project, root });
   }
 
   // ---------- git branch of the selected project ----------
@@ -4797,7 +4810,7 @@
     if (btn) btn.classList.remove('on');
     syncOverlay();
   }
-  let pvNewTabMode = false, pvDetachedFull = false;
+  let pvNewTabMode = false, pvDetachedFull = false, pvPanelMode = false;
   let pvHibOpen = false, pvTabDrag = null;
   let pvDragDirty = false;
   let pvActiveSeen = 0, pvOverlaySent = false;
@@ -4882,6 +4895,7 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
   function filesRoot() {
+    if (browserWin() && pvState && pvState.panelRoot) return pvState.panelRoot;
     const proj = projectsList.find((x) => x.id === currentProjectId());
     const v = activeId ? views.get(activeId) : null;
     return (proj && proj.path) || (v && v.cwd) || home || '/';
@@ -5813,6 +5827,7 @@
     const gitMode = kind === 'git';
     const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
     pvNewTabMode = newTabMode;
+    pvPanelMode = filesMode || gitMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
     $('#pv-bookmarks').hidden = !newTabMode;
@@ -6287,7 +6302,7 @@
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
   function syncDetachedHeight() {
     if (!browserWin()) return;
-    const full = wantPvOverlay() || pvNewTabMode;
+    const full = wantPvOverlay() || pvNewTabMode || pvPanelMode;
     if (full === pvDetachedFull) return;
     pvDetachedFull = full;
     send({ cmd: 'pv_chrome_h', full });

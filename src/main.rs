@@ -191,13 +191,28 @@ fn docked_host_rect(
     gdk::Rectangle::new(x, 0, alloc_w, oh.max(1))
 }
 
-/// Exact allocation rectangle for the detached browser window's chrome overlay webview.
-/// Clamping the height via `get-child-position` guarantees that closing an overlay or leaving
-/// a blank new tab immediately shrinks the transparent chrome back to the top bar instead of
-/// leaving it covering the page and eating clicks/wheel events.
+/// Allocation rectangle for the detached browser window's chrome overlay webview. The chrome
+/// webview always spans the whole window: HTML overlays/panels are drawn inside it and must
+/// reach the bottom edge, and its viewport can never fall behind a window resize.
+fn detached_chrome_bounds(ow: i32, oh: i32) -> gdk::Rectangle {
+    gdk::Rectangle::new(0, 0, ow.max(1), oh.max(1))
+}
+
+/// Input region of the detached browser window's chrome overlay webview (top bar unless an
+/// HTML panel/popup is open). The lower part of the always-full-height webview is transparent:
+/// trimming its input shape lets clicks/wheel pass through to the page host underneath when no
+/// overlay is open, while an open overlay takes the whole window so panels are interactive.
 fn detached_chrome_rect(ow: i32, oh: i32, extra: i32, full: bool) -> gdk::Rectangle {
     let h = if full { oh } else { (PV_WIDE_TOP + extra).min(oh) };
     gdk::Rectangle::new(0, 0, ow.max(1), h.max(1))
+}
+
+/// Opaque colour painted behind the detached browser's chrome/page layers. Matches the
+/// light/dark GTK preview card (`preview_css`) so a transient unpainted WebKit frame shows the
+/// card colour instead of the desktop through the RGBA window.
+fn browser_backdrop_rgb(dark: bool) -> (f64, f64, f64) {
+    let v = if dark { 0x1e } else { 0xf5 } as f64 / 255.0;
+    (v, v, v)
 }
 
 // ---------- Phase 3 helpers: PDF viewer, Hermes AI context menu, UserScripts & UserStyles ----------
@@ -4134,6 +4149,10 @@ struct PvState {
     /// HTML5 video fullscreen state.
     html_fullscreen: bool,
     was_win_fullscreen: bool,
+    /// Active project id + files root of the chat, mirrored for panels drawn in the
+    /// detached browser window (its own webview has no session/project state).
+    panel_project: String,
+    panel_root: String,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -4254,7 +4273,8 @@ struct UndockWin {
     overlay: gtk::Overlay,
     holder: gtk::Box,
     chrome: wry::WebView,
-    /// True while an open HTML popup/panel has the chrome webview grown over the whole window.
+    /// True while an open HTML popup/panel owns the whole window's input area (the chrome
+    /// webview itself is always full height; only its input shape changes).
     full: Rc<Cell<bool>>,
 }
 
@@ -4400,8 +4420,9 @@ fn add_pip_resize_handles(overlay: &gtk::Overlay, win: &gtk::Window) {
     }
 }
 
-/// Content mode for a PiP window: direct media URLs play in our own mini player;
-/// blob:/data:/MSE sources can only be mirrored by reloading the whole page.
+/// Legacy content-mode classifier kept for its pure unit test; the live PiP path no
+/// longer reloads pages (web tabs are re-parented, files use the mini player).
+#[allow(dead_code)]
 fn pip_mode(src: &str) -> &'static str {
     if src.starts_with("http://") || src.starts_with("https://") || src.starts_with("file://") {
         "media"
@@ -4510,6 +4531,14 @@ fn pip_cfg_from_msg(v: &Value) -> Option<Value> {
     }))
 }
 
+/// Extract (time, paused) from a `pip_time` message. Defaults to paused = true so a
+/// partial/malformed message can never make the source resume unexpectedly.
+fn pip_time_msg(v: &Value) -> (f64, bool) {
+    let t = v["time"].as_f64().unwrap_or(0.0);
+    let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+    (t, v["paused"].as_bool().unwrap_or(true))
+}
+
 /// Fill the self-contained PiP player HTML with an inline JSON config, escaping
 /// `<` and the JS line separators so the config can never break out of its script.
 fn pip_player_html(cfg: &Value) -> String {
@@ -4528,12 +4557,28 @@ enum PipSource {
 }
 
 #[allow(dead_code)]
+enum PipKind {
+    /// A live web tab moved into the PiP window: its `wrap` (with the webview that is
+    /// already playing) is re-parented instead of reloading the page.
+    Reparent {
+        wrap: gtk::Box,
+        holder: gtk::Box,
+        wv: webkit2gtk::WebView,
+    },
+    /// The self-contained player for the files tab (direct media URL).
+    Player {
+        view: wry::WebView,
+        wv: webkit2gtk::WebView,
+        time: Rc<Cell<f64>>,
+        paused: Rc<Cell<bool>>,
+        src: String,
+    },
+}
+
+#[allow(dead_code)]
 struct PipWin {
     win: gtk::Window,
-    view: wry::WebView,
-    wv: webkit2gtk::WebView,
-    time: Rc<Cell<f64>>,
-    paused: Rc<Cell<bool>>,
+    kind: PipKind,
     source: PipSource,
 }
 
@@ -4549,6 +4594,8 @@ struct PreviewCtl {
     window: gtk::ApplicationWindow,
     chat: Rc<RefCell<Option<wry::WebView>>>,
     popups: mpsc::Sender<(String, bool, u64)>,
+    /// JS channel to the chat UI; panel callbacks are mirrored to the detached chrome by the pump.
+    js_tx: mpsc::Sender<String>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
     ctx: Rc<RefCell<wry::WebContext>>,
     /// Extra contexts, one per container (lazy): each has its own cookie jar, storage and cache.
@@ -5676,10 +5723,36 @@ impl PreviewCtl {
             let _ = u.chrome.evaluate_script(js);
         }
     }
+    /// Evaluate JS only in the detached browser window's chrome webview (when open).
+    fn eval_detached(&self, js: &str) {
+        if let Some(u) = &*self.undock.borrow() { let _ = u.chrome.evaluate_script(js); }
+    }
     fn chrome_extra_h(&self) -> i32 {
         let s = self.st.borrow();
         (if s.show_bmbar { 26 } else { 0 })
             + (if s.pending_cred.is_some() { 30 } else { 0 })
+    }
+    /// Limit the detached chrome webview's *input* to the top bar unless an HTML overlay is
+    /// open. Its widget/geometry always stays full window height so the HTML viewport (and
+    /// therefore every panel's bottom edge) equals the window's client height.
+    fn apply_detached_chrome_input(&self) {
+        let (wv, ow, oh, full) = {
+            let Some(u) = &*self.undock.borrow() else { return };
+            (
+                u.chrome.webview().clone(),
+                u.overlay.allocated_width(),
+                u.overlay.allocated_height(),
+                u.full.get(),
+            )
+        };
+        if ow <= 0 || oh <= 0 { return; }
+        let extra = self.chrome_extra_h();
+        let rect = detached_chrome_rect(ow, oh, extra, full);
+        let reg = cairo::Region::create();
+        let _ = reg.union_rectangle(&cairo::RectangleInt::new(
+            rect.x(), rect.y(), rect.width(), rect.height(),
+        ));
+        wv.input_shape_combine_region(Some(&reg));
     }
     fn set_bmbar(&self, on: bool, persist_cfg: bool) {
         let changed = {
@@ -5850,6 +5923,18 @@ impl PreviewCtl {
     /// Unified IPC handler for all `pv_*` browser commands (shared between chat and detached window).
     fn handle_browser_ipc(&self, msg: &Value, eval: &dyn Fn(&str)) -> bool {
         match msg["cmd"].as_str().unwrap_or("") {
+            "pv_files_tab" => self.open_kind_tab("files"),
+            "pv_git_tab" => self.open_kind_tab("git"),
+            "pv_open_file" => {
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                if !path.is_empty() {
+                    self.open_kind_tab("files");
+                    eval(&format!(
+                        "window.__filesOpenPath && window.__filesOpenPath({})",
+                        serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
+                    ));
+                }
+            }
             "pv_navigate" => {
                 let url = normalize_url(msg["url"].as_str().unwrap_or(""));
                 if !url.is_empty() {
@@ -6431,6 +6516,88 @@ impl PreviewCtl {
                     serde_json::to_string(&data).unwrap()
                 ));
             }
+            "files_list" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                let hidden = msg["hidden"].as_bool().unwrap_or(false);
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let payload = files_listing(&path, hidden);
+                    let _ = tx.send(format!(
+                        "window.__filesList && window.__filesList({}, {})", id, payload
+                    ));
+                });
+            }
+            "file_url" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("");
+                let (port, _) = file_server();
+                let payload = json!({
+                    "url": file_url_for(path),
+                    "base": format!("http://127.0.0.1:{port}")
+                });
+                eval(&format!("window.__fileUrl && window.__fileUrl({}, {})", id, payload));
+            }
+            "file_archive" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let payload = list_archive(&path);
+                    let _ = tx.send(format!(
+                        "window.__fileArchive && window.__fileArchive({}, {})", id, payload
+                    ));
+                });
+            }
+            "video_prepare" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let payload = video_prepare(&path);
+                    let _ = tx.send(format!(
+                        "window.__videoPrepare && window.__videoPrepare({}, {})", id, payload
+                    ));
+                });
+            }
+            "git_changes" => {
+                let id = msg["id"].as_str().unwrap_or("").to_string();
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let payload = git_changes(&id);
+                    let _ = tx.send(format!(
+                        "window.__gitChanges && window.__gitChanges({}, {})",
+                        serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()),
+                        payload
+                    ));
+                });
+            }
+            "git_diff" => {
+                let rid = msg["id"].as_u64().unwrap_or(0);
+                let root = msg["root"].as_str().unwrap_or("").to_string();
+                let path = msg["path"].as_str().unwrap_or("").to_string();
+                let untracked = msg["untracked"].as_bool().unwrap_or(false);
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let d = git_diff(&root, &path, untracked);
+                    let payload = d.map(|t| serde_json::to_string(&t).unwrap_or_else(|_| "null".into()))
+                        .unwrap_or_else(|| "null".into());
+                    let _ = tx.send(format!("window.__gitDiff && window.__gitDiff({}, {})", rid, payload));
+                });
+            }
+            "read_text" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("");
+                let text: Option<String> = match std::fs::metadata(path) {
+                    Ok(m) if m.len() <= MAX_TEXT_READ => std::fs::read_to_string(path).ok(),
+                    _ => None,
+                };
+                let payload = match text {
+                    Some(t) => serde_json::to_string(&t).unwrap(),
+                    None => "null".into(),
+                };
+                eval(&format!("window.__readText && window.__readText({}, {})", id, payload));
+            }
             _ => return false,
         }
         true
@@ -7010,6 +7177,14 @@ impl PreviewCtl {
             let _ = chat.evaluate_script(&js);
         }
     }
+    fn set_panel_ctx(&self, project: &str, root: &str) {
+        let changed = {
+            let mut s = self.st.borrow_mut();
+            if s.panel_project == project && s.panel_root == root { false }
+            else { s.panel_project = project.to_string(); s.panel_root = root.to_string(); true }
+        };
+        if changed { self.push_state(); }
+    }
     fn push_state(&self) {
         let active_dl = self.downloads.borrow().active_count();
         let payload = {
@@ -7093,6 +7268,8 @@ impl PreviewCtl {
             json!({
                 "open": s.open && !s.undocked,
                 "undocked": s.undocked,
+                "panelProject": s.panel_project,
+                "panelRoot": s.panel_root,
                 "overlay": s.overlay,
                 "fill": s.fill,
                 "width": s.width,
@@ -7128,18 +7305,12 @@ impl PreviewCtl {
             self.save_session();
         }
         // The detached window's chrome is a second copy of the same HTML: keep it in step.
-        let extra = self.chrome_extra_h();
         if let Some(u) = &*self.undock.borrow() {
             let mut p = payload.clone();
             if let Some(o) = p.as_object_mut() { o.insert("open".into(), json!(true)); }
             let _ = u.chrome.evaluate_script(&format!(
                 "window.__previewState && window.__previewState({})", p
             ));
-            if !u.full.get() {
-                u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + extra);
-                u.overlay.queue_resize();
-                u.win.queue_resize();
-            }
         }
     }
     /// Place/show the bottom-left status pill for the active tab's load phase or hovered link URL.
@@ -7215,6 +7386,7 @@ impl PreviewCtl {
             // Detached window: the page starts under the 78px chrome bar (+ extra rows), edge to edge.
             self.host.set_margin_top(PV_WIDE_TOP + extra);
             if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
+            self.apply_detached_chrome_input();
             return;
         }
         // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
@@ -7388,6 +7560,14 @@ impl PreviewCtl {
         self.push_state();
     }
     fn pv_group_close(&self, gid: u64) {
+        {
+            let ids: Vec<u64> = {
+                let s = self.st.borrow();
+                if !s.groups.iter().any(|g| g.id == gid) { return; }
+                s.tabs.iter().filter(|t| t.group == gid).map(|t| t.id).collect()
+            };
+            for id in ids { self.pip_release_tab(id); }
+        }
         let (removed, was_active, next) = {
             let mut s = self.st.borrow_mut();
             if !s.groups.iter().any(|g| g.id == gid) { return; }
@@ -7487,6 +7667,7 @@ impl PreviewCtl {
                 return;
             }
         }
+        for id in &ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&ids, &[gid]);
         for t in removed {
             self.stack.remove(&t.wrap);
@@ -7596,6 +7777,7 @@ impl PreviewCtl {
                 return;
             }
         }
+        for id in &all_ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&all_ids, &all_gids);
         for t in removed {
             self.stack.remove(&t.wrap);
@@ -7912,11 +8094,24 @@ impl PreviewCtl {
         let (open, undocked, web, active_wrap, show_find) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
+            // The tab hosted by PiP is intentionally outside the stack; never ask the
+            // stack to show it (gtk_stack_set_visible_child would warn and do nothing).
+            let hosted = match self.pip.borrow().as_ref() {
+                Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
+                    && matches!(p.source, PipSource::Web(pid) if pid == s.active),
+                None => false,
+            };
             let web = active.map(|t| {
                 let u = t.url.borrow();
                 t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && (s.undocked || !s.overlay)
             }).unwrap_or(false);
-            (s.open, s.undocked, web, active.map(|t| t.wrap.clone()), s.find_open && !s.html_fullscreen)
+            (
+                s.open,
+                s.undocked,
+                web,
+                if hosted { None } else { active.map(|t| t.wrap.clone()) },
+                s.find_open && !s.html_fullscreen,
+            )
         };
         if (open || undocked) && web {
             // show_all() on the hidden stack can surface the wrong child; re-select the active
@@ -8078,8 +8273,20 @@ impl PreviewCtl {
         }
         let overlay = gtk::Overlay::new();
         win.add(&overlay);
+        // Paint an opaque backdrop behind every child. The chrome webview is RGBA/transparent
+        // outside its HTML (and a tab switch can briefly leave the page host unpainted); without
+        // this the desktop would show through the frameless RGBA window for those frames.
+        overlay.connect_draw(|_, cr| {
+            let dark = gtk::Settings::default()
+                .map(|s| s.is_gtk_application_prefer_dark_theme())
+                .unwrap_or(false);
+            let (r, g, b) = browser_backdrop_rgb(dark);
+            cr.set_source_rgb(r, g, b);
+            let _ = cr.paint();
+            gtk::glib::Propagation::Proceed
+        });
         let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        holder.set_valign(gtk::Align::Start);
+        holder.set_valign(gtk::Align::Fill);
         let full = Rc::new(Cell::new(false));
         let pv = self.clone();
         let html = self.html.replace(
@@ -8092,13 +8299,16 @@ impl PreviewCtl {
             .with_ipc_handler(move |req: wry::http::Request<String>| pv.detached_ipc(req.body()))
             .build_gtk(&holder)
             .expect("failed to create browser window chrome");
-        chrome.webview().set_size_request(-1, PV_WIDE_TOP);
+        // The chrome webview is always the full window height: its HTML panels must reach the
+        // bottom edge and a resize/open must never leave the viewport shorter than the window.
+        // Input in the transparent lower part is clipped away by apply_detached_chrome_input().
+        chrome.webview().set_size_request(-1, -1);
+        chrome.webview().set_hexpand(true);
+        chrome.webview().set_vexpand(true);
         overlay.add_overlay(&holder);
         {
             use gtk::OverlaySignals;
             let holder_pos = holder.clone();
-            let full_pos = full.clone();
-            let pv_pos = self.clone();
             overlay.connect_get_child_position(move |ov, child| {
                 if child != holder_pos.upcast_ref::<gtk::Widget>() {
                     return None;
@@ -8106,7 +8316,7 @@ impl PreviewCtl {
                 let ow = ov.allocated_width();
                 let oh = ov.allocated_height();
                 if ow <= 0 || oh <= 0 { return None; }
-                Some(detached_chrome_rect(ow, oh, pv_pos.chrome_extra_h(), full_pos.get()))
+                Some(detached_chrome_bounds(ow, oh))
             });
         }
         // The page host moves out of the chat overlay and fills the rest of the new window.
@@ -8197,12 +8407,17 @@ impl PreviewCtl {
             gtk::glib::Propagation::Proceed
         }); }
         { let pv = self.clone(); win.connect_size_allocate(move |w, _| {
-            if pv.undock.borrow().is_some() { apply_browser_shape(w); pv.sync_status(); }
+            if pv.undock.borrow().is_some() {
+                apply_browser_shape(w);
+                pv.apply_detached_chrome_input();
+                pv.sync_status();
+            }
         }); }
         *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), holder: holder.clone(), chrome, full });
         { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
         win.show_all();
         if start_max { win.maximize(); }
+        self.apply_detached_chrome_input();
         self.select(target);
         self.sync_content();
         self.sync_chat();
@@ -8236,30 +8451,30 @@ impl PreviewCtl {
         u.win.close();
         true
     }
-    /// Open the single floating Picture-in-Picture window for a web tab or the files player.
+    /// Open the single floating Picture-in-Picture window.
+    ///
+    /// Web tabs move their live `wrap` (the webview that is already playing) into the
+    /// window, so the page keeps running with the exact same player, time and no reload.
+    /// The files tab keeps using the self-contained `pip-player.html`.
     fn open_pip(&self, source: PipSource, cfg: &Value) {
+        // Resolve the live web tab before touching the current PiP window: a stale
+        // request must be a silent no-op, and must not close the window already open.
+        let web_tab = match source {
+            PipSource::Web(id) => {
+                let s = self.st.borrow();
+                s.tabs.iter()
+                    .find(|t| t.id == id && t.kind == "web")
+                    .map(|t| (t.wrap.clone(), t.wv.clone()))
+            }
+            PipSource::Files => None,
+        };
+        if matches!(source, PipSource::Web(_)) && web_tab.is_none() {
+            return;
+        }
         let had_pip = self.pip.borrow().is_some();
         if had_pip {
             self.pip_close(true, false);
         }
-        let src = cfg["src"].as_str().unwrap_or("");
-        let mode = pip_mode(src);
-        let (private, container) = match source {
-            PipSource::Web(id) => {
-                let s = self.st.borrow();
-                s.tabs.iter().find(|t| t.id == id)
-                    .map(|t| (t.private, t.container))
-                    .unwrap_or((false, 0))
-            }
-            PipSource::Files => (false, 0),
-        };
-        let container = if container != 0
-            && !self.st.borrow().containers.iter().any(|c| c.id == container)
-        {
-            0
-        } else {
-            container
-        };
         let (pw, ph) = pip_size(
             cfg["vw"].as_f64().unwrap_or(0.0),
             cfg["vh"].as_f64().unwrap_or(0.0),
@@ -8288,98 +8503,6 @@ impl PreviewCtl {
         let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
         overlay.add(&holder);
 
-        let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
-        let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
-        let ctl = self.clone();
-        let time_ipc = time_c.clone();
-        let paused_ipc = paused_c.clone();
-        let player_html: Option<String> = if mode == "media" {
-            Some(pip_player_html(cfg))
-        } else {
-            None
-        };
-        let build = |ctx: &mut wry::WebContext| {
-            let ctl = ctl.clone();
-            let time_ipc = time_ipc.clone();
-            let paused_ipc = paused_ipc.clone();
-            let mut wb = WebViewBuilder::new_with_web_context(ctx)
-                .with_incognito(private)
-                .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
-                    host: "127.0.0.1".into(),
-                    port: PROXY_PORT.to_string(),
-                }))
-                .with_visible(true)
-                .with_devtools(false)
-                .with_ipc_handler(move |req: wry::http::Request<String>| {
-                    let Ok(m) = serde_json::from_str::<Value>(req.body()) else { return; };
-                    match m["cmd"].as_str().unwrap_or("") {
-                        "pip_time" => {
-                            let t = m["time"].as_f64().unwrap_or(0.0);
-                            time_ipc.set(if t.is_finite() { t.max(0.0) } else { 0.0 });
-                            paused_ipc.set(m["paused"].as_bool().unwrap_or(false));
-                        }
-                        "pip_close" => ctl.pip_close(true, false),
-                        "pip_back" => ctl.pip_close(true, true),
-                        "pip_drag" => {
-                            let w = ctl.pip.borrow().as_ref().map(|p| p.win.clone());
-                            if let (Some((x, y)), Some(w)) = (pointer_xy(), w) {
-                                w.begin_move_drag(1, x, y, gtk::current_event_time());
-                            }
-                        }
-                        "pip_resize" => {
-                            let w = ctl.pip.borrow().as_ref().map(|p| p.win.clone());
-                            if let (Some(ge), Some((x, y)), Some(w)) = (
-                                edge_to_gdk(m["edge"].as_str().unwrap_or("")),
-                                pointer_xy(),
-                                w,
-                            ) {
-                                w.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
-                            }
-                        }
-                        _ => {}
-                    }
-                });
-            if let Some(html) = &player_html {
-                wb = wb.with_html(html.clone());
-            }
-            wb.build_gtk(&holder).expect("failed to create pip webview")
-        };
-        let pv = if private || container == 0 {
-            let mut ctx = self.ctx.borrow_mut();
-            build(&mut ctx)
-        } else {
-            let mut map = self.container_ctxs.borrow_mut();
-            let e = map.entry(container).or_insert_with(|| {
-                let dir = container_data_dir(container);
-                let _ = std::fs::create_dir_all(&dir);
-                ContainerCtx {
-                    ctx: wry::WebContext::new(Some(dir)),
-                    wired: false,
-                    wctx: None,
-                    favicon_set: false,
-                    downloads_wired: false,
-                }
-            });
-            build(&mut e.ctx)
-        };
-        let wv = pv.webview();
-        apply_proxy_with_bypass(&wv);
-
-        if mode == "page" {
-            let cfg_js = serde_json::to_string(cfg).unwrap_or_else(|_| "null".into());
-            wv.connect_load_changed(move |view, ev| {
-                if !matches!(ev, webkit2gtk::LoadEvent::Finished) { return; }
-                let js = format!(
-                    "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({cfg_js});"
-                );
-                view.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
-            });
-            let page = cfg["page"].as_str().unwrap_or("");
-            if !page.is_empty() {
-                let _ = pv.load_url(page);
-            }
-        }
-
         add_pip_resize_handles(&overlay, &win);
         {
             let ctl_del = self.clone();
@@ -8388,54 +8511,153 @@ impl PreviewCtl {
                 gtk::glib::Propagation::Stop
             });
         }
-        *self.pip.borrow_mut() = Some(PipWin {
-            win: win.clone(),
-            view: pv,
-            wv,
-            time: time_c,
-            paused: paused_c,
-            source,
-        });
-        win.show_all();
+
+        match source {
+            PipSource::Web(_) => {
+                let Some((wrap, wv)) = web_tab else { return; };
+                // Re-parent the live page: no new webview/context, no URL load, no reload.
+                self.stack.remove(&wrap);
+                wrap.set_hexpand(true);
+                wrap.set_vexpand(true);
+                wrap.set_halign(gtk::Align::Fill);
+                wrap.set_valign(gtk::Align::Fill);
+                wrap.set_margin_start(0);
+                wrap.set_margin_end(0);
+                wrap.set_margin_top(0);
+                wrap.set_margin_bottom(0);
+                wrap.set_size_request(-1, -1);
+                holder.add(&wrap);
+                *self.pip.borrow_mut() = Some(PipWin {
+                    win: win.clone(),
+                    kind: PipKind::Reparent { wrap, holder, wv: wv.clone() },
+                    source,
+                });
+                win.show_all();
+                // Same document: just isolate the video and add our toolbar.
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let js = format!(
+                    "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
+                    json!({
+                        "labels": pip_labels(fa),
+                        "src": cfg["src"].as_str().unwrap_or(""),
+                    })
+                );
+                wv.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+            }
+            PipSource::Files => {
+                let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
+                let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
+                let ctl = self.clone();
+                let time_ipc = time_c.clone();
+                let paused_ipc = paused_c.clone();
+                let player_html = pip_player_html(cfg);
+                let pv = {
+                    let mut ctx = self.ctx.borrow_mut();
+                    WebViewBuilder::new_with_web_context(&mut ctx)
+                        .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
+                            host: "127.0.0.1".into(),
+                            port: PROXY_PORT.to_string(),
+                        }))
+                        .with_visible(true)
+                        .with_devtools(false)
+                        .with_html(player_html)
+                        .with_ipc_handler(move |req: wry::http::Request<String>| {
+                            let Ok(m) = serde_json::from_str::<Value>(req.body()) else { return; };
+                            if m["cmd"].as_str() == Some("pip_time") {
+                                let (t, paused) = pip_time_msg(&m);
+                                time_ipc.set(t);
+                                paused_ipc.set(paused);
+                                return;
+                            }
+                            ctl.handle_pip_chrome_ipc(&m);
+                        })
+                        .build_gtk(&holder)
+                        .expect("failed to create pip webview")
+                };
+                let wv = pv.webview();
+                apply_proxy_with_bypass(&wv);
+                *self.pip.borrow_mut() = Some(PipWin {
+                    win: win.clone(),
+                    kind: PipKind::Player {
+                        view: pv,
+                        wv,
+                        time: time_c,
+                        paused: paused_c,
+                        src: cfg["src"].as_str().unwrap_or("").to_string(),
+                    },
+                    source,
+                });
+                win.show_all();
+            }
+        }
     }
-    /// Close the PiP window; optionally resume the source where the PiP window stopped
-    /// and/or select the source web tab (but never open a closed panel).
+
+    /// Shared PiP window chrome commands: they arrive either from the live web tab's own
+    /// webview (Reparent) or from the files player's webview (Player).
+    fn handle_pip_chrome_ipc(&self, m: &Value) {
+        match m["cmd"].as_str().unwrap_or("") {
+            "pip_close" => self.pip_close(true, false),
+            "pip_back" => self.pip_close(true, true),
+            "pip_drag" => {
+                let w = self.pip.borrow().as_ref().map(|p| p.win.clone());
+                if let (Some((x, y)), Some(w)) = (pointer_xy(), w) {
+                    w.begin_move_drag(1, x, y, gtk::current_event_time());
+                }
+            }
+            "pip_resize" => {
+                let w = self.pip.borrow().as_ref().map(|p| p.win.clone());
+                if let (Some(ge), Some((x, y)), Some(w)) = (
+                    edge_to_gdk(m["edge"].as_str().unwrap_or("")),
+                    pointer_xy(),
+                    w,
+                ) {
+                    w.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Close the PiP window. A moved web tab is returned to `self.stack` as-is (its video
+    /// was never paused or seeked); the files player reports its time so the source tab
+    /// can resume it.
     fn pip_close(&self, restore: bool, select_source: bool) {
         let Some(p) = self.pip.borrow_mut().take() else { return };
-        let time = p.time.get();
-        let play = !p.paused.get();
-        // Destroy directly (not close()) so the delete handler cannot re-enter pip_close.
-        // We only hold the sole reference and never touch `p.win` again.
-        unsafe { p.win.destroy(); }
-        if restore {
-            match p.source {
-                PipSource::Web(id) => {
-                    let wv = {
-                        let s = self.st.borrow();
-                        s.tabs.iter().find(|t| t.id == id && t.kind == "web").map(|t| t.wv.clone())
-                    };
-                    if let Some(wv) = wv {
-                        let js = format!(
-                            "window.__hlPipRestore && window.__hlPipRestore({})",
-                            json!({ "time": time, "play": play })
-                        );
-                        wv.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+        let source = p.source;
+        match p.kind {
+            PipKind::Reparent { wrap, holder, wv } => {
+                wv.run_javascript(
+                    "window.__hlPipPageDetach && window.__hlPipPageDetach()",
+                    None::<&gtk::gio::Cancellable>,
+                    |_| {},
+                );
+                holder.remove(&wrap);
+                if let PipSource::Web(id) = source {
+                    let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
+                    if exists {
+                        self.stack.add(&wrap);
+                        self.stack.set_visible_child(&wrap);
                     }
                 }
-                PipSource::Files => {
+                // Destroy directly (not close()) so the delete handler cannot re-enter
+                // pip_close. The widget is already out of the window by now.
+                unsafe { p.win.destroy(); }
+            }
+            PipKind::Player { time, paused, src, .. } => {
+                let t = time.get();
+                let play = !paused.get();
+                if restore {
                     self.eval_chrome(&format!(
                         "window.__pipReturn && window.__pipReturn({})",
-                        json!({ "time": time, "play": play })
+                        json!({ "time": t, "play": play, "src": src })
                     ));
                 }
+                unsafe { p.win.destroy(); }
             }
         }
         if select_source {
-            if let PipSource::Web(id) = p.source {
-                let exists = {
-                    let s = self.st.borrow();
-                    s.tabs.iter().any(|t| t.id == id)
-                };
+            if let PipSource::Web(id) = source {
+                let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
                 if exists { self.select(id); }
             }
         }
@@ -8482,23 +8704,19 @@ impl PreviewCtl {
                     }
                 }
             }
+            "pip_open" => {
+                if let Some(cfg) = pip_cfg_from_msg(&msg) {
+                    self.open_pip(PipSource::Files, &cfg);
+                }
+            }
             "pv_chrome_h" => {
                 let full = msg["full"].as_bool().unwrap_or(false);
-                let extra = self.chrome_extra_h();
                 if let Some(u) = &*self.undock.borrow() {
                     u.full.set(full);
-                    if full {
-                        u.holder.set_valign(gtk::Align::Fill);
-                        u.chrome.webview().set_vexpand(true);
-                        u.chrome.webview().set_size_request(-1, -1);
-                    } else {
-                        u.holder.set_valign(gtk::Align::Start);
-                        u.chrome.webview().set_vexpand(false);
-                        u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + extra);
-                    }
-                    u.overlay.queue_resize();
-                    u.win.queue_resize();
                 }
+                // Only the chrome webview's input region changes; its full-window geometry and
+                // the HTML viewport stay untouched so open panels always reach the bottom.
+                self.apply_detached_chrome_input();
             }
             "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
             "pv_close_pane" => self.hide(),
@@ -8526,6 +8744,16 @@ impl PreviewCtl {
         }
     }
     fn select(&self, id: u64) {
+        // Clicking the tab that is currently displayed inside the PiP window brings it
+        // back: close the PiP window first, otherwise its wrapper is not a stack child.
+        let reopen = match self.pip.borrow().as_ref() {
+            Some(w) => matches!(&w.kind, PipKind::Reparent { .. })
+                && matches!(w.source, PipSource::Web(pid) if pid == id),
+            None => false,
+        };
+        if reopen {
+            self.pip_close(false, false);
+        }
         let info = {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == id).map(|t| {
@@ -8560,7 +8788,19 @@ impl PreviewCtl {
         self.select(id);
         self.show();
     }
+    /// Close the PiP window if it is currently hosting this tab's live wrapper, so the
+    /// widget is moved back out of the window before the tab is closed/hibernated/moved.
+    fn pip_release_tab(&self, id: u64) {
+        let hosted = match self.pip.borrow().as_ref() {
+            Some(w) => matches!(w.source, PipSource::Web(pid) if pid == id),
+            None => false,
+        };
+        if hosted {
+            self.pip_close(false, false);
+        }
+    }
     fn remove_tab_quiet(&self, id: u64) {
+        self.pip_release_tab(id);
         let tab = {
             let mut s = self.st.borrow_mut();
             let Some(pos) = s.tabs.iter().position(|t| t.id == id) else { return; };
@@ -8610,6 +8850,8 @@ impl PreviewCtl {
             (idx, was_active, url, t.pinned)
         };
         let (idx, was_active, url, pinned) = info;
+        // The wrapper of a tab shown in PiP must go back to the stack before it is dropped.
+        self.pip_release_tab(id);
         let nid = self.add_tab_kind_full_opt(&url, "web", false, false, cid);
         let removed = {
             let mut s = self.st.borrow_mut();
@@ -8727,6 +8969,13 @@ impl PreviewCtl {
                     if let Some(cfg) = pip_cfg_from_msg(&v) {
                         ctl_ipc.open_pip(PipSource::Web(id), &cfg);
                     }
+                    return;
+                }
+                if matches!(
+                    v["cmd"].as_str(),
+                    Some("pip_close") | Some("pip_back") | Some("pip_drag") | Some("pip_resize")
+                ) {
+                    ctl_ipc.handle_pip_chrome_ipc(&v);
                     return;
                 }
                 if private { return; }
@@ -8866,9 +9115,12 @@ impl PreviewCtl {
                         let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
                         let view_cm = view.clone();
                         let item = mk("hl_pip", &label, Box::new(move || {
+                            let src_js = serde_json::to_string(&uri)
+                                .unwrap_or_else(|_| "\"\"".into());
+                            // Local (127.0.0.1) pages intentionally do not get PIP_JS on
+                            // load; inject it on demand so the right-click item works there too.
                             let js = format!(
-                                "window.__hlPipRequest && window.__hlPipRequest({{src: {}}})",
-                                serde_json::to_string(&uri).unwrap_or_else(|_| "\"\"".into())
+                                "if (!window.__hlPipRequest) {{\n{PIP_JS}\n}}\nwindow.__hlPipRequest && window.__hlPipRequest({{src: {src_js}}});"
                             );
                             view_cm.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
                         }));
@@ -9289,6 +9541,7 @@ impl PreviewCtl {
         }
     }
     fn close_tab(&self, id: u64) {
+        self.pip_release_tab(id);
         let info = {
             let s = self.st.borrow();
             s.tabs.iter().position(|t| t.id == id).map(|i| (i, s.active == id))
@@ -9963,6 +10216,8 @@ fn main() {
             find_query: String::new(),
             html_fullscreen: false,
             was_win_fullscreen: false,
+            panel_project: String::new(),
+            panel_root: String::new(),
         }));
         // Bottom-left page status pill (a GTK overlay so it paints above the native page host).
         let status_box = gtk::EventBox::new();
@@ -9987,6 +10242,7 @@ fn main() {
             window: window.clone(),
             chat: webview.clone(),
             popups: popup_tx,
+            js_tx: js_tx.clone(),
             ctx: {
                 let data = home().join(".local/share/hermes-lite/webdata");
                 let _ = std::fs::create_dir_all(&data);
@@ -10091,6 +10347,7 @@ fn main() {
         }
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
+        let pv_pump = pvctl.clone();
         let child_in = child_in.clone();
         let boot_error = boot_error.clone();
         let win = window.clone();
@@ -10119,19 +10376,12 @@ fn main() {
                 };
                 match msg["cmd"].as_str().unwrap_or("") {
                     "preview_toggle" => pv_ipc.toggle(),
-                    "pv_files_tab" => pv_ipc.open_kind_tab("files"),
-                    "pv_open_file" => {
-                        let path = msg["path"].as_str().unwrap_or("").to_string();
-                        if !path.is_empty() {
-                            pv_ipc.open_kind_tab("files");
-                            let js = format!(
-                                "window.__filesOpenPath && window.__filesOpenPath({})",
-                                serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
-                            );
-                            eval(&js);
-                        }
+                    "pv_panel_ctx" => {
+                        pv_ipc.set_panel_ctx(
+                            msg["project"].as_str().unwrap_or(""),
+                            msg["root"].as_str().unwrap_or(""),
+                        );
                     }
-                    "pv_git_tab" => pv_ipc.open_kind_tab("git"),
                     "pv_overlay" => pv_ipc.set_overlay(msg["over"].as_bool().unwrap_or(false)),
                     "pv_close_pane" => pv_ipc.hide(),
                     "pv_fill" => pv_ipc.toggle_fill(),
@@ -11123,11 +11373,22 @@ fn main() {
             gtk::glib::ControlFlow::Continue
         });
         // Channel -> main loop -> JS.
+        const PANEL_CB: [&str; 7] = [
+            "window.__filesList", "window.__gitChanges", "window.__gitDiff",
+            "window.__readText", "window.__fileUrl", "window.__fileArchive",
+            "window.__videoPrepare",
+        ];
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
+        let pump_pv = pv_pump;
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
             let mut batch = String::new();
+            let mut det = String::new();
             while let Ok(js) = pump_rx.borrow().try_recv() {
+                if PANEL_CB.into_iter().any(|p| js.starts_with(p)) {
+                    det.push_str(&js);
+                    det.push('\n');
+                }
                 batch.push_str(&js);
                 batch.push('\n');
             }
@@ -11135,6 +11396,9 @@ fn main() {
                 if let Some(view) = &*pump_view.borrow() {
                     let _ = view.evaluate_script(&batch);
                 }
+            }
+            if !det.is_empty() {
+                pump_pv.eval_detached(&det);
             }
             gtk::glib::ControlFlow::Continue
         });
@@ -12104,6 +12368,22 @@ mod tests {
     }
 
     #[test]
+    fn detached_chrome_bounds_always_fill_the_window() {
+        let r = detached_chrome_bounds(1920, 1154);
+        assert_eq!((r.x(), r.y(), r.width(), r.height()), (0, 0, 1920, 1154));
+        let tiny = detached_chrome_bounds(0, 0);
+        assert_eq!((tiny.width(), tiny.height()), (1, 1));
+    }
+
+    #[test]
+    fn browser_backdrop_matches_light_and_dark_cards() {
+        let light = browser_backdrop_rgb(false);
+        assert_eq!(light, (245.0 / 255.0, 245.0 / 255.0, 245.0 / 255.0));
+        let dark = browser_backdrop_rgb(true);
+        assert_eq!(dark, (30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0));
+    }
+
+    #[test]
     fn is_pdf_mime_matches_variants() {
         assert!(is_pdf_mime("application/pdf"));
         assert!(is_pdf_mime("Application/PDF; charset=binary"));
@@ -12327,6 +12607,19 @@ mod tests {
     fn pip_labels_fa_en() {
         assert_eq!(pip_labels(true)["back"], json!("بازگشت به برگه"));
         assert_eq!(pip_labels(false)["close"], json!("Close"));
+    }
+
+    #[test]
+    fn pip_time_paused_defaults_true() {
+        let (t, paused) = pip_time_msg(&json!({ "time": 3.5 }));
+        assert_eq!(t, 3.5);
+        assert!(paused);
+        let (t, paused) = pip_time_msg(&json!({ "time": -2, "paused": false }));
+        assert_eq!(t, 0.0);
+        assert!(!paused);
+        let (t, paused) = pip_time_msg(&json!({ "time": "oops", "paused": "no" }));
+        assert_eq!(t, 0.0);
+        assert!(paused);
     }
 
     #[test]
