@@ -62,6 +62,7 @@ PREVIEW_TOOL = {
         "open: show a URL in the active tab (or a new tab with new_tab=true); bare domains, "
         "localhost dev servers and file paths are fine. "
         "new_tab: open a fresh tab (optional url; blank tab otherwise). "
+        "containers keep separate cookies/logins; use action='containers' to list them; tabs report their container. "
         "private=true (open/new_tab): open a private tab — ephemeral, its own isolated session, nothing saved to disk. "
         "tabs: list every tab with its id, url, title and which one is active. "
         "switch_tab: make tab <tab> active. close_tab: close tab <tab>. "
@@ -73,11 +74,12 @@ PREVIEW_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["open", "close", "read", "tabs", "new_tab", "switch_tab", "close_tab"]},
+            "action": {"type": "string", "enum": ["open", "close", "read", "tabs", "containers", "new_tab", "switch_tab", "close_tab"]},
             "url": {"type": "string", "description": "open/new_tab: the target URL or file path."},
             "label": {"type": "string", "description": "open: optional tab label."},
             "new_tab": {"type": "boolean", "description": "open: open the url in a new tab instead of the active one."},
             "private": {"type": "boolean", "description": "open/new_tab: open as a private tab (ephemeral, isolated per tab, nothing saved to disk)."},
+            "container": {"type": "string", "description": "open/new_tab: container name or id (see action='containers'); with open, a container opens the url in a new tab inside it. Omitted = no container."},
             "tab": {"type": "integer", "description": "read/switch_tab/close_tab: tab id from action='tabs' (default: active tab)."},
             "start": {"type": "integer", "description": "read: 0-indexed char offset."},
             "count": {"type": "integer", "description": "read: chars to return."},
@@ -139,10 +141,18 @@ def call_tool(name, args):
             url = normalize_target(args.get("url") or "")
             if not url:
                 return text_content({"success": False, "error": "url is required"}), True
-            r = bridge("open", {"url": url, "label": (args.get("label") or "").strip(),
-                                "new_tab": bool(args.get("new_tab")), "private": bool(args.get("private"))})
+            params = {"url": url, "label": (args.get("label") or "").strip(),
+                      "new_tab": bool(args.get("new_tab")), "private": bool(args.get("private"))}
+            if args.get("container"):
+                params["container"] = str(args["container"])
+            r = bridge("open", params)
         elif action == "new_tab":
-            r = bridge("new_tab", {"url": normalize_target(args.get("url") or ""), "private": bool(args.get("private"))})
+            params = {"url": normalize_target(args.get("url") or ""), "private": bool(args.get("private"))}
+            if args.get("container"):
+                params["container"] = str(args["container"])
+            r = bridge("new_tab", params)
+        elif action == "containers":
+            r = bridge("containers", {})
         elif action == "close":
             r = bridge("close", {})
         elif action == "tabs":
@@ -158,7 +168,7 @@ def call_tool(name, args):
         elif action == "read":
             r = bridge("read", {"start": args.get("start"), "count": args.get("count"), "tab": tab})
         else:
-            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, new_tab, switch_tab, close_tab"}), True
+            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, containers, new_tab, switch_tab, close_tab"}), True
     elif name == "drive_preview":
         action = (args.get("action") or "").strip().lower()
         tab = args.get("tab")

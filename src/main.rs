@@ -38,6 +38,8 @@ const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
 const PREVIEW_MCP: &str = include_str!("../scripts/preview_mcp.py");
 const PREVIEW_JS: &str = include_str!("../ui/preview.js");
+const PIP_JS: &str = include_str!("../ui/pip.js");
+const PIP_PLAYER_HTML: &str = include_str!("../ui/pip-player.html");
 const ADBLOCK_RULES_JSON: &str = include_str!("../assets/adblock-rules.json");
 
 // ---------- Phase 1 browser helpers: Ad Blocker, Downloads, Shortcuts, Closed Tabs ----------
@@ -151,8 +153,8 @@ impl DlState {
     }
 }
 
-fn closed_tabs_push(stack: &mut Vec<(String, String)>, kind: &str, url: &str) {
-    stack.push((kind.to_string(), url.to_string()));
+fn closed_tabs_push(stack: &mut Vec<(String, String, u64)>, kind: &str, url: &str, container: u64) {
+    stack.push((kind.to_string(), url.to_string(), container));
     if stack.len() > CLOSED_TABS_MAX {
         let drop_n = stack.len() - CLOSED_TABS_MAX;
         stack.drain(0..drop_n);
@@ -1528,7 +1530,11 @@ fn split_direct(text: &str) -> (Vec<String>, Vec<String>) {
 }
 
 fn build_proxy_config(cfg: &Value) -> Value {
-    let upstream = cfg["proxyUpstream"].as_str().unwrap_or("");
+    let upstream = if cfg["proxyOn"].as_bool().unwrap_or(true) {
+        cfg["proxyUpstream"].as_str().unwrap_or("")
+    } else {
+        ""
+    };
     let (cdoms, cips) = split_direct(cfg["proxyDirect"].as_str().unwrap_or(""));
     let up = upstream_outbound(upstream);
     let has_up = up.is_some();
@@ -1610,9 +1616,29 @@ fn apply_proxy(cfg: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Hosts the preview WebViews reach WITHOUT the routing proxy: a WebSocket upgrade sent
+/// through an HTTP proxy (xray's inbound) is answered 404, so loopback pages (dsh web on
+/// 127.0.0.1:3080, a dev server on localhost) only work when WebKit dials them directly.
+/// Mirrors the gateway drop-in's NO_PROXY (localhost,127.0.0.1,::1).
+fn proxy_bypass_hosts() -> &'static [&'static str] {
+    &["localhost", "127.0.0.1", "::1", "[::1]"]
+}
+
+/// Re-apply the routing proxy on the WebView's own context with the loopback hosts in the
+/// ignore list. wry's `with_proxy_config` sets an empty ignore list, so a WebSocket to a
+/// local server goes through xray and dies with 404.
+fn apply_proxy_with_bypass(wv: &webkit2gtk::WebView) {
+    use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt, WebsiteDataManagerExt, WebViewExt};
+    let Some(ctx) = wv.context() else { return };
+    let Some(wdm) = ctx.website_data_manager() else { return };
+    let uri = format!("http://127.0.0.1:{}", PROXY_PORT);
+    let mut settings = NetworkProxySettings::new(Some(uri.as_str()), proxy_bypass_hosts());
+    wdm.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut settings));
+}
+
 /// Only the proxy keys; everything else in config.json re-saves on unrelated actions.
 fn proxy_sig(cfg: &Value) -> String {
-    json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"]]).to_string()
+    json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"], cfg["proxyOn"]]).to_string()
 }
 
 /// Desktop light/dark preference from the XDG settings portal (org.freedesktop.appearance
@@ -2396,7 +2422,11 @@ fn clip(s: &str, max: usize) -> String {
 
 /// Last `limit` message rows (ascending) for the fast DB-backed history view.
 fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> Value {
-    let conn = match rusqlite::Connection::open(home().join(".hermes/state.db")) {
+    tail_rows_at(&home().join(".hermes/state.db"), sid, before, after, limit)
+}
+
+fn tail_rows_at(db: &std::path::Path, sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> Value {
+    let conn = match rusqlite::Connection::open(db) {
         Ok(c) => c,
         Err(_) => return json!({ "rows": [], "before": null }),
     };
@@ -2424,11 +2454,13 @@ fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> 
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "role": r.get::<_, String>(1)?,
-                "content": clip(&r.get::<_, String>(2)?, 8000),
-                "tool_calls": clip(&r.get::<_, String>(3)?, 20000),
+                // No clip here: a cut body (or cut tool_calls JSON) is what made reopened
+                // chats look half-rendered; history must match the live transcript.
+                "content": r.get::<_, String>(2)?,
+                "tool_calls": r.get::<_, String>(3)?,
                 "tool_name": r.get::<_, String>(4)?,
                 "tool_call_id": r.get::<_, String>(5)?,
-                "reasoning": clip(if reasoning.is_empty() { &reasoning_content } else { &reasoning }, 8000),
+                "reasoning": if reasoning.is_empty() { reasoning_content } else { reasoning },
             }))
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
@@ -2823,6 +2855,7 @@ fn preview_css(theme: &str) -> String {
 #pv-card.browser {{ background-color: {card}; border: 1px solid {rim}; border-top: none;
                     border-radius: 0 0 12px 12px; }}
 #pv-handle {{ background-color: transparent; }}
+#pip-handle {{ background-color: transparent; }}
 /* Bottom-left page status pill ("Loading…") shown over the native page while loading. */
 #pv-statuslabel {{ background-color: {card}; border: 1px solid {border};
                    border-radius: 8px; padding: 4px 9px; }}
@@ -4012,6 +4045,14 @@ fn read_result_json(out: &str, start: usize, count: usize) -> String {
 /// One browser tab in the preview pane (its own WebKit view inside the GtkStack).
 /// `kind` is "web" or a built-in panel ("files", "git") whose UI lives in the chat
 /// webview: the GTK stack is hidden for those and they never navigate their WebKit view.
+struct ContainerCtx {
+    ctx: wry::WebContext,
+    wired: bool,
+    wctx: Option<webkit2gtk::WebContext>,
+    favicon_set: bool,
+    downloads_wired: bool,
+}
+
 struct PvTab {
     id: u64,
     kind: &'static str,
@@ -4036,6 +4077,18 @@ struct PvTab {
     find_idx: Rc<Cell<u32>>,
     /// True for lazily restored tabs that have not yet loaded their URL.
     unloaded: Cell<bool>,
+    /// Browser container id (0 = no container; always 0 for private and built-in panels).
+    container: u64,
+    /// Tab group id (0 = no group; always 0 for private and pinned tabs).
+    group: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PvGroup {
+    id: u64,
+    name: String,
+    color: String,
+    collapsed: bool,
 }
 
 struct PvState {
@@ -4057,8 +4110,17 @@ struct PvState {
     vertical: bool,
     /// Login captured from a page submit and waiting for the user's Save/Never answer.
     pending_cred: Option<Value>,
-    /// Closed tabs stack (kind, url), newest last (unified across UI and Ctrl+W).
-    closed_tabs: Vec<(String, String)>,
+    /// Closed tabs stack (kind, url, container), newest last (unified across UI and Ctrl+W).
+    closed_tabs: Vec<(String, String, u64)>,
+    /// Saved browsers containers and the next id to allocate (never reused after deletion).
+    containers: Vec<PvContainer>,
+    container_next: u64,
+    /// Tab groups (Chrome-style coloured, named groups of tabs).
+    groups: Vec<PvGroup>,
+    group_next: u64,
+    /// Hibernated groups (raw JSON records like entries) and the next id to allocate.
+    hib_groups: Vec<Value>,
+    hib_next: u64,
     /// Ad blocker toggle state (persisted in config.json `adBlock`).
     adblock: bool,
     /// Bookmarks bar toggle state (persisted in config.json `showBookmarksBar`).
@@ -4297,6 +4359,184 @@ fn add_browser_resize_handles(overlay: &gtk::Overlay, pv: &PreviewCtl) {
     }
 }
 
+/// Invisible GTK resize handles around the floating Picture-in-Picture window.
+/// Same edge layout as `add_browser_resize_handles`, but resizing the PiP window itself.
+fn add_pip_resize_handles(overlay: &gtk::Overlay, win: &gtk::Window) {
+    let specs: [(&str, gtk::Align, gtk::Align, i32, i32, &str); 8] = [
+        ("n", gtk::Align::Fill, gtk::Align::Start, -1, 5, "ns-resize"),
+        ("s", gtk::Align::Fill, gtk::Align::End, -1, 5, "ns-resize"),
+        ("w", gtk::Align::Start, gtk::Align::Fill, 5, -1, "ew-resize"),
+        ("e", gtk::Align::End, gtk::Align::Fill, 5, -1, "ew-resize"),
+        ("nw", gtk::Align::Start, gtk::Align::Start, 10, 10, "nwse-resize"),
+        ("ne", gtk::Align::End, gtk::Align::Start, 10, 10, "nesw-resize"),
+        ("sw", gtk::Align::Start, gtk::Align::End, 10, 10, "nesw-resize"),
+        ("se", gtk::Align::End, gtk::Align::End, 10, 10, "nwse-resize"),
+    ];
+    for (edge, halign, valign, w, h, cursor_name) in specs {
+        let hb = gtk::EventBox::new();
+        hb.set_visible_window(true);
+        hb.set_widget_name("pip-handle");
+        hb.set_halign(halign);
+        hb.set_valign(valign);
+        hb.set_size_request(w, h);
+        hb.set_can_focus(false);
+        if let Some(d) = gdk::Display::default() {
+            if let Some(cur) = gdk::Cursor::from_name(&d, cursor_name) {
+                hb.connect_realize(move |w| {
+                    if let Some(gw) = w.window() { gw.set_cursor(Some(&cur)); }
+                });
+            }
+        }
+        let win = win.clone();
+        hb.connect_button_press_event(move |_, ev| {
+            if ev.button() != 1 { return gtk::glib::Propagation::Proceed; }
+            let Some(ge) = edge_to_gdk(edge) else { return gtk::glib::Propagation::Proceed };
+            if let Some((x, y)) = pointer_xy() {
+                win.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
+            }
+            gtk::glib::Propagation::Stop
+        });
+        overlay.add_overlay(&hb);
+    }
+}
+
+/// Content mode for a PiP window: direct media URLs play in our own mini player;
+/// blob:/data:/MSE sources can only be mirrored by reloading the whole page.
+fn pip_mode(src: &str) -> &'static str {
+    if src.starts_with("http://") || src.starts_with("https://") || src.starts_with("file://") {
+        "media"
+    } else {
+        "page"
+    }
+}
+
+/// (width, height) of the PiP window: 480px base width preserving the video aspect
+/// ratio, clamped to 135..480 on both axes; invalid ratio → (480, 270).
+fn pip_size(vw: f64, vh: f64) -> (i32, i32) {
+    if !(vw > 0.0 && vh > 0.0) {
+        return (480, 270);
+    }
+    let ratio = vw / vh;
+    if !(ratio >= 0.2 && ratio <= 5.0) {
+        return (480, 270);
+    }
+    let mut w = 480.0;
+    let mut h = (480.0 * vh / vw).round();
+    if h > 480.0 {
+        h = 480.0;
+        w = (480.0 * vw / vh).round();
+    }
+    ((w as i32).clamp(135, 480), (h as i32).clamp(135, 480))
+}
+
+/// Bottom-right corner of the workarea minus a margin, clamped inside the workarea.
+/// `work` is (x, y, w, h).
+fn pip_place(work: (i32, i32, i32, i32), pw: i32, ph: i32, margin: i32) -> (i32, i32) {
+    let x = (work.0 + work.2 - pw - margin).max(work.0);
+    let y = (work.1 + work.3 - ph - margin).max(work.1);
+    (x, y)
+}
+
+/// Fixed labels used by the PiP button, context menu and PiP player UI.
+fn pip_labels(fa: bool) -> Value {
+    if fa {
+        json!({
+            "pip": "تصویر در تصویر",
+            "back": "بازگشت به برگه",
+            "close": "بستن",
+            "play": "پخش",
+            "pause": "توقف",
+        })
+    } else {
+        json!({
+            "pip": "Picture in picture",
+            "back": "Back to tab",
+            "close": "Close",
+            "play": "Play",
+            "pause": "Pause",
+        })
+    }
+}
+
+/// Validate a `pip_open` payload from a web page or the files tab and normalise it.
+/// Invalid/empty payloads return None so they are silently ignored.
+fn pip_cfg_from_msg(v: &Value) -> Option<Value> {
+    let src_raw = v["src"].as_str().unwrap_or("");
+    let src = if src_raw.chars().count() <= 4096
+        && (src_raw.is_empty()
+            || src_raw.starts_with("http://")
+            || src_raw.starts_with("https://")
+            || src_raw.starts_with("file://")
+            || src_raw.starts_with("blob:")
+            || src_raw.starts_with("data:"))
+    {
+        src_raw
+    } else {
+        ""
+    };
+    let page_raw = v["page"].as_str().unwrap_or("");
+    let page = if page_raw.starts_with("http://") || page_raw.starts_with("https://") {
+        page_raw
+    } else {
+        ""
+    };
+    if src.is_empty() && page.is_empty() {
+        return None;
+    }
+    let time = v["time"].as_f64().filter(|x| x.is_finite()).map(|x| x.max(0.0)).unwrap_or(0.0);
+    let duration = v["duration"].as_f64().filter(|x| x.is_finite()).map(|x| x.max(0.0)).unwrap_or(0.0);
+    let rate = v["rate"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.25, 4.0)).unwrap_or(1.0);
+    let volume = v["volume"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 1.0)).unwrap_or(1.0);
+    let muted = v["muted"].as_bool().unwrap_or(false);
+    let paused = v["paused"].as_bool().unwrap_or(true);
+    let vw = v["vw"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
+    let vh = v["vh"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
+    let title: String = v["title"].as_str().unwrap_or("")
+        .chars().filter(|c| !c.is_control()).take(200).collect();
+    let fa = load_config()["lang"].as_str() == Some("fa");
+    Some(json!({
+        "src": src,
+        "page": page,
+        "time": time,
+        "paused": paused,
+        "duration": duration,
+        "rate": rate,
+        "volume": volume,
+        "muted": muted,
+        "vw": vw,
+        "vh": vh,
+        "title": title,
+        "labels": pip_labels(fa),
+    }))
+}
+
+/// Fill the self-contained PiP player HTML with an inline JSON config, escaping
+/// `<` and the JS line separators so the config can never break out of its script.
+fn pip_player_html(cfg: &Value) -> String {
+    let json = serde_json::to_string(cfg).unwrap_or_else(|_| "null".into());
+    let safe = json
+        .replace('<', "\\u003c")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    PIP_PLAYER_HTML.replace("/*__PIP_CONFIG__*/null", &safe)
+}
+
+#[derive(Clone, Copy)]
+enum PipSource {
+    Web(u64),
+    Files,
+}
+
+#[allow(dead_code)]
+struct PipWin {
+    win: gtk::Window,
+    view: wry::WebView,
+    wv: webkit2gtk::WebView,
+    time: Rc<Cell<f64>>,
+    paused: Rc<Cell<bool>>,
+    source: PipSource,
+}
+
 /// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
 /// is HTML in the chat UI - same input path as the rest of the app; Rust only stacks the
 /// WebKit pages underneath and pushes state to the UI via `window.__previewState`.
@@ -4308,9 +4548,17 @@ struct PreviewCtl {
     overlay: gtk::Overlay,
     window: gtk::ApplicationWindow,
     chat: Rc<RefCell<Option<wry::WebView>>>,
-    popups: mpsc::Sender<(String, bool)>,
+    popups: mpsc::Sender<(String, bool, u64)>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
     ctx: Rc<RefCell<wry::WebContext>>,
+    /// Extra contexts, one per container (lazy): each has its own cookie jar, storage and cache.
+    container_ctxs: Rc<RefCell<HashMap<u64, ContainerCtx>>>,
+    /// WebKit context of the shared normal tabs, kept for clear-data when no tab is open.
+    default_wctx: Rc<RefCell<Option<webkit2gtk::WebContext>>>,
+    /// Whether the shared context already got its favicon database directory.
+    default_favicon_set: Rc<Cell<bool>>,
+    /// Whether the shared context already has our download tracker attached.
+    default_dl_set: Rc<Cell<bool>>,
     /// Set while the browser lives in its own top-level window.
     undock: Rc<RefCell<Option<UndockWin>>>,
     /// Inlined app HTML, reused for the detached window's chrome webview.
@@ -4329,6 +4577,8 @@ struct PreviewCtl {
     find_count: gtk::Label,
     /// Pending web PDF response URLs mapped to the tab id that should open them in viewer.html.
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
+    /// The single floating Picture-in-Picture window (media player or page mirror).
+    pip: Rc<RefCell<Option<PipWin>>>,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -4524,9 +4774,33 @@ fn cookie_runtime_dir() -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join(format!("hermes-lite-{}", unsafe { libc::getuid() })));
     base.join("hermes-lite")
 }
-fn cookie_jar_file() -> PathBuf { cookie_runtime_dir().join("cookies.txt") }
-fn cookie_enc_file() -> PathBuf { home().join(".local/share/hermes-lite/webdata/cookies.enc") }
-fn cookie_legacy_file() -> PathBuf { home().join(".local/share/hermes-lite/webdata/cookies") }
+fn container_data_dir(cid: u64) -> PathBuf {
+    home().join(format!(".local/share/hermes-lite/webdata-c/{cid}"))
+}
+fn cookie_jar_file_for(cid: u64) -> PathBuf {
+    if cid == 0 {
+        cookie_runtime_dir().join("cookies.txt")
+    } else {
+        cookie_runtime_dir().join(format!("cookies-c{cid}.txt"))
+    }
+}
+fn cookie_enc_file_for(cid: u64) -> PathBuf {
+    if cid == 0 {
+        home().join(".local/share/hermes-lite/webdata/cookies.enc")
+    } else {
+        container_data_dir(cid).join("cookies.enc")
+    }
+}
+fn cookie_legacy_file_for(cid: u64) -> PathBuf {
+    if cid == 0 {
+        home().join(".local/share/hermes-lite/webdata/cookies")
+    } else {
+        container_data_dir(cid).join("cookies")
+    }
+}
+fn cookie_jar_file() -> PathBuf { cookie_jar_file_for(0) }
+fn cookie_enc_file() -> PathBuf { cookie_enc_file_for(0) }
+fn cookie_legacy_file() -> PathBuf { cookie_legacy_file_for(0) }
 
 fn chmod600(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -4574,10 +4848,11 @@ fn gpg_cookie(input: &Path, output: &Path, key: &str, encrypt: bool) -> bool {
 
 /// Encrypt the live (RAM) cookie jar to `webdata/cookies.enc` (atomic, 0600). Without a key or
 /// gpg it falls back to a 0600 plaintext copy so logins survive a restart instead of vanishing.
-fn snapshot_cookie_jar() {
-    let src = cookie_jar_file();
+fn snapshot_cookie_jar() { snapshot_cookie_jar_for(0); }
+fn snapshot_cookie_jar_for(cid: u64) {
+    let src = cookie_jar_file_for(cid);
     if !src.exists() { return; }
-    let enc = cookie_enc_file();
+    let enc = cookie_enc_file_for(cid);
     if let Some(parent) = enc.parent() { let _ = std::fs::create_dir_all(parent); }
     if let Some(key) = cookie_key() {
         let tmp = enc.with_extension("enc.tmp");
@@ -4587,30 +4862,46 @@ fn snapshot_cookie_jar() {
         }
         let _ = std::fs::remove_file(&tmp);
     }
-    let legacy = cookie_legacy_file();
+    let legacy = cookie_legacy_file_for(cid);
     if std::fs::copy(&src, &legacy).is_ok() { chmod600(&legacy); }
 }
 
 /// Before any webview loads: decrypt `cookies.enc` (or migrate the old plaintext
 /// `webdata/cookies`) into the RAM cookie jar and drop the plaintext from disk.
-fn prepare_cookie_jar() {
+fn prepare_cookie_jar() { prepare_cookie_jar_for(0); }
+fn prepare_cookie_jar_for(cid: u64) {
     use std::os::unix::fs::PermissionsExt;
     let dir = cookie_runtime_dir();
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    let jar = cookie_jar_file();
+    if cid != 0 {
+        let cdir = container_data_dir(cid);
+        let _ = std::fs::create_dir_all(&cdir);
+        let _ = std::fs::set_permissions(&cdir, std::fs::Permissions::from_mode(0o700));
+    }
+    let jar = cookie_jar_file_for(cid);
     if jar.exists() { return; }
-    let enc = cookie_enc_file();
+    let enc = cookie_enc_file_for(cid);
     if enc.exists() {
         if let Some(key) = cookie_key() {
             if gpg_cookie(&enc, &jar, &key, false) { chmod600(&jar); return; }
             let _ = std::fs::remove_file(&jar);
         }
     }
-    let legacy = cookie_legacy_file();
+    let legacy = cookie_legacy_file_for(cid);
     if legacy.exists() && std::fs::copy(&legacy, &jar).is_ok() {
         chmod600(&jar);
         let _ = std::fs::remove_file(&legacy);
+    }
+}
+
+/// Point a WebContext's cookie storage at the given RAM cookie jar.
+fn point_cookie_storage(ctx: &webkit2gtk::WebContext, jar: &Path) -> bool {
+    if let Some(cm) = webkit2gtk::WebContextExt::cookie_manager(ctx) {
+        webkit2gtk::CookieManagerExt::set_persistent_storage(&cm, &jar.to_string_lossy(), webkit2gtk::CookiePersistentStorage::Text);
+        true
+    } else {
+        false
     }
 }
 
@@ -4621,9 +4912,7 @@ fn cookie_storage_once(ctx: &webkit2gtk::WebContext) {
     let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
     let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
     if !seen.lock().unwrap().insert(raw as usize) { return; }
-    if let Some(cm) = webkit2gtk::WebContextExt::cookie_manager(ctx) {
-        webkit2gtk::CookieManagerExt::set_persistent_storage(&cm, &cookie_jar_file().to_string_lossy(), webkit2gtk::CookiePersistentStorage::Text);
-    }
+    let _ = point_cookie_storage(ctx, &cookie_jar_file_for(0));
 }
 
 /// Plain downloads land in ~/Downloads under a path-safe, de-duplicated name.
@@ -4867,6 +5156,284 @@ fn session_save(v: &Value) {
         let tmp = p.with_extension("json.tmp");
         if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
     }
+}
+
+// ---------- browser containers (Firefox-style cookie/storage isolation) ----------
+
+const CONTAINER_COLORS: [&str; 8] = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal"];
+const CONTAINER_NAME_MAX: usize = 40;
+const CONTAINER_MAX: usize = 24;
+
+#[derive(Clone, Debug, PartialEq)]
+struct PvContainer {
+    id: u64,
+    name: String,
+    color: String,
+}
+
+fn containers_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/containers.json")
+}
+
+fn max_container_data_id_in(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0; };
+    rd.filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name();
+            let n = name.to_str()?.parse::<u64>().ok()?;
+            (n > 0 && e.path().is_dir()).then_some(n)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn max_container_data_id() -> u64 {
+    max_container_data_id_in(&home().join(".local/share/hermes-lite/webdata-c"))
+}
+
+fn container_next_id(file_next: u64, max_list_id: u64, max_dir_id: u64) -> u64 {
+    file_next.max(1).max(max_list_id.saturating_add(1)).max(max_dir_id.saturating_add(1))
+}
+
+/// (next_id, containers). A missing or corrupt file means no containers (next_id >= 1).
+fn containers_load() -> (u64, Vec<PvContainer>) {
+    let dir_next = container_next_id(1, 0, max_container_data_id());
+    let Ok(raw) = std::fs::read_to_string(containers_path()) else { return (dir_next, Vec::new()); };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else { return (dir_next, Vec::new()); };
+    let mut list = Vec::new();
+    if let Some(items) = v["containers"].as_array() {
+        for item in items {
+            let (Some(id), Some(name)) = (item["id"].as_u64(), item["name"].as_str()) else { continue; };
+            if id == 0 { continue; }
+            let color = match item["color"].as_str() {
+                Some(c) if CONTAINER_COLORS.contains(&c) => c.to_string(),
+                _ => "blue".to_string(),
+            };
+            list.push(PvContainer { id, name: name.to_string(), color });
+            if list.len() >= CONTAINER_MAX { break; }
+        }
+    }
+    let max_id = list.iter().map(|c| c.id).max().unwrap_or(0);
+    let file_next = v["next_id"].as_u64().unwrap_or(1).max(1);
+    (container_next_id(file_next, max_id, max_container_data_id()), list)
+}
+
+/// Atomic write (tmp + rename), same as session_save.
+fn containers_save(next_id: u64, list: &[PvContainer]) {
+    let p = containers_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    let items: Vec<Value> = list.iter()
+        .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
+        .collect();
+    let body = json!({ "next_id": next_id, "containers": items });
+    if let Ok(s) = serde_json::to_string(&body) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn container_color(color: &str) -> String {
+    if CONTAINER_COLORS.contains(&color) { color.to_string() } else { "blue".to_string() }
+}
+
+/// Validate a container name/colour. `editing_id` is the container being renamed (0 = new).
+/// Errors: "empty" | "too_long" | "duplicate" | "too_many". Pure.
+fn container_validate(name: &str, color: &str, editing_id: u64, list: &[PvContainer]) -> Result<(String, String), &'static str> {
+    let name = name.trim();
+    if name.is_empty() { return Err("empty"); }
+    if name.chars().count() > CONTAINER_NAME_MAX { return Err("too_long"); }
+    let lower = name.to_lowercase();
+    if list.iter().any(|c| c.id != editing_id && c.name.to_lowercase() == lower) {
+        return Err("duplicate");
+    }
+    Ok((name.to_string(), container_color(color)))
+}
+
+/// Insert/update one container; returns its id. Errors like container_validate plus "missing".
+/// Pure.
+fn container_upsert(
+    next_id: &mut u64,
+    list: &mut Vec<PvContainer>,
+    id: u64,
+    name: &str,
+    color: &str,
+) -> Result<u64, &'static str> {
+    if id == 0 {
+        if list.len() >= CONTAINER_MAX { return Err("too_many"); }
+        let (name, color) = container_validate(name, color, 0, list)?;
+        let cid = (*next_id).max(1);
+        *next_id = cid + 1;
+        list.push(PvContainer { id: cid, name, color });
+        Ok(cid)
+    } else {
+        let Some(pos) = list.iter().position(|c| c.id == id) else { return Err("missing"); };
+        let (name, color) = container_validate(name, color, id, list)?;
+        list[pos].name = name;
+        list[pos].color = color;
+        Ok(id)
+    }
+}
+
+/// Container name, numeric id, "default"/"none"/"" (→ 0); unknown → None. Pure.
+fn resolve_container_ref(raw: &str, list: &[PvContainer]) -> Option<u64> {
+    let s = raw.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("none") {
+        return Some(0);
+    }
+    if let Ok(n) = s.parse::<u64>() {
+        if n == 0 { return Some(0); }
+        return list.iter().find(|c| c.id == n).map(|c| c.id);
+    }
+    let lower = s.to_lowercase();
+    list.iter().find(|c| c.name.to_lowercase() == lower).map(|c| c.id)
+}
+
+// ---------- browser tab groups + hibernated groups ----------
+
+const GROUP_COLORS: [&str; 8] = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"];
+const GROUP_NAME_MAX: usize = 40;
+
+fn group_color_ok(c: &str) -> bool {
+    GROUP_COLORS.contains(&c)
+}
+
+fn group_color(c: &str) -> String {
+    if group_color_ok(c) { c.to_string() } else { "blue".to_string() }
+}
+
+fn group_name_clean(name: &str) -> String {
+    name.trim().chars().take(GROUP_NAME_MAX).collect()
+}
+
+/// Remove groups that have no tabs left, and clear tab group ids that point at a
+/// group which no longer exists. Pure.
+fn groups_prune(groups: &mut Vec<PvGroup>, tab_groups: &mut [u64]) {
+    groups.retain(|g| tab_groups.contains(&g.id));
+    let ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
+    for g in tab_groups.iter_mut() {
+        if *g != 0 && !ids.contains(g) { *g = 0; }
+    }
+}
+
+fn prune_groups_in(s: &mut PvState) {
+    let mut tab_groups: Vec<u64> = s.tabs.iter().map(|t| t.group).collect();
+    groups_prune(&mut s.groups, &mut tab_groups);
+    for (t, g) in s.tabs.iter_mut().zip(tab_groups.into_iter()) {
+        t.group = g;
+    }
+}
+
+/// New tab order after dragging `tab` before `before` (None/unknown/self keeps it at
+/// the end, except `before == tab` which leaves the order untouched). Pure.
+fn tab_drop_order(order: &[u64], tab: u64, before: Option<u64>) -> Vec<u64> {
+    if !order.contains(&tab) || before == Some(tab) { return order.to_vec(); }
+    let mut out: Vec<u64> = order.iter().copied().filter(|&id| id != tab).collect();
+    match before {
+        Some(b) if out.contains(&b) => {
+            let pos = out.iter().position(|&id| id == b).unwrap();
+            out.insert(pos, tab);
+        }
+        _ => out.push(tab),
+    }
+    out
+}
+
+fn hibernated_groups_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/hibernated-groups.json")
+}
+
+/// (next_id, groups). A missing or corrupt file means no hibernated groups.
+fn hibernated_groups_load_from(path: &Path) -> (u64, Vec<Value>) {
+    let Ok(raw) = std::fs::read_to_string(path) else { return (1, Vec::new()); };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else { return (1, Vec::new()); };
+    let mut list: Vec<Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(items) = v["groups"].as_array() {
+        for item in items {
+            if !item.is_object() { continue; }
+            let Some(id) = item["id"].as_u64() else { continue; };
+            if id == 0 || !seen.insert(id) { continue; }
+            list.push(item.clone());
+        }
+    }
+    let max_id = list.iter().filter_map(|g| g["id"].as_u64()).max().unwrap_or(0);
+    let file_next = v["next_id"].as_u64().unwrap_or(1).max(1);
+    (file_next.max(max_id.saturating_add(1)), list)
+}
+
+fn hibernated_groups_load() -> (u64, Vec<Value>) {
+    hibernated_groups_load_from(&hibernated_groups_path())
+}
+
+/// Atomic write (tmp + rename), same as containers_save. True only when the rename landed.
+fn hibernated_groups_save_to(path: &Path, next_id: u64, list: &[Value]) -> bool {
+    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    let body = json!({ "next_id": next_id, "groups": list });
+    let Ok(s) = serde_json::to_string(&body) else { return false; };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, s).is_err() { return false; }
+    std::fs::rename(&tmp, path).is_ok()
+}
+
+fn hibernated_groups_save(next_id: u64, list: &[Value]) -> bool {
+    hibernated_groups_save_to(&hibernated_groups_path(), next_id, list)
+}
+
+/// Append a hibernated record, assigning it the next id. Pure.
+fn hib_upsert(next_id: &mut u64, list: &mut Vec<Value>, mut rec: Value) -> u64 {
+    let id = (*next_id).max(1);
+    *next_id = id + 1;
+    rec["id"] = json!(id);
+    list.push(rec);
+    id
+}
+
+/// Remove a hibernated record by id. Pure.
+fn hib_remove(list: &mut Vec<Value>, id: u64) -> bool {
+    let before = list.len();
+    list.retain(|g| g["id"].as_u64() != Some(id));
+    list.len() != before
+}
+
+fn unix_secs_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// One saved hibernation tab entry. Web tabs (including blank ones) and the built-in
+/// panels are saved; `kind == "private"` (a private tab, which is never saved) is None.
+fn hib_tab_entry(kind: &str, url: &str, title: &str, favicon: &str, container: u64) -> Option<Value> {
+    if kind == "private" { return None; }
+    let url = if kind == "web" && (url.is_empty() || url == "about:blank") { "" } else { url };
+    Some(json!({
+        "kind": kind,
+        "url": url,
+        "title": title,
+        "favicon": favicon,
+        "container": container,
+    }))
+}
+
+/// Build the hibernation record tabs for a group (in s.tabs order) and collect every
+/// tab id of the group. Private tabs are collected only; blank web tabs are saved with
+/// an empty url so they come back as empty tabs instead of disappearing.
+fn group_hib_tabs(tabs: &[PvTab], gid: u64) -> (Vec<Value>, Vec<u64>) {
+    let mut saved = Vec::new();
+    let mut ids = Vec::new();
+    for t in tabs {
+        if t.group != gid { continue; }
+        ids.push(t.id);
+        let url = t.url.borrow().clone();
+        let title = t.title.borrow().clone();
+        let fav = t.favicon.borrow().clone();
+        let kind = if t.private { "private" } else { t.kind };
+        if let Some(entry) = hib_tab_entry(kind, &url, &title, &fav, t.container) {
+            saved.push(entry);
+        }
+    }
+    (saved, ids)
 }
 
 fn thumb_path(url: &str) -> PathBuf {
@@ -5154,6 +5721,26 @@ impl PreviewCtl {
         passwords_save(&entries);
         self.push_state();
     }
+    /// Every distinct non-private WebContext: shared, all containers, and open web tabs.
+    fn distinct_web_contexts(&self) -> Vec<webkit2gtk::WebContext> {
+        use gtk::glib::translate::ToGlibPtr;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut add = |ctx: webkit2gtk::WebContext| {
+            let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
+            if seen.insert(raw as usize) { out.push(ctx); }
+        };
+        if let Some(ctx) = self.default_wctx.borrow().clone() { add(ctx); }
+        for e in self.container_ctxs.borrow().values() {
+            if let Some(ctx) = e.wctx.clone() { add(ctx); }
+        }
+        let s = self.st.borrow();
+        for t in &s.tabs {
+            if t.kind != "web" || t.private { continue; }
+            if let Some(ctx) = t.wv.context() { add(ctx); }
+        }
+        out
+    }
     fn clear_browsing_data(&self, range_secs: u64, clear_history: bool, clear_cookies: bool, clear_cache: bool) {
         use webkit2gtk::{WebContextExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
         if clear_history {
@@ -5182,20 +5769,39 @@ impl PreviewCtl {
                 | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
                 | WebsiteDataTypes::DOM_CACHE;
         }
-        let wctx_opt = {
-            let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.kind == "web" && !t.private).and_then(|t| t.wv.context())
-        };
+        let wctxs = self.distinct_web_contexts();
         if !types.is_empty() {
-            if let Some(wctx) = wctx_opt {
+            for wctx in wctxs {
                 if let Some(wdm) = wctx.website_data_manager() {
                     let span = gtk::glib::TimeSpan::from_seconds(range_secs as i64);
                     wdm.clear(types, span, None::<&gtk::gio::Cancellable>, |_| {});
                 }
             }
             if clear_cookies && range_secs == 0 {
-                let _ = std::fs::remove_file(cookie_jar_file());
-                let _ = std::fs::remove_file(cookie_enc_file());
+                let mut ids = vec![0u64];
+                {
+                    let s = self.st.borrow();
+                    ids.extend(s.containers.iter().map(|c| c.id));
+                }
+                for cid in ids {
+                    let _ = std::fs::remove_file(cookie_jar_file_for(cid));
+                    let enc = cookie_enc_file_for(cid);
+                    let _ = std::fs::remove_file(&enc);
+                    let _ = std::fs::remove_file(enc.with_extension("enc.tmp"));
+                    let _ = std::fs::remove_file(cookie_legacy_file_for(cid));
+                }
+            }
+        }
+        if clear_cache || (clear_cookies && range_secs == 0) {
+            let ids: Vec<u64> = {
+                let s = self.st.borrow();
+                s.containers.iter().map(|c| c.id).collect()
+            };
+            let live: Vec<u64> = self.container_ctxs.borrow().keys().copied().collect();
+            for cid in ids {
+                if !live.contains(&cid) {
+                    let _ = std::fs::remove_dir_all(container_data_dir(cid));
+                }
             }
         }
         self.eval_chrome("window.__pvDataCleared && window.__pvDataCleared()");
@@ -5212,11 +5818,7 @@ impl PreviewCtl {
             | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
             | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
             | WebsiteDataTypes::DOM_CACHE;
-        let wctx_opt = {
-            let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.kind == "web" && !t.private).and_then(|t| t.wv.context())
-        };
-        if let Some(wctx) = wctx_opt {
+        for wctx in self.distinct_web_contexts() {
             if let Some(wdm) = wctx.website_data_manager() {
                 let wdm2 = wdm.clone();
                 let t_match = target.clone();
@@ -5278,6 +5880,33 @@ impl PreviewCtl {
             "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
             "pv_new_tab" => self.new_tab(),
             "pv_new_private_tab" => self.new_private_tab(),
+            "pv_new_tab_in" => {
+                if let Some(cid) = msg["container"].as_u64() {
+                    let valid = cid == 0 || self.st.borrow().containers.iter().any(|c| c.id == cid);
+                    if valid { self.new_tab_in(cid); }
+                }
+            }
+            "pv_move_tab" => {
+                if let (Some(tab), Some(cid)) = (msg["tab"].as_u64(), msg["container"].as_u64()) {
+                    self.move_tab_to_container(tab, cid);
+                }
+            }
+            "pv_container_save" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let name = msg["name"].as_str().unwrap_or("");
+                let color = msg["color"].as_str().unwrap_or("");
+                let payload = match self.container_save(id, name, color) {
+                    Ok(id2) => json!({ "ok": true, "id": id2 }),
+                    Err(e) => json!({ "ok": false, "error": e }),
+                };
+                eval(&format!(
+                    "window.__pvContainerSaved && window.__pvContainerSaved({})",
+                    payload
+                ));
+            }
+            "pv_container_delete" => {
+                if let Some(id) = msg["id"].as_u64() { self.delete_container(id); }
+            }
             "pv_select_tab" => {
                 if let Some(id) = msg["tab"].as_u64() {
                     self.select(id);
@@ -5434,6 +6063,58 @@ impl PreviewCtl {
             "pv_pin_tab" => {
                 if let Some(id) = msg["tab"].as_u64() {
                     self.set_pinned(id, msg["pinned"].as_bool().unwrap_or(false));
+                }
+            }
+            "pv_group_new" => {
+                let tabs: Vec<u64> = msg["tabs"].as_array()
+                    .map(|a| a.iter().filter_map(|v| v.as_u64()).collect())
+                    .unwrap_or_default();
+                let color = msg["color"].as_str().unwrap_or("");
+                let name = msg["name"].as_str().unwrap_or("");
+                if let Some(gid) = self.pv_group_new(&tabs, color, name) {
+                    eval(&format!(
+                        "window.__pvGroupCreated && window.__pvGroupCreated({})",
+                        gid
+                    ));
+                }
+            }
+            "pv_group_update" => {
+                if let Some(gid) = msg["group"].as_u64() {
+                    self.pv_group_update(gid, msg["name"].as_str(), msg["color"].as_str());
+                }
+            }
+            "pv_group_collapse" => {
+                if let Some(gid) = msg["group"].as_u64() {
+                    self.pv_group_collapse(gid, msg["collapsed"].as_bool().unwrap_or(false));
+                }
+            }
+            "pv_group_ungroup" => {
+                if let Some(gid) = msg["group"].as_u64() { self.pv_group_ungroup(gid); }
+            }
+            "pv_group_close" => {
+                if let Some(gid) = msg["group"].as_u64() { self.pv_group_close(gid); }
+            }
+            "pv_group_hibernate" => {
+                if let Some(gid) = msg["group"].as_u64() { self.pv_group_hibernate(gid); }
+            }
+            "pv_group_restore" => {
+                if let Some(hid) = msg["id"].as_u64() { self.pv_group_restore(hid); }
+            }
+            "pv_group_delete_h" => {
+                if let Some(hid) = msg["id"].as_u64() { self.pv_group_delete_h(hid); }
+            }
+            "pv_hibernate_all_groups" => self.pv_hibernate_all_groups(),
+            "pv_group_new_tab" => {
+                if let Some(gid) = msg["group"].as_u64() { self.pv_group_new_tab(gid); }
+            }
+            "pv_tab_group" => {
+                if let (Some(tab), Some(gid)) = (msg["tab"].as_u64(), msg["group"].as_u64()) {
+                    self.pv_tab_group(tab, gid);
+                }
+            }
+            "pv_tab_drop" => {
+                if let Some(tab) = msg["tab"].as_u64() {
+                    self.pv_tab_drop(tab, msg["before"].as_u64(), msg["group"].as_u64().unwrap_or(0));
                 }
             }
             "pv_bookmark_toggle" => self.toggle_bookmark(),
@@ -5880,15 +6561,10 @@ impl PreviewCtl {
         self.push_downloads();
         self.push_state();
     }
-    /// Attach download tracking directly on WebKitWebContext once per context pointer
-    /// (covers both the shared normal context and each private tab's ephemeral context).
+    /// Attach download tracking directly on a WebKitWebContext.
+    /// Callers guard against attaching twice to the same live context.
     fn attach_downloads_once(&self, ctx: &webkit2gtk::WebContext) {
-        use gtk::glib::translate::ToGlibPtr;
         use webkit2gtk::{DownloadExt, URIRequestExt, URIResponseExt};
-        static SEEN: OnceLock<Mutex<std::collections::HashSet<usize>>> = OnceLock::new();
-        let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
-        let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
-        if !seen.lock().unwrap().insert(raw as usize) { return; }
         let pv = self.clone();
         webkit2gtk::WebContextExt::connect_download_started(ctx, move |_ctx, download| {
             let url = download.request().and_then(|r| r.uri()).map(|s| s.to_string()).unwrap_or_default();
@@ -6125,16 +6801,25 @@ impl PreviewCtl {
     }
     fn reopen_closed_tab(&self) {
         let last = self.st.borrow_mut().closed_tabs.pop();
-        let Some((kind, url)) = last else { return; };
+        let Some((kind, url, container)) = last else { return; };
         match kind.as_str() {
             "files" => self.open_kind_tab("files"),
             "git" => self.open_kind_tab("git"),
-            _ if !url.is_empty() => { self.open_url(&url, true); }
+            _ if !url.is_empty() => {
+                let cid = if container != 0 && self.st.borrow().containers.iter().any(|c| c.id == container) {
+                    container
+                } else {
+                    0
+                };
+                let id = self.add_tab_in(&url, cid);
+                self.select(id);
+                self.show();
+            }
             _ => {}
         }
     }
-    fn add_tab_background(&self, url: &str, private: bool) -> u64 {
-        let id = if private { self.add_private_tab(url) } else { self.add_tab(url) };
+    fn add_tab_background(&self, url: &str, private: bool, container: u64) -> u64 {
+        let id = if private { self.add_private_tab(url) } else { self.add_tab_in(url, container) };
         self.push_state();
         id
     }
@@ -6339,6 +7024,24 @@ impl PreviewCtl {
             let creds = passwords_public(&passwords_load());
             let favs = favicons_load();
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
+            let containers: Vec<Value> = s.containers.iter()
+                .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
+                .collect();
+            let groups: Vec<Value> = s.groups.iter()
+                .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
+                .collect();
+            let hibernated: Vec<Value> = s.hib_groups.iter().map(|g| {
+                json!({
+                    "id": g["id"],
+                    "name": g["name"],
+                    "color": g["color"],
+                    "savedAt": g["saved_at"],
+                    "tabs": g["tabs"].as_array().map(|a| a.len()).unwrap_or(0),
+                })
+            }).collect();
+            let hib_tabs: usize = s.hib_groups.iter()
+                .map(|g| g["tabs"].as_array().map(|a| a.len()).unwrap_or(0))
+                .sum();
             let tabs: Vec<Value> = s.tabs.iter().map(|t| {
                 let fav = {
                     let mut f = t.favicon.borrow_mut();
@@ -6381,6 +7084,8 @@ impl PreviewCtl {
                     "muted": t.kind == "web" && t.wv.is_muted(),
                     "favicon": fav,
                     "zoom": if t.kind == "web" { t.wv.zoom_level() } else { 1.0 },
+                    "container": t.container,
+                    "group": t.group,
                 })
             }).collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
@@ -6393,6 +7098,10 @@ impl PreviewCtl {
                 "width": s.width,
                 "active": s.active,
                 "tabs": tabs,
+                "containers": containers,
+                "groups": groups,
+                "hibernated": hibernated,
+                "hibTabs": hib_tabs,
                 "bookmarks": bms,
                 "bookmarkFolders": bm_folders,
                 "showBookmarksBar": s.show_bmbar,
@@ -6429,6 +7138,7 @@ impl PreviewCtl {
             if !u.full.get() {
                 u.chrome.webview().set_size_request(-1, PV_WIDE_TOP + extra);
                 u.overlay.queue_resize();
+                u.win.queue_resize();
             }
         }
     }
@@ -6504,6 +7214,7 @@ impl PreviewCtl {
         if undocked {
             // Detached window: the page starts under the 78px chrome bar (+ extra rows), edge to edge.
             self.host.set_margin_top(PV_WIDE_TOP + extra);
+            if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
             return;
         }
         // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
@@ -6513,9 +7224,11 @@ impl PreviewCtl {
             pv_top(vertical, false)
         };
         self.host.set_margin_top(base + extra);
+        self.window.queue_resize();
     }
     fn new_tab(&self) {
-        let id = self.add_tab("about:blank");
+        let c = self.new_tab_container();
+        let id = self.add_tab_in("about:blank", c);
         self.select(id);
         // Same as Ctrl+L: the new page's WebView takes keyboard focus, so the address bar
         // only gets typing after the UI WebView grabs focus back (JS focus() alone can't).
@@ -6551,12 +7264,421 @@ impl PreviewCtl {
     fn set_pinned(&self, id: u64, pinned: bool) {
         let found = {
             let mut s = self.st.borrow_mut();
-            match s.tabs.iter_mut().find(|t| t.id == id) {
-                Some(t) => { t.pinned = pinned; true }
+            match s.tabs.iter().position(|t| t.id == id) {
+                Some(pos) => {
+                    {
+                        let t = &mut s.tabs[pos];
+                        t.pinned = pinned;
+                        if pinned { t.group = 0; }
+                    }
+                    prune_groups_in(&mut s);
+                    true
+                }
                 None => false,
             }
         };
         if found { self.push_state(); }
+    }
+    fn pv_group_new(&self, tabs: &[u64], color: &str, name: &str) -> Option<u64> {
+        let gid = {
+            let mut s = self.st.borrow_mut();
+            let eligible = tabs.iter().any(|id| {
+                s.tabs.iter().any(|t| t.id == *id && !t.private && !t.pinned)
+            });
+            if !eligible { return None; }
+            let gid = s.group_next.max(1);
+            s.group_next = gid + 1;
+            s.groups.push(PvGroup {
+                id: gid,
+                name: group_name_clean(name),
+                color: group_color(color),
+                collapsed: false,
+            });
+            let old = std::mem::take(&mut s.tabs);
+            let mut rest = Vec::with_capacity(old.len());
+            let mut block = Vec::new();
+            let mut insert_at: Option<usize> = None;
+            for t in old {
+                let selected = tabs.contains(&t.id) && !t.private && !t.pinned;
+                if selected {
+                    if insert_at.is_none() { insert_at = Some(rest.len()); }
+                    block.push(t);
+                } else {
+                    rest.push(t);
+                }
+            }
+            let at = insert_at.unwrap_or(rest.len());
+            for (i, mut t) in block.into_iter().enumerate() {
+                t.group = gid;
+                rest.insert(at + i, t);
+            }
+            s.tabs = rest;
+            prune_groups_in(&mut s);
+            gid
+        };
+        self.push_state();
+        Some(gid)
+    }
+    fn pv_group_update(&self, gid: u64, name: Option<&str>, color: Option<&str>) {
+        let found = {
+            let mut s = self.st.borrow_mut();
+            match s.groups.iter_mut().find(|g| g.id == gid) {
+                Some(g) => {
+                    if let Some(n) = name { g.name = group_name_clean(n); }
+                    if let Some(c) = color { g.color = group_color(c); }
+                    true
+                }
+                None => false,
+            }
+        };
+        if found { self.push_state(); }
+    }
+    fn pv_group_collapse(&self, gid: u64, collapsed: bool) {
+        let target = {
+            let mut s = self.st.borrow_mut();
+            let Some(idx) = s.groups.iter().position(|g| g.id == gid) else { return; };
+            let mut target = None;
+            if collapsed {
+                if s.tabs.iter().any(|t| t.id == s.active && t.group == gid) {
+                    let ai = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+                    let hidden_groups: Vec<u64> = s.groups.iter().filter(|g| g.collapsed).map(|g| g.id).collect();
+                    let mut visible: Option<(usize, u64)> = None;
+                    let mut any_out: Option<(usize, u64)> = None;
+                    for (i, t) in s.tabs.iter().enumerate() {
+                        if t.group == gid { continue; }
+                        let d = i.abs_diff(ai);
+                        let hidden = t.group != 0 && hidden_groups.contains(&t.group);
+                        if !hidden && visible.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            visible = Some((d, t.id));
+                        }
+                        if any_out.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            any_out = Some((d, t.id));
+                        }
+                    }
+                    if let Some((_, nid)) = visible {
+                        target = Some(nid);
+                    } else if let Some((_, nid)) = any_out {
+                        // Every outside tab is in a collapsed group: pick the nearest hard tab
+                        // anyway and re-open its group so the selection is actually visible.
+                        let g = s.tabs.iter().find(|t| t.id == nid).map(|t| t.group).unwrap_or(0);
+                        if g != 0 {
+                            if let Some(grp) = s.groups.iter_mut().find(|x| x.id == g) {
+                                grp.collapsed = false;
+                            }
+                        }
+                        target = Some(nid);
+                    }
+                }
+            }
+            s.groups[idx].collapsed = collapsed;
+            target
+        };
+        if let Some(id) = target { self.select(id); } else { self.push_state(); }
+    }
+    fn pv_group_ungroup(&self, gid: u64) {
+        {
+            let mut s = self.st.borrow_mut();
+            if !s.groups.iter().any(|g| g.id == gid) { return; }
+            for t in s.tabs.iter_mut() {
+                if t.group == gid { t.group = 0; }
+            }
+            s.groups.retain(|g| g.id != gid);
+            prune_groups_in(&mut s);
+        }
+        self.push_state();
+    }
+    fn pv_group_close(&self, gid: u64) {
+        let (removed, was_active, next) = {
+            let mut s = self.st.borrow_mut();
+            if !s.groups.iter().any(|g| g.id == gid) { return; }
+            let was_active = s.tabs.iter().any(|t| t.id == s.active && t.group == gid);
+            let at = s.tabs.iter().position(|t| t.group == gid).unwrap_or(0);
+            let mut removed = Vec::new();
+            let mut i = 0;
+            while i < s.tabs.len() {
+                if s.tabs[i].group != gid { i += 1; continue; }
+                let tab = s.tabs.remove(i);
+                if !tab.private {
+                    let u = tab.url.borrow().clone();
+                    if tab.kind != "web" || (!u.is_empty() && u != "about:blank") {
+                        closed_tabs_push(&mut s.closed_tabs, tab.kind, &u, tab.container);
+                    }
+                }
+                removed.push(tab);
+            }
+            prune_groups_in(&mut s);
+            let next = if s.tabs.is_empty() {
+                None
+            } else {
+                Some(s.tabs[at.min(s.tabs.len() - 1)].id)
+            };
+            (removed, was_active, next)
+        };
+        for tab in removed {
+            self.stack.remove(&tab.wrap);
+            drop(tab);
+        }
+        match next {
+            Some(nid) => { if was_active { self.select(nid); } else { self.push_state(); } }
+            None => { self.hide(); }
+        }
+    }
+    fn pull_tabs_for_hibernate(&self, ids: &[u64], gids: &[u64]) -> (Vec<PvTab>, Option<u64>, bool) {
+        let mut s = self.st.borrow_mut();
+        let active_removed = ids.contains(&s.active);
+        let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+        let (removed, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| ids.contains(&t.id));
+        s.tabs = kept;
+        s.groups.retain(|g| !gids.contains(&g.id));
+        prune_groups_in(&mut s);
+        if s.tabs.is_empty() {
+            return (removed, None, true);
+        }
+        let next = if active_removed {
+            let at = active_idx.min(s.tabs.len() - 1);
+            let mut best_visible: Option<(usize, u64)> = None;
+            let mut best_any: Option<(usize, u64)> = None;
+            for (i, t) in s.tabs.iter().enumerate() {
+                let d = i.abs_diff(at);
+                let hidden = t.group != 0 && s.groups.iter().any(|g| g.id == t.group && g.collapsed);
+                if !hidden && best_visible.map(|(bd, _)| d < bd).unwrap_or(true) {
+                    best_visible = Some((d, t.id));
+                }
+                if best_any.map(|(bd, _)| d < bd).unwrap_or(true) {
+                    best_any = Some((d, t.id));
+                }
+            }
+            match (best_visible, best_any) {
+                (Some((_, id)), _) => Some(id),
+                (None, Some((_, id))) => {
+                    let g = s.tabs.iter().find(|t| t.id == id).map(|t| t.group).unwrap_or(0);
+                    if g != 0 {
+                        if let Some(grp) = s.groups.iter_mut().find(|x| x.id == g) {
+                            grp.collapsed = false;
+                        }
+                    }
+                    Some(id)
+                }
+                (None, None) => None,
+            }
+        } else {
+            None
+        };
+        (removed, next, false)
+    }
+    fn pv_group_hibernate(&self, gid: u64) {
+        let (table, ids, name, color) = {
+            let s = self.st.borrow();
+            let Some(g) = s.groups.iter().find(|g| g.id == gid) else { return; };
+            let (table, ids) = group_hib_tabs(&s.tabs, gid);
+            (table, ids, g.name.clone(), g.color.clone())
+        };
+        if ids.is_empty() { return; }
+        let rec = json!({ "name": name, "color": color, "saved_at": unix_secs_now(), "tabs": table });
+        {
+            let mut s = self.st.borrow_mut();
+            let prev_next = s.hib_next;
+            let mut next = prev_next;
+            let hid = hib_upsert(&mut next, &mut s.hib_groups, rec);
+            s.hib_next = next;
+            if !hibernated_groups_save(s.hib_next, &s.hib_groups) {
+                hib_remove(&mut s.hib_groups, hid);
+                s.hib_next = prev_next;
+                return;
+            }
+        }
+        let (removed, next, empty) = self.pull_tabs_for_hibernate(&ids, &[gid]);
+        for t in removed {
+            self.stack.remove(&t.wrap);
+            drop(t);
+        }
+        if empty { self.new_tab(); }
+        else if let Some(id) = next { self.select(id); }
+        else { self.push_state(); }
+    }
+    fn pv_group_restore(&self, hid: u64) {
+        let rec = {
+            let s = self.st.borrow();
+            match s.hib_groups.iter().find(|g| g["id"].as_u64() == Some(hid)) {
+                Some(r) => r.clone(),
+                None => return,
+            }
+        };
+        let gid = { let s = self.st.borrow(); s.group_next.max(1) };
+        let name = rec["name"].as_str().unwrap_or("").to_string();
+        let color = group_color(rec["color"].as_str().unwrap_or(""));
+        let tabs = rec["tabs"].as_array().cloned().unwrap_or_default();
+        let mut created = Vec::new();
+        for t in &tabs {
+            let kind = t["kind"].as_str().unwrap_or("web");
+            let id = if kind == "files" {
+                self.add_tab_kind("", "files")
+            } else if kind == "git" {
+                self.add_tab_kind("", "git")
+            } else {
+                let url = t["url"].as_str().unwrap_or("");
+                let title = t["title"].as_str().unwrap_or("");
+                let fav = t["favicon"].as_str().unwrap_or("");
+                let cid = t["container"].as_u64().unwrap_or(0);
+                let cid = if cid != 0 && self.st.borrow().containers.iter().any(|c| c.id == cid) { cid } else { 0 };
+                if url.is_empty() || url == "about:blank" {
+                    self.add_tab_in("about:blank", cid)
+                } else {
+                    self.add_tab_lazy(url, title, fav, cid)
+                }
+            };
+            {
+                let mut s = self.st.borrow_mut();
+                if let Some(tab) = s.tabs.iter_mut().find(|x| x.id == id) { tab.group = gid; }
+            }
+            created.push(id);
+        }
+        {
+            let mut s = self.st.borrow_mut();
+            if !created.is_empty() {
+                s.groups.push(PvGroup { id: gid, name, color, collapsed: false });
+                s.group_next = gid + 1;
+                hib_remove(&mut s.hib_groups, hid);
+                hibernated_groups_save(s.hib_next, &s.hib_groups);
+            }
+            prune_groups_in(&mut s);
+        }
+        if let Some(&first) = created.first() {
+            self.select(first);
+        } else {
+            self.push_state();
+        }
+    }
+    fn pv_group_delete_h(&self, hid: u64) {
+        let removed = {
+            let mut s = self.st.borrow_mut();
+            let r = hib_remove(&mut s.hib_groups, hid);
+            if r { let _ = hibernated_groups_save(s.hib_next, &s.hib_groups); }
+            r
+        };
+        if removed { self.push_state(); }
+    }
+    fn pv_hibernate_all_groups(&self) {
+        let now = unix_secs_now();
+        let records: Vec<(Value, Vec<u64>, u64)> = {
+            let s = self.st.borrow();
+            let gids: Vec<u64> = s.groups.iter().map(|g| g.id).collect();
+            let mut records = Vec::new();
+            for gid in gids {
+                let Some(g) = s.groups.iter().find(|g| g.id == gid) else { continue; };
+                let (table, ids) = group_hib_tabs(&s.tabs, gid);
+                if ids.is_empty() { continue; }
+                records.push((
+                    json!({ "name": g.name, "color": g.color, "saved_at": now, "tabs": table }),
+                    ids,
+                    gid,
+                ));
+            }
+            records
+        };
+        if records.is_empty() { return; }
+        let mut all_ids: Vec<u64> = Vec::new();
+        let mut all_gids: Vec<u64> = Vec::new();
+        {
+            let mut s = self.st.borrow_mut();
+            let prev_next = s.hib_next;
+            let prev_len = s.hib_groups.len();
+            for (rec, ids, gid) in records {
+                let mut next = s.hib_next;
+                let _ = hib_upsert(&mut next, &mut s.hib_groups, rec);
+                s.hib_next = next;
+                all_ids.extend(ids);
+                all_gids.push(gid);
+            }
+            if !hibernated_groups_save(s.hib_next, &s.hib_groups) {
+                s.hib_groups.truncate(prev_len);
+                s.hib_next = prev_next;
+                return;
+            }
+        }
+        let (removed, next, empty) = self.pull_tabs_for_hibernate(&all_ids, &all_gids);
+        for t in removed {
+            self.stack.remove(&t.wrap);
+            drop(t);
+        }
+        if empty { self.new_tab(); }
+        else if let Some(id) = next { self.select(id); }
+        else { self.push_state(); }
+    }
+    fn pv_group_new_tab(&self, gid: u64) {
+        if !self.st.borrow().groups.iter().any(|g| g.id == gid) { return; }
+        let c = self.new_tab_container();
+        let id = self.add_tab_in("about:blank", c);
+        {
+            let mut s = self.st.borrow_mut();
+            if let Some(pos) = s.tabs.iter().position(|t| t.id == id) {
+                s.tabs[pos].group = gid;
+                let tab = s.tabs.remove(pos);
+                let last = s.tabs.iter().rposition(|t| t.group == gid).map(|i| i + 1).unwrap_or(pos.min(s.tabs.len()));
+                s.tabs.insert(last, tab);
+                prune_groups_in(&mut s);
+            }
+        }
+        self.select(id);
+        self.focus_address();
+    }
+    fn pv_tab_group(&self, tab_id: u64, group: u64) {
+        {
+            let mut s = self.st.borrow_mut();
+            let Some(pos) = s.tabs.iter().position(|t| t.id == tab_id) else { return; };
+            if s.tabs[pos].private || s.tabs[pos].pinned { return; }
+            if group == 0 {
+                s.tabs[pos].group = 0;
+                prune_groups_in(&mut s);
+            } else {
+                if !s.groups.iter().any(|g| g.id == group) { return; }
+                s.tabs[pos].group = group;
+                let tab = s.tabs.remove(pos);
+                let last = s.tabs.iter().rposition(|t| t.group == group).map(|i| i + 1).unwrap_or(pos.min(s.tabs.len()));
+                s.tabs.insert(last, tab);
+                prune_groups_in(&mut s);
+            }
+        }
+        self.push_state();
+    }
+    fn pv_tab_drop(&self, tab_id: u64, before: Option<u64>, group: u64) {
+        let (order, pinned, private, old_group, target_pinned) = {
+            let s = self.st.borrow();
+            let Some(t) = s.tabs.iter().find(|t| t.id == tab_id) else { return; };
+            let target_pinned = match before {
+                Some(b) if b != tab_id => s.tabs.iter().find(|t| t.id == b).map(|t| t.pinned),
+                _ => None,
+            };
+            (s.tabs.iter().map(|t| t.id).collect::<Vec<u64>>(), t.pinned, t.private, t.group, target_pinned)
+        };
+        if pinned && !matches!(before, Some(b) if b != tab_id && target_pinned == Some(true)) {
+            return;
+        }
+        let new_order = tab_drop_order(&order, tab_id, before);
+        {
+            let mut s = self.st.borrow_mut();
+            let new_group = if pinned || private {
+                0
+            } else if group == 0 || s.groups.iter().any(|g| g.id == group) {
+                group
+            } else {
+                0
+            };
+            let mut by_id: HashMap<u64, PvTab> = s.tabs.drain(..).map(|t| (t.id, t)).collect();
+            let mut tabs: Vec<PvTab> = new_order.iter().filter_map(|id| by_id.remove(id)).collect();
+            tabs.extend(by_id.into_values());
+            if let Some(i) = tabs.iter().position(|t| t.id == tab_id) {
+                tabs[i].group = new_group;
+                if new_group != 0 && new_group != old_group {
+                    let t = tabs.remove(i);
+                    let last = tabs.iter().rposition(|x| x.group == new_group).map(|p| p + 1).unwrap_or(tabs.len());
+                    tabs.insert(last, t);
+                }
+            }
+            s.tabs = tabs;
+            prune_groups_in(&mut s);
+        }
+        self.push_state();
     }
     /// Push only the zoom factor to the chrome (cheap: Ctrl+wheel fires many steps).
     fn push_zoom(&self, id: u64, zoom: f64) {
@@ -6676,7 +7798,7 @@ impl PreviewCtl {
                 continue;
             }
             if i <= active_idx { active = tabs.len(); }
-            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned });
+            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned, "container": t.container, "group": t.group });
             if t.pinned && t.kind == "web" {
                 let fv = t.favicon.borrow().clone();
                 if !fv.is_empty() { entry["favicon"] = json!(fv); }
@@ -6684,7 +7806,10 @@ impl PreviewCtl {
             tabs.push(entry);
         }
         if tabs.is_empty() { active = 0; }
-        session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
+        let groups: Vec<Value> = s.groups.iter()
+            .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
+            .collect();
+        session_save(&json!({ "open": s.open, "active": active, "tabs": tabs, "groups": groups }));
     }
     /// "saved session" option: reload the previous session's tabs at launch (config
     /// `savedSession: false` disables it).
@@ -6697,7 +7822,20 @@ impl PreviewCtl {
         let tabs = saved["tabs"].as_array().cloned().unwrap_or_default();
         let saved_open = saved["open"].as_bool().unwrap_or(false);
         let want_active = saved["active"].as_u64().unwrap_or(0) as usize;
+        let saved_groups: Vec<PvGroup> = {
+            let mut seen = std::collections::HashSet::new();
+            saved["groups"].as_array().map(|arr| arr.iter().filter_map(|g| {
+                let id = g["id"].as_u64()?;
+                if id == 0 || !seen.insert(id) { return None; }
+                let name = group_name_clean(g["name"].as_str().unwrap_or(""));
+                let color = group_color(g["color"].as_str().unwrap_or(""));
+                let collapsed = g["collapsed"].as_bool().unwrap_or(false);
+                Some(PvGroup { id, name, color, collapsed })
+            }).collect()).unwrap_or_default()
+        };
+        let saved_group_ids: std::collections::HashSet<u64> = saved_groups.iter().map(|g| g.id).collect();
         let mut ids = Vec::new();
+        let mut want_groups: Vec<(u64, u64)> = Vec::new();
         for t in tabs {
             let kind = t["kind"].as_str().unwrap_or("web");
             let url = t["url"].as_str().unwrap_or("");
@@ -6708,17 +7846,48 @@ impl PreviewCtl {
                 "git" => self.add_tab_kind("", "git"),
                 _ => {
                     if url.is_empty() || url == "about:blank" { continue; }
+                    let cid = t["container"].as_u64().unwrap_or(0);
+                    let cid = if cid != 0 && self.st.borrow().containers.iter().any(|c| c.id == cid) { cid } else { 0 };
                     // Lazy restore: only the active tab actually loads its URL at startup.
-                    self.add_tab_lazy(url, title, fv)
+                    self.add_tab_lazy(url, title, fv, cid)
                 }
             };
-            if t["pinned"].as_bool().unwrap_or(false) {
+            let gid = t["group"].as_u64().unwrap_or(0);
+            let pinned = t["pinned"].as_bool().unwrap_or(false);
+            if pinned {
                 self.set_pinned(id, true);
             }
             ids.push(id);
+            if !pinned && gid > 0 && saved_group_ids.contains(&gid) {
+                want_groups.push((id, gid));
+            }
         }
         if ids.is_empty() { return; }
+        {
+            let mut used: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            let mut s = self.st.borrow_mut();
+            for (tid, gid) in want_groups {
+                if let Some(tab) = s.tabs.iter_mut().find(|x| x.id == tid) {
+                    if tab.private || tab.pinned { continue; }
+                    tab.group = gid;
+                    used.insert(gid);
+                }
+            }
+            let mut restored_groups = Vec::new();
+            for g in saved_groups {
+                if used.contains(&g.id) { restored_groups.push(g); }
+            }
+            s.groups = restored_groups;
+            s.group_next = s.groups.iter().map(|g| g.id).max().unwrap_or(0).saturating_add(1).max(1);
+        }
         let active = ids.get(want_active.min(ids.len() - 1)).copied().unwrap_or(ids[0]);
+        {
+            let mut s = self.st.borrow_mut();
+            let gid = s.tabs.iter().find(|t| t.id == active).map(|t| t.group).unwrap_or(0);
+            if gid != 0 {
+                if let Some(g) = s.groups.iter_mut().find(|g| g.id == gid) { g.collapsed = false; }
+            }
+        }
         self.select(active);
         if saved_open {
             self.show();
@@ -7067,6 +8236,210 @@ impl PreviewCtl {
         u.win.close();
         true
     }
+    /// Open the single floating Picture-in-Picture window for a web tab or the files player.
+    fn open_pip(&self, source: PipSource, cfg: &Value) {
+        let had_pip = self.pip.borrow().is_some();
+        if had_pip {
+            self.pip_close(true, false);
+        }
+        let src = cfg["src"].as_str().unwrap_or("");
+        let mode = pip_mode(src);
+        let (private, container) = match source {
+            PipSource::Web(id) => {
+                let s = self.st.borrow();
+                s.tabs.iter().find(|t| t.id == id)
+                    .map(|t| (t.private, t.container))
+                    .unwrap_or((false, 0))
+            }
+            PipSource::Files => (false, 0),
+        };
+        let container = if container != 0
+            && !self.st.borrow().containers.iter().any(|c| c.id == container)
+        {
+            0
+        } else {
+            container
+        };
+        let (pw, ph) = pip_size(
+            cfg["vw"].as_f64().unwrap_or(0.0),
+            cfg["vh"].as_f64().unwrap_or(0.0),
+        );
+        let work = gdk::Display::default()
+            .and_then(|d| d.primary_monitor())
+            .map(|m| {
+                let a = m.workarea();
+                (a.x(), a.y(), a.width(), a.height())
+            })
+            .unwrap_or((0, 0, 1920, 1080));
+        let (x, y) = pip_place(work, pw, ph, 16);
+
+        let win = gtk::Window::new(gtk::WindowType::Toplevel);
+        win.set_title(cfg["title"].as_str().filter(|s| !s.is_empty()).unwrap_or("Picture in picture"));
+        win.set_decorated(false);
+        win.set_keep_above(true);
+        win.set_skip_taskbar_hint(true);
+        win.set_skip_pager_hint(true);
+        win.set_focus_on_map(false);
+        win.set_resizable(true);
+        win.set_default_size(pw, ph);
+        win.move_(x, y);
+        let overlay = gtk::Overlay::new();
+        win.add(&overlay);
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        overlay.add(&holder);
+
+        let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
+        let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
+        let ctl = self.clone();
+        let time_ipc = time_c.clone();
+        let paused_ipc = paused_c.clone();
+        let player_html: Option<String> = if mode == "media" {
+            Some(pip_player_html(cfg))
+        } else {
+            None
+        };
+        let build = |ctx: &mut wry::WebContext| {
+            let ctl = ctl.clone();
+            let time_ipc = time_ipc.clone();
+            let paused_ipc = paused_ipc.clone();
+            let mut wb = WebViewBuilder::new_with_web_context(ctx)
+                .with_incognito(private)
+                .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
+                    host: "127.0.0.1".into(),
+                    port: PROXY_PORT.to_string(),
+                }))
+                .with_visible(true)
+                .with_devtools(false)
+                .with_ipc_handler(move |req: wry::http::Request<String>| {
+                    let Ok(m) = serde_json::from_str::<Value>(req.body()) else { return; };
+                    match m["cmd"].as_str().unwrap_or("") {
+                        "pip_time" => {
+                            let t = m["time"].as_f64().unwrap_or(0.0);
+                            time_ipc.set(if t.is_finite() { t.max(0.0) } else { 0.0 });
+                            paused_ipc.set(m["paused"].as_bool().unwrap_or(false));
+                        }
+                        "pip_close" => ctl.pip_close(true, false),
+                        "pip_back" => ctl.pip_close(true, true),
+                        "pip_drag" => {
+                            let w = ctl.pip.borrow().as_ref().map(|p| p.win.clone());
+                            if let (Some((x, y)), Some(w)) = (pointer_xy(), w) {
+                                w.begin_move_drag(1, x, y, gtk::current_event_time());
+                            }
+                        }
+                        "pip_resize" => {
+                            let w = ctl.pip.borrow().as_ref().map(|p| p.win.clone());
+                            if let (Some(ge), Some((x, y)), Some(w)) = (
+                                edge_to_gdk(m["edge"].as_str().unwrap_or("")),
+                                pointer_xy(),
+                                w,
+                            ) {
+                                w.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
+                            }
+                        }
+                        _ => {}
+                    }
+                });
+            if let Some(html) = &player_html {
+                wb = wb.with_html(html.clone());
+            }
+            wb.build_gtk(&holder).expect("failed to create pip webview")
+        };
+        let pv = if private || container == 0 {
+            let mut ctx = self.ctx.borrow_mut();
+            build(&mut ctx)
+        } else {
+            let mut map = self.container_ctxs.borrow_mut();
+            let e = map.entry(container).or_insert_with(|| {
+                let dir = container_data_dir(container);
+                let _ = std::fs::create_dir_all(&dir);
+                ContainerCtx {
+                    ctx: wry::WebContext::new(Some(dir)),
+                    wired: false,
+                    wctx: None,
+                    favicon_set: false,
+                    downloads_wired: false,
+                }
+            });
+            build(&mut e.ctx)
+        };
+        let wv = pv.webview();
+        apply_proxy_with_bypass(&wv);
+
+        if mode == "page" {
+            let cfg_js = serde_json::to_string(cfg).unwrap_or_else(|_| "null".into());
+            wv.connect_load_changed(move |view, ev| {
+                if !matches!(ev, webkit2gtk::LoadEvent::Finished) { return; }
+                let js = format!(
+                    "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({cfg_js});"
+                );
+                view.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+            });
+            let page = cfg["page"].as_str().unwrap_or("");
+            if !page.is_empty() {
+                let _ = pv.load_url(page);
+            }
+        }
+
+        add_pip_resize_handles(&overlay, &win);
+        {
+            let ctl_del = self.clone();
+            win.connect_delete_event(move |_, _| {
+                ctl_del.pip_close(true, false);
+                gtk::glib::Propagation::Stop
+            });
+        }
+        *self.pip.borrow_mut() = Some(PipWin {
+            win: win.clone(),
+            view: pv,
+            wv,
+            time: time_c,
+            paused: paused_c,
+            source,
+        });
+        win.show_all();
+    }
+    /// Close the PiP window; optionally resume the source where the PiP window stopped
+    /// and/or select the source web tab (but never open a closed panel).
+    fn pip_close(&self, restore: bool, select_source: bool) {
+        let Some(p) = self.pip.borrow_mut().take() else { return };
+        let time = p.time.get();
+        let play = !p.paused.get();
+        // Destroy directly (not close()) so the delete handler cannot re-enter pip_close.
+        // We only hold the sole reference and never touch `p.win` again.
+        unsafe { p.win.destroy(); }
+        if restore {
+            match p.source {
+                PipSource::Web(id) => {
+                    let wv = {
+                        let s = self.st.borrow();
+                        s.tabs.iter().find(|t| t.id == id && t.kind == "web").map(|t| t.wv.clone())
+                    };
+                    if let Some(wv) = wv {
+                        let js = format!(
+                            "window.__hlPipRestore && window.__hlPipRestore({})",
+                            json!({ "time": time, "play": play })
+                        );
+                        wv.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+                    }
+                }
+                PipSource::Files => {
+                    self.eval_chrome(&format!(
+                        "window.__pipReturn && window.__pipReturn({})",
+                        json!({ "time": time, "play": play })
+                    ));
+                }
+            }
+        }
+        if select_source {
+            if let PipSource::Web(id) = p.source {
+                let exists = {
+                    let s = self.st.borrow();
+                    s.tabs.iter().any(|t| t.id == id)
+                };
+                if exists { self.select(id); }
+            }
+        }
+    }
     /// IPC from the detached window's own chrome webview: the preview commands, answered
     /// back into that webview instead of the chat UI (everything else belongs to the chat).
     fn detached_ipc(&self, body: &str) {
@@ -7187,12 +8560,75 @@ impl PreviewCtl {
         self.select(id);
         self.show();
     }
+    fn remove_tab_quiet(&self, id: u64) {
+        let tab = {
+            let mut s = self.st.borrow_mut();
+            let Some(pos) = s.tabs.iter().position(|t| t.id == id) else { return; };
+            let tab = s.tabs.remove(pos);
+            prune_groups_in(&mut s);
+            tab
+        };
+        self.stack.remove(&tab.wrap);
+        drop(tab);
+    }
+    /// Container for a new tab: the active tab's container when it is an eligible web tab.
+    fn new_tab_container(&self) -> u64 {
+        let s = self.st.borrow();
+        let Some(t) = s.tabs.iter().find(|t| t.id == s.active) else { return 0; };
+        if t.kind == "web" && !t.private && t.container > 0
+            && s.containers.iter().any(|c| c.id == t.container)
+        {
+            t.container
+        } else {
+            0
+        }
+    }
     fn add_tab(&self, url: &str) -> u64 {
-        self.add_tab_kind(url, "web")
+        self.add_tab_in(url, 0)
+    }
+    fn add_tab_in(&self, url: &str, container: u64) -> u64 {
+        self.add_tab_kind_full_opt(url, "web", false, false, container)
+    }
+    fn new_tab_in(&self, container: u64) {
+        let id = self.add_tab_in("about:blank", container);
+        self.select(id);
+        self.focus_address();
+    }
+    /// Move a web tab to another container in place (same index, pinned state kept).
+    fn move_tab_to_container(&self, id: u64, cid: u64) {
+        let info = {
+            let s = self.st.borrow();
+            if cid != 0 && !s.containers.iter().any(|c| c.id == cid) { return; }
+            let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return; };
+            if t.kind != "web" || t.private || t.container == cid { return; }
+            let idx = s.tabs.iter().position(|t| t.id == id).unwrap_or(0);
+            let was_active = s.active == id;
+            let url = {
+                let u = t.url.borrow();
+                if u.is_empty() { "about:blank".to_string() } else { u.clone() }
+            };
+            (idx, was_active, url, t.pinned)
+        };
+        let (idx, was_active, url, pinned) = info;
+        let nid = self.add_tab_kind_full_opt(&url, "web", false, false, cid);
+        let removed = {
+            let mut s = self.st.borrow_mut();
+            let Some(new_pos) = s.tabs.iter().position(|t| t.id == nid) else { return; };
+            let mut new_tab = s.tabs.remove(new_pos);
+            new_tab.pinned = pinned;
+            let at = idx.min(s.tabs.len());
+            s.tabs.insert(at, new_tab);
+            s.tabs.iter().position(|t| t.id == id).map(|pos| s.tabs.remove(pos))
+        };
+        if let Some(old) = removed {
+            self.stack.remove(&old.wrap);
+            drop(old);
+        }
+        if was_active { self.select(nid); } else { self.push_state(); }
     }
     /// Add a lazily restored web tab that keeps its metadata without loading its URL until selected.
-    fn add_tab_lazy(&self, url: &str, title: &str, favicon: &str) -> u64 {
-        let id = self.add_tab_kind_full_opt(url, "web", false, true);
+    fn add_tab_lazy(&self, url: &str, title: &str, favicon: &str, container: u64) -> u64 {
+        let id = self.add_tab_kind_full_opt(url, "web", false, true, container);
         let s = self.st.borrow();
         if let Some(t) = s.tabs.iter().find(|x| x.id == id) {
             if !title.trim().is_empty() {
@@ -7207,12 +8643,19 @@ impl PreviewCtl {
     /// A private tab gets a fresh ephemeral WebContext of its own from wry (no disk data,
     /// nothing shared with other tabs — private ones included).
     fn add_private_tab(&self, url: &str) -> u64 {
-        self.add_tab_kind_full_opt(url, "web", true, false)
+        self.add_tab_kind_full_opt(url, "web", true, false, 0)
     }
     fn add_tab_kind(&self, url: &str, kind: &'static str) -> u64 {
-        self.add_tab_kind_full_opt(url, kind, false, false)
+        self.add_tab_kind_full_opt(url, kind, false, false, 0)
     }
-    fn add_tab_kind_full_opt(&self, url: &str, kind: &'static str, private: bool, lazy: bool) -> u64 {
+    fn add_tab_kind_full_opt(&self, url: &str, kind: &'static str, private: bool, lazy: bool, container: u64) -> u64 {
+        let container = if private || kind != "web" {
+            0
+        } else if container != 0 && !self.st.borrow().containers.iter().any(|c| c.id == container) {
+            0
+        } else {
+            container
+        };
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         wrap.set_widget_name("pv-page");
@@ -7238,8 +8681,15 @@ impl PreviewCtl {
         let url_ipc = url_rc.clone();
         let ctx_nonce = new_ctx_nonce(id);
         let ctx_nonce_ipc = ctx_nonce.clone();
-        let mut ctx = self.ctx.borrow_mut();
-        let builder = WebViewBuilder::new_with_web_context(&mut ctx)
+        let build = |ctx: &mut wry::WebContext| {
+            let popups = popups.clone();
+            let ctl_load = ctl_load.clone();
+            let url_load = url_load.clone();
+            let title_load = title_load.clone();
+            let ctl_ipc = ctl_ipc.clone();
+            let url_ipc = url_ipc.clone();
+            let ctx_nonce_ipc = ctx_nonce_ipc.clone();
+            let builder = WebViewBuilder::new_with_web_context(ctx)
             // private=true makes wry ignore the shared ctx and use a per-tab ephemeral context.
             .with_incognito(private)
             .with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
@@ -7260,7 +8710,7 @@ impl PreviewCtl {
                         let q = text.trim();
                         if !q.is_empty() {
                             let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
-                            ctl_ipc.add_tab(&search_url(q, &engine));
+                            ctl_ipc.add_tab_in(&search_url(q, &engine), container);
                         }
                     } else {
                         let title = v["title"].as_str().unwrap_or("");
@@ -7270,6 +8720,12 @@ impl PreviewCtl {
                         if let Some(prompt) = build_hermes_web_prompt(action, text, title, u, snippet, fa) {
                             ctl_ipc.ask_hermes(&prompt);
                         }
+                    }
+                    return;
+                }
+                if v["cmd"].as_str() == Some("pip_open") {
+                    if let Some(cfg) = pip_cfg_from_msg(&v) {
+                        ctl_ipc.open_pip(PipSource::Web(id), &cfg);
                     }
                     return;
                 }
@@ -7291,7 +8747,7 @@ impl PreviewCtl {
                 }
             })
             .with_new_window_req_handler(move |u, _| {
-                let _ = popups.send((u, private));
+                let _ = popups.send((u, private, if private { 0 } else { container }));
                 wry::NewWindowResponse::Deny
             })
             .with_on_page_load_handler(move |ev, u| {
@@ -7304,11 +8760,69 @@ impl PreviewCtl {
                 if !private { history_record(&u, &t_now); }
                 ctl_load.push_state();
             });
-        let pv = builder.build_gtk(&wrap).expect("failed to create preview webview");
+            builder.build_gtk(&wrap).expect("failed to create preview webview")
+        };
+        let pv = if private || container == 0 {
+            let mut ctx = self.ctx.borrow_mut();
+            build(&mut ctx)
+        } else {
+            let mut map = self.container_ctxs.borrow_mut();
+            let e = map.entry(container).or_insert_with(|| {
+                let dir = container_data_dir(container);
+                let _ = std::fs::create_dir_all(&dir);
+                ContainerCtx {
+                    ctx: wry::WebContext::new(Some(dir)),
+                    wired: false,
+                    wctx: None,
+                    favicon_set: false,
+                    downloads_wired: false,
+                }
+            });
+            build(&mut e.ctx)
+        };
         let wv = pv.webview();
-        // Attach our download tracker on both the shared normal context and per-tab private contexts.
-        if let Some(wctx) = wv.context() {
-            self.attach_downloads_once(&wctx);
+        apply_proxy_with_bypass(&wv);
+        let wv_wctx = wv.context();
+        let favicon_dir = home().join(".local/share/hermes-lite/webdata/favicons");
+        if private {
+            // Private tabs get a fresh ephemeral context each, so attach every time.
+            if let Some(wctx) = &wv_wctx {
+                self.attach_downloads_once(wctx);
+            }
+        } else if let Some(wctx) = &wv_wctx {
+            if container == 0 {
+                if self.default_wctx.borrow().is_none() {
+                    *self.default_wctx.borrow_mut() = Some(wctx.clone());
+                }
+                if !self.default_dl_set.get() {
+                    self.attach_downloads_once(wctx);
+                    self.default_dl_set.set(true);
+                }
+                if !self.default_favicon_set.get() {
+                    let _ = std::fs::create_dir_all(&favicon_dir);
+                    webkit2gtk::WebContextExt::set_favicon_database_directory(wctx, Some(&favicon_dir.to_string_lossy()));
+                    self.default_favicon_set.set(true);
+                }
+                cookie_storage_once(wctx);
+            } else {
+                let mut map = self.container_ctxs.borrow_mut();
+                if let Some(e) = map.get_mut(&container) {
+                    if e.wctx.is_none() { e.wctx = Some(wctx.clone()); }
+                    if !e.downloads_wired {
+                        self.attach_downloads_once(wctx);
+                        e.downloads_wired = true;
+                    }
+                    if !e.favicon_set {
+                        let _ = std::fs::create_dir_all(&favicon_dir);
+                        webkit2gtk::WebContextExt::set_favicon_database_directory(wctx, Some(&favicon_dir.to_string_lossy()));
+                        e.favicon_set = true;
+                    }
+                    // Point cookie storage once per container; mark wired only on success.
+                    if !e.wired && point_cookie_storage(wctx, &cookie_jar_file_for(container)) {
+                        e.wired = true;
+                    }
+                }
+            }
         }
         // Apply compiled adblock rules immediately when enabled.
         if kind == "web" && self.st.borrow().adblock {
@@ -7347,15 +8861,30 @@ impl PreviewCtl {
                     act.connect_activate(move |_, _| f());
                     ContextMenuItem::from_gaction(&act, label, None)
                 };
+                if hit.context_is_media() {
+                    if let Some(uri) = hit.media_uri().map(|s| s.to_string()) {
+                        let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
+                        let view_cm = view.clone();
+                        let item = mk("hl_pip", &label, Box::new(move || {
+                            let js = format!(
+                                "window.__hlPipRequest && window.__hlPipRequest({{src: {}}})",
+                                serde_json::to_string(&uri).unwrap_or_else(|_| "\"\"".into())
+                            );
+                            view_cm.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+                        }));
+                        menu.insert(&item, 0);
+                    }
+                }
                 if hit.context_is_link() {
                     if let Some(uri) = hit.link_uri().map(|s| s.to_string()) {
                         if uri.starts_with("http://") || uri.starts_with("https://") {
+                            let containers = ctl_cm.st.borrow().containers.clone();
                             let c1 = ctl_cm.clone();
                             let u1 = uri.clone();
                             let i1 = mk(
                                 "hl_open_bg",
                                 if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" },
-                                Box::new(move || { c1.add_tab_background(&u1, private); }),
+                                Box::new(move || { c1.add_tab_background(&u1, private, container); }),
                             );
                             let c2 = ctl_cm.clone();
                             let u2 = uri.clone();
@@ -7374,8 +8903,30 @@ impl PreviewCtl {
                             );
                             menu.insert(&i1, 0);
                             menu.insert(&i2, 1);
-                            menu.insert(&i3, 2);
-                            menu.insert(&ContextMenuItem::new_separator(), 3);
+                            let mut pos = 2;
+                            for c in &containers {
+                                let c_ctx = ctl_cm.clone();
+                                let u_ctx = uri.clone();
+                                let cid = c.id;
+                                let label = if fa {
+                                    format!("باز کردن پیوند در کانتینر «{}»", c.name)
+                                } else {
+                                    format!("Open link in container “{}”", c.name)
+                                };
+                                let name = format!("hl_open_ctx{}", c.id);
+                                let item = mk(
+                                    &name,
+                                    &label,
+                                    Box::new(move || {
+                                        let tid = c_ctx.add_tab_in(&u_ctx, cid);
+                                        c_ctx.select(tid);
+                                    }),
+                                );
+                                menu.insert(&item, pos);
+                                pos += 1;
+                            }
+                            menu.insert(&i3, pos);
+                            menu.insert(&ContextMenuItem::new_separator(), pos + 1);
                         }
                     }
                 }
@@ -7476,7 +9027,7 @@ impl PreviewCtl {
                     if let Some(uri) = action.request().and_then(|r| r.uri()).map(|s| s.to_string()) {
                         if uri.starts_with("http://") || uri.starts_with("https://") || uri.starts_with("file://") {
                             decision.ignore();
-                            ctl_pol.add_tab_background(&uri, private);
+                            ctl_pol.add_tab_background(&uri, private, container);
                             return true;
                         }
                     }
@@ -7558,13 +9109,6 @@ impl PreviewCtl {
             });
         }
         // Detached window resize edges are handled by GTK overlay handles (add_browser_resize_handles).
-        // Cookie jar → RAM (tmpfs), once per WebContext. Never on a private tab: its ephemeral
-        // context keeps its own in-memory jar and must not be wired to the shared one.
-        if !private {
-            if let Some(ctx) = wv.context() {
-                cookie_storage_once(&ctx);
-            }
-        }
         // Page permissions: ask (remembered per session), deny by default.
         let url_perm = url_rc.clone();
         wv.connect_permission_request(move |_wv, req| {
@@ -7578,14 +9122,6 @@ impl PreviewCtl {
             notify(&title, &body);
             true
         });
-        // WebKit only fetches page favicons once the context has a favicon database directory.
-        if !private && !FAVICON_DB_SET.swap(true, Ordering::Relaxed) {
-            if let Some(ctx) = wv.context() {
-                let dir = home().join(".local/share/hermes-lite/webdata/favicons");
-                let _ = std::fs::create_dir_all(&dir);
-                webkit2gtk::WebContextExt::set_favicon_database_directory(&ctx, Some(&dir.to_string_lossy()));
-            }
-        }
         let dark_bg = gtk::Settings::default().map(|s| s.is_gtk_application_prefer_dark_theme()).unwrap_or(false);
         wv.set_background_color(&preview_bg(dark_bg));
         // Favicon changes arrive after the page paints; the state push pulls it off the view.
@@ -7652,6 +9188,21 @@ impl PreviewCtl {
             if next.is_empty() {
                 if let Some(u) = view.uri() {
                     let us = u.to_string();
+                    if kind == "web" && !us.is_empty() && us != "about:blank"
+                        && !us.starts_with("http://127.0.0.1:")
+                    {
+                        let fa = load_config()["lang"].as_str() == Some("fa");
+                        let label = pip_labels(fa)["pip"].as_str()
+                            .unwrap_or("Picture in picture").to_string();
+                        view.run_javascript(
+                            &format!(
+                                "{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
+                                json!(&label)
+                            ),
+                            None::<&gtk::gio::Cancellable>,
+                            |_| {},
+                        );
+                    }
                     if !us.starts_with("http://127.0.0.1:") {
                         for item in userscripts_load() {
                             if item["enabled"].as_bool() == Some(false) { continue; }
@@ -7684,7 +9235,7 @@ impl PreviewCtl {
             ctl_f.push_state();
             false
         });
-        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc, unloaded: Cell::new(lazy) });
+        self.st.borrow_mut().tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc, unloaded: Cell::new(lazy), container, group: 0 });
         if !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
@@ -7743,11 +9294,16 @@ impl PreviewCtl {
             s.tabs.iter().position(|t| t.id == id).map(|i| (i, s.active == id))
         };
         let Some((idx, was_active)) = info else { return };
-        let tab = self.st.borrow_mut().tabs.remove(idx);
+        let tab = {
+            let mut s = self.st.borrow_mut();
+            let tab = s.tabs.remove(idx);
+            prune_groups_in(&mut s);
+            tab
+        };
         if !tab.private {
             let u = tab.url.borrow().clone();
             if tab.kind != "web" || (!u.is_empty() && u != "about:blank") {
-                closed_tabs_push(&mut self.st.borrow_mut().closed_tabs, tab.kind, &u);
+                closed_tabs_push(&mut self.st.borrow_mut().closed_tabs, tab.kind, &u, tab.container);
             }
         }
         self.stack.remove(&tab.wrap);
@@ -7778,16 +9334,87 @@ impl PreviewCtl {
     }
     fn tabs_json(&self) -> Value {
         let s = self.st.borrow();
-        let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({
-            "id": t.id,
-            "kind": t.kind,
-            "private": t.private,
-            "url": t.url.borrow().clone(),
-            "title": t.title.borrow().clone(),
-            "active": t.id == s.active,
-            "can_back": t.kind == "web" && t.wv.can_go_back(),
-        })).collect();
+        let tabs: Vec<Value> = s.tabs.iter().map(|t| {
+            let container_name = if t.container == 0 {
+                "default".to_string()
+            } else {
+                s.containers.iter().find(|c| c.id == t.container).map(|c| c.name.clone()).unwrap_or_default()
+            };
+            json!({
+                "id": t.id,
+                "kind": t.kind,
+                "private": t.private,
+                "url": t.url.borrow().clone(),
+                "title": t.title.borrow().clone(),
+                "active": t.id == s.active,
+                "can_back": t.kind == "web" && t.wv.can_go_back(),
+                "container": t.container,
+                "container_name": container_name,
+            })
+        }).collect();
         json!({ "tabs": tabs, "active": s.active })
+    }
+    fn containers_json(&self) -> Value {
+        let s = self.st.borrow();
+        let containers: Vec<Value> = s.containers.iter().map(|c| {
+            let open_tabs = s.tabs.iter()
+                .filter(|t| t.kind == "web" && !t.private && t.container == c.id)
+                .count();
+            json!({ "id": c.id, "name": c.name, "color": c.color, "open_tabs": open_tabs })
+        }).collect();
+        json!({ "containers": containers })
+    }
+    fn container_save(&self, id: u64, name: &str, color: &str) -> Result<u64, &'static str> {
+        let result = {
+            let mut s = self.st.borrow_mut();
+            let st: &mut PvState = &mut s;
+            match container_upsert(&mut st.container_next, &mut st.containers, id, name, color) {
+                Ok(id2) => {
+                    containers_save(st.container_next, &st.containers);
+                    Ok(id2)
+                }
+                Err(e) => Err(e),
+            }
+        };
+        if result.is_ok() { self.push_state(); }
+        result
+    }
+    fn delete_container(&self, cid: u64) {
+        if cid == 0 { return; }
+        let info = {
+            let s = self.st.borrow();
+            if !s.containers.iter().any(|c| c.id == cid) { return; }
+            let was_active = s.tabs.iter().any(|t| t.id == s.active && t.container == cid);
+            let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+            let ids: Vec<u64> = s.tabs.iter().filter(|t| t.container == cid).map(|t| t.id).collect();
+            (was_active, active_idx, ids)
+        };
+        let (was_active, active_idx, ids) = info;
+        for id in ids { self.remove_tab_quiet(id); }
+        self.container_ctxs.borrow_mut().remove(&cid);
+        let _ = std::fs::remove_file(cookie_jar_file_for(cid));
+        let _ = std::fs::remove_dir_all(container_data_dir(cid));
+        {
+            let mut s = self.st.borrow_mut();
+            s.containers.retain(|c| c.id != cid);
+            containers_save(s.container_next, &s.containers);
+        }
+        if was_active {
+            let next = {
+                let s = self.st.borrow();
+                if s.tabs.is_empty() {
+                    None
+                } else {
+                    Some(s.tabs[active_idx.min(s.tabs.len() - 1)].id)
+                }
+            };
+            match next {
+                Some(nid) => self.select(nid),
+                None => self.hide(),
+            }
+        } else {
+            self.push_state();
+        }
     }
     fn with_tab<R>(&self, tab: Option<u64>, f: impl FnOnce(&PvTab) -> R) -> Option<R> {
         let s = self.st.borrow();
@@ -7798,7 +9425,6 @@ impl PreviewCtl {
 }
 
 static DS_BUSY: AtomicBool = AtomicBool::new(false);
-static FAVICON_DB_SET: AtomicBool = AtomicBool::new(false);
 
 /// Persist a DeepSeek-web Q&A as ordinary user/assistant rows so the chat survives a reopen.
 fn save_web_turn(sid: &str, user_text: &str, answer: &str) {
@@ -8104,6 +9730,7 @@ fn main() {
     unsafe { libc::umask(0o077); }
     lock_down_profile();
     prepare_cookie_jar();
+    for c in containers_load().1 { prepare_cookie_jar_for(c.id); }
     // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
     // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
     std::env::set_var("GDK_BACKEND", "x11");
@@ -8315,11 +9942,19 @@ fn main() {
         pv_host.set_margin_top(pv_top(load_config()["pvVertical"].as_bool().unwrap_or(false), false));
         pv_host.set_margin_bottom(10);
 
-        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool)>();
+        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64)>();
+        let (container_next, containers) = containers_load();
+        let (hib_next, hib_groups) = hibernated_groups_load();
         let pv_state = Rc::new(RefCell::new(PvState {
             tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
             rtl: false, vertical: load_config()["pvVertical"].as_bool().unwrap_or(false), pending_cred: None,
             closed_tabs: Vec::new(),
+            containers,
+            container_next,
+            groups: Vec::new(),
+            group_next: 1,
+            hib_groups,
+            hib_next,
             adblock: load_config()["adBlock"].as_bool().unwrap_or(true),
             show_bmbar: load_config()["showBookmarksBar"].as_bool().unwrap_or(false),
             web_persian_font: load_config()["webPersianFont"].as_bool().unwrap_or(false),
@@ -8357,6 +9992,10 @@ fn main() {
                 let _ = std::fs::create_dir_all(&data);
                 Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
             },
+            container_ctxs: Rc::new(RefCell::new(HashMap::new())),
+            default_wctx: Rc::new(RefCell::new(None)),
+            default_favicon_set: Rc::new(Cell::new(false)),
+            default_dl_set: Rc::new(Cell::new(false)),
             undock: Rc::new(RefCell::new(None)),
             html: Rc::new(html.clone()),
             status_box,
@@ -8367,6 +10006,7 @@ fn main() {
             find_entry: find_entry.clone(),
             find_count,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
+            pip: Rc::new(RefCell::new(None)),
         };
         {
             let pv = pvctl.clone();
@@ -8496,6 +10136,11 @@ fn main() {
                     "pv_close_pane" => pv_ipc.hide(),
                     "pv_fill" => pv_ipc.toggle_fill(),
                     "pv_undock" => pv_ipc.toggle_undock(),
+                    "pip_open" => {
+                        if let Some(cfg) = pip_cfg_from_msg(&msg) {
+                            pv_ipc.open_pip(PipSource::Files, &cfg);
+                        }
+                    }
                     "pv_width" => {
                         if let Some(w) = msg["width"].as_i64() {
                             pv_ipc.set_width(w as i32);
@@ -9263,11 +10908,11 @@ fn main() {
         let bridge_rx = bridge_rx.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
             // Popup windows (window.open / target=_blank) open as new preview tabs.
-            let popup_urls: Vec<(String, bool)> = popup_rx.borrow_mut().try_iter().collect();
-            for (u, private) in popup_urls {
+            let popup_urls: Vec<(String, bool, u64)> = popup_rx.borrow_mut().try_iter().collect();
+            for (u, private, container) in popup_urls {
                 // shortcut: a popup from a private tab is its own isolated private tab, so
                 // window.open logins don't share the opener's session (per-tab isolation).
-                let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab(&u) };
+                let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab_in(&u, container) };
                 pv_br.select(id);
                 pv_br.show();
             }
@@ -9284,9 +10929,31 @@ fn main() {
                             let _ = reply.send(err("url is required"));
                             continue;
                         }
+                        let private = params["private"].as_bool().unwrap_or(false);
+                        let has_container = params.get("container").is_some();
+                        let mut cid = 0u64;
+                        if has_container && !private {
+                            match params["container"].as_str().map(str::trim) {
+                                Some(s) if !s.is_empty() => {
+                                    match resolve_container_ref(s, &pv_br.st.borrow().containers) {
+                                        Some(id) => cid = id,
+                                        None => {
+                                            let _ = reply.send(err(&format!("no container named {s}")));
+                                            continue;
+                                        }
+                                    }
+                                }
+                                _ => cid = 0,
+                            }
+                        }
                         let new_tab = params["new_tab"].as_bool().unwrap_or(false);
-                        let id = if params["private"].as_bool().unwrap_or(false) {
+                        let id = if private {
                             let id = pv_br.add_private_tab(&url);
+                            pv_br.select(id);
+                            pv_br.show();
+                            id
+                        } else if has_container {
+                            let id = pv_br.add_tab_in(&url, cid);
                             pv_br.select(id);
                             pv_br.show();
                             id
@@ -9302,7 +10969,30 @@ fn main() {
                         let raw = params["url"].as_str().unwrap_or("");
                         let url = normalize_url(raw);
                         let u = if url.is_empty() { "about:blank".to_string() } else { url };
-                        let id = if params["private"].as_bool().unwrap_or(false) { pv_br.add_private_tab(&u) } else { pv_br.add_tab(&u) };
+                        let private = params["private"].as_bool().unwrap_or(false);
+                        let has_container = params.get("container").is_some();
+                        let mut cid = 0u64;
+                        if has_container && !private {
+                            match params["container"].as_str().map(str::trim) {
+                                Some(s) if !s.is_empty() => {
+                                    match resolve_container_ref(s, &pv_br.st.borrow().containers) {
+                                        Some(id) => cid = id,
+                                        None => {
+                                            let _ = reply.send(err(&format!("no container named {s}")));
+                                            continue;
+                                        }
+                                    }
+                                }
+                                _ => cid = 0,
+                            }
+                        }
+                        let id = if private {
+                            pv_br.add_private_tab(&u)
+                        } else if has_container {
+                            pv_br.add_tab_in(&u, cid)
+                        } else {
+                            pv_br.add_tab(&u)
+                        };
                         pv_br.select(id);
                         pv_br.show();
                         let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": u })));
@@ -9334,6 +11024,9 @@ fn main() {
                     }
                     "tabs" => {
                         let _ = reply.send(ok(pv_br.tabs_json()));
+                    }
+                    "containers" => {
+                        let _ = reply.send(ok(pv_br.containers_json()));
                     }
                     "close" => {
                         pv_br.hide();
@@ -9527,16 +11220,23 @@ fn main() {
         });
 
         // Cookie jar: the RAM copy is encrypted to webdata/cookies.enc whenever it changes.
-        let last_snap = Rc::new(std::cell::Cell::new((0u64, 0u64)));
+        let last_snap = Rc::new(std::cell::RefCell::new(HashMap::<u64, (u64, u64)>::new()));
         gtk::glib::timeout_add_local(Duration::from_secs(5), move || {
-            if let Ok(md) = std::fs::metadata(cookie_jar_file()) {
-                let mtime = md.modified().ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs()).unwrap_or(0);
-                let stamp = (md.len(), mtime);
-                if stamp != last_snap.get() {
-                    last_snap.set(stamp);
-                    std::thread::spawn(snapshot_cookie_jar);
+            let mut ids = vec![0u64];
+            ids.extend(containers_load().1.iter().map(|c| c.id));
+            for cid in ids {
+                if let Ok(md) = std::fs::metadata(cookie_jar_file_for(cid)) {
+                    let mtime = md.modified().ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs()).unwrap_or(0);
+                    let stamp = (md.len(), mtime);
+                    let changed = {
+                        let mut map = last_snap.borrow_mut();
+                        if map.get(&cid) == Some(&stamp) { false } else { map.insert(cid, stamp); true }
+                    };
+                    if changed {
+                        std::thread::spawn(move || snapshot_cookie_jar_for(cid));
+                    }
                 }
             }
             gtk::glib::ControlFlow::Continue
@@ -9558,7 +11258,9 @@ fn main() {
     });
 
     let _ = app.run_with_args::<&str>(&[]);
-    snapshot_cookie_jar();
+    let mut snap_ids = vec![0u64];
+    snap_ids.extend(containers_load().1.iter().map(|c| c.id));
+    for cid in snap_ids { snapshot_cookie_jar_for(cid); }
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
     }
@@ -10181,6 +11883,30 @@ mod tests {
     }
 
     #[test]
+    fn proxy_switch_disables_upstream() {
+        let on = build_proxy_config(&json!({
+            "proxyUpstream": "socks5://127.0.0.1:10808", "proxyOn": true
+        }));
+        let obs = on["outbounds"].as_array().unwrap();
+        assert_eq!(obs.len(), 2);
+        assert_eq!(obs[0]["tag"], json!("vpn"));
+
+        // کلید غایب = روشن
+        let absent = build_proxy_config(&json!({ "proxyUpstream": "socks5://127.0.0.1:10808" }));
+        assert_eq!(absent["outbounds"].as_array().unwrap().len(), 2);
+
+        // خاموش = فقط direct، بدون آپ‌استریم
+        let off = build_proxy_config(&json!({
+            "proxyUpstream": "socks5://127.0.0.1:10808", "proxyOn": false
+        }));
+        let obs = off["outbounds"].as_array().unwrap();
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0]["tag"], json!("direct"));
+        assert!(off["routing"]["rules"].as_array().unwrap().iter()
+            .all(|r| r["outboundTag"] != json!("vpn")));
+    }
+
+    #[test]
     fn cli_url_accepts_only_urls_and_paths() {
         let a = |s: &str| vec![s.to_string()];
         assert_eq!(cli_url(&["--foo".into(), "https://example.com/x".into()]).as_deref(), Some("https://example.com/x"));
@@ -10242,11 +11968,99 @@ mod tests {
     fn closed_tabs_stack_pushes_caps_and_pops_lifo() {
         let mut stack = Vec::new();
         for i in 0..(CLOSED_TABS_MAX + 5) {
-            closed_tabs_push(&mut stack, "web", &format!("https://example.com/{i}"));
+            closed_tabs_push(&mut stack, "web", &format!("https://example.com/{i}"), 0);
         }
         assert_eq!(stack.len(), CLOSED_TABS_MAX);
         assert_eq!(stack.pop().unwrap().1, format!("https://example.com/{}", CLOSED_TABS_MAX + 4));
         assert_eq!(stack.first().unwrap().1, "https://example.com/5");
+    }
+
+    #[test]
+    fn containers_upsert_validates_names_and_colors() {
+        let mut next = 1u64;
+        let mut list: Vec<PvContainer> = Vec::new();
+        let id = container_upsert(&mut next, &mut list, 0, "  کار  ", "blue").unwrap();
+        assert_eq!(id, 1);
+        assert_eq!(list[0].name, "کار");
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "کار", "red"), Err("duplicate"));
+        // Case-insensitive duplicate names.
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "  کار ", "red"), Err("duplicate"));
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "  ", "blue"), Err("empty"));
+        let long = "x".repeat(CONTAINER_NAME_MAX + 1);
+        assert_eq!(container_upsert(&mut next, &mut list, 0, &long, "blue"), Err("too_long"));
+        let id2 = container_upsert(&mut next, &mut list, 0, "Shop", "not-a-color").unwrap();
+        assert_eq!(id2, 2);
+        assert_eq!(list[1].color, "blue");
+        // Editing keeps the same id and can reuse its own name.
+        let id3 = container_upsert(&mut next, &mut list, id2, "shop", "teal").unwrap();
+        assert_eq!(id3, 2);
+        assert_eq!(list[1].name, "shop");
+        assert_eq!(list[1].color, "teal");
+        assert_eq!(container_upsert(&mut next, &mut list, 999, "x", "blue"), Err("missing"));
+        // Cap at CONTAINER_MAX.
+        while list.len() < CONTAINER_MAX {
+            let name = format!("c{}", list.len());
+            container_upsert(&mut next, &mut list, 0, &name, "green").unwrap();
+        }
+        assert_eq!(list.len(), CONTAINER_MAX);
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "overflow", "green"), Err("too_many"));
+    }
+
+    #[test]
+    fn container_ref_resolves_name_id_and_default() {
+        let list = vec![
+            PvContainer { id: 1, name: "کار".into(), color: "blue".into() },
+            PvContainer { id: 4, name: "Shop".into(), color: "green".into() },
+        ];
+        assert_eq!(resolve_container_ref("کار", &list), Some(1));
+        assert_eq!(resolve_container_ref("  کار ", &list), Some(1));
+        assert_eq!(resolve_container_ref("shop", &list), Some(4));
+        assert_eq!(resolve_container_ref("1", &list), Some(1));
+        assert_eq!(resolve_container_ref("4", &list), Some(4));
+        assert_eq!(resolve_container_ref("default", &list), Some(0));
+        assert_eq!(resolve_container_ref("DEFAULT", &list), Some(0));
+        assert_eq!(resolve_container_ref("0", &list), Some(0));
+        assert_eq!(resolve_container_ref("", &list), Some(0));
+        assert_eq!(resolve_container_ref("none", &list), Some(0));
+        assert_eq!(resolve_container_ref("ناشناس", &list), None);
+        assert_eq!(resolve_container_ref("9", &list), None);
+    }
+
+    #[test]
+    fn container_cookie_paths_are_per_container() {
+        assert_ne!(cookie_jar_file_for(1), cookie_jar_file_for(0));
+        assert_ne!(cookie_jar_file_for(1), cookie_jar_file_for(2));
+        assert_ne!(cookie_enc_file_for(1), cookie_enc_file_for(0));
+        assert!(cookie_enc_file_for(1).starts_with(container_data_dir(1)));
+        assert!(container_data_dir(1).ends_with("webdata-c/1"));
+        assert_ne!(container_data_dir(2), container_data_dir(1));
+    }
+
+    #[test]
+    fn deleted_container_id_is_never_reused() {
+        let mut next = 1u64;
+        let mut list: Vec<PvContainer> = Vec::new();
+        let id1 = container_upsert(&mut next, &mut list, 0, "one", "blue").unwrap();
+        let id2 = container_upsert(&mut next, &mut list, 0, "two", "red").unwrap();
+        assert_eq!((id1, id2), (1, 2));
+        list.retain(|c| c.id != id1);
+        let id3 = container_upsert(&mut next, &mut list, 0, "three", "green").unwrap();
+        assert_eq!(id3, 3);
+    }
+
+    #[test]
+    fn container_next_respects_webdata_c_dirs() {
+        let dir = std::env::temp_dir().join(format!("hl-webdata-c-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("3")).unwrap();
+        std::fs::create_dir_all(dir.join("7")).unwrap();
+        std::fs::create_dir_all(dir.join("abc")).unwrap();
+        std::fs::write(dir.join("9"), b"not a dir").unwrap();
+        assert_eq!(max_container_data_id_in(&dir), 7);
+        assert_eq!(container_next_id(1, 0, 7), 8);
+        assert_eq!(container_next_id(1, 10, 7), 11);
+        assert_eq!(container_next_id(20, 1, 7), 20);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -10332,5 +12146,213 @@ mod tests {
         assert!(sum_fa.contains("متن طولانی") && sum_fa.contains("خلاصه"));
         assert!(build_hermes_web_prompt("translate", "", "T", "https://x.test", "", true).is_none());
         assert!(build_hermes_web_prompt("unknown", "x", "T", "https://x.test", "", false).is_none());
+    }
+
+    #[test]
+    fn tail_rows_returns_full_content_and_tool_calls() {
+        let dir = std::env::temp_dir().join(format!("hl-tailtest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("state.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT,
+               tool_calls TEXT, tool_name TEXT, tool_call_id TEXT, reasoning TEXT, reasoning_content TEXT);",
+        )
+        .unwrap();
+        let big = "x".repeat(20001);
+        let calls = format!("[{{\"id\":\"c1\",\"function\":{{\"name\":\"write_file\",\"arguments\":\"{}\"}}}}]", "y".repeat(20001));
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, tool_calls) VALUES ('s', 'assistant', ?1, ?2)",
+            rusqlite::params![big, calls],
+        )
+        .unwrap();
+        drop(conn);
+        let out = tail_rows_at(&db, "s", None, None, 24);
+        assert_eq!(out["rows"][0]["content"].as_str().unwrap().len(), 20001);
+        assert_eq!(out["rows"][0]["tool_calls"].as_str().unwrap().len(), calls.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn proxy_bypass_covers_loopback_hosts() {
+        let h = proxy_bypass_hosts();
+        assert!(h.contains(&"localhost"));
+        assert!(h.contains(&"127.0.0.1"));
+        assert!(h.contains(&"::1"));
+    }
+
+    #[test]
+    fn group_color_ok_accepts_eight_names_only() {
+        for c in ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"] {
+            assert!(group_color_ok(c), "{c} should be valid");
+        }
+        for c in ["", "nope", "#fff", "Blue", "gray"] {
+            assert!(!group_color_ok(c), "{c} should be invalid");
+        }
+    }
+
+    #[test]
+    fn tab_drop_order_moves_tab_before_target_or_to_end() {
+        assert_eq!(tab_drop_order(&[1, 2, 3, 4], 3, Some(2)), vec![1, 3, 2, 4]);
+        assert_eq!(tab_drop_order(&[1, 2, 3], 1, None), vec![2, 3, 1]);
+    }
+
+    #[test]
+    fn tab_drop_order_missing_before_goes_to_end() {
+        assert_eq!(tab_drop_order(&[1, 2, 3], 2, Some(99)), vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn tab_drop_order_before_self_keeps_order() {
+        assert_eq!(tab_drop_order(&[1, 2, 3], 2, Some(2)), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn groups_prune_removes_groups_with_no_tabs() {
+        let mut groups = vec![
+            PvGroup { id: 1, name: "a".into(), color: "blue".into(), collapsed: false },
+            PvGroup { id: 2, name: "b".into(), color: "red".into(), collapsed: true },
+        ];
+        let mut tab_groups = vec![1u64, 0, 1];
+        groups_prune(&mut groups, &mut tab_groups);
+        assert_eq!(groups.iter().map(|g| g.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(tab_groups, vec![1, 0, 1]);
+    }
+
+    #[test]
+    fn groups_prune_clears_missing_group_ids() {
+        let mut groups = vec![PvGroup { id: 1, name: "".into(), color: "cyan".into(), collapsed: false }];
+        let mut tab_groups = vec![0u64, 1, 7];
+        groups_prune(&mut groups, &mut tab_groups);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(tab_groups, vec![0, 1, 0]);
+    }
+
+    #[test]
+    fn hibernated_groups_roundtrip_json() {
+        let dir = std::env::temp_dir().join(format!("hl-hib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("hibernated-groups.json");
+        assert_eq!(hibernated_groups_load_from(&path), (1, Vec::new()));
+        let mut next = 1u64;
+        let mut list = Vec::new();
+        let rec = json!({
+            "name": "کار", "color": "purple", "saved_at": 1766700000u64,
+            "tabs": [{ "kind": "web", "url": "https://example.com/", "title": "Example", "favicon": "data:,", "container": 0 }]
+        });
+        let id = hib_upsert(&mut next, &mut list, rec);
+        assert_eq!(id, 1);
+        assert_eq!(next, 2);
+        assert!(hibernated_groups_save_to(&path, next, &list));
+        let (loaded_next, loaded) = hibernated_groups_load_from(&path);
+        assert_eq!(loaded_next, 2);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0]["id"], json!(1));
+        assert_eq!(loaded[0]["name"], json!("کار"));
+        assert_eq!(loaded[0]["tabs"][0]["url"], json!("https://example.com/"));
+        assert!(hib_remove(&mut list, id));
+        assert!(!hib_remove(&mut list, id));
+        assert!(list.is_empty());
+        assert!(hibernated_groups_save_to(&path, next, &list));
+        let (_, loaded2) = hibernated_groups_load_from(&path);
+        assert!(loaded2.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hib_load_dedupes_duplicate_ids() {
+        let dir = std::env::temp_dir().join(format!(
+            "hl-hib-dedupe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hibernated-groups.json");
+        let list = vec![
+            json!({ "id": 7, "name": "first", "color": "blue", "saved_at": 1, "tabs": [] }),
+            json!({ "id": 7, "name": "second", "color": "red", "saved_at": 2, "tabs": [] }),
+        ];
+        assert!(hibernated_groups_save_to(&path, 8, &list));
+        let (next, loaded) = hibernated_groups_load_from(&path);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0]["name"], json!("first"));
+        assert_eq!(next, 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn group_hib_tabs_keeps_blank_web_tab() {
+        let e = hib_tab_entry("web", "", "New tab", "", 3).expect("blank web tab saved");
+        assert_eq!(e["kind"], json!("web"));
+        assert_eq!(e["url"], json!(""));
+        assert_eq!(e["container"], json!(3));
+        let e2 = hib_tab_entry("web", "about:blank", "New tab", "", 0).expect("about:blank saved");
+        assert_eq!(e2["url"], json!(""));
+        assert!(hib_tab_entry("private", "https://example.com/", "x", "", 0).is_none());
+        let e3 = hib_tab_entry("web", "https://example.com/", "Example", "data:,", 0).unwrap();
+        assert_eq!(e3["url"], json!("https://example.com/"));
+    }
+
+    #[test]
+    fn pip_mode_media_vs_page() {
+        assert_eq!(pip_mode("http://example.com/a.mp4"), "media");
+        assert_eq!(pip_mode("https://example.com/a.mp4"), "media");
+        assert_eq!(pip_mode("file:///tmp/a.mp4"), "media");
+        assert_eq!(pip_mode("blob:https://example.com/1"), "page");
+        assert_eq!(pip_mode("data:video/mp4;base64,AAAA"), "page");
+        assert_eq!(pip_mode(""), "page");
+    }
+
+    #[test]
+    fn pip_size_keeps_video_aspect_ratio() {
+        assert_eq!(pip_size(1280.0, 720.0), (480, 270));
+        assert_eq!(pip_size(1920.0, 1080.0), (480, 270));
+        assert_eq!(pip_size(1080.0, 1920.0), (270, 480));
+        assert_eq!(pip_size(0.0, 0.0), (480, 270));
+        assert_eq!(pip_size(4.0, 3.0), (480, 360));
+    }
+
+    #[test]
+    fn pip_place_bottom_right_inside_workarea() {
+        assert_eq!(pip_place((0, 0, 1920, 1080), 480, 270, 16), (1424, 794));
+        assert_eq!(pip_place((100, 50, 300, 200), 480, 270, 16), (100, 50));
+    }
+
+    #[test]
+    fn pip_labels_fa_en() {
+        assert_eq!(pip_labels(true)["back"], json!("بازگشت به برگه"));
+        assert_eq!(pip_labels(false)["close"], json!("Close"));
+    }
+
+    #[test]
+    fn pip_cfg_from_msg_rejects_empty_and_clamps() {
+        assert!(pip_cfg_from_msg(&json!({})).is_none());
+        assert!(pip_cfg_from_msg(&json!({ "src": "javascript:alert(1)" })).is_none());
+        let c = pip_cfg_from_msg(&json!({
+            "src": "https://x/a.mp4", "time": -5, "rate": 99, "volume": 2
+        })).unwrap();
+        assert_eq!(c["time"].as_f64(), Some(0.0));
+        assert_eq!(c["rate"].as_f64(), Some(4.0));
+        assert_eq!(c["volume"].as_f64(), Some(1.0));
+    }
+
+    #[test]
+    fn pip_player_html_escapes_script_close() {
+        let cfg = json!({
+            "src": "https://x/a.mp4",
+            "title": "</script><script>alert(1)</script>"
+        });
+        let html = pip_player_html(&cfg);
+        let start = html.find("const cfg = ").expect("config placeholder");
+        let tail = &html[start..];
+        let end = tail.find("</script>").expect("script end");
+        let block = &tail[..end];
+        assert!(!block.contains("</script>"));
+        assert!(block.contains("\\u003c/script>"));
     }
 }
