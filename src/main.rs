@@ -7018,6 +7018,7 @@ impl PreviewCtl {
                 self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&u.win);
                 u.holder.hide();
                 self.host.set_margin_top(0);
+                if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
                 u.win.fullscreen();
             }
         } else {
@@ -7380,15 +7381,21 @@ impl PreviewCtl {
         };
         if html_fs {
             self.host.set_margin_top(0);
+            if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
             return;
         }
         if undocked {
-            // Detached window: the page starts under the 78px chrome bar (+ extra rows), edge to edge.
-            self.host.set_margin_top(PV_WIDE_TOP + extra);
+            // Detached window: the page host (the GtkOverlay main child) must stay full-window:
+            // GtkOverlay clips overlay children to the main child's height, so giving the host
+            // a top margin would clip the chrome webview 78px short of the bottom edge. The
+            // visible page is inset through the preview card instead.
+            self.host.set_margin_top(0);
+            if let Some(card) = self.stack.parent() { card.set_margin_top(PV_WIDE_TOP + extra); }
             if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
             self.apply_detached_chrome_input();
             return;
         }
+        if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
         // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
         let base = if fill {
             if vertical { 36 + PV_VERT_CHROME } else { 36 + PV_WIDE_TOP }
@@ -8319,20 +8326,24 @@ impl PreviewCtl {
                 Some(detached_chrome_bounds(ow, oh))
             });
         }
-        // The page host moves out of the chat overlay and fills the rest of the new window.
+        // The page host moves out of the chat overlay and stays the full-window main child of
+        // the detached GtkOverlay (GtkOverlay clips its overlay children to the main child's
+        // height; a top margin here would clip the chrome webview 78px short of the bottom).
+        // The visible page/card starts under the chrome bar via pv_card's top margin.
         self.overlay.remove(&self.host);
         self.host.set_no_show_all(false);
         self.host.set_size_request(-1, -1);
         self.host.set_halign(gtk::Align::Fill);
         self.host.set_valign(gtk::Align::Fill);
         self.host.set_margin_start(0); self.host.set_margin_end(0); self.host.set_margin_bottom(0);
-        self.host.set_margin_top(PV_WIDE_TOP);
+        self.host.set_margin_top(0);
         self.stack.set_margin_start(0); self.stack.set_margin_end(0);
         self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
         if let Some(card) = self.stack.parent() {
             let sc = card.style_context();
             sc.remove_class("plain");
             sc.add_class("browser");
+            card.set_margin_top(PV_WIDE_TOP + self.chrome_extra_h());
         }
         overlay.add(&self.host);
         add_browser_resize_handles(&overlay, self);
@@ -8441,6 +8452,7 @@ impl PreviewCtl {
         self.host.set_valign(gtk::Align::Fill);
         self.host.set_halign(gtk::Align::Fill);
         self.host.set_size_request(-1, -1);
+        if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
         {
             let mut s = self.st.borrow_mut();
             s.undocked = false;
@@ -9938,9 +9950,57 @@ fn forward_url_to_running(url: &str) -> bool {
     serde_json::from_str::<Value>(&line).map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
 }
 
-// Single instance by takeover: a fresh launch kills any older hermes-lite process (its ACP
-// child exits on stdin EOF) instead of handing activation to the old window.
+fn parse_proc_environ_var(raw: &[u8], key: &[u8]) -> Option<String> {
+    raw.split(|&b| b == 0).find_map(|entry| {
+        let rest = entry.strip_prefix(key)?.strip_prefix(b"=")?;
+        Some(String::from_utf8_lossy(rest).into_owned())
+    })
+}
+
+fn normalize_home_dir(p: &str) -> PathBuf {
+    let trimmed = p.trim();
+    std::fs::canonicalize(trimmed).unwrap_or_else(|_| Path::new(trimmed).components().collect())
+}
+
+fn should_kill_instance(
+    pid: i32,
+    my_pid: i32,
+    comm: &str,
+    my_comm: &str,
+    proc_home: Option<&str>,
+    my_home: &str,
+) -> bool {
+    if pid == my_pid || my_comm.is_empty() || my_home.trim().is_empty() {
+        return false;
+    }
+    if comm.trim() != my_comm {
+        return false;
+    }
+    let Some(other_home) = proc_home else { return false };
+    if other_home.trim().is_empty() {
+        return false;
+    }
+    normalize_home_dir(other_home) == normalize_home_dir(my_home)
+}
+
+// Single instance by takeover: a fresh launch kills only older processes running the same
+// binary name (`comm`) under the same `HOME` (its ACP child exits on stdin EOF).
+// Set `HERMES_LITE_NO_KILL=1` to skip takeover explicitly.
 fn kill_older_instances() {
+    if let Ok(v) = std::env::var("HERMES_LITE_NO_KILL") {
+        let v = v.trim();
+        if v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes") {
+            return;
+        }
+    }
+    let my_comm = std::fs::read_to_string("/proc/self/comm")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let my_home = std::env::var("HOME").unwrap_or_default();
+    if my_comm.is_empty() || my_home.trim().is_empty() {
+        return;
+    }
     let me = std::process::id() as i32;
     let mut old: Vec<i32> = Vec::new();
     if let Ok(rd) = std::fs::read_dir("/proc") {
@@ -9948,7 +10008,11 @@ fn kill_older_instances() {
             let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
             if pid == me { continue; }
             let comm = std::fs::read_to_string(e.path().join("comm")).unwrap_or_default();
-            if comm.trim() == "hermes-lite" {
+            if comm.trim() != my_comm { continue; }
+            let proc_home = std::fs::read(e.path().join("environ"))
+                .ok()
+                .and_then(|raw| parse_proc_environ_var(&raw, b"HOME"));
+            if should_kill_instance(pid, me, &comm, &my_comm, proc_home.as_deref(), &my_home) {
                 old.push(pid);
             }
         }
@@ -12647,5 +12711,23 @@ mod tests {
         let block = &tail[..end];
         assert!(!block.contains("</script>"));
         assert!(block.contains("\\u003c/script>"));
+    }
+
+    #[test]
+    fn kill_older_parses_proc_environ_var() {
+        let raw = b"PATH=/usr/bin\0HOME_DIR=/wrong\0HOME=/home/maxv\0EQ=a=b=c\0";
+        assert_eq!(parse_proc_environ_var(raw, b"HOME").as_deref(), Some("/home/maxv"));
+        assert_eq!(parse_proc_environ_var(raw, b"EQ").as_deref(), Some("a=b=c"));
+        assert_eq!(parse_proc_environ_var(raw, b"MISSING"), None);
+    }
+
+    #[test]
+    fn kill_older_matches_only_same_comm_and_home() {
+        assert!(should_kill_instance(200, 100, "hermes-lite\n", "hermes-lite", Some("/home/maxv"), "/home/maxv"));
+        assert!(!should_kill_instance(100, 100, "hermes-lite", "hermes-lite", Some("/home/maxv"), "/home/maxv"));
+        assert!(!should_kill_instance(200, 100, "hermes-lite", "hl-paint", Some("/home/maxv"), "/home/maxv"));
+        assert!(!should_kill_instance(200, 100, "hermes-lite", "hermes-lite", Some("/tmp/hlhome-paint"), "/home/maxv"));
+        assert!(!should_kill_instance(200, 100, "hermes-lite", "hermes-lite", None, "/home/maxv"));
+        assert!(should_kill_instance(200, 100, "hermes-lite", "hermes-lite", Some("/home/maxv/"), "/home/maxv"));
     }
 }
