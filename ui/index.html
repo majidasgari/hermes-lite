@@ -75,6 +75,10 @@
       <button id="pv-undock" title="Open browser in a new window" data-i18n-title="undock">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 2.5h4.1v4.1"/><path d="M13.5 2.5 7.8 8.2"/><path d="M6.6 3.4H4.3c-.8 0-1.4.6-1.4 1.4v7c0 .8.6 1.4 1.4 1.4h7c.8 0 1.4-.6 1.4-1.4V9.4"/></svg>
       </button>
+      <button id="pv-hib-btn" hidden title="گروه‌های خوابیده" data-i18n-title="hibBtnTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8v12.4M2.6 4.7l10.8 6.6M13.4 4.7 2.6 11.3M8 4.2 6.4 2.6M8 4.2l1.6-1.6M8 11.8l-1.6 1.6M8 11.8l1.6 1.6"/></svg>
+        <span id="pv-hib-n"></span>
+      </button>
       <button id="pv-tabcount" title="Tabs" data-i18n-title="tabsSheet">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="4.5" width="9.5" height="9.5" rx="2"/><path d="M5 4.5V3.4A1.4 1.4 0 0 1 6.4 2h6.2A1.4 1.4 0 0 1 14 3.4v6.2A1.4 1.4 0 0 1 12.6 11h-1.1"/></svg>
         <span id="pv-tabcount-n">1</span>
@@ -92,6 +96,7 @@
       </div>
     </div>
     <div id="pv-urlwrap" dir="ltr">
+      <button id="pv-ctx-chip" class="pv-ctx-chip" hidden title=""><i></i><span id="pv-ctx-chip-name"></span></button>
       <div id="pv-urlview"></div>
       <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
     </div>
@@ -255,6 +260,7 @@
       <button class="ph-nav on" data-pbs="general" data-i18n="bsGeneral">General</button>
       <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
       <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="containers" data-i18n="containers">Containers</button>
       <button class="ph-nav" data-pbs="scripts" data-i18n="bsScripts">UserScripts &amp; Styles</button>
       <button class="ph-nav" data-pbs="shortcuts" data-i18n="bsShortcuts">Shortcuts</button>
     </div>
@@ -331,6 +337,18 @@
           </div>
         </div>
       </div>
+      <div class="pbs-pane" id="pbs-pane-containers" hidden>
+        <div class="pbs-note" data-i18n="containerNote">Each container keeps its own cookies, logins and site storage — handy for staying signed in to several accounts of one site at once.</div>
+        <div class="pbs-card" id="pbc-list"></div>
+        <div><button class="pb-btn" id="pbc-new" data-i18n="containerAdd">+ New container</button></div>
+        <div class="pbc-form" id="pbc-form" hidden>
+          <div class="pbc-lbl" id="pbc-form-title" data-i18n="containerNew">New container</div>
+          <input id="pbc-f-name" type="text" maxlength="40" autocomplete="off" placeholder="Container name" data-i18n-ph="containerNamePh">
+          <div class="pbc-swatches"><span class="pbc-lbl" style="margin-inline-end:4px" data-i18n="containerColor">Color</span><span id="pbc-f-colors" style="display:contents"></span></div>
+          <div class="pbc-err" id="pbc-f-err" hidden></div>
+          <div class="pb-form-btns"><button id="pbc-f-save" data-i18n="save">Save</button><button id="pbc-f-cancel" data-i18n="cancel">Cancel</button></div>
+        </div>
+      </div>
       <div class="pbs-pane" id="pbs-pane-scripts" hidden>
         <div class="pbs-scripts-bar">
           <span class="pbs-note" data-i18n="usHint">Custom CSS styles and JS scripts injected on matching sites.</span>
@@ -398,6 +416,11 @@
     </div>
   </div>
   <div id="pv-ctx" hidden></div>
+  <div id="pv-hib" hidden>
+    <div class="pv-hib-head"><span id="pv-hib-title" data-i18n="hibGroups">گروه‌های خوابیده</span><span id="pv-hib-sum"></span></div>
+    <div id="pv-hib-list"></div>
+    <button id="pv-hib-all" class="pv-ctx-item" data-i18n="hibHibernateAll">خواباندن همه‌ی گروه‌های باز</button>
+  </div>
   <div id="pv-suggest" hidden></div>
   <div id="pv-files" hidden>
     <div id="pf-body"></div>
@@ -971,6 +994,10 @@
                 <section class="set-group">
                   <h3 class="set-group-title" data-i18n="grpProxyRouting">Routing &amp; proxy</h3>
                   <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="proxyOn">Proxy on</span>
+                      <input id="set-proxy-on" type="checkbox">
+                    </label>
                     <label class="set-row">
                       <span data-i18n="proxyUpstream">Upstream proxy</span>
                       <input id="set-proxy-upstream" type="text" dir="ltr" placeholder="socks5://127.0.0.1:10808">

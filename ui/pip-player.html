@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Picture in picture</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  body { color: #fff; font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  #pip-video { width: 100vw; height: 100vh; object-fit: contain; background: #000; display: block; }
+  #pip-ui { position: fixed; inset: 0; pointer-events: none; opacity: 1; }
+  #pip-ui button { pointer-events: auto; border: 0; color: #fff; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: opacity .15s; }
+  #pip-back, #pip-close { position: absolute; top: 10px; width: 28px; height: 28px; border-radius: 50%; }
+  #pip-back { right: 44px; }
+  #pip-close { right: 10px; }
+  #pip-play { position: absolute; top: 50%; left: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; }
+  #pip-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: pointer;
+    pointer-events: auto; transition: opacity .15s; }
+  #pip-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.25); }
+  #pip-fill { height: 3px; background: #fff; width: 0%; }
+  .i-play, .i-pause { display: none; }
+  body:not(.playing) .i-play { display: block; }
+  body.playing .i-pause { display: block; }
+  body.idle #pip-ui #pip-back, body.idle #pip-ui #pip-close, body.idle #pip-ui #pip-bar { opacity: 0; pointer-events: none; }
+  body.idle.playing #pip-play { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<video id="pip-video" playsinline style="width:100vw;height:100vh;object-fit:contain;background:#000;display:block"></video>
+<div id="pip-ui">
+  <button id="pip-back" type="button">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="2" width="12" height="10" rx="1.6"/><path d="M7.2 4.8 4.6 7l2.6 2.2M4.8 7h4.4"/></svg>
+  </button>
+  <button id="pip-close" type="button">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3.2 3.2 10.8 10.8M10.8 3.2 3.2 10.8"/></svg>
+  </button>
+  <button id="pip-play" type="button">
+    <svg class="i-play" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 4.2v11.6L16 10z"/></svg>
+    <svg class="i-pause" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="3.6" height="12" rx="0.8"/><rect x="11.4" y="4" width="3.6" height="12" rx="0.8"/></svg>
+  </button>
+  <div id="pip-bar"><div id="pip-track"><div id="pip-fill"></div></div></div>
+</div>
+<script>
+  const cfg = /*__PIP_CONFIG__*/null;
+  const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const v = document.getElementById('pip-video');
+  const body = document.body;
+  const back = document.getElementById('pip-back');
+  const close = document.getElementById('pip-close');
+  const playBtn = document.getElementById('pip-play');
+  const bar = document.getElementById('pip-bar');
+  const fill = document.getElementById('pip-fill');
+  const labels = (cfg && cfg.labels) || {};
+  const backLabel = labels.back || 'Back to tab';
+  const closeLabel = labels.close || 'Close';
+  const playLabel = labels.play || 'Play';
+  const pauseLabel = labels.pause || 'Pause';
+  back.title = backLabel;
+  back.setAttribute('aria-label', backLabel);
+  close.title = closeLabel;
+  close.setAttribute('aria-label', closeLabel);
+
+  const syncPlayLabel = () => {
+    const lbl = body.classList.contains('playing') ? pauseLabel : playLabel;
+    playBtn.title = lbl;
+    playBtn.setAttribute('aria-label', lbl);
+  };
+  syncPlayLabel();
+
+  const updateFill = () => {
+    const d = v.duration;
+    const r = (d > 0 && isFinite(d)) ? (v.currentTime || 0) / d : 0;
+    fill.style.width = clamp(r * 100, 0, 100) + '%';
+  };
+  const report = () => post({
+    cmd: 'pip_time',
+    time: v.currentTime || 0,
+    paused: !!(v.paused || v.ended),
+    duration: v.duration || 0,
+  });
+  let lastTime = 0;
+
+  if (cfg) {
+    v.src = cfg.src;
+    v.muted = !!cfg.muted;
+    const vol = Number(cfg.volume);
+    v.volume = clamp(isFinite(vol) ? vol : 1, 0, 1);
+    const rate = Number(cfg.rate);
+    v.playbackRate = clamp(isFinite(rate) ? rate : 1, 0.25, 4);
+  }
+
+  v.addEventListener('loadedmetadata', () => {
+    try {
+      v.currentTime = Math.min(Math.max(0, (cfg && cfg.time) || 0), v.duration || (cfg && cfg.time) || 0);
+    } catch (e) {}
+    if (cfg && !cfg.paused) {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+  });
+  v.addEventListener('play', () => {
+    body.classList.add('playing');
+    syncPlayLabel();
+    report();
+  });
+  v.addEventListener('pause', () => {
+    body.classList.remove('playing');
+    syncPlayLabel();
+    report();
+  });
+  v.addEventListener('timeupdate', () => {
+    updateFill();
+    const now = Date.now();
+    if (now - lastTime < 250) return;
+    lastTime = now;
+    report();
+  });
+  v.addEventListener('seeked', () => { updateFill(); report(); });
+  v.addEventListener('ended', () => {
+    body.classList.remove('playing');
+    syncPlayLabel();
+    report();
+  });
+  v.addEventListener('error', () => {
+    post({ cmd: 'pip_time', time: 0, paused: true });
+  });
+
+  playBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (v.paused) {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    } else {
+      v.pause();
+    }
+  });
+  back.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    post({ cmd: 'pip_back' });
+  });
+  close.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    post({ cmd: 'pip_close' });
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('button,#pip-bar')) return;
+    post({ cmd: 'pip_drag' });
+  });
+
+  let dragging = false;
+  const seek = (e) => {
+    const r = bar.getBoundingClientRect();
+    if (!r.width) return;
+    const ratio = clamp((e.clientX - r.left) / r.width, 0, 1);
+    if (v.duration) {
+      try { v.currentTime = ratio * v.duration; } catch (err) {}
+    }
+    fill.style.width = (ratio * 100) + '%';
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    try { bar.setPointerCapture(e.pointerId); } catch (err) {}
+    seek(e);
+    e.preventDefault();
+  });
+  bar.addEventListener('pointermove', (e) => { if (dragging) seek(e); });
+  bar.addEventListener('pointerup', (e) => {
+    if (dragging) seek(e);
+    dragging = false;
+  });
+  bar.addEventListener('pointercancel', () => { dragging = false; });
+
+  let idleT = null;
+  const wake = () => {
+    body.classList.remove('idle');
+    if (idleT) clearTimeout(idleT);
+    idleT = setTimeout(() => body.classList.add('idle'), 2000);
+  };
+  document.addEventListener('mousemove', wake);
+  wake();
+</script>
+</body>
+</html>

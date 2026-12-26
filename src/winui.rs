@@ -689,3 +689,87 @@ pub fn clipboard_image_png() -> Option<Vec<u8>> {
     let _ = Duration::from_millis(0);
     encode_png_rgba(&rgba, w, h)
 }
+
+// ---------- video picture-in-picture top-level window ----------
+
+unsafe extern "system" fn pip_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_NCCALCSIZE if wp.0 != 0 => LRESULT(0),
+            WM_CLOSE => {
+                // The shell notifies the controller through the webview IPC (pip_close); a
+                // native close (Alt+F4) just destroys the window.
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+/// Primary monitor size in physical pixels (for placing the PiP window bottom-right).
+pub fn screen_w() -> i32 {
+    unsafe { GetSystemMetrics(SM_CXSCREEN) }
+}
+pub fn screen_h() -> i32 {
+    unsafe { GetSystemMetrics(SM_CYSCREEN) }
+}
+
+/// Frameless, topmost, skip-taskbar floating window for the video PiP.
+pub fn create_pip_window(title: &str, x: i32, y: i32, w: i32, h: i32) -> Option<HWND> {
+    let hinstance = unsafe { GetModuleHandleW(None).ok()? };
+    let class_name = w!("HermesLitePip");
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        style: CS_HREDRAW | CS_VREDRAW,
+        lpfnWndProc: Some(pip_wnd_proc),
+        hInstance: hinstance.into(),
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
+        hbrBackground: HBRUSH(std::ptr::null_mut()),
+        lpszClassName: class_name,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = RegisterClassExW(&wc);
+    }
+    let wide_title = wide(title);
+    let style = WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN;
+    let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    let hwnd = unsafe {
+        CreateWindowExW(
+            ex,
+            class_name,
+            PCWSTR(wide_title.as_ptr()),
+            style,
+            x,
+            y,
+            w.max(135),
+            h.max(135),
+            None,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+    };
+    match hwnd {
+        Ok(win) => {
+            unsafe {
+                let _ = ShowWindow(win, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(win, None, x, y, w, h, SWP_NOACTIVATE);
+            }
+            Some(win)
+        }
+        Err(e) => {
+            eprintln!("CreateWindowExW (pip) failed: {e}");
+            None
+        }
+    }
+}
+
+pub fn destroy_pip_window(hwnd: HWND) {
+    unsafe {
+        if !hwnd.0.is_null() {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}

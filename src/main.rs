@@ -38,6 +38,8 @@ const APP_JS: &str = include_str!("../ui/app.js");
 const MD_JS: &str = include_str!("../ui/markdown.js");
 const COLOR_JS: &str = include_str!("../ui/session-color.js");
 const PURE_JS: &str = include_str!("../ui/pure-icons.js");
+const PIP_JS: &str = include_str!("../ui/pip.js");
+const PIP_PLAYER_HTML: &str = include_str!("../ui/pip-player.html");
 
 const MAX_TEXT_READ: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
@@ -1401,7 +1403,12 @@ fn clip(s: &str, max: usize) -> String {
 
 /// Last `limit` message rows (ascending) for the fast DB-backed history view.
 fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> Value {
-    let conn = match rusqlite::Connection::open(hermes_home().join("state.db")) {
+    tail_rows_at(&hermes_home().join("state.db"), sid, before, after, limit)
+}
+
+/// Last `limit` message rows (ascending) for the fast DB-backed history view, read from `db`.
+fn tail_rows_at(db: &std::path::Path, sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> Value {
+    let conn = match rusqlite::Connection::open(db) {
         Ok(c) => c,
         Err(_) => return json!({ "rows": [], "before": null }),
     };
@@ -1429,11 +1436,11 @@ fn tail_rows(sid: &str, before: Option<i64>, after: Option<i64>, limit: i64) -> 
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "role": r.get::<_, String>(1)?,
-                "content": clip(&r.get::<_, String>(2)?, 8000),
-                "tool_calls": clip(&r.get::<_, String>(3)?, 20000),
+                "content": r.get::<_, String>(2)?,
+                "tool_calls": r.get::<_, String>(3)?,
                 "tool_name": r.get::<_, String>(4)?,
                 "tool_call_id": r.get::<_, String>(5)?,
-                "reasoning": clip(if reasoning.is_empty() { &reasoning_content } else { &reasoning }, 8000),
+                "reasoning": if reasoning.is_empty() { reasoning_content } else { reasoning },
             }))
         })
         .map(|it| it.filter_map(|r| r.ok()).collect())
@@ -2151,6 +2158,18 @@ struct PvTab {
     zoom: Cell<f64>,
     /// Muted audio (best effort: media elements muted through injected JS).
     muted: Cell<bool>,
+    /// Browser container id (0 = no container; always 0 for private and built-in panels).
+    container: u64,
+    /// Tab group id (0 = no group; always 0 for private and pinned tabs).
+    group: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PvGroup {
+    id: u64,
+    name: String,
+    color: String,
+    collapsed: bool,
 }
 
 struct PvState {
@@ -2179,8 +2198,20 @@ struct PvState {
     find_query: String,
     /// HTML5 video fullscreen state.
     html_fullscreen: bool,
-    /// Closed tabs stack (kind, url), newest last.
-    closed_tabs: Vec<(String, String)>,
+    /// Closed tabs stack (kind, url, container), newest last.
+    closed_tabs: Vec<(String, String, u64)>,
+    /// Saved browser containers and the next id to allocate (never reused after deletion).
+    containers: Vec<PvContainer>,
+    container_next: u64,
+    /// Tab groups (Chrome-style coloured, named groups of tabs).
+    groups: Vec<PvGroup>,
+    group_next: u64,
+    /// Hibernated groups (raw JSON records like entries) and the next id to allocate.
+    hib_groups: Vec<Value>,
+    hib_next: u64,
+    /// Active project id + files root of the chat (mirrored for panels; harmless when unused).
+    panel_project: String,
+    panel_root: String,
     /// Login captured from a page submit and waiting for the user's Save/Never answer.
     pending_cred: Option<Value>,
 }
@@ -2199,6 +2230,11 @@ struct PreviewCtl {
     popups: mpsc::Sender<String>,
     /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
     ctx: Rc<RefCell<wry::WebContext>>,
+    /// One WebView2 environment per browser container (its own user-data folder → own
+    /// cookies/logins/localStorage), created lazily.
+    container_ctxs: Rc<RefCell<HashMap<u64, Rc<RefCell<wry::WebContext>>>>>,
+    /// The floating video PiP window, when open.
+    pip: Rc<RefCell<Option<PipWin>>>,
 }
 
 /// Host part of a URL (scheme://host:port/path -> host), lowercased, port and www. stripped.
@@ -2226,6 +2262,427 @@ fn tab_caption(url: &str) -> String {
     let host = rest.split('/').next().unwrap_or(rest);
     let host = host.strip_prefix("www.").unwrap_or(host);
     if host.is_empty() { url.to_string() } else { host.to_string() }
+}
+
+// ---------- browser containers (port of main's per-container contexts) ----------
+
+const CONTAINER_COLORS: [&str; 8] = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal"];
+const CONTAINER_NAME_MAX: usize = 40;
+const CONTAINER_MAX: usize = 24;
+
+#[derive(Clone, Debug, PartialEq)]
+struct PvContainer {
+    id: u64,
+    name: String,
+    color: String,
+}
+
+fn containers_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/containers.json")
+}
+
+fn container_data_dir(cid: u64) -> PathBuf {
+    home().join(format!(".local/share/hermes-lite/webdata-c/{cid}"))
+}
+
+fn max_container_data_id_in(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0; };
+    rd.filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name();
+            let n = name.to_str()?.parse::<u64>().ok()?;
+            (n > 0 && e.path().is_dir()).then_some(n)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn max_container_data_id() -> u64 {
+    max_container_data_id_in(&home().join(".local/share/hermes-lite/webdata-c"))
+}
+
+fn container_next_id(file_next: u64, max_list_id: u64, max_dir_id: u64) -> u64 {
+    file_next.max(1).max(max_list_id.saturating_add(1)).max(max_dir_id.saturating_add(1))
+}
+
+/// (next_id, containers). A missing or corrupt file means no containers (next_id >= 1).
+fn containers_load() -> (u64, Vec<PvContainer>) {
+    let dir_next = container_next_id(1, 0, max_container_data_id());
+    let Ok(raw) = std::fs::read_to_string(containers_path()) else { return (dir_next, Vec::new()); };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else { return (dir_next, Vec::new()); };
+    let mut list = Vec::new();
+    if let Some(items) = v["containers"].as_array() {
+        for item in items {
+            let (Some(id), Some(name)) = (item["id"].as_u64(), item["name"].as_str()) else { continue; };
+            if id == 0 { continue; }
+            let color = match item["color"].as_str() {
+                Some(c) if CONTAINER_COLORS.contains(&c) => c.to_string(),
+                _ => "blue".to_string(),
+            };
+            list.push(PvContainer { id, name: name.to_string(), color });
+            if list.len() >= CONTAINER_MAX { break; }
+        }
+    }
+    let max_id = list.iter().map(|c| c.id).max().unwrap_or(0);
+    let file_next = v["next_id"].as_u64().unwrap_or(1).max(1);
+    (container_next_id(file_next, max_id, max_container_data_id()), list)
+}
+
+/// Atomic write (tmp + rename), same as session_save.
+fn containers_save(next_id: u64, list: &[PvContainer]) {
+    let p = containers_path();
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    let items: Vec<Value> = list.iter()
+        .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
+        .collect();
+    let body = json!({ "next_id": next_id, "containers": items });
+    if let Ok(s) = serde_json::to_string(&body) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() { let _ = std::fs::rename(tmp, p); }
+    }
+}
+
+fn container_color(color: &str) -> String {
+    if CONTAINER_COLORS.contains(&color) { color.to_string() } else { "blue".to_string() }
+}
+
+/// Validate a container name/colour. `editing_id` is the container being renamed (0 = new).
+/// Errors: "empty" | "too_long" | "duplicate". Pure.
+fn container_validate(name: &str, color: &str, editing_id: u64, list: &[PvContainer]) -> Result<(String, String), &'static str> {
+    let name = name.trim();
+    if name.is_empty() { return Err("empty"); }
+    if name.chars().count() > CONTAINER_NAME_MAX { return Err("too_long"); }
+    let lower = name.to_lowercase();
+    if list.iter().any(|c| c.id != editing_id && c.name.to_lowercase() == lower) {
+        return Err("duplicate");
+    }
+    Ok((name.to_string(), container_color(color)))
+}
+
+/// Insert/update one container; returns its id. Errors like container_validate plus "missing".
+/// Pure.
+fn container_upsert(
+    next_id: &mut u64,
+    list: &mut Vec<PvContainer>,
+    id: u64,
+    name: &str,
+    color: &str,
+) -> Result<u64, &'static str> {
+    if id == 0 {
+        if list.len() >= CONTAINER_MAX { return Err("too_many"); }
+        let (name, color) = container_validate(name, color, 0, list)?;
+        let cid = (*next_id).max(1);
+        *next_id = cid + 1;
+        list.push(PvContainer { id: cid, name, color });
+        Ok(cid)
+    } else {
+        let Some(pos) = list.iter().position(|c| c.id == id) else { return Err("missing"); };
+        let (name, color) = container_validate(name, color, id, list)?;
+        list[pos].name = name;
+        list[pos].color = color;
+        Ok(id)
+    }
+}
+
+/// Container name, numeric id, "default"/"none"/"" (→ 0); unknown → None. Pure.
+#[allow(dead_code)]
+fn resolve_container_ref(raw: &str, list: &[PvContainer]) -> Option<u64> {
+    let s = raw.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("none") {
+        return Some(0);
+    }
+    if let Ok(n) = s.parse::<u64>() {
+        if n == 0 { return Some(0); }
+        return list.iter().find(|c| c.id == n).map(|c| c.id);
+    }
+    let lower = s.to_lowercase();
+    list.iter().find(|c| c.name.to_lowercase() == lower).map(|c| c.id)
+}
+
+// ---------- browser tab groups + hibernated groups ----------
+
+const GROUP_COLORS: [&str; 8] = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"];
+const GROUP_NAME_MAX: usize = 40;
+
+fn group_color_ok(c: &str) -> bool {
+    GROUP_COLORS.contains(&c)
+}
+
+fn group_color(c: &str) -> String {
+    if group_color_ok(c) { c.to_string() } else { "blue".to_string() }
+}
+
+fn group_name_clean(name: &str) -> String {
+    name.trim().chars().take(GROUP_NAME_MAX).collect()
+}
+
+/// Remove groups that have no tabs left, and clear tab group ids that point at a
+/// group which no longer exists. Pure.
+fn groups_prune(groups: &mut Vec<PvGroup>, tab_groups: &mut [u64]) {
+    groups.retain(|g| tab_groups.contains(&g.id));
+    let ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
+    for g in tab_groups.iter_mut() {
+        if *g != 0 && !ids.contains(g) { *g = 0; }
+    }
+}
+
+fn prune_groups_in(s: &mut PvState) {
+    let mut tab_groups: Vec<u64> = s.tabs.iter().map(|t| t.group).collect();
+    groups_prune(&mut s.groups, &mut tab_groups);
+    for (t, g) in s.tabs.iter_mut().zip(tab_groups.into_iter()) {
+        t.group = g;
+    }
+}
+
+/// New tab order after dragging `tab` before `before` (None/unknown/self keeps it at
+/// the end, except `before == tab` which leaves the order untouched). Pure.
+fn tab_drop_order(order: &[u64], tab: u64, before: Option<u64>) -> Vec<u64> {
+    if !order.contains(&tab) || before == Some(tab) { return order.to_vec(); }
+    let mut out: Vec<u64> = order.iter().copied().filter(|&id| id != tab).collect();
+    match before {
+        Some(b) if out.contains(&b) => {
+            let pos = out.iter().position(|&id| id == b).unwrap();
+            out.insert(pos, tab);
+        }
+        _ => out.push(tab),
+    }
+    out
+}
+
+fn hibernated_groups_path() -> PathBuf {
+    home().join(".local/share/hermes-lite/hibernated-groups.json")
+}
+
+/// (next_id, groups). A missing or corrupt file means no hibernated groups.
+fn hibernated_groups_load_from(path: &Path) -> (u64, Vec<Value>) {
+    let Ok(raw) = std::fs::read_to_string(path) else { return (1, Vec::new()); };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else { return (1, Vec::new()); };
+    let mut list: Vec<Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(items) = v["groups"].as_array() {
+        for item in items {
+            if !item.is_object() { continue; }
+            let Some(id) = item["id"].as_u64() else { continue; };
+            if id == 0 || !seen.insert(id) { continue; }
+            list.push(item.clone());
+        }
+    }
+    let max_id = list.iter().filter_map(|g| g["id"].as_u64()).max().unwrap_or(0);
+    let file_next = v["next_id"].as_u64().unwrap_or(1).max(1);
+    (file_next.max(max_id.saturating_add(1)), list)
+}
+
+fn hibernated_groups_load() -> (u64, Vec<Value>) {
+    hibernated_groups_load_from(&hibernated_groups_path())
+}
+
+/// Atomic write (tmp + rename), same as containers_save. True only when the rename landed.
+fn hibernated_groups_save_to(path: &Path, next_id: u64, list: &[Value]) -> bool {
+    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    let body = json!({ "next_id": next_id, "groups": list });
+    let Ok(s) = serde_json::to_string(&body) else { return false; };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, s).is_err() { return false; }
+    std::fs::rename(&tmp, path).is_ok()
+}
+
+fn hibernated_groups_save(next_id: u64, list: &[Value]) -> bool {
+    hibernated_groups_save_to(&hibernated_groups_path(), next_id, list)
+}
+
+/// Append a hibernated record, assigning it the next id. Pure.
+fn hib_upsert(next_id: &mut u64, list: &mut Vec<Value>, mut rec: Value) -> u64 {
+    let id = (*next_id).max(1);
+    *next_id = id + 1;
+    rec["id"] = json!(id);
+    list.push(rec);
+    id
+}
+
+/// Remove a hibernated record by id. Pure.
+fn hib_remove(list: &mut Vec<Value>, id: u64) -> bool {
+    let before = list.len();
+    list.retain(|g| g["id"].as_u64() != Some(id));
+    list.len() != before
+}
+
+fn unix_secs_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// One saved hibernation tab entry. Web tabs (including blank ones) and the built-in
+/// panels are saved; `kind == "private"` (a private tab, which is never saved) is None.
+fn hib_tab_entry(kind: &str, url: &str, title: &str, favicon: &str, container: u64) -> Option<Value> {
+    if kind == "private" { return None; }
+    let url = if kind == "web" && (url.is_empty() || url == "about:blank") { "" } else { url };
+    Some(json!({
+        "kind": kind,
+        "url": url,
+        "title": title,
+        "favicon": favicon,
+        "container": container,
+    }))
+}
+
+/// Build the hibernation record tabs for a group (in s.tabs order) and collect every
+/// tab id of the group.
+fn group_hib_tabs(tabs: &[PvTab], gid: u64) -> (Vec<Value>, Vec<u64>) {
+    let mut saved = Vec::new();
+    let mut ids = Vec::new();
+    for t in tabs {
+        if t.group != gid { continue; }
+        ids.push(t.id);
+        let url = t.url.borrow().clone();
+        let title = t.title.borrow().clone();
+        let fav = t.favicon.borrow().clone();
+        let kind = if t.private { "private" } else { t.kind };
+        if let Some(entry) = hib_tab_entry(kind, &url, &title, &fav, t.container) {
+            saved.push(entry);
+        }
+    }
+    (saved, ids)
+}
+
+// ---------- video picture-in-picture (Windows: own top-level window + wry webview) ----------
+
+/// (width, height) of the PiP window: 480px base width preserving the video aspect
+/// ratio, clamped to 135..480 on both axes; invalid ratio → (480, 270).
+fn pip_size(vw: f64, vh: f64) -> (i32, i32) {
+    if !(vw > 0.0 && vh > 0.0) {
+        return (480, 270);
+    }
+    let ratio = vw / vh;
+    if !(ratio >= 0.2 && ratio <= 5.0) {
+        return (480, 270);
+    }
+    let mut w = 480.0;
+    let mut h = (480.0 * vh / vw).round();
+    if h > 480.0 {
+        h = 480.0;
+        w = (480.0 * vw / vh).round();
+    }
+    ((w as i32).clamp(135, 480), (h as i32).clamp(135, 480))
+}
+
+/// Bottom-right corner of the workarea minus a margin, clamped inside the workarea.
+/// `work` is (x, y, w, h).
+fn pip_place(work: (i32, i32, i32, i32), pw: i32, ph: i32, margin: i32) -> (i32, i32) {
+    let x = (work.0 + work.2 - pw - margin).max(work.0);
+    let y = (work.1 + work.3 - ph - margin).max(work.1);
+    (x, y)
+}
+
+/// Fixed labels used by the PiP button, context menu and PiP player UI.
+fn pip_labels(fa: bool) -> Value {
+    if fa {
+        json!({
+            "pip": "تصویر در تصویر",
+            "back": "بازگشت به برگه",
+            "close": "بستن",
+            "play": "پخش",
+            "pause": "توقف",
+        })
+    } else {
+        json!({
+            "pip": "Picture in picture",
+            "back": "Back to tab",
+            "close": "Close",
+            "play": "Play",
+            "pause": "Pause",
+        })
+    }
+}
+
+/// Validate a `pip_open` payload from a web page or the files tab and normalise it.
+/// Invalid/empty payloads return None so they are silently ignored.
+fn pip_cfg_from_msg(v: &Value) -> Option<Value> {
+    let src_raw = v["src"].as_str().unwrap_or("");
+    let src = if src_raw.chars().count() <= 4096
+        && (src_raw.is_empty()
+            || src_raw.starts_with("http://")
+            || src_raw.starts_with("https://")
+            || src_raw.starts_with("file://")
+            || src_raw.starts_with("blob:")
+            || src_raw.starts_with("data:"))
+    {
+        src_raw
+    } else {
+        ""
+    };
+    let page_raw = v["page"].as_str().unwrap_or("");
+    let page = if page_raw.starts_with("http://") || page_raw.starts_with("https://") {
+        page_raw
+    } else {
+        ""
+    };
+    if src.is_empty() && page.is_empty() {
+        return None;
+    }
+    let time = v["time"].as_f64().filter(|x| x.is_finite()).map(|x| x.max(0.0)).unwrap_or(0.0);
+    let duration = v["duration"].as_f64().filter(|x| x.is_finite()).map(|x| x.max(0.0)).unwrap_or(0.0);
+    let rate = v["rate"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.25, 4.0)).unwrap_or(1.0);
+    let volume = v["volume"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 1.0)).unwrap_or(1.0);
+    let muted = v["muted"].as_bool().unwrap_or(false);
+    let paused = v["paused"].as_bool().unwrap_or(true);
+    let vw = v["vw"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
+    let vh = v["vh"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
+    let title: String = v["title"].as_str().unwrap_or("")
+        .chars().filter(|c| !c.is_control()).take(200).collect();
+    let fa = load_config()["lang"].as_str() == Some("fa");
+    Some(json!({
+        "src": src,
+        "page": page,
+        "time": time,
+        "paused": paused,
+        "duration": duration,
+        "rate": rate,
+        "volume": volume,
+        "muted": muted,
+        "vw": vw,
+        "vh": vh,
+        "title": title,
+        "labels": pip_labels(fa),
+    }))
+}
+
+/// Extract (time, paused) from a `pip_time` message. Defaults to paused = true so a
+/// partial/malformed message can never make the source resume unexpectedly.
+fn pip_time_msg(v: &Value) -> (f64, bool) {
+    let t = v["time"].as_f64().unwrap_or(0.0);
+    let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+    (t, v["paused"].as_bool().unwrap_or(true))
+}
+
+/// Fill the self-contained PiP player HTML with an inline JSON config, escaping
+/// `<` and the JS line separators so the config can never break out of its script.
+fn pip_player_html(cfg: &Value) -> String {
+    let json = serde_json::to_string(cfg).unwrap_or_else(|_| "null".into());
+    let safe = json
+        .replace('<', "\\u003c")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    PIP_PLAYER_HTML.replace("/*__PIP_CONFIG__*/null", &safe)
+}
+
+#[derive(Clone, Copy)]
+enum PipSource {
+    Web(u64),
+    Files,
+}
+
+/// The floating PiP window: a frameless topmost Win32 window hosting its own webview
+/// (the files player HTML, or — on Windows, where wry cannot reparent the live page —
+/// the page itself reloaded and attached).
+struct PipWin {
+    hwnd: isize,
+    view: wry::WebView,
+    source: PipSource,
+    time: Rc<Cell<f64>>,
+    paused: Rc<Cell<bool>>,
+    src: String,
 }
 
 impl PreviewCtl {
@@ -2268,7 +2725,7 @@ impl PreviewCtl {
             let url = t.url.borrow().clone();
             if t.kind == "web" && (url.is_empty() || url == "about:blank") { continue; }
             if i <= active_idx { active = tabs.len(); }
-            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned.get() });
+            let mut entry = json!({ "kind": t.kind, "url": url, "title": t.title.borrow().clone(), "pinned": t.pinned.get(), "container": t.container, "group": t.group });
             if t.pinned.get() && t.kind == "web" {
                 let fv = t.favicon.borrow().clone();
                 if !fv.is_empty() { entry["favicon"] = json!(fv); }
@@ -2276,7 +2733,10 @@ impl PreviewCtl {
             tabs.push(entry);
         }
         if tabs.is_empty() { active = 0; }
-        pv_data::session_save(&json!({ "open": s.open, "active": active, "tabs": tabs }));
+        let groups: Vec<Value> = s.groups.iter()
+            .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
+            .collect();
+        pv_data::session_save(&json!({ "open": s.open, "active": active, "tabs": tabs, "groups": groups }));
     }
     fn push_state(&self) {
         let payload = {
@@ -2291,6 +2751,24 @@ impl PreviewCtl {
             let creds = pv_data::passwords_public(&pv_data::passwords_load());
             let favs = pv_data::favicons_load();
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
+            let containers: Vec<Value> = s.containers.iter()
+                .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
+                .collect();
+            let groups: Vec<Value> = s.groups.iter()
+                .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
+                .collect();
+            let hibernated: Vec<Value> = s.hib_groups.iter().map(|g| {
+                json!({
+                    "id": g["id"],
+                    "name": g["name"],
+                    "color": g["color"],
+                    "savedAt": g["saved_at"],
+                    "tabs": g["tabs"].as_array().map(|a| a.len()).unwrap_or(0),
+                })
+            }).collect();
+            let hib_tabs: usize = s.hib_groups.iter()
+                .map(|g| g["tabs"].as_array().map(|a| a.len()).unwrap_or(0))
+                .sum();
             let tabs: Vec<Value> = s.tabs.iter().map(|t| {
                 let fav = {
                     let mut f = t.favicon.borrow_mut();
@@ -2321,17 +2799,25 @@ impl PreviewCtl {
                     "muted": t.muted.get(),
                     "favicon": fav,
                     "zoom": t.zoom.get(),
+                    "container": t.container,
+                    "group": t.group,
                 })
             }).collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 }) + (if s.pending_cred.is_some() { 30 } else { 0 });
             json!({
                 "open": s.open,
                 "undocked": false,
+                "panelProject": s.panel_project,
+                "panelRoot": s.panel_root,
                 "overlay": s.overlay,
                 "fill": s.fill,
                 "width": s.width,
                 "active": s.active,
                 "tabs": tabs,
+                "containers": containers,
+                "groups": groups,
+                "hibernated": hibernated,
+                "hibTabs": hib_tabs,
                 "bookmarks": bms,
                 "bookmarkFolders": bm_folders,
                 "showBookmarksBar": s.show_bmbar,
@@ -2459,6 +2945,19 @@ impl PreviewCtl {
         self.add_tab_kind_full(url, kind, false, false)
     }
     fn add_tab_kind_full(&self, url: &str, kind: &'static str, private: bool, lazy: bool) -> u64 {
+        self.add_tab_kind_full_opt(url, kind, private, lazy, 0)
+    }
+    /// Full tab builder with a browser container: private tabs and built-in panels never get a
+    /// container; a web tab in container N is built against that container's own WebView2
+    /// environment (separate user-data folder → separate cookies/logins).
+    fn add_tab_kind_full_opt(&self, url: &str, kind: &'static str, private: bool, lazy: bool, container: u64) -> u64 {
+        let container = if private || kind != "web" {
+            0
+        } else if container != 0 && !self.st.borrow().containers.iter().any(|c| c.id == container) {
+            0
+        } else {
+            container
+        };
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let rect = self.pane_rect();
         let url_rc = Rc::new(RefCell::new(url.to_string()));
@@ -2484,7 +2983,19 @@ impl PreviewCtl {
         let fav_ipc = favicon_rc.clone();
         let hover_ipc = hover_rc.clone();
         let built = {
-            let mut ctx = self.ctx.borrow_mut();
+            let ctx_rc: Rc<RefCell<wry::WebContext>> = if private || container == 0 {
+                self.ctx.clone()
+            } else {
+                let mut map = self.container_ctxs.borrow_mut();
+                map.entry(container)
+                    .or_insert_with(|| {
+                        let dir = container_data_dir(container);
+                        let _ = std::fs::create_dir_all(&dir);
+                        Rc::new(RefCell::new(wry::WebContext::new(Some(dir))))
+                    })
+                    .clone()
+            };
+            let mut ctx = ctx_rc.borrow_mut();
             WebViewBuilder::new_with_web_context(&mut ctx)
                 .with_bounds(rect)
                 .with_visible(false)
@@ -2524,6 +3035,14 @@ impl PreviewCtl {
                         "hover" => {
                             *hover_ipc.borrow_mut() = v["url"].as_str().unwrap_or("").to_string();
                         }
+                        "pip_open" => {
+                            if let Some(cfg) = pip_cfg_from_msg(&v) {
+                                ctl_ipc.open_pip(PipSource::Web(id), &cfg);
+                            }
+                        }
+                        "pip_close" | "pip_back" | "pip_drag" | "pip_resize" => {
+                            ctl_ipc.handle_pip_chrome_ipc(&v);
+                        }
                         _ => {
                             if private { return; }
                             let tab_host = url_host(&url_ipc.borrow());
@@ -2562,6 +3081,7 @@ impl PreviewCtl {
                     }
                     ctl_load.reapply_user_content(None);
                     ctl_load.inject_cred_script(id, private, &u);
+                    ctl_load.inject_pip_install(id, private, &u);
                     ctl_load.push_state();
                 })
                 .with_document_title_changed_handler(move |t| {
@@ -2603,6 +3123,8 @@ impl PreviewCtl {
             unloaded: Cell::new(lazy),
             zoom: Cell::new(1.0),
             muted: Cell::new(false),
+            container,
+            group: 0,
         });
         if !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
@@ -2699,7 +3221,7 @@ impl PreviewCtl {
             let url = tab.url.borrow().clone();
             if !(tab.kind == "web" && (url.is_empty() || url == "about:blank")) {
                 let mut s = self.st.borrow_mut();
-                pv_data::closed_tabs_push(&mut s.closed_tabs, tab.kind, &url);
+                pv_data::closed_tabs_push(&mut s.closed_tabs, tab.kind, &url, tab.container);
             }
         }
         drop(tab);
@@ -2738,6 +3260,716 @@ impl PreviewCtl {
         })).collect();
         json!({ "tabs": tabs, "active": s.active })
     }
+    // ---------- video picture-in-picture ----------
+
+    /// Open the floating PiP window. The files player gets the self-contained player HTML; a web
+    /// tab (which wry cannot reparent into another window) is reloaded in the PiP webview and the
+    /// page-side attach script isolates its playing video.
+    fn open_pip(&self, source: PipSource, cfg: &Value) {
+        if let PipSource::Web(id) = source {
+            let exists = self.st.borrow().tabs.iter().any(|t| t.id == id && t.kind == "web");
+            if !exists { return; }
+        }
+        if self.pip.borrow().is_some() {
+            self.pip_close(true, false);
+        }
+        let (pw, ph) = pip_size(
+            cfg["vw"].as_f64().unwrap_or(0.0),
+            cfg["vh"].as_f64().unwrap_or(0.0),
+        );
+        let sw = winui::screen_w();
+        let sh = winui::screen_h();
+        let (x, y) = pip_place((0, 0, sw, sh), pw, ph, 16);
+        let title = cfg["title"].as_str().filter(|s| !s.is_empty()).unwrap_or("Picture in picture");
+        let Some(hwnd) = winui::create_pip_window(title, x, y, pw, ph) else { return };
+        let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
+        let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
+        let ctl = self.clone();
+        let time_ipc = time_c.clone();
+        let paused_ipc = paused_c.clone();
+        let page_mode = matches!(source, PipSource::Web(_));
+        let cfg_js = serde_json::to_string(cfg).unwrap_or_else(|_| "null".into());
+        let pip_win = winui::AppWin::from_hwnd(hwnd);
+        let attach_js = format!(
+            "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({cfg_js});"
+        );
+        let ctl_load = self.clone();
+        let attach_on_load = attach_js.clone();
+        let built = {
+            let mut ctx = self.ctx.borrow_mut();
+            let mut wb = WebViewBuilder::new_with_web_context(&mut ctx)
+                .with_visible(true)
+                .with_devtools(false)
+                .with_ipc_handler(move |req: wry::http::Request<String>| {
+                    let Ok(m) = serde_json::from_str::<Value>(req.body()) else { return; };
+                    if m["cmd"].as_str() == Some("pip_time") {
+                        let (t, paused) = pip_time_msg(&m);
+                        time_ipc.set(t);
+                        paused_ipc.set(paused);
+                        return;
+                    }
+                    ctl.handle_pip_chrome_ipc(&m);
+                });
+            if page_mode {
+                wb.with_on_page_load_handler(move |ev, _u| {
+                    if matches!(ev, wry::PageLoadEvent::Finished) {
+                        ctl_load.pip_eval(&attach_on_load);
+                    }
+                })
+            } else {
+                wb.with_html(pip_player_html(cfg))
+            }
+            .build(&pip_win)
+        };
+        let view = match built {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("pip webview failed: {e}");
+                winui::destroy_pip_window(hwnd);
+                return;
+            }
+        };
+        if page_mode {
+            let page = cfg["page"].as_str().unwrap_or("").to_string();
+            if page.is_empty() {
+                winui::destroy_pip_window(hwnd);
+                return;
+            }
+            *self.pip.borrow_mut() = Some(PipWin {
+                hwnd: hwnd.0 as isize,
+                view,
+                source,
+                time: time_c,
+                paused: paused_c,
+                src: cfg["src"].as_str().unwrap_or("").to_string(),
+            });
+            // Loaded after the handle is stored, so the load-finished handler can evaluate the
+            // attach script in this window.
+            if let Some(p) = self.pip.borrow().as_ref() {
+                let _ = p.view.load_url(&page);
+            }
+        } else {
+            *self.pip.borrow_mut() = Some(PipWin {
+                hwnd: hwnd.0 as isize,
+                view,
+                source,
+                time: time_c,
+                paused: paused_c,
+                src: cfg["src"].as_str().unwrap_or("").to_string(),
+            });
+        }
+    }
+
+    fn pip_eval(&self, js: &str) {
+        if let Some(p) = self.pip.borrow().as_ref() {
+            let _ = p.view.evaluate_script(js);
+        }
+    }
+
+    /// Install the hover PiP button in a loaded page (skipped on loopback pages and private tabs).
+    fn inject_pip_install(&self, id: u64, private: bool, url: &str) {
+        if private || url.is_empty() || url == "about:blank" || url.starts_with("http://127.0.0.1:") {
+            return;
+        }
+        let fa = load_config()["lang"].as_str() == Some("fa");
+        let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
+        let js = format!(
+            "{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
+            json!(&label)
+        );
+        let _ = self.with_tab(Some(id), |t| {
+            if let Some(v) = &t.view { let _ = v.evaluate_script(&js); }
+        });
+    }
+
+    /// Shared PiP window chrome commands: `pip_close` / `pip_back` / `pip_drag` / `pip_resize`.
+    fn handle_pip_chrome_ipc(&self, m: &Value) {
+        match m["cmd"].as_str().unwrap_or("") {
+            "pip_close" => self.pip_close(true, false),
+            "pip_back" => self.pip_close(true, true),
+            "pip_drag" => {
+                let hwnd = self.pip.borrow().as_ref().map(|p| p.hwnd);
+                if let Some(h) = hwnd {
+                    winui::AppWin::from_hwnd(windows::Win32::Foundation::HWND(h as *mut core::ffi::c_void)).drag();
+                }
+            }
+            "pip_resize" => {
+                let hwnd = self.pip.borrow().as_ref().map(|p| p.hwnd);
+                if let Some(h) = hwnd {
+                    winui::AppWin::from_hwnd(windows::Win32::Foundation::HWND(h as *mut core::ffi::c_void))
+                        .resize_edge(m["edge"].as_str().unwrap_or(""));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Close the PiP window; the files player reports back its time so the source video resumes
+    /// where the floating window stopped.
+    fn pip_close(&self, restore: bool, select_source: bool) {
+        let Some(p) = self.pip.borrow_mut().take() else { return };
+        let source = p.source;
+        let time = p.time.get();
+        let play = !p.paused.get();
+        let src = p.src.clone();
+        let hwnd = p.hwnd;
+        drop(p.view);
+        winui::destroy_pip_window(windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void));
+        if restore {
+            if let PipSource::Files = source {
+                self.eval_chrome(&format!(
+                    "window.__pipReturn && window.__pipReturn({})",
+                    json!({ "time": time, "play": play, "src": src })
+                ));
+            }
+        }
+        if select_source {
+            if let PipSource::Web(id) = source {
+                let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
+                if exists { self.select(id); }
+            }
+        }
+    }
+
+    fn pip_release_tab(&self, id: u64) {
+        let hosted = matches!(self.pip.borrow().as_ref(), Some(p) if matches!(p.source, PipSource::Web(pid) if pid == id));
+        if hosted {
+            self.pip_close(false, false);
+        }
+    }
+
+    // ---------- containers ----------
+
+    /// Container for a new tab: the active tab's container when it is an eligible web tab.
+    fn new_tab_container(&self) -> u64 {
+        let s = self.st.borrow();
+        let Some(t) = s.tabs.iter().find(|t| t.id == s.active) else { return 0; };
+        if t.kind == "web" && !t.private && t.container > 0
+            && s.containers.iter().any(|c| c.id == t.container)
+        {
+            t.container
+        } else {
+            0
+        }
+    }
+
+    fn add_tab_in(&self, url: &str, container: u64) -> u64 {
+        self.add_tab_kind_full_opt(url, "web", false, false, container)
+    }
+
+    /// Add a lazily restored web tab that keeps its metadata without loading its URL until selected.
+    fn add_tab_lazy(&self, url: &str, title: &str, favicon: &str, container: u64) -> u64 {
+        let id = self.add_tab_kind_full_opt(url, "web", false, true, container);
+        let _ = self.with_tab(Some(id), |t| {
+            if !title.trim().is_empty() {
+                *t.title.borrow_mut() = title.trim().to_string();
+            }
+            if !favicon.is_empty() {
+                *t.favicon.borrow_mut() = favicon.to_string();
+            }
+        });
+        id
+    }
+
+    fn new_tab_in(&self, container: u64) {
+        let id = self.add_tab_in("about:blank", container);
+        self.select(id);
+        self.show();
+    }
+
+    /// New blank tab in the active tab's container (the "+" / Ctrl+T behaviour).
+    fn new_tab(&self) {
+        let c = self.new_tab_container();
+        let id = self.add_tab_in("about:blank", c);
+        self.select(id);
+        self.show();
+    }
+
+    /// Move a web tab to another container in place (same index, pinned state kept).
+    fn move_tab_to_container(&self, id: u64, cid: u64) {
+        let info = {
+            let s = self.st.borrow();
+            if cid != 0 && !s.containers.iter().any(|c| c.id == cid) { return; }
+            let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return; };
+            if t.kind != "web" || t.private || t.container == cid { return; }
+            let idx = s.tabs.iter().position(|t| t.id == id).unwrap_or(0);
+            let was_active = s.active == id;
+            let url = {
+                let u = t.url.borrow();
+                if u.is_empty() { "about:blank".to_string() } else { u.clone() }
+            };
+            (idx, was_active, url, t.pinned.get())
+        };
+        let (idx, was_active, url, pinned) = info;
+        self.pip_release_tab(id);
+        let nid = self.add_tab_kind_full_opt(&url, "web", false, false, cid);
+        {
+            let mut s = self.st.borrow_mut();
+            if let Some(new_pos) = s.tabs.iter().position(|t| t.id == nid) {
+                let mut new_tab = s.tabs.remove(new_pos);
+                new_tab.pinned.set(pinned);
+                let at = idx.min(s.tabs.len());
+                s.tabs.insert(at, new_tab);
+                if let Some(pos) = s.tabs.iter().position(|t| t.id == id) {
+                    s.tabs.remove(pos);
+                }
+            }
+        }
+        if was_active { self.select(nid); } else { self.push_state(); }
+    }
+
+    fn container_save(&self, id: u64, name: &str, color: &str) -> Result<u64, &'static str> {
+        let result = {
+            let mut s = self.st.borrow_mut();
+            let st: &mut PvState = &mut s;
+            match container_upsert(&mut st.container_next, &mut st.containers, id, name, color) {
+                Ok(id2) => {
+                    containers_save(st.container_next, &st.containers);
+                    Ok(id2)
+                }
+                Err(e) => Err(e),
+            }
+        };
+        if result.is_ok() { self.push_state(); }
+        result
+    }
+
+    fn delete_container(&self, cid: u64) {
+        if cid == 0 { return; }
+        let info = {
+            let s = self.st.borrow();
+            if !s.containers.iter().any(|c| c.id == cid) { return; }
+            let was_active = s.tabs.iter().any(|t| t.id == s.active && t.container == cid);
+            let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+            let ids: Vec<u64> = s.tabs.iter().filter(|t| t.container == cid).map(|t| t.id).collect();
+            (was_active, active_idx, ids)
+        };
+        let (was_active, active_idx, ids) = info;
+        for id in ids { self.remove_tab_quiet(id); }
+        self.container_ctxs.borrow_mut().remove(&cid);
+        let _ = std::fs::remove_dir_all(container_data_dir(cid));
+        {
+            let mut s = self.st.borrow_mut();
+            s.containers.retain(|c| c.id != cid);
+            containers_save(s.container_next, &s.containers);
+        }
+        if was_active {
+            let next = {
+                let s = self.st.borrow();
+                if s.tabs.is_empty() { None } else { Some(s.tabs[active_idx.min(s.tabs.len() - 1)].id) }
+            };
+            match next {
+                Some(nid) => self.select(nid),
+                None => self.hide(),
+            }
+        } else {
+            self.push_state();
+        }
+    }
+
+    fn remove_tab_quiet(&self, id: u64) {
+        self.pip_release_tab(id);
+        let mut s = self.st.borrow_mut();
+        if let Some(pos) = s.tabs.iter().position(|t| t.id == id) {
+            s.tabs.remove(pos);
+            prune_groups_in(&mut s);
+        }
+    }
+
+    // ---------- tab groups ----------
+
+    fn pv_group_new(&self, tabs: &[u64], color: &str, name: &str) -> Option<u64> {
+        let gid = {
+            let mut s = self.st.borrow_mut();
+            let eligible = tabs.iter().any(|id| {
+                s.tabs.iter().any(|t| t.id == *id && !t.private && !t.pinned.get())
+            });
+            if !eligible { return None; }
+            let gid = s.group_next.max(1);
+            s.group_next = gid + 1;
+            s.groups.push(PvGroup {
+                id: gid,
+                name: group_name_clean(name),
+                color: group_color(color),
+                collapsed: false,
+            });
+            let old = std::mem::take(&mut s.tabs);
+            let mut rest = Vec::with_capacity(old.len());
+            let mut block = Vec::new();
+            let mut insert_at: Option<usize> = None;
+            for t in old {
+                let selected = tabs.contains(&t.id) && !t.private && !t.pinned.get();
+                if selected {
+                    if insert_at.is_none() { insert_at = Some(rest.len()); }
+                    block.push(t);
+                } else {
+                    rest.push(t);
+                }
+            }
+            let at = insert_at.unwrap_or(rest.len());
+            for (i, mut t) in block.into_iter().enumerate() {
+                t.group = gid;
+                rest.insert(at + i, t);
+            }
+            s.tabs = rest;
+            prune_groups_in(&mut s);
+            gid
+        };
+        self.push_state();
+        Some(gid)
+    }
+
+    fn pv_group_update(&self, gid: u64, name: Option<&str>, color: Option<&str>) {
+        let found = {
+            let mut s = self.st.borrow_mut();
+            match s.groups.iter_mut().find(|g| g.id == gid) {
+                Some(g) => {
+                    if let Some(n) = name { g.name = group_name_clean(n); }
+                    if let Some(c) = color { g.color = group_color(c); }
+                    true
+                }
+                None => false,
+            }
+        };
+        if found { self.push_state(); }
+    }
+
+    fn pv_group_collapse(&self, gid: u64, collapsed: bool) {
+        let target = {
+            let mut s = self.st.borrow_mut();
+            let Some(idx) = s.groups.iter().position(|g| g.id == gid) else { return; };
+            let mut target = None;
+            if collapsed {
+                if s.tabs.iter().any(|t| t.id == s.active && t.group == gid) {
+                    let ai = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+                    let hidden_groups: Vec<u64> = s.groups.iter().filter(|g| g.collapsed).map(|g| g.id).collect();
+                    let mut visible: Option<(usize, u64)> = None;
+                    let mut any_out: Option<(usize, u64)> = None;
+                    for (i, t) in s.tabs.iter().enumerate() {
+                        if t.group == gid { continue; }
+                        let d = i.abs_diff(ai);
+                        let hidden = t.group != 0 && hidden_groups.contains(&t.group);
+                        if !hidden && visible.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            visible = Some((d, t.id));
+                        }
+                        if any_out.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            any_out = Some((d, t.id));
+                        }
+                    }
+                    if let Some((_, nid)) = visible {
+                        target = Some(nid);
+                    } else if let Some((_, nid)) = any_out {
+                        let g = s.tabs.iter().find(|t| t.id == nid).map(|t| t.group).unwrap_or(0);
+                        if g != 0 {
+                            if let Some(grp) = s.groups.iter_mut().find(|x| x.id == g) {
+                                grp.collapsed = false;
+                            }
+                        }
+                        target = Some(nid);
+                    }
+                }
+            }
+            s.groups[idx].collapsed = collapsed;
+            target
+        };
+        if let Some(id) = target { self.select(id); } else { self.push_state(); }
+    }
+
+    fn pv_group_ungroup(&self, gid: u64) {
+        {
+            let mut s = self.st.borrow_mut();
+            if !s.groups.iter().any(|g| g.id == gid) { return; }
+            for t in s.tabs.iter_mut() {
+                if t.group == gid { t.group = 0; }
+            }
+            s.groups.retain(|g| g.id != gid);
+            prune_groups_in(&mut s);
+        }
+        self.push_state();
+    }
+
+    fn pv_group_close(&self, gid: u64) {
+        let ids: Vec<u64> = {
+            let s = self.st.borrow();
+            if !s.groups.iter().any(|g| g.id == gid) { return; }
+            s.tabs.iter().filter(|t| t.group == gid).map(|t| t.id).collect()
+        };
+        for id in ids { self.pip_release_tab(id); }
+        let (was_active, next) = {
+            let mut s = self.st.borrow_mut();
+            if !s.groups.iter().any(|g| g.id == gid) { return; }
+            let was_active = s.tabs.iter().any(|t| t.id == s.active && t.group == gid);
+            let at = s.tabs.iter().position(|t| t.group == gid).unwrap_or(0);
+            let mut i = 0;
+            while i < s.tabs.len() {
+                if s.tabs[i].group != gid { i += 1; continue; }
+                let tab = s.tabs.remove(i);
+                if !tab.private {
+                    let u = tab.url.borrow().clone();
+                    if tab.kind != "web" || (!u.is_empty() && u != "about:blank") {
+                        pv_data::closed_tabs_push(&mut s.closed_tabs, tab.kind, &u, tab.container);
+                    }
+                }
+                drop(tab);
+            }
+            prune_groups_in(&mut s);
+            let next = if s.tabs.is_empty() { None } else { Some(s.tabs[at.min(s.tabs.len() - 1)].id) };
+            (was_active, next)
+        };
+        match next {
+            Some(nid) => { if was_active { self.select(nid); } else { self.push_state(); } }
+            None => { self.hide(); }
+        }
+    }
+
+    /// Pull the given tab ids out of the tab list (used by hibernate); returns the removed tabs
+    /// plus the next tab to select (and whether nothing is left).
+    fn pull_tabs_for_hibernate(&self, ids: &[u64], gids: &[u64]) -> (Vec<PvTab>, Option<u64>, bool) {
+        let mut s = self.st.borrow_mut();
+        let active_removed = ids.contains(&s.active);
+        let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
+        let (removed, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| ids.contains(&t.id));
+        s.tabs = kept;
+        s.groups.retain(|g| !gids.contains(&g.id));
+        prune_groups_in(&mut s);
+        if s.tabs.is_empty() {
+            return (removed, None, true);
+        }
+        let next = if active_removed {
+            let at = active_idx.min(s.tabs.len() - 1);
+            let mut best_visible: Option<(usize, u64)> = None;
+            let mut best_any: Option<(usize, u64)> = None;
+            for (i, t) in s.tabs.iter().enumerate() {
+                let d = i.abs_diff(at);
+                let hidden = t.group != 0 && s.groups.iter().any(|g| g.id == t.group && g.collapsed);
+                if !hidden && best_visible.map(|(bd, _)| d < bd).unwrap_or(true) {
+                    best_visible = Some((d, t.id));
+                }
+                if best_any.map(|(bd, _)| d < bd).unwrap_or(true) {
+                    best_any = Some((d, t.id));
+                }
+            }
+            match (best_visible, best_any) {
+                (Some((_, id)), _) => Some(id),
+                (None, Some((_, id))) => {
+                    let g = s.tabs.iter().find(|t| t.id == id).map(|t| t.group).unwrap_or(0);
+                    if g != 0 {
+                        if let Some(grp) = s.groups.iter_mut().find(|x| x.id == g) {
+                            grp.collapsed = false;
+                        }
+                    }
+                    Some(id)
+                }
+                (None, None) => None,
+            }
+        } else {
+            None
+        };
+        (removed, next, false)
+    }
+
+    fn pv_group_hibernate(&self, gid: u64) {
+        let (table, ids, name, color) = {
+            let s = self.st.borrow();
+            let Some(g) = s.groups.iter().find(|g| g.id == gid) else { return; };
+            let (table, ids) = group_hib_tabs(&s.tabs, gid);
+            (table, ids, g.name.clone(), g.color.clone())
+        };
+        if ids.is_empty() { return; }
+        let rec = json!({ "name": name, "color": color, "saved_at": unix_secs_now(), "tabs": table });
+        {
+            let mut s = self.st.borrow_mut();
+            let prev_next = s.hib_next;
+            let mut next = prev_next;
+            let hid = hib_upsert(&mut next, &mut s.hib_groups, rec);
+            s.hib_next = next;
+            if !hibernated_groups_save(s.hib_next, &s.hib_groups) {
+                hib_remove(&mut s.hib_groups, hid);
+                s.hib_next = prev_next;
+                return;
+            }
+        }
+        for id in &ids { self.pip_release_tab(*id); }
+        let (removed, next, empty) = self.pull_tabs_for_hibernate(&ids, &[gid]);
+        drop(removed);
+        if empty { self.new_tab(); }
+        else if let Some(id) = next { self.select(id); }
+        else { self.push_state(); }
+    }
+
+    fn pv_group_restore(&self, hid: u64) {
+        let rec = {
+            let s = self.st.borrow();
+            match s.hib_groups.iter().find(|g| g["id"].as_u64() == Some(hid)) {
+                Some(r) => r.clone(),
+                None => return,
+            }
+        };
+        let gid = { let s = self.st.borrow(); s.group_next.max(1) };
+        let name = rec["name"].as_str().unwrap_or("").to_string();
+        let color = group_color(rec["color"].as_str().unwrap_or(""));
+        let tabs = rec["tabs"].as_array().cloned().unwrap_or_default();
+        let mut created = Vec::new();
+        for t in &tabs {
+            let kind = t["kind"].as_str().unwrap_or("web");
+            let id = if kind == "files" {
+                self.add_tab_kind("", "files")
+            } else if kind == "git" {
+                self.add_tab_kind("", "git")
+            } else {
+                let url = t["url"].as_str().unwrap_or("");
+                let title = t["title"].as_str().unwrap_or("");
+                let fav = t["favicon"].as_str().unwrap_or("");
+                let cid = t["container"].as_u64().unwrap_or(0);
+                let cid = if cid != 0 && self.st.borrow().containers.iter().any(|c| c.id == cid) { cid } else { 0 };
+                if url.is_empty() || url == "about:blank" {
+                    self.add_tab_in("about:blank", cid)
+                } else {
+                    self.add_tab_lazy(url, title, fav, cid)
+                }
+            };
+            {
+                let mut s = self.st.borrow_mut();
+                if let Some(tab) = s.tabs.iter_mut().find(|x| x.id == id) { tab.group = gid; }
+            }
+            created.push(id);
+        }
+        {
+            let mut s = self.st.borrow_mut();
+            if !created.is_empty() {
+                s.groups.push(PvGroup { id: gid, name, color, collapsed: false });
+                s.group_next = gid + 1;
+                hib_remove(&mut s.hib_groups, hid);
+                hibernated_groups_save(s.hib_next, &s.hib_groups);
+            }
+            prune_groups_in(&mut s);
+        }
+        if let Some(&first) = created.first() {
+            self.select(first);
+        } else {
+            self.push_state();
+        }
+    }
+
+    fn pv_group_delete_h(&self, hid: u64) {
+        let removed = {
+            let mut s = self.st.borrow_mut();
+            let r = hib_remove(&mut s.hib_groups, hid);
+            if r { let _ = hibernated_groups_save(s.hib_next, &s.hib_groups); }
+            r
+        };
+        if removed { self.push_state(); }
+    }
+
+    fn pv_hibernate_all_groups(&self) {
+        let now = unix_secs_now();
+        let records: Vec<(Value, Vec<u64>, u64)> = {
+            let s = self.st.borrow();
+            let gids: Vec<u64> = s.groups.iter().map(|g| g.id).collect();
+            let mut records = Vec::new();
+            for gid in gids {
+                let Some(g) = s.groups.iter().find(|g| g.id == gid) else { continue; };
+                let (table, ids) = group_hib_tabs(&s.tabs, gid);
+                if ids.is_empty() { continue; }
+                records.push((
+                    json!({ "name": g.name, "color": g.color, "saved_at": now, "tabs": table }),
+                    ids,
+                    gid,
+                ));
+            }
+            records
+        };
+        if records.is_empty() { return; }
+        let mut all_ids: Vec<u64> = Vec::new();
+        let mut all_gids: Vec<u64> = Vec::new();
+        {
+            let mut s = self.st.borrow_mut();
+            let prev_next = s.hib_next;
+            let prev_len = s.hib_groups.len();
+            for (rec, ids, gid) in records {
+                let mut next = s.hib_next;
+                let _ = hib_upsert(&mut next, &mut s.hib_groups, rec);
+                s.hib_next = next;
+                all_ids.extend(ids);
+                all_gids.push(gid);
+            }
+            if !hibernated_groups_save(s.hib_next, &s.hib_groups) {
+                s.hib_groups.truncate(prev_len);
+                s.hib_next = prev_next;
+                return;
+            }
+        }
+        for id in &all_ids { self.pip_release_tab(*id); }
+        let (removed, next, empty) = self.pull_tabs_for_hibernate(&all_ids, &all_gids);
+        drop(removed);
+        if empty { self.new_tab(); }
+        else if let Some(id) = next { self.select(id); }
+        else { self.push_state(); }
+    }
+
+    fn pv_group_new_tab(&self, gid: u64) {
+        if !self.st.borrow().groups.iter().any(|g| g.id == gid) { return; }
+        let c = self.new_tab_container();
+        let id = self.add_tab_in("about:blank", c);
+        {
+            let mut s = self.st.borrow_mut();
+            if let Some(pos) = s.tabs.iter().position(|t| t.id == id) {
+                s.tabs[pos].group = gid;
+                let tab = s.tabs.remove(pos);
+                let last = s.tabs.iter().rposition(|t| t.group == gid).map(|i| i + 1).unwrap_or(pos.min(s.tabs.len()));
+                s.tabs.insert(last, tab);
+                prune_groups_in(&mut s);
+            }
+        }
+        self.select(id);
+    }
+
+    fn pv_tab_group(&self, tab_id: u64, group: u64) {
+        {
+            let mut s = self.st.borrow_mut();
+            let Some(pos) = s.tabs.iter().position(|t| t.id == tab_id) else { return; };
+            if s.tabs[pos].private || s.tabs[pos].pinned.get() { return; }
+            if group == 0 {
+                s.tabs[pos].group = 0;
+                prune_groups_in(&mut s);
+            } else {
+                if !s.groups.iter().any(|g| g.id == group) { return; }
+                s.tabs[pos].group = group;
+                let tab = s.tabs.remove(pos);
+                let last = s.tabs.iter().rposition(|t| t.group == group).map(|i| i + 1).unwrap_or(pos.min(s.tabs.len()));
+                s.tabs.insert(last, tab);
+                prune_groups_in(&mut s);
+            }
+        }
+        self.push_state();
+    }
+
+    fn pv_tab_drop(&self, tab_id: u64, before: Option<u64>, group: u64) {
+        {
+            let mut s = self.st.borrow_mut();
+            let Some(pos) = s.tabs.iter().position(|t| t.id == tab_id) else { return; };
+            if s.tabs[pos].private || s.tabs[pos].pinned.get() { return; }
+            // The UI computes the post-drop group (its old group when the landing slot is still
+            // inside that group's block, 0 otherwise).
+            let order: Vec<u64> = s.tabs.iter().map(|t| t.id).collect();
+            let new_order = tab_drop_order(&order, tab_id, before);
+            let mut reordered: Vec<PvTab> = Vec::with_capacity(new_order.len());
+            let mut old = std::mem::take(&mut s.tabs);
+            for id in new_order {
+                if let Some(i) = old.iter().position(|t| t.id == id) {
+                    reordered.push(old.remove(i));
+                }
+            }
+            s.tabs = reordered;
+            let valid = group != 0 && s.groups.iter().any(|g| g.id == group);
+            if let Some(t) = s.tabs.iter_mut().find(|t| t.id == tab_id) {
+                t.group = if valid { group } else { 0 };
+            }
+            prune_groups_in(&mut s);
+        }
+        self.push_state();
+    }
+
     fn with_tab<R>(&self, tab: Option<u64>, f: impl FnOnce(&PvTab) -> R) -> Option<R> {
         let s = self.st.borrow();
         if s.tabs.is_empty() { return None; }
@@ -2903,9 +4135,14 @@ impl PreviewCtl {
     }
     fn reopen_closed_tab(&self) {
         let popped = { self.st.borrow_mut().closed_tabs.pop() };
-        if let Some((kind, url)) = popped {
+        if let Some((kind, url, container)) = popped {
             if kind == "web" {
-                let id = self.add_tab(if url.is_empty() || url == "about:blank" { "about:blank" } else { &url });
+                let cid = if container != 0 && self.st.borrow().containers.iter().any(|c| c.id == container) {
+                    container
+                } else {
+                    0
+                };
+                let id = self.add_tab_in(if url.is_empty() || url == "about:blank" { "about:blank" } else { &url }, cid);
                 self.select(id);
                 self.show();
             } else {
@@ -3155,11 +4392,24 @@ impl PreviewCtl {
         let enabled = cfg["savedSession"].as_bool().unwrap_or(true);
         pv_data::SAVE_SESSION_ENABLED.store(enabled, Ordering::Relaxed);
         if !enabled { return; }
-        let Some(saved) = pv_data::session_load() else { return };
+        let Some(saved) = pv_data::session_load() else { return; };
         let tabs = saved["tabs"].as_array().cloned().unwrap_or_default();
         let saved_open = saved["open"].as_bool().unwrap_or(false);
         let want_active = saved["active"].as_u64().unwrap_or(0) as usize;
+        let saved_groups: Vec<PvGroup> = {
+            let mut seen = std::collections::HashSet::new();
+            saved["groups"].as_array().map(|arr| arr.iter().filter_map(|g| {
+                let id = g["id"].as_u64()?;
+                if id == 0 || !seen.insert(id) { return None; }
+                let name = group_name_clean(g["name"].as_str().unwrap_or(""));
+                let color = group_color(g["color"].as_str().unwrap_or(""));
+                let collapsed = g["collapsed"].as_bool().unwrap_or(false);
+                Some(PvGroup { id, name, color, collapsed })
+            }).collect()).unwrap_or_default()
+        };
+        let saved_group_ids: std::collections::HashSet<u64> = saved_groups.iter().map(|g| g.id).collect();
         let mut ids = Vec::new();
+        let mut want_groups: Vec<(u64, u64)> = Vec::new();
         for t in tabs {
             let kind = t["kind"].as_str().unwrap_or("web");
             let url = t["url"].as_str().unwrap_or("");
@@ -3170,24 +4420,47 @@ impl PreviewCtl {
                 "git" => self.add_tab_kind("", "git"),
                 _ => {
                     if url.is_empty() || url == "about:blank" { continue; }
-                    // Lazy restore: only the active tab loads its URL at startup.
-                    let id = self.add_tab_kind_full(url, "web", false, true);
-                    if !title.is_empty() {
-                        let _ = self.with_tab(Some(id), |t| { *t.title.borrow_mut() = title.to_string(); });
-                    }
-                    if !fv.is_empty() {
-                        let _ = self.with_tab(Some(id), |t| { *t.favicon.borrow_mut() = fv.to_string(); });
-                    }
-                    id
+                    let cid = t["container"].as_u64().unwrap_or(0);
+                    let cid = if cid != 0 && self.st.borrow().containers.iter().any(|c| c.id == cid) { cid } else { 0 };
+                    self.add_tab_lazy(url, title, fv, cid)
                 }
             };
-            if t["pinned"].as_bool().unwrap_or(false) {
-                let _ = self.with_tab(Some(id), |t| { t.pinned.set(true); });
+            let gid = t["group"].as_u64().unwrap_or(0);
+            let pinned = t["pinned"].as_bool().unwrap_or(false);
+            if pinned {
+                self.set_pinned(id, true);
             }
             ids.push(id);
+            if !pinned && gid > 0 && saved_group_ids.contains(&gid) {
+                want_groups.push((id, gid));
+            }
         }
         if ids.is_empty() { return; }
+        {
+            let mut used: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            let mut s = self.st.borrow_mut();
+            for (tid, gid) in want_groups {
+                if let Some(tab) = s.tabs.iter_mut().find(|x| x.id == tid) {
+                    if tab.private || tab.pinned.get() { continue; }
+                    tab.group = gid;
+                    used.insert(gid);
+                }
+            }
+            let mut restored_groups = Vec::new();
+            for g in saved_groups {
+                if used.contains(&g.id) { restored_groups.push(g); }
+            }
+            s.groups = restored_groups;
+            s.group_next = s.groups.iter().map(|g| g.id).max().unwrap_or(0).saturating_add(1).max(1);
+        }
         let active = ids.get(want_active.min(ids.len() - 1)).copied().unwrap_or(ids[0]);
+        {
+            let mut s = self.st.borrow_mut();
+            let gid = s.tabs.iter().find(|t| t.id == active).map(|t| t.group).unwrap_or(0);
+            if gid != 0 {
+                if let Some(g) = s.groups.iter_mut().find(|g| g.id == gid) { g.collapsed = false; }
+            }
+        }
         self.select(active);
         if saved_open {
             self.show();
@@ -3284,6 +4557,11 @@ fn is_preview_cmd(cmd: &str) -> bool {
             | "pv_cred_reveal" | "pv_cred_copy" | "pv_cred_add" | "pv_downloads_list"
             | "pv_download_cancel" | "pv_download_open" | "pv_download_folder"
             | "pv_download_remove" | "pv_download_clear" | "ds_ask"
+            | "pv_new_tab_in" | "pv_move_tab" | "pv_container_save" | "pv_container_delete"
+            | "pv_group_new" | "pv_group_update" | "pv_group_collapse" | "pv_group_ungroup"
+            | "pv_group_close" | "pv_group_hibernate" | "pv_group_restore" | "pv_group_delete_h"
+            | "pv_hibernate_all_groups" | "pv_group_new_tab" | "pv_tab_group" | "pv_tab_drop"
+            | "pv_panel_ctx" | "pip_open"
     )
 }
 
@@ -3323,15 +4601,100 @@ fn run_preview_cmd(pv: &PreviewCtl, timers: &Timers, js_tx: &mpsc::Sender<String
             pv.set_bmbar(!cur, true);
         }
         "pv_zoom" => pv.zoom_active(msg["dir"].as_i64().unwrap_or(0) as i32),
-        "pv_new_tab" => {
-            let id = pv.add_tab("about:blank");
-            pv.select(id);
-            pv.show();
-        }
+        "pv_new_tab" => pv.new_tab(),
         "pv_new_private_tab" => {
             let id = pv.add_tab_kind_full("", "web", true, false);
             pv.select(id);
             pv.show();
+        }
+        "pv_new_tab_in" => {
+            if let Some(cid) = msg["container"].as_u64() {
+                let valid = cid == 0 || pv.st.borrow().containers.iter().any(|c| c.id == cid);
+                if valid { pv.new_tab_in(cid); }
+            }
+        }
+        "pv_move_tab" => {
+            if let (Some(tab), Some(cid)) = (msg["tab"].as_u64(), msg["container"].as_u64()) {
+                pv.move_tab_to_container(tab, cid);
+            }
+        }
+        "pv_container_save" => {
+            let id = msg["id"].as_u64().unwrap_or(0);
+            let name = msg["name"].as_str().unwrap_or("");
+            let color = msg["color"].as_str().unwrap_or("");
+            let payload = match pv.container_save(id, name, color) {
+                Ok(id2) => json!({ "ok": true, "id": id2 }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            };
+            pv.eval_chrome(&format!(
+                "window.__pvContainerSaved && window.__pvContainerSaved({})",
+                payload
+            ));
+        }
+        "pv_container_delete" => {
+            if let Some(id) = msg["id"].as_u64() { pv.delete_container(id); }
+        }
+        "pv_group_new" => {
+            let tabs: Vec<u64> = msg["tabs"].as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_u64()).collect())
+                .unwrap_or_default();
+            let color = msg["color"].as_str().unwrap_or("");
+            let name = msg["name"].as_str().unwrap_or("");
+            if let Some(gid) = pv.pv_group_new(&tabs, color, name) {
+                pv.eval_chrome(&format!(
+                    "window.__pvGroupCreated && window.__pvGroupCreated({})",
+                    gid
+                ));
+            }
+        }
+        "pv_group_update" => {
+            if let Some(gid) = msg["group"].as_u64() {
+                pv.pv_group_update(gid, msg["name"].as_str(), msg["color"].as_str());
+            }
+        }
+        "pv_group_collapse" => {
+            if let Some(gid) = msg["group"].as_u64() {
+                pv.pv_group_collapse(gid, msg["collapsed"].as_bool().unwrap_or(false));
+            }
+        }
+        "pv_group_ungroup" => {
+            if let Some(gid) = msg["group"].as_u64() { pv.pv_group_ungroup(gid); }
+        }
+        "pv_group_close" => {
+            if let Some(gid) = msg["group"].as_u64() { pv.pv_group_close(gid); }
+        }
+        "pv_group_hibernate" => {
+            if let Some(gid) = msg["group"].as_u64() { pv.pv_group_hibernate(gid); }
+        }
+        "pv_group_restore" => {
+            if let Some(hid) = msg["id"].as_u64() { pv.pv_group_restore(hid); }
+        }
+        "pv_group_delete_h" => {
+            if let Some(hid) = msg["id"].as_u64() { pv.pv_group_delete_h(hid); }
+        }
+        "pv_hibernate_all_groups" => pv.pv_hibernate_all_groups(),
+        "pv_group_new_tab" => {
+            if let Some(gid) = msg["group"].as_u64() { pv.pv_group_new_tab(gid); }
+        }
+        "pv_tab_group" => {
+            if let (Some(tab), Some(gid)) = (msg["tab"].as_u64(), msg["group"].as_u64()) {
+                pv.pv_tab_group(tab, gid);
+            }
+        }
+        "pv_tab_drop" => {
+            if let Some(tab) = msg["tab"].as_u64() {
+                pv.pv_tab_drop(tab, msg["before"].as_u64(), msg["group"].as_u64().unwrap_or(0));
+            }
+        }
+        "pv_panel_ctx" => {
+            pv.st.borrow_mut().panel_project = msg["project"].as_str().unwrap_or("").to_string();
+            pv.st.borrow_mut().panel_root = msg["root"].as_str().unwrap_or("").to_string();
+            pv.push_state();
+        }
+        "pip_open" => {
+            if let Some(cfg) = pip_cfg_from_msg(msg) {
+                pv.open_pip(PipSource::Files, &cfg);
+            }
         }
         "pv_select_tab" => {
             if let Some(id) = msg["tab"].as_u64() {
@@ -3962,12 +5325,29 @@ fn ask_deepseek(pv: &PreviewCtl, timers: &Timers, question: &str, orig: &str, si
 
 // Single instance by takeover: a fresh launch terminates any older hermes-lite process
 // (its ACP child exits on stdin EOF) instead of handing activation to the old window.
+/// Single instance by takeover, narrowed like main's rule: only another process running *this*
+/// executable (same binary and same profile root) is killed, and `HERMES_LITE_NO_KILL=1` turns
+/// the takeover off entirely — a second copy installed elsewhere or run with another HERMES_HOME
+/// must survive.
 fn kill_older_instances() {
+    if let Ok(v) = std::env::var("HERMES_LITE_NO_KILL") {
+        let v = v.trim();
+        if v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes") {
+            return;
+        }
+    }
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
-    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+    let my_exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::canonicalize(&p).ok().or(Some(p)));
+    let Some(my_exe) = my_exe else { return };
     let me = std::process::id();
     let mut killed = 0;
     unsafe {
@@ -3981,10 +5361,26 @@ fn kill_older_instances() {
                 let end = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
                 let name = String::from_utf16_lossy(&pe.szExeFile[..end]);
                 if pe.th32ProcessID != me && name.eq_ignore_ascii_case("hermes-lite.exe") {
-                    if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pe.th32ProcessID) {
-                        let _ = TerminateProcess(h, 0);
+                    if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, pe.th32ProcessID) {
+                        let mut buf = [0u16; 1024];
+                        let mut len = buf.len() as u32;
+                        let same_exe = QueryFullProcessImageNameW(
+                            h,
+                            PROCESS_NAME_FORMAT(0),
+                            windows::core::PWSTR(buf.as_mut_ptr()),
+                            &mut len,
+                        )
+                        .is_ok()
+                        && {
+                            let other = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                            std::fs::canonicalize(&other).ok().or(Some(other)).as_deref()
+                                == Some(my_exe.as_path())
+                        };
+                        if same_exe {
+                            let _ = TerminateProcess(h, 0);
+                            killed += 1;
+                        }
                         let _ = CloseHandle(h);
-                        killed += 1;
                     }
                 }
                 if Process32NextW(snap, &mut pe).is_err() {
@@ -4117,8 +5513,29 @@ fn main() {
         find_query: String::new(),
         html_fullscreen: false,
         closed_tabs: Vec::new(),
+        containers: {
+            let (_, list) = containers_load();
+            list
+        },
+        container_next: 1,
+        groups: Vec::new(),
+        group_next: 1,
+        hib_groups: {
+            let (_, list) = hibernated_groups_load();
+            list
+        },
+        hib_next: 1,
+        panel_project: String::new(),
+        panel_root: String::new(),
         pending_cred: None,
     }));
+    {
+        let (next_c, _) = containers_load();
+        let (next_h, _) = hibernated_groups_load();
+        let mut s = pv_state.borrow_mut();
+        s.container_next = next_c;
+        s.hib_next = next_h;
+    }
     let pvctl = PreviewCtl {
         st: pv_state,
         win,
@@ -4129,6 +5546,8 @@ fn main() {
             let _ = std::fs::create_dir_all(&data);
             Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
         },
+        container_ctxs: Rc::new(RefCell::new(HashMap::new())),
+        pip: Rc::new(RefCell::new(None)),
     };
     let ipc_view = webview.clone();
     let pv_ipc = pvctl.clone();
@@ -5268,5 +6687,226 @@ mod tests {
         let expect = (1000.0f32 / 60.0).log(6800.0f32 / 60.0) * (FX_BANDS - 1) as f32;
         assert!((peak as f32 - expect).abs() <= 1.5, "peak band {} vs {}", peak, expect);
         assert!(lv[peak] > 0.6, "peak level {}", lv[peak]);
+    }
+    // ----- containers / groups / hibernation / PiP / history tail (ported from main) -----
+
+    #[test]
+    fn containers_upsert_validates_names_and_colors() {
+        let mut next = 1u64;
+        let mut list: Vec<PvContainer> = Vec::new();
+        let id = container_upsert(&mut next, &mut list, 0, "  کار  ", "blue").unwrap();
+        assert_eq!(id, 1);
+        assert_eq!(list[0].name, "کار");
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "کار", "red"), Err("duplicate"));
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "  ", "blue"), Err("empty"));
+        let long = "x".repeat(CONTAINER_NAME_MAX + 1);
+        assert_eq!(container_upsert(&mut next, &mut list, 0, &long, "blue"), Err("too_long"));
+        let id2 = container_upsert(&mut next, &mut list, 0, "Shop", "not-a-color").unwrap();
+        assert_eq!(id2, 2);
+        assert_eq!(list[1].color, "blue");
+        let id3 = container_upsert(&mut next, &mut list, id2, "shop", "teal").unwrap();
+        assert_eq!(id3, 2);
+        assert_eq!(list[1].color, "teal");
+        assert_eq!(container_upsert(&mut next, &mut list, 999, "x", "blue"), Err("missing"));
+        while list.len() < CONTAINER_MAX {
+            let name = format!("c{}", list.len());
+            container_upsert(&mut next, &mut list, 0, &name, "green").unwrap();
+        }
+        assert_eq!(container_upsert(&mut next, &mut list, 0, "overflow", "green"), Err("too_many"));
+    }
+
+    #[test]
+    fn container_ref_resolves_name_id_and_default() {
+        let list = vec![
+            PvContainer { id: 1, name: "کار".into(), color: "blue".into() },
+            PvContainer { id: 4, name: "Shop".into(), color: "green".into() },
+        ];
+        assert_eq!(resolve_container_ref("کار", &list), Some(1));
+        assert_eq!(resolve_container_ref("shop", &list), Some(4));
+        assert_eq!(resolve_container_ref("4", &list), Some(4));
+        assert_eq!(resolve_container_ref("default", &list), Some(0));
+        assert_eq!(resolve_container_ref("", &list), Some(0));
+        assert_eq!(resolve_container_ref("ناشناس", &list), None);
+    }
+
+    #[test]
+    fn deleted_container_id_is_never_reused() {
+        let mut next = 1u64;
+        let mut list: Vec<PvContainer> = Vec::new();
+        let id1 = container_upsert(&mut next, &mut list, 0, "one", "blue").unwrap();
+        let id2 = container_upsert(&mut next, &mut list, 0, "two", "red").unwrap();
+        assert_eq!((id1, id2), (1, 2));
+        list.retain(|c| c.id != id1);
+        let id3 = container_upsert(&mut next, &mut list, 0, "three", "green").unwrap();
+        assert_eq!(id3, 3);
+    }
+
+    #[test]
+    fn container_next_respects_webdata_c_dirs() {
+        let dir = std::env::temp_dir().join(format!("hl-webdata-c-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("3")).unwrap();
+        std::fs::create_dir_all(dir.join("7")).unwrap();
+        std::fs::create_dir_all(dir.join("abc")).unwrap();
+        std::fs::write(dir.join("9"), b"not a dir").unwrap();
+        assert_eq!(max_container_data_id_in(&dir), 7);
+        assert_eq!(container_next_id(1, 0, 7), 8);
+        assert_eq!(container_next_id(1, 10, 7), 11);
+        assert_eq!(container_next_id(20, 1, 7), 20);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn group_color_ok_accepts_eight_names_only() {
+        for c in ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"] {
+            assert!(group_color_ok(c), "{c} should be valid");
+        }
+        for c in ["", "nope", "#fff", "Blue", "gray"] {
+            assert!(!group_color_ok(c), "{c} should be invalid");
+        }
+    }
+
+    #[test]
+    fn tab_drop_order_moves_tab_before_target_or_to_end() {
+        assert_eq!(tab_drop_order(&[1, 2, 3, 4], 3, Some(2)), vec![1, 3, 2, 4]);
+        assert_eq!(tab_drop_order(&[1, 2, 3], 1, None), vec![2, 3, 1]);
+        assert_eq!(tab_drop_order(&[1, 2, 3], 2, Some(99)), vec![1, 3, 2]);
+        assert_eq!(tab_drop_order(&[1, 2, 3], 2, Some(2)), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn groups_prune_removes_groups_with_no_tabs() {
+        let mut groups = vec![
+            PvGroup { id: 1, name: "a".into(), color: "blue".into(), collapsed: false },
+            PvGroup { id: 2, name: "b".into(), color: "red".into(), collapsed: true },
+        ];
+        let mut tab_groups = vec![1u64, 0, 1];
+        groups_prune(&mut groups, &mut tab_groups);
+        assert_eq!(groups.iter().map(|g| g.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(tab_groups, vec![1, 0, 1]);
+        let mut groups = vec![PvGroup { id: 1, name: "".into(), color: "cyan".into(), collapsed: false }];
+        let mut tab_groups = vec![0u64, 1, 7];
+        groups_prune(&mut groups, &mut tab_groups);
+        assert_eq!(tab_groups, vec![0, 1, 0]);
+    }
+
+    #[test]
+    fn hibernated_groups_roundtrip_json() {
+        let dir = std::env::temp_dir().join(format!("hl-hib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("hibernated-groups.json");
+        assert_eq!(hibernated_groups_load_from(&path), (1, Vec::new()));
+        let mut next = 1u64;
+        let mut list = Vec::new();
+        let rec = json!({
+            "name": "کار", "color": "purple", "saved_at": 1766700000u64,
+            "tabs": [{ "kind": "web", "url": "https://example.com/", "title": "Example", "favicon": "data:,", "container": 0 }]
+        });
+        let id = hib_upsert(&mut next, &mut list, rec);
+        assert_eq!(id, 1);
+        assert_eq!(next, 2);
+        assert!(hibernated_groups_save_to(&path, next, &list));
+        let (loaded_next, loaded) = hibernated_groups_load_from(&path);
+        assert_eq!(loaded_next, 2);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0]["id"], json!(1));
+        assert_eq!(loaded[0]["name"], json!("کار"));
+        assert!(hib_remove(&mut list, id));
+        assert!(!hib_remove(&mut list, id));
+        assert!(list.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hib_load_dedupes_duplicate_ids() {
+        let dir = std::env::temp_dir().join(format!("hl-hib-dedupe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hibernated-groups.json");
+        let list = vec![
+            json!({ "id": 7, "name": "first", "color": "blue", "saved_at": 1, "tabs": [] }),
+            json!({ "id": 7, "name": "second", "color": "red", "saved_at": 2, "tabs": [] }),
+        ];
+        assert!(hibernated_groups_save_to(&path, 8, &list));
+        let (next, loaded) = hibernated_groups_load_from(&path);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0]["name"], json!("first"));
+        assert_eq!(next, 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hib_tab_entry_skips_private_and_blank_web_urls() {
+        assert!(hib_tab_entry("private", "https://x/", "t", "", 0).is_none());
+        let e = hib_tab_entry("web", "about:blank", "t", "", 0).unwrap();
+        assert_eq!(e["url"], json!(""));
+        let e = hib_tab_entry("files", "", "Files", "", 0).unwrap();
+        assert_eq!(e["kind"], json!("files"));
+    }
+
+    #[test]
+    fn pip_size_keeps_video_aspect_ratio() {
+        assert_eq!(pip_size(1280.0, 720.0), (480, 270));
+        assert_eq!(pip_size(1080.0, 1920.0), (270, 480));
+        assert_eq!(pip_size(0.0, 0.0), (480, 270));
+        assert_eq!(pip_size(4.0, 3.0), (480, 360));
+    }
+
+    #[test]
+    fn pip_place_bottom_right_inside_workarea() {
+        assert_eq!(pip_place((0, 0, 1920, 1080), 480, 270, 16), (1424, 794));
+        assert_eq!(pip_place((100, 50, 300, 200), 480, 270, 16), (100, 50));
+    }
+
+    #[test]
+    fn pip_labels_fa_en() {
+        assert_eq!(pip_labels(true)["back"], json!("بازگشت به برگه"));
+        assert_eq!(pip_labels(false)["close"], json!("Close"));
+    }
+
+    #[test]
+    fn pip_cfg_from_msg_rejects_empty_and_clamps() {
+        assert!(pip_cfg_from_msg(&json!({})).is_none());
+        assert!(pip_cfg_from_msg(&json!({ "src": "javascript:alert(1)" })).is_none());
+        let c = pip_cfg_from_msg(&json!({ "src": "https://x/a.mp4", "time": -5, "rate": 99, "volume": 2 })).unwrap();
+        assert_eq!(c["time"].as_f64(), Some(0.0));
+        assert_eq!(c["rate"].as_f64(), Some(4.0));
+        assert_eq!(c["volume"].as_f64(), Some(1.0));
+    }
+
+    #[test]
+    fn pip_player_html_escapes_script_close() {
+        let cfg = json!({ "src": "https://x/a.mp4", "title": "</script><script>alert(1)</script>" });
+        let html = pip_player_html(&cfg);
+        let start = html.find("const cfg = ").expect("config placeholder");
+        let tail = &html[start..];
+        let end = tail.find("</script>").expect("script end");
+        let block = &tail[..end];
+        assert!(!block.contains("</script>"));
+        assert!(block.contains("\\u003c/script>"));
+    }
+
+    #[test]
+    fn tail_rows_returns_full_content_and_tool_calls() {
+        let dir = std::env::temp_dir().join(format!("hl-tailtest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("state.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT,
+               tool_calls TEXT, tool_name TEXT, tool_call_id TEXT, reasoning TEXT, reasoning_content TEXT);",
+        ).unwrap();
+        let big = "x".repeat(20001);
+        let calls = format!("[{{\"id\":\"c1\",\"function\":{{\"name\":\"write_file\",\"arguments\":\"{}\"}}}}]", "y".repeat(20001));
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, tool_calls) VALUES ('s', 'assistant', ?1, ?2)",
+            rusqlite::params![big, calls],
+        ).unwrap();
+        drop(conn);
+        let out = tail_rows_at(&db, "s", None, None, 24);
+        assert_eq!(out["rows"][0]["content"].as_str().unwrap().len(), 20001);
+        assert_eq!(out["rows"][0]["tool_calls"].as_str().unwrap().len(), calls.len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

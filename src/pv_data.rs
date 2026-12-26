@@ -389,8 +389,8 @@ pub fn session_save(v: &Value) {
     }
 }
 
-pub fn closed_tabs_push(stack: &mut Vec<(String, String)>, kind: &str, url: &str) {
-    stack.push((kind.to_string(), url.to_string()));
+pub fn closed_tabs_push(stack: &mut Vec<(String, String, u64)>, kind: &str, url: &str, container: u64) {
+    stack.push((kind.to_string(), url.to_string(), container));
     if stack.len() > CLOSED_TABS_MAX {
         let drop_n = stack.len() - CLOSED_TABS_MAX;
         stack.drain(0..drop_n);

@@ -60,6 +60,19 @@
       findInPage: 'Find in page', browserMenu: 'Browser menu',
       browserSettings: 'Browser Settings', aboutBrowser: 'About Hermes Browser',
       aboutTagline: 'Fast, private, AI-integrated desktop browser built on WebKitGTK.',
+      containers: 'Containers', containerNew: 'New container', containerAdd: '+ New container',
+      containerNamePh: 'Container name', containerColor: 'Color',
+      containerNote: 'Each container keeps its own cookies, logins and site storage — handy for staying signed in to several accounts of one site at once.',
+      containerEdit: 'Rename', containerDelete: 'Delete',
+      containerDeleteConfirm: 'Delete container “{name}”? Its cookies, logins and storage are removed and its open tabs close.',
+      containerNone: 'No container', containerEmpty: 'No containers yet.',
+      containerNewTabIn: 'New tab in “{name}”', containerMoveTo: 'Move to container',
+      containerMove: 'Move to “{name}”', containerManage: 'Manage containers…',
+      containerActiveLbl: 'Active container', containerMoveLbl: 'Move this tab to',
+      containerTabsCount: '{n} open tabs',
+      containerErr_empty: 'Enter a container name.', containerErr_duplicate: 'That name is already used.',
+      containerErr_too_long: 'Name is too long (max 40 characters).', containerErr_too_many: 'Too many containers.',
+      containerErr_default: 'Could not save the container.',
       bsGeneral: 'General', bsReading: 'Reading & Display', bsPrivacy: 'Privacy & Security', bsScripts: 'UserScripts & Styles', bsShortcuts: 'Shortcuts',
       webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
       webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
@@ -110,6 +123,7 @@
       filesError: 'Could not read this folder', fileUnreadable: 'Not a text file or too large',
       filesNoPreview: 'No preview for this file type', filesAudioError: 'Could not play this audio',
       filesVideoError: 'Could not play this video in this browser', filesPreparingVideo: 'Preparing video…',
+      pip: 'Picture in picture',
       filesArchiveCount: '{n} entries in the archive', filesHtmlView: 'View', filesHtmlCode: 'Code',
       filesTruncated: 'Showing the first {n} entries', filesHidden: 'Show hidden files', filesBroken: 'Broken link',
       filesViewDetails: 'Details', filesViewThumbs: 'Thumbnails', filesViewColumns: 'Columns',
@@ -148,7 +162,7 @@
       reconnectNow: 'Reconnect now', reconnectFailed: 'Reconnect failed: ',
       generalTab: 'General', colorsTab: 'Colors', colorizeChats: 'Color chats from their title',
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
-      secProxy: 'Proxy', proxyUpstream: 'Upstream proxy', proxyIran: 'Iranian sites direct', proxyDirect: 'Direct sites (one per line)',
+      secProxy: 'Proxy', proxyOn: 'Proxy on', proxyUpstream: 'Upstream proxy', proxyIran: 'Iranian sites direct', proxyDirect: 'Direct sites (one per line)',
       proxyHint: 'What is neither Iranian nor in your direct list leaves through the upstream proxy; empty upstream = everything direct. One rule per line: a domain (example.com), a full:/domain:/geosite: rule, or an IP range (1.2.3.0/24). Covers the in-app browser and the model (LLM) traffic.',
       colorTopic: 'Topic words',
       reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
@@ -159,7 +173,7 @@
       renameTaken: 'Another chat already has this title', renameNotFound: 'Chat not found',
       renameBot: 'The bot’s chat cannot be renamed', renameFailed: 'Could not rename the chat',
       searchProjects: 'Search projects', chooseFolder: 'Choose a folder…', projectName: 'Project name', create: 'Create',
-      question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', newChatTitle: 'New chat',
+      question: 'Question', skip: 'Skip', typeAnswer: 'Type your answer…', otherAnswer: 'Other answer…', newChatTitle: 'New chat',
       sudoTitle: 'Enter your sudo password', sudoCommand: 'Command: {cmd}', sudoPlaceholder: 'Password',
       notifyApproval: 'Approval needed', notifyQuestion: 'You have a question', notifyReady: 'Answer is ready',
       attentionApproval: 'Needs approval', attentionQuestion: 'Needs answer',
@@ -189,6 +203,14 @@
       launcherOpenUrl: 'Open URL', launcherSearchWeb: 'Search the web: {q}', launcherRunCmd: 'Run command',
       launcherPower: 'System action', powerLock: 'Lock screen', powerSuspend: 'Suspend', powerLogout: 'Log out', powerReboot: 'Restart', powerShutdown: 'Shut down',
       launcherFile: 'File', launcherNoIndex: 'No folders configured for file search',
+      grpAddTo: 'Add to group', grpNew: 'New group', grpRemove: 'Remove from group', grpUngroupAll: 'Ungroup all',
+      grpCloseGroup: 'Close group', grpNewTabIn: 'New tab in group', grpCollapse: 'Collapse group', grpExpand: 'Expand group',
+      grpHibernate: 'Hibernate group', grpNamePh: 'Group name', grpUnnamed: 'Unnamed group',
+      grpColorGrey: 'Grey', grpColorBlue: 'Blue', grpColorRed: 'Red', grpColorYellow: 'Yellow',
+      grpColorGreen: 'Green', grpColorPink: 'Pink', grpColorPurple: 'Purple', grpColorCyan: 'Cyan',
+      hibBtnTitle: 'Hibernated groups', hibGroups: 'Hibernated groups', hibSummary: '{g} groups · {t} tabs', hibEmpty: 'No hibernated groups',
+      hibRestore: 'Restore', hibDelete: 'Delete hibernated group', hibHibernateAll: 'Hibernate all open groups',
+      grpTabsCount: '{n} tabs', timeNow: 'just now', timeMin: '{n} min ago', timeHour: '{n} h ago', timeYesterday: 'yesterday',
     },
     fa: {
       appTitle: 'هرمس لایت',
@@ -209,6 +231,19 @@
       findInPage: 'جستجو در صفحه', browserMenu: 'منوی مرورگر',
       browserSettings: 'تنظیمات مرورگر', aboutBrowser: 'دربارهٔ مرورگر هرمس',
       aboutTagline: 'مرورگر دسکتاپ سریع، خصوصی و یکپارچه با هوش مصنوعی هرمس بر پایهٔ WebKitGTK.',
+      containers: 'کانتینرها', containerNew: 'کانتینر جدید', containerAdd: '+ کانتینر جدید',
+      containerNamePh: 'نام کانتینر', containerColor: 'رنگ',
+      containerNote: 'هر کانتینر کوکی‌ها، ورودها و حافظهٔ سایت‌های خودش را جدا نگه می‌دارد؛ برای چند حساب هم‌زمان در یک سایت.',
+      containerEdit: 'تغییر نام', containerDelete: 'حذف',
+      containerDeleteConfirm: 'کانتینر «{name}» حذف شود؟ کوکی‌ها، ورودها و داده‌هایش پاک می‌شوند و زبانه‌های بازش بسته می‌شوند.',
+      containerNone: 'بدون کانتینر', containerEmpty: 'هنوز کانتینری نساخته‌اید.',
+      containerNewTabIn: 'زبانهٔ جدید در «{name}»', containerMoveTo: 'انتقال به کانتینر',
+      containerMove: 'انتقال به «{name}»', containerManage: 'مدیریت کانتینرها…',
+      containerActiveLbl: 'کانتینر فعال', containerMoveLbl: 'انتقال این زبانه به',
+      containerTabsCount: '{n} زبانهٔ باز',
+      containerErr_empty: 'نام کانتینر را بنویسید.', containerErr_duplicate: 'این نام قبلاً استفاده شده.',
+      containerErr_too_long: 'نام کوتاه‌تر بنویس (حداکثر ۴۰ نویسه).', containerErr_too_many: 'تعداد کانتینرها به سقف رسیده.',
+      containerErr_default: 'ذخیره نشد.',
       bsGeneral: 'عمومی', bsReading: 'خواندن و نمایش', bsPrivacy: 'حریم خصوصی و امنیت', bsScripts: 'اسکریپت و استایل', bsShortcuts: 'میان‌برها',
       webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
       webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
@@ -259,6 +294,7 @@
       filesError: 'این پوشه خوانده نشد', fileUnreadable: 'فایل متنی نیست یا بزرگ است',
       filesNoPreview: 'پیش‌نمایشی برای این نوع فایل نیست', filesAudioError: 'این صدا پخش نشد',
       filesVideoError: 'این ویدیو در مرورگر پخش نشد', filesPreparingVideo: 'آماده‌سازی ویدیو…',
+      pip: 'تصویر در تصویر',
       filesArchiveCount: '{n} مورد در آرشیو', filesHtmlView: 'نمایش', filesHtmlCode: 'کد',
       filesTruncated: 'فقط {n} مورد اول نمایش داده شد', filesHidden: 'نمایش فایل‌های مخفی', filesBroken: 'پیوند شکسته',
       filesViewDetails: 'جزئیات', filesViewThumbs: 'بندانگشتی', filesViewColumns: 'ستون‌ها',
@@ -297,7 +333,7 @@
       reconnectNow: 'همین حالا وصل شو', reconnectFailed: 'اتصال دوباره ناموفق بود: ',
       generalTab: 'عمومی', colorsTab: 'رنگ‌ها', colorizeChats: 'رنگ‌دار کردن چت‌ها از روی عنوان',
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
-      secProxy: 'پروکسی', proxyUpstream: 'پروکسی بالادستی', proxyIran: 'سایت‌های ایران مستقیم', proxyDirect: 'سایت‌های مستقیم (هر خط یکی)',
+      secProxy: 'پروکسی', proxyOn: 'پروکسی روشن', proxyUpstream: 'پروکسی بالادستی', proxyIran: 'سایت‌های ایران مستقیم', proxyDirect: 'سایت‌های مستقیم (هر خط یکی)',
       proxyHint: 'هر ترافیکی که نه ایرانی باشد نه در لیست مستقیم، از پروکسی بالادستی رد می‌شود؛ بالادستی خالی = همه مستقیم. هر خط یکی: دامنه (example.com)، قاعدهٔ full:/domain:/geosite:، یا رنج IP (1.2.3.0/24). هم روی مرورگر هرمس و هم روی ترافیک مدل (LLM) اعمال می‌شود.',
       colorTopic: 'کلمات موضوعی',
       reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
@@ -308,7 +344,7 @@
       renameTaken: 'گفتگوی دیگری همین عنوان را دارد', renameNotFound: 'گفتگو پیدا نشد',
       renameBot: 'گفتگوی ربات قابل تغییر نام نیست', renameFailed: 'تغییر نام گفتگو انجام نشد',
       searchProjects: 'جستجوی پروژه‌ها', chooseFolder: 'انتخاب پوشه…', projectName: 'نام پروژه', create: 'ساخت',
-      question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', newChatTitle: 'گفتگوی جدید',
+      question: 'پرسش', skip: 'رد شدن', typeAnswer: 'پاسخت را بنویس…', otherAnswer: 'متن دلخواه…', newChatTitle: 'گفتگوی جدید',
       sudoTitle: 'رمز عبور sudo را وارد کنید', sudoCommand: 'فرمان: {cmd}', sudoPlaceholder: 'رمز عبور',
       notifyApproval: 'تأیید اجرا لازم است', notifyQuestion: 'سؤالی از شما پرسیده شد', notifyReady: 'پاسخ آماده است',
       attentionApproval: 'نیاز به تأیید', attentionQuestion: 'نیاز به پاسخ',
@@ -338,8 +374,17 @@
       launcherOpenUrl: 'باز کردن نشانی', launcherSearchWeb: 'جستجوی وب: {q}', launcherRunCmd: 'اجرای دستور',
       launcherPower: 'کار سیستم', powerLock: 'قفل صفحه', powerSuspend: 'خواب', powerLogout: 'خروج از حساب', powerReboot: 'راه‌اندازی مجدد', powerShutdown: 'خاموش کردن',
       launcherFile: 'فایل', launcherNoIndex: 'پوشه‌ای برای جستجوی فایل تنظیم نشده',
+      grpAddTo: 'افزودن به گروه', grpNew: 'گروهٔ جدید', grpRemove: 'خارج کردن از گروه', grpUngroupAll: 'خارج کردن همه از گروه',
+      grpCloseGroup: 'بستن گروه', grpNewTabIn: 'تب جدید در گروه', grpCollapse: 'جمع کردن گروه', grpExpand: 'باز کردن گروه',
+      grpHibernate: 'خواباندن گروه', grpNamePh: 'نام گروه', grpUnnamed: 'گروهٔ بی‌نام',
+      grpColorGrey: 'خاکستری', grpColorBlue: 'آبی', grpColorRed: 'قرمز', grpColorYellow: 'زرد',
+      grpColorGreen: 'سبز', grpColorPink: 'صورتی', grpColorPurple: 'بنفش', grpColorCyan: 'فیروزه‌ای',
+      hibBtnTitle: 'گروه‌های خوابیده', hibGroups: 'گروه‌های خوابیده', hibSummary: '{g} گروه · {t} تب', hibEmpty: 'گروه خوابیده‌ای ندارید',
+      hibRestore: 'بازیابی', hibDelete: 'حذف گروهٔ خوابیده', hibHibernateAll: 'خواباندن همه‌ی گروه‌های باز',
+      grpTabsCount: '{n} تب', timeNow: 'همین حالا', timeMin: '{n} دقیقه پیش', timeHour: '{n} ساعت پیش', timeYesterday: 'دیروز',
     },
   };
+  const PV_CONTAINER_COLORS = { blue: '#3b82f6', purple: '#8b5cf6', pink: '#ec4899', red: '#ef4444', orange: '#f97316', yellow: '#eab308', green: '#22c55e', teal: '#14b8a6' };
   let lang = 'en';
   // Hermes' clarify payload sometimes carries literal "\u200c" escapes; show the real ZWNJ.
   function unescapeU(text) {
@@ -567,6 +612,17 @@
     const r = ipcWait.get('v' + id);
     ipcWait.delete('v' + id);
     if (r) r(payload || { ok: false });
+  };
+  window.__pipReturn = (cfg) => {
+    const v = document.querySelector('#pv-files .pf-video');
+    if (!v) return;
+    cfg = cfg || {};
+    if (cfg.src && (v.currentSrc || v.src) !== cfg.src) return;
+    try { v.currentTime = Math.max(0, cfg.time || 0); } catch (e) {}
+    if (cfg.play) {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    }
   };
   function ipcGitDiff(root, path, untracked) {
     return new Promise((res) => {
@@ -1778,11 +1834,6 @@
   function onElicit(msg) {
     const p = msg.params || {};
     const sudo = !!(p._meta && p._meta.hermes === 'sudo');
-    if (config.turbo && !sudo) {
-      // Same as pressing Skip: the agent carries on without a user answer.
-      sendRaw({ jsonrpc: '2.0', id: msg.id, result: { action: 'decline' } });
-      return;
-    }
     const v = ensureView(p.sessionId || activeId);
     v.pending.set(msg.id, 'question');
     renderSessions();
@@ -1827,13 +1878,31 @@
         row.appendChild(b);
       }
       body.appendChild(row);
+      const custom = document.createElement('input');
+      custom.className = 'modal-input';
+      custom.type = 'text';
+      custom.setAttribute('dir', 'auto');
+      custom.placeholder = t('otherAnswer');
+      custom.style.marginTop = '8px';
+      custom.oninput = () => {
+        if (custom.value.trim()) {
+          row.querySelectorAll('button').forEach((x) => x.classList.remove('picked'));
+          selected = null;
+        }
+      };
+      body.appendChild(custom);
       const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
       const ok = el('button', 'primary', t('send'));
       ok.onclick = () => {
+        const typed = custom.value.trim();
         if (selected !== null) finish({ action: 'accept', content: { answer: selected } });
+        else if (typed) finish({ action: 'accept', content: { answer: typed } });
       };
       footer.append(skip, ok);
+      custom.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
+      });
     } else if (schema.type === 'array' && schema.items && Array.isArray(schema.items.enum)) {
       const boxes = [];
       const list = el('div', 'opt-col');
@@ -1848,11 +1917,26 @@
         list.appendChild(lab);
       }
       body.appendChild(list);
+      const extra = document.createElement('input');
+      extra.className = 'modal-input';
+      extra.type = 'text';
+      extra.setAttribute('dir', 'auto');
+      extra.placeholder = t('otherAnswer');
+      extra.style.marginTop = '8px';
+      body.appendChild(extra);
       const skip = el('button', '', t('skip'));
       skip.onclick = () => finish({ action: 'decline' });
       const ok = el('button', 'primary', t('send'));
-      ok.onclick = () => finish({ action: 'accept', content: { answer: boxes.filter((b) => b.checked).map((b) => b.value) } });
+      ok.onclick = () => {
+        const picked = boxes.filter((b) => b.checked).map((b) => b.value);
+        const typed = extra.value.trim();
+        if (typed) picked.push(typed);
+        finish({ action: 'accept', content: { answer: picked } });
+      };
       footer.append(skip, ok);
+      extra.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
+      });
     } else {
       const field = document.createElement('input');
       field.className = 'modal-input';
@@ -3605,16 +3689,28 @@
     refreshBranches();
     refreshChanges();
     filesFollowRoot();
+    syncPanelCtx();
     updateChatProcBtn();
     $('#model-btn').style.opacity = v && (v.models || cachedModels) ? '1' : '0.7';
   }
 
   function currentProjectId() {
+    if (browserWin()) return (pvState && pvState.panelProject) || '';
     if (activeId) {
       const s = sessionsList.find((x) => x.id === activeId);
       return (s && s.project) || '';
     }
     return pendingProject || '';
+  }
+  let panelCtxSent = '';
+  function syncPanelCtx() {
+    if (browserWin()) return;
+    const project = currentProjectId();
+    const root = filesRoot();
+    const key = project + '\u0000' + root;
+    if (key === panelCtxSent) return;
+    panelCtxSent = key;
+    send({ cmd: 'pv_panel_ctx', project, root });
   }
 
   // ---------- git branch of the selected project ----------
@@ -4032,6 +4128,7 @@
     $('#set-lang').value = config.lang === 'fa' ? 'fa' : 'en';
     $('#set-name').value = config.name || '';
     $('#set-proxy-upstream').value = config.proxyUpstream || '';
+    $('#set-proxy-on').checked = config.proxyOn !== false;
     $('#set-search').value = [...$('#set-search').options].some((o) => o.value === config.searchEngine) ? config.searchEngine : 'google';
     $('#set-proxy-iran').checked = config.proxyIran !== false;
     $('#set-proxy-direct').value = config.proxyDirect || '';
@@ -4528,7 +4625,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -4635,7 +4732,110 @@
   // send pv_width to Rust (resize, drag) clamp.
   let pvW = rawPvW(config.previewWidth);
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
-  let pvNewTabMode = false, pvDetachedFull = false;
+  function pvContainers() { return pvState.containers || []; }
+  function pvContainer(id) { return pvContainers().find((c) => c.id === id) || null; }
+  function pvCtxColor(c) { return PV_CONTAINER_COLORS[c && c.color] || PV_CONTAINER_COLORS.blue; }
+  function pvCtxBg(hex) { return hex + '1f'; }
+  const PV_GROUP_COLORS = [['grey','#5f6368'],['blue','#1a73e8'],['red','#d93025'],['yellow','#f0a800'],
+    ['green','#188038'],['pink','#d01884'],['purple','#9334e6'],['cyan','#007b83']];
+  const pvGrpColor = (name) => (PV_GROUP_COLORS.find((c) => c[0] === name) || PV_GROUP_COLORS[1])[1];
+  const pvGroup = (id) => (pvState.groups || []).find((g) => g.id === id) || null;
+  const pvDefaultGroupColor = () => { const used = new Set((pvState.groups || []).map((g) => g.color));
+    return (PV_GROUP_COLORS.find((c) => !used.has(c[0])) || PV_GROUP_COLORS[1])[0]; };
+  // Flatten tabs into strip runs: free tabs, or a colour group at its first tab's place.
+  // Collapsed groups (withCollapsed=false) contribute no tabs; the tab sheet passes true.
+  function pvGroupRuns(tabs, withCollapsed) {
+    const byId = new Map((pvState.groups || []).map((g) => [g.id, g]));
+    const members = new Map();
+    for (const tab of tabs) {
+      if (tab.group && byId.has(tab.group)) {
+        if (!members.has(tab.group)) members.set(tab.group, []);
+        members.get(tab.group).push(tab);
+      }
+    }
+    const out = [];
+    const seen = new Set();
+    for (const tab of tabs) {
+      const g = tab.group ? byId.get(tab.group) : null;
+      if (!g) { out.push({ tab }); continue; }
+      if (seen.has(g.id)) continue;
+      seen.add(g.id);
+      out.push({ group: g, tabs: (g.collapsed && !withCollapsed) ? [] : (members.get(g.id) || []) });
+    }
+    return out;
+  }
+  function hibAge(savedAt) {
+    const s = Math.max(0, Math.floor(Date.now() / 1000) - (Number(savedAt) || 0));
+    if (s < 60) return t('timeNow');
+    if (s < 3600) return t('timeMin').replace('{n}', String(Math.floor(s / 60)));
+    if (s < 86400) return t('timeHour').replace('{n}', String(Math.floor(s / 3600)));
+    if (s < 172800) return t('timeYesterday');
+    const d = new Date((Number(savedAt) || 0) * 1000);
+    return d.toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en-GB');
+  }
+  function pvHibRow(h, opts) {
+    opts = opts || {};
+    const row = el('div', opts.sheet ? 'pv-sheet-hib' : 'pv-hib-row');
+    const dot = el('span', 'pv-hib-dot');
+    dot.style.background = pvGrpColor(h.color);
+    const meta = el('div', 'pv-hib-meta');
+    meta.appendChild(el('div', 'pv-hib-name', h.name || t('grpUnnamed')));
+    meta.appendChild(el('div', 'pv-hib-sub',
+      t('grpTabsCount').replace('{n}', String(Number(h.tabs) || 0)) + ' · ' + hibAge(h.savedAt)));
+    const restore = el('button', 'pv-hib-btn', t('hibRestore'));
+    const doRestore = () => {
+      send({ cmd: 'pv_group_restore', id: h.id });
+      if (opts.closeSheet) closeTabSheet();
+      else if (opts.closePopover) closeHibPopover();
+    };
+    restore.onclick = (e) => { e.stopPropagation(); doRestore(); };
+    const del = el('button', 'pv-hib-x', '×');
+    del.title = t('hibDelete');
+    del.onclick = (e) => { e.stopPropagation(); send({ cmd: 'pv_group_delete_h', id: h.id }); };
+    row.onclick = () => doRestore();
+    row.append(dot, meta, restore, del);
+    return row;
+  }
+  function renderHibPopover() {
+    const hib = pvState.hibernated || [];
+    const sum = $('#pv-hib-sum');
+    const total = pvState.hibTabs != null
+      ? Number(pvState.hibTabs) || 0
+      : hib.reduce((a, h) => a + (Number(h.tabs) || 0), 0);
+    if (sum) sum.textContent = t('hibSummary').replace('{g}', String(hib.length)).replace('{t}', String(total));
+    const list = $('#pv-hib-list');
+    if (list) {
+      list.textContent = '';
+      if (hib.length === 0) list.appendChild(el('div', 'pv-hib-empty', t('hibEmpty')));
+      for (const h of hib) list.appendChild(pvHibRow(h, { closePopover: true }));
+    }
+    const all = $('#pv-hib-all');
+    if (all) all.hidden = (pvState.groups || []).length === 0;
+  }
+  function openHibPopover() {
+    const btn = $('#pv-hib-btn'), m = $('#pv-hib');
+    if (!btn || !m) return;
+    renderHibPopover();
+    m.hidden = false;
+    pvHibOpen = true;
+    btn.classList.add('on');
+    const r = btn.getBoundingClientRect();
+    m.style.top = Math.min(window.innerHeight - m.offsetHeight - 4, r.bottom + 6) + 'px';
+    m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - m.offsetWidth - 4)) + 'px';
+    syncOverlay();
+  }
+  function closeHibPopover() {
+    if (!pvHibOpen) return;
+    pvHibOpen = false;
+    const m = $('#pv-hib');
+    if (m) m.hidden = true;
+    const btn = $('#pv-hib-btn');
+    if (btn) btn.classList.remove('on');
+    syncOverlay();
+  }
+  let pvNewTabMode = false, pvDetachedFull = false, pvPanelMode = false;
+  let pvHibOpen = false, pvTabDrag = null;
+  let pvDragDirty = false;
   let pvActiveSeen = 0, pvOverlaySent = false;
   function applyPvWidth() {
     // The detached browser window's chrome webview is NOT zoomed like the chat webview, so
@@ -4718,6 +4918,7 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
   function filesRoot() {
+    if (browserWin() && pvState && pvState.panelRoot) return pvState.panelRoot;
     const proj = projectsList.find((x) => x.id === currentProjectId());
     const v = activeId ? views.get(activeId) : null;
     return (proj && proj.path) || (v && v.cwd) || home || '/';
@@ -4975,6 +5176,26 @@
         });
       });
       wrap.appendChild(media);
+      if (isVideo) {
+        const pip = el('button', 'pf-pip');
+        pip.type = 'button';
+        pip.title = t('pip');
+        pip.setAttribute('aria-label', t('pip'));
+        pip.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="1.2" y="2.4" width="11.6" height="9.2" rx="1.5"/><rect x="7.2" y="7.4" width="4.2" height="3" rx="0.8" fill="currentColor" stroke="none"/></svg>';
+        pip.onclick = () => {
+          const v = wrap.querySelector('video');
+          if (!v) return;
+          const wasPaused = v.paused;
+          v.pause();
+          send({
+            cmd: 'pip_open', src: v.currentSrc || v.src || '',
+            time: v.currentTime || 0, paused: wasPaused, duration: v.duration || 0,
+            rate: v.playbackRate || 1, volume: v.volume, muted: !!v.muted,
+            vw: v.videoWidth || 0, vh: v.videoHeight || 0, title: f.name || '',
+          });
+        };
+        wrap.appendChild(pip);
+      }
     };
     fileUrlFor(f, (p) => {
       if (!p || !p.url) { wrap.appendChild(el('div', 'pf-empty', t('fileUnreadable'))); return; }
@@ -5313,6 +5534,57 @@
       mt.onclick = () => { closePvCtx(); send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }); };
       m.appendChild(mt);
     }
+    if (!tab.private && !tab.pinned) {
+      m.appendChild(el('div', 'pv-ctx-label', t('grpAddTo')));
+      const ng = el('button', 'pv-ctx-item');
+      const ngLbl = el('span', 'dotlbl');
+      ngLbl.append(el('span', 'pv-ctx-dot none'), document.createTextNode(t('grpNew')));
+      ng.appendChild(ngLbl);
+      ng.onclick = () => {
+        closePvCtx();
+        send({ cmd: 'pv_group_new', tabs: [tab.id], color: pvDefaultGroupColor() });
+      };
+      m.appendChild(ng);
+      for (const g of (pvState.groups || [])) {
+        if (g.id === tab.group) continue;
+        const b = el('button', 'pv-ctx-item');
+        const lbl = el('span', 'dotlbl');
+        const dot = el('span', 'pv-ctx-dot');
+        dot.style.background = pvGrpColor(g.color);
+        const gn = g.name || t('grpUnnamed');
+        const nameSpan = el('span', '', gn);
+        if (!g.name) nameSpan.style.color = 'var(--muted)';
+        lbl.append(dot, nameSpan);
+        b.appendChild(lbl);
+        b.onclick = () => { closePvCtx(); send({ cmd: 'pv_tab_group', tab: tab.id, group: g.id }); };
+        m.appendChild(b);
+      }
+      if (tab.group > 0) {
+        pvMenuAdd(m, t('grpRemove'), '', () => send({ cmd: 'pv_tab_group', tab: tab.id, group: 0 }));
+      }
+    }
+    if (tab.kind === 'web' && !tab.private && pvContainers().length) {
+      m.appendChild(el('div', 'pv-ctx-label', t('containerMoveTo')));
+      for (const o of pvContainers()) {
+        if (o.id === (tab.container || 0)) continue;
+        const b = el('button', 'pv-ctx-item');
+        const dl = el('span', 'dotlbl');
+        const dot = el('span', 'pv-ctx-dot');
+        dot.style.background = pvCtxColor(o);
+        dl.append(dot, document.createTextNode(t('containerMove').replace('{name}', () => o.name)));
+        b.appendChild(dl);
+        b.onclick = () => { closePvCtx(); send({ cmd: 'pv_move_tab', tab: tab.id, container: o.id }); };
+        m.appendChild(b);
+      }
+      if (tab.container > 0) {
+        const b = el('button', 'pv-ctx-item');
+        const dl = el('span', 'dotlbl');
+        dl.append(el('span', 'pv-ctx-dot none'), document.createTextNode(t('containerNone')));
+        b.appendChild(dl);
+        b.onclick = () => { closePvCtx(); send({ cmd: 'pv_move_tab', tab: tab.id, container: 0 }); };
+        m.appendChild(b);
+      }
+    }
     const close = el('button', 'pv-ctx-item', t('closeTab'));
     close.onclick = () => { closePvCtx(); closePvTab(tab); };
     m.appendChild(close);
@@ -5322,6 +5594,127 @@
     const r = m.getBoundingClientRect();
     m.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)) + 'px';
     m.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+  }
+  /// Group pill menu: rename, colour swatches, new tab, hibernate, collapse, ungroup, close.
+  function pvGroupMenu(e, group) {
+    e.preventDefault();
+    e.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    m.classList.add('grp');
+    const g = pvGroup(group.id) || group;
+    const field = el('div', 'pv-grp-field');
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 40;
+    inp.placeholder = t('grpNamePh');
+    inp.value = g.name || '';
+    inp.addEventListener('change', () => {
+      send({ cmd: 'pv_group_update', group: g.id, name: inp.value.trim().slice(0, 40) });
+    });
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        inp.blur();
+        closePvCtx();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closePvCtx();
+      }
+    });
+    field.appendChild(inp);
+    m.appendChild(field);
+    const swatches = el('div', 'pv-grp-swatches');
+    for (const [cname, hex] of PV_GROUP_COLORS) {
+      const sw = el('button', 'pv-grp-sw' + (g.color === cname ? ' on' : ''));
+      sw.style.setProperty('--sw', hex);
+      sw.title = t('grpColor' + cname.charAt(0).toUpperCase() + cname.slice(1));
+      sw.onclick = (ev) => {
+        ev.stopPropagation();
+        send({ cmd: 'pv_group_update', group: g.id, color: cname });
+        swatches.querySelectorAll('.pv-grp-sw').forEach((x) => x.classList.remove('on'));
+        sw.classList.add('on');
+      };
+      swatches.appendChild(sw);
+    }
+    m.appendChild(swatches);
+    pvMenuSep(m);
+    pvMenuAdd(m, t('grpNewTabIn'), '', () => send({ cmd: 'pv_group_new_tab', group: g.id }));
+    const hib = el('button', 'pv-ctx-item');
+    hib.append(el('span', '', t('grpHibernate')), el('span', 'pv-ctx-kbd', '❄'));
+    hib.onclick = () => { closePvCtx(); send({ cmd: 'pv_group_hibernate', group: g.id }); };
+    m.appendChild(hib);
+    pvMenuAdd(m, t(g.collapsed ? 'grpExpand' : 'grpCollapse'), '', () =>
+      send({ cmd: 'pv_group_collapse', group: g.id, collapsed: !g.collapsed }));
+    pvMenuSep(m);
+    pvMenuAdd(m, t('grpUngroupAll'), '', () => send({ cmd: 'pv_group_ungroup', group: g.id }));
+    pvMenuAdd(m, t('grpCloseGroup'), '', () => send({ cmd: 'pv_group_close', group: g.id }));
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
+    inp.focus();
+  }
+  window.__pvGroupCreated = (id) => {
+    const g = pvGroup(id);
+    if (!g) return;
+    let pill = document.querySelector(`#pv-tabs .pv-grp[data-group="${id}"] .pv-grp-pill`);
+    if (pill) {
+      const pr = pill.getBoundingClientRect();
+      if (!pr.width && !pr.height) pill = null;
+    }
+    if (!pill) pill = document.querySelector(`.pv-vgrp[data-group="${id}"] .pv-vgrp-head`);
+    if (!pill) return;
+    const r = pill.getBoundingClientRect();
+    pvGroupMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left + 6, clientY: r.bottom + 4 }, g);
+  };
+  /// Container chip menu: active container, new tab there, move the active tab, manage.
+  function openPvContainerMenu(anchor, c) {
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    m.appendChild(el('div', 'pv-ctx-label', t('containerActiveLbl')));
+    const cur = el('div', 'pv-ctx-item');
+    cur.style.cursor = 'default';
+    const curLbl = el('span', 'dotlbl');
+    const curDot = el('span', 'pv-ctx-dot');
+    curDot.style.background = pvCtxColor(c);
+    curLbl.append(curDot, document.createTextNode(c.name));
+    cur.appendChild(curLbl);
+    m.appendChild(cur);
+    pvMenuAdd(m, t('containerNewTabIn').replace('{name}', () => c.name), 'Ctrl+T', () => send({ cmd: 'pv_new_tab_in', container: c.id }));
+    pvMenuSep(m);
+    m.appendChild(el('div', 'pv-ctx-label', t('containerMoveLbl')));
+    const active = (pvState.tabs || []).find((tab) => tab.active);
+    for (const o of pvContainers()) {
+      if (o.id === c.id) continue;
+      const b = el('button', 'pv-ctx-item');
+      const dl = el('span', 'dotlbl');
+      const dot = el('span', 'pv-ctx-dot');
+      dot.style.background = pvCtxColor(o);
+      dl.append(dot, document.createTextNode(o.name));
+      b.appendChild(dl);
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_move_tab', tab: active && active.id, container: o.id }); };
+      m.appendChild(b);
+    }
+    const bnone = el('button', 'pv-ctx-item');
+    const noneLbl = el('span', 'dotlbl');
+    noneLbl.append(el('span', 'pv-ctx-dot none'), document.createTextNode(t('containerNone')));
+    bnone.appendChild(noneLbl);
+    bnone.onclick = () => { closePvCtx(); send({ cmd: 'pv_move_tab', tab: active && active.id, container: 0 }); };
+    m.appendChild(bnone);
+    pvMenuSep(m);
+    pvMenuAdd(m, t('containerManage'), '', () => openBrowserSettings('containers'));
+    m.hidden = false;
+    pvCtxOpen = true;
+    const ar = anchor.getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(ar.left, window.innerWidth - mr.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(ar.bottom + 6, window.innerHeight - mr.height - 4)) + 'px';
     syncOverlay();
   }
   /// Vertical tab strip: favicon-only column; hovering expands it over the page with full titles.
@@ -5334,7 +5727,7 @@
   }
   /// In vertical-tab mode the tab row holds no tabs, so its buttons move into the bottom
   /// button row (#pv-head-row) and the tab row hides — two chrome rows instead of three.
-  const PV_VERT_BTNS = ['pv-vertical-btn', 'pv-fill', 'pv-undock', 'pv-newtab'];
+  const PV_VERT_BTNS = ['pv-vertical-btn', 'pv-fill', 'pv-undock', 'pv-newtab', 'pv-hib-btn'];
   function layoutPvVertical(vertical) {
     $('#pv-chrome').classList.toggle('vertical', !!vertical);
     const row = $('#pv-tabs-row'), head = $('#pv-head-row');
@@ -5346,6 +5739,30 @@
       else row.insertBefore(b, $('#pv-tabcount'));
     }
   }
+  function pvGrpChevron(collapsed) {
+    return '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      (collapsed ? 'M3.6 2 6.4 5 3.6 8' : 'M2 3.6 5 6.4 8 3.6') + '"/></svg>';
+  }
+  function pvVtabItem(tab) {
+    const item = el('button', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : ''));
+    const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
+    if (tc) {
+      item.classList.add('has-ctx');
+      item.style.setProperty('--ctx-color', pvCtxColor(tc));
+      item.title = tc.name + ' — ' + pvTabLabel(tab);
+    }
+    item.appendChild(pvTabIcon(tab));
+    const label = el('span', 'pv-vtab-title', pvTabLabel(tab));
+    label.dir = 'auto';
+    item.appendChild(label);
+    const ab = makeTabAudioBtn(tab);
+    if (ab) item.appendChild(ab);
+    // collapse right away: the pointer is still inside the strip, so mouseleave won't fire
+    item.onclick = () => { setPvVtabsOpen(false); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+    item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+    item.oncontextmenu = (e) => pvTabMenu(e, tab);
+    return item;
+  }
   function renderPvVertical(tabs) {
     const strip = $('#pv-vtabs');
     const on = !!config.pvVertical && !!pvState.open;
@@ -5356,28 +5773,75 @@
     if (!on) return;
     strip.onmouseenter = () => setPvVtabsOpen(true);
     strip.onmouseleave = () => setPvVtabsOpen(false);
-    for (const tab of tabs) {
-      const item = el('button', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : ''));
-      item.appendChild(pvTabIcon(tab));
-      const label = el('span', 'pv-vtab-title', pvTabLabel(tab));
-      label.dir = 'auto';
-      item.appendChild(label);
-      const ab = makeTabAudioBtn(tab);
-      if (ab) item.appendChild(ab);
-      // collapse right away: the pointer is still inside the strip, so mouseleave won't fire
-      item.onclick = () => { setPvVtabsOpen(false); send({ cmd: 'pv_select_tab', tab: tab.id }); };
-      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
-      item.oncontextmenu = (e) => pvTabMenu(e, tab);
-      strip.appendChild(item);
+    for (const run of pvGroupRuns(tabs, false)) {
+      if (run.tab) { strip.appendChild(pvVtabItem(run.tab)); continue; }
+      const g = run.group;
+      const wrap = el('div', 'pv-vgrp');
+      wrap.style.setProperty('--grp', pvGrpColor(g.color));
+      wrap.dataset.group = String(g.id);
+      const head = el('button', 'pv-vgrp-head');
+      head.innerHTML = pvGrpChevron(g.collapsed);
+      if (g.name) head.appendChild(el('span', 'pv-grp-name', g.name));
+      const count = (pvState.tabs || []).filter((t) => t.group === g.id).length;
+      head.appendChild(el('span', 'pv-grp-count', String(count)));
+      head.onclick = () => send({ cmd: 'pv_group_collapse', group: g.id, collapsed: !g.collapsed });
+      head.oncontextmenu = (e) => pvGroupMenu(e, g);
+      wrap.appendChild(head);
+      if (!g.collapsed) {
+        const body = el('div', 'pv-vgrp-body');
+        for (const t of run.tabs) body.appendChild(pvVtabItem(t));
+        wrap.appendChild(body);
+      }
+      strip.appendChild(wrap);
+    }
+    const hib = pvState.hibernated || [];
+    if (hib.length) {
+      const vbox = el('div', 'pv-vhib');
+      const vhead = el('div', 'pv-hib-head');
+      const total = pvState.hibTabs != null ? Number(pvState.hibTabs) || 0
+        : hib.reduce((a, h) => a + (Number(h.tabs) || 0), 0);
+      vhead.append(document.createTextNode(t('hibGroups')),
+        el('span', '', t('hibSummary').replace('{g}', String(hib.length)).replace('{t}', String(total))));
+      vbox.appendChild(vhead);
+      for (const h of hib) vbox.appendChild(pvHibRow(h, {}));
+      strip.appendChild(vbox);
     }
   }
   const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
   const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+  function pvTabItem(tab) {
+    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
+    item.dataset.tabId = String(tab.id);
+    item.title = pvTabLabel(tab);
+    const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
+    if (tc) {
+      item.classList.add('has-ctx');
+      item.style.setProperty('--ctx-color', pvCtxColor(tc));
+      item.title = tc.name + ' — ' + pvTabLabel(tab);
+    }
+    item.appendChild(pvTabIcon(tab));
+    const ab = makeTabAudioBtn(tab);
+    if (!tab.pinned) {
+      item.appendChild(el('span', 'pv-tab-label', pvTabLabel(tab)));
+      if (ab) item.appendChild(ab);
+      const close = el('button', 'pv-tab-close');
+      close.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>';
+      close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+      item.appendChild(close);
+    } else if (ab) {
+      item.appendChild(ab);
+    }
+    item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
+    item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+    item.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+    item.oncontextmenu = (e) => pvTabMenu(e, tab);
+    return item;
+  }
   function renderPvChrome() {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open || !!pvState.fill;
-    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); }
+    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); closeHibPopover(); }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
@@ -5386,6 +5850,7 @@
     const gitMode = kind === 'git';
     const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
     pvNewTabMode = newTabMode;
+    pvPanelMode = filesMode || gitMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
     $('#pv-bookmarks').hidden = !newTabMode;
@@ -5432,33 +5897,74 @@
     renderBookmarksBar();
     const encBadge = $('#pc-enc-badge');
     if (encBadge) encBadge.hidden = !pvState.passwordsEncrypted;
+    const hibList = pvState.hibernated || [];
+    if (!hibList.length && !(pvState.groups || []).length) closeHibPopover();
+    const hibBtn = $('#pv-hib-btn');
+    if (hibBtn) {
+      hibBtn.hidden = !(hibList.length || (pvState.groups || []).length);
+      hibBtn.classList.toggle('on', pvHibOpen);
+      const hn = $('#pv-hib-n');
+      if (hn) hn.textContent = String(hibList.length);
+      hibBtn.title = t('hibBtnTitle');
+    }
     if (!open) return;
     const box = $('#pv-tabs');
-    box.textContent = '';
     // Pinned tabs come first, like Chrome; the vertical strip shares the same order.
     const tabs = [...(pvState.tabs || [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
-    for (const tab of tabs) {
-      const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
-      item.title = pvTabLabel(tab);
-      item.appendChild(pvTabIcon(tab));
-      const ab = makeTabAudioBtn(tab);
-      if (!tab.pinned) {
-        item.appendChild(el('span', 'pv-tab-label', pvTabLabel(tab)));
-        if (ab) item.appendChild(ab);
-        const close = el('button', 'pv-tab-close');
-        close.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>';
-        close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
-        item.appendChild(close);
-      } else if (ab) {
-        item.appendChild(ab);
+    if (pvTabDrag && pvTabDrag.active) {
+      // Rebuilding the strip under a live drag would replace the captured item; defer it.
+      pvDragDirty = true;
+    } else {
+      box.textContent = '';
+      for (const run of pvGroupRuns(tabs, false)) {
+        if (run.tab) { box.appendChild(pvTabItem(run.tab)); continue; }
+        const g = run.group;
+        const grp = el('div', 'pv-grp' + (g.collapsed ? ' collapsed' : ''));
+        grp.style.setProperty('--grp', pvGrpColor(g.color));
+        grp.dataset.group = String(g.id);
+        const pill = el('button', 'pv-grp-pill');
+        pill.setAttribute('aria-expanded', String(!g.collapsed));
+        pill.title = g.name || t('grpUnnamed');
+        pill.innerHTML = pvGrpChevron(g.collapsed);
+        if (g.name) pill.appendChild(el('span', 'pv-grp-name', g.name));
+        const total = (pvState.tabs || []).filter((t) => t.group === g.id).length;
+        pill.appendChild(el('span', 'pv-grp-count', String(total)));
+        pill.onclick = (e) => {
+          e.stopPropagation();
+          send({ cmd: 'pv_group_collapse', group: g.id, collapsed: !g.collapsed });
+        };
+        pill.oncontextmenu = (e) => pvGroupMenu(e, g);
+        grp.appendChild(pill);
+        for (const t of run.tabs) grp.appendChild(pvTabItem(t));
+        box.appendChild(grp);
       }
-      item.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
-      item.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
-      item.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
-      item.oncontextmenu = (e) => pvTabMenu(e, tab);
-      box.appendChild(item);
     }
     renderPvVertical(tabs);
+    const ac = active && !active.private && active.kind === 'web' && active.container > 0 ? pvContainer(active.container) : null;
+    const chip = $('#pv-ctx-chip'), wrap = $('#pv-urlwrap');
+    if (ac) {
+      const hex = pvCtxColor(ac);
+      $('#pv-ctx-chip-name').textContent = ac.name;
+      chip.style.setProperty('--ctx-color', hex);
+      chip.style.setProperty('--ctx-bg', pvCtxBg(hex));
+      chip.hidden = false;
+      chip.title = t('containerManage');
+      wrap.classList.add('has-ctx');
+      wrap.style.setProperty('--ctx-color', hex);
+      wrap.style.setProperty('--ctx-bg', pvCtxBg(hex));
+      const cw = chip.offsetWidth;
+      if (cw > 0) wrap.style.setProperty('--ctx-chip-w', cw + 'px');
+      else requestAnimationFrame(() => {
+        const w = chip.offsetWidth;
+        if (w > 0) wrap.style.setProperty('--ctx-chip-w', w + 'px');
+      });
+    } else {
+      chip.hidden = true;
+      wrap.classList.remove('has-ctx');
+      wrap.style.removeProperty('--ctx-color');
+      wrap.style.removeProperty('--ctx-bg');
+      wrap.style.removeProperty('--ctx-chip-w');
+    }
     // Save-password prompt row inside the chrome (Rust grows the WebKit host by the same 30px).
     const pend = pvState.pendingCred;
     $('#pv-credsave').hidden = !pend;
@@ -5468,6 +5974,7 @@
     renderCredsPanel();
     $('#pv-tabcount-n').textContent = String((pvState.tabs || []).length);
     if (pvSheetOpen) renderTabSheet();
+    if (pvHibOpen) renderHibPopover();
     const activeKey = active ? active.id : 0;
     const activeChanged = activeKey !== pvActiveSeen;
     pvActiveSeen = activeKey;
@@ -5489,6 +5996,7 @@
     } else if (newTabMode) {
       renderBookmarksPanel();
     }
+    renderContainersPane();
   }
   // Address-bar history suggestions: prefix match on visited URLs/titles; empty focus lists recent.
   let pvSuggests = [], pvSuggestIdx = -1, pvHistSeq = 0, pvHistTimer = 0, pvSuggestShown = false;
@@ -5811,13 +6319,13 @@
     return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest'));
   }
   function wantPvOverlay() {
-    return pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || (!browserWin() && !launcherBackdrop.hidden);
+    return pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || pvHibOpen || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
   function syncDetachedHeight() {
     if (!browserWin()) return;
-    const full = wantPvOverlay() || pvNewTabMode;
+    const full = wantPvOverlay() || pvNewTabMode || pvPanelMode;
     if (full === pvDetachedFull) return;
     pvDetachedFull = full;
     send({ cmd: 'pv_chrome_h', full });
@@ -5839,37 +6347,85 @@
     if (tc) tc.classList.remove('on');
     syncOverlay();
   }
+  function pvSheetCard(tab) {
+    const card = el('div', 'pv-sheet-tab pv-thumb-card' + (tab.active ? ' active' : '') + (tab.private ? ' private' : ''));
+    const url = tab.kind === 'web' && tab.url && tab.url !== 'about:blank' ? tab.url : '';
+    const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
+    if (tc) {
+      card.classList.add('has-ctx');
+      card.style.setProperty('--ctx-color', pvCtxColor(tc));
+    }
+    card.title = url;
+    card.dataset.bmUrl = url;
+    const thumb = el('div', 'pv-bm-thumb');
+    if (url) {
+      if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+      else send({ cmd: 'pv_thumb', url });
+    }
+    const label = tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab'));
+    const title = el('div', 'pv-sheet-title', label);
+    title.dir = 'auto';
+    const host = url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab'));
+    const sub = el('div', 'pv-sheet-url');
+    if (tab.private) { sub.textContent = host ? t('privateTab') + ' · ' + host : t('privateTab'); sub.dir = 'ltr'; }
+    else if (tc) {
+      sub.append(el('span', 'pv-sheet-ctxname', tc.name));
+      if (host) sub.append(document.createTextNode(' · ' + host));
+      sub.dir = 'auto';
+    } else { sub.textContent = host; sub.dir = 'ltr'; }
+    const meta = el('div', 'pv-bm-meta');
+    meta.append(title, sub);
+    const close = el('button', 'pv-sheet-close', '×');
+    close.title = t('closeTab');
+    card.append(thumb, meta, close);
+    card.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+    close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+    return card;
+  }
   function renderTabSheet() {
     const list = $('#pv-sheet-list');
     if (!list) return;
     list.textContent = '';
     const tabs = pvState.tabs || [];
     $('#pv-sheet-count').textContent = String(tabs.length);
-    for (const tab of tabs) {
-      const card = el('div', 'pv-sheet-tab pv-thumb-card' + (tab.active ? ' active' : '') + (tab.private ? ' private' : ''));
-      const url = tab.kind === 'web' && tab.url && tab.url !== 'about:blank' ? tab.url : '';
-      card.title = url;
-      card.dataset.bmUrl = url;
-      const thumb = el('div', 'pv-bm-thumb');
-      if (url) {
-        if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
-        else send({ cmd: 'pv_thumb', url });
-      }
-      const label = tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab'));
-      const title = el('div', 'pv-sheet-title', label);
-      title.dir = 'auto';
-      const host = url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab'));
-      const sub = el('div', 'pv-sheet-url', host);
-      if (tab.private) sub.textContent = host ? t('privateTab') + ' · ' + host : t('privateTab');
-      sub.dir = 'ltr';
-      const meta = el('div', 'pv-bm-meta');
-      meta.append(title, sub);
-      const close = el('button', 'pv-sheet-close', '×');
-      close.title = t('closeTab');
-      card.append(thumb, meta, close);
-      card.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
-      close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
-      list.appendChild(card);
+    for (const run of pvGroupRuns(tabs, true)) {
+      if (run.tab) { list.appendChild(pvSheetCard(run.tab)); continue; }
+      const g = run.group;
+      const head = el('div', 'pv-sheet-grp');
+      head.style.setProperty('--grp', pvGrpColor(g.color));
+      head.appendChild(el('i'));
+      if (g.name) head.appendChild(el('span', 'n', g.name));
+      head.appendChild(el('span', 'c', t('grpTabsCount').replace('{n}', String(run.tabs.length))));
+      list.appendChild(head);
+      for (const tab of run.tabs) list.appendChild(pvSheetCard(tab));
+    }
+    const hibernated = pvState.hibernated || [];
+    if (hibernated.length) {
+      const sec = el('div', 'pv-sheet-sec');
+      const total = pvState.hibTabs != null ? Number(pvState.hibTabs) || 0
+        : hibernated.reduce((a, h) => a + (Number(h.tabs) || 0), 0);
+      sec.append(el('span', '', t('hibGroups')),
+        el('span', 'c', t('hibSummary').replace('{g}', String(hibernated.length)).replace('{t}', String(total))));
+      list.appendChild(sec);
+      for (const h of hibernated) list.appendChild(pvHibRow(h, { sheet: true, closeSheet: true }));
+    }
+    if (pvContainers().length) {
+      const row = el('div', 'pv-sheet-ctxrow');
+      const addChip = (c, none) => {
+        const chip = el('button', 'pv-sheet-chip' + (none ? ' none' : ''));
+        const dot = el('i');
+        if (!none) dot.style.background = pvCtxColor(c);
+        chip.append(dot, document.createTextNode(none ? t('containerNone') : c.name));
+        chip.onclick = () => {
+          closeTabSheet();
+          send({ cmd: 'pv_new_tab_in', container: none ? 0 : c.id });
+          setTimeout(() => $('#pv-address').focus(), 60);
+        };
+        row.appendChild(chip);
+      };
+      addChip(null, true);
+      for (const c of pvContainers()) addChip(c, false);
+      list.appendChild(row);
     }
     for (const [key, cmd, priv] of [['newTab', 'pv_new_tab', false], ['newPrivateTab', 'pv_new_private_tab', true]]) {
       const add = el('button', 'pv-sheet-tab pv-sheet-new');
@@ -5900,9 +6456,10 @@
     send({ cmd: 'pv_reopen_tab' });
   }
   function closePvCtx() {
+    const m = $('#pv-ctx');
+    if (m) m.classList.remove('grp');
     if (!pvCtxOpen) return;
     pvCtxOpen = false;
-    const m = $('#pv-ctx');
     m.hidden = true;
     m.textContent = '';
     syncOverlay();
@@ -5948,6 +6505,7 @@
       if (h) pvMenuAdd(m, t('clearSiteData'), '', () => send({ cmd: 'pv_clear_site_data', host: h }));
     }
     pvMenuSep(m);
+    pvMenuAdd(m, t('containers'), '', () => openBrowserSettings('containers'));
     pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
     pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
     m.hidden = false;
@@ -6419,12 +6977,31 @@
     applyPvWidth();
     renderPvChrome();
   };
-  document.addEventListener('pointerdown', (e) => { if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePvCtx(); closeAllPvPanels(); } });
+  $('#pv-hib-btn').onclick = (e) => {
+    e.stopPropagation();
+    if (pvHibOpen) closeHibPopover(); else openHibPopover();
+  };
+  $('#pv-hib-all').onclick = () => {
+    closeHibPopover();
+    send({ cmd: 'pv_hibernate_all_groups' });
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx();
+    if (pvHibOpen && !e.target.closest('#pv-hib, #pv-hib-btn')) closeHibPopover();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      pvDragCancel();
+      closePvCtx();
+      closeAllPvPanels();
+      closeHibPopover();
+    }
+  });
   $('#ph-close').onclick = () => closeHistoryPanel();
   // Browser Settings & UserScripts page
   let pvUserscripts = [], usEditId = '';
-  const PBS_TITLES = { general: 'bsGeneral', reading: 'bsReading', privacy: 'bsPrivacy', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
+  const PBS_TITLES = { general: 'bsGeneral', reading: 'bsReading', privacy: 'bsPrivacy', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
@@ -6447,13 +7024,76 @@
     const h = $('#pbs-heading');
     if (h) h.textContent = t(PBS_TITLES[name] || 'bsGeneral');
     if (name === 'scripts') send({ cmd: 'pv_userscripts_list' });
+    if (name === 'containers') renderContainersPane();
   }
   function closeBrowserSettings() {
     if (!pvBsetOpen) return;
     pvBsetOpen = false;
     $('#pv-bsettings').hidden = true;
     $('#us-form').hidden = true;
+    const pcf = $('#pbc-form'), pce = $('#pbc-f-err');
+    if (pcf) pcf.hidden = true;
+    if (pce) pce.hidden = true;
+    pbcEditId = 0;
+    pbcConfirmId = 0;
     syncOverlay();
+  }
+  function syncPbcSwatches() {
+    document.querySelectorAll('#pbc-f-colors .pbc-sw').forEach((sw) => {
+      sw.classList.toggle('on', sw.dataset.color === pbcColor);
+    });
+  }
+  function renderContainersPane() {
+    const list = $('#pbc-list');
+    if (!list) return;
+    list.textContent = '';
+    const cs = pvContainers();
+    if (!cs.length) {
+      list.appendChild(el('div', 'pb-empty', t('containerEmpty')));
+    } else {
+      for (const c of cs) {
+        const row = el('div', 'pbc-row');
+        const dot = el('div', 'pbc-dot');
+        dot.style.background = pvCtxColor(c);
+        const meta = el('div', 'pbc-meta');
+        meta.appendChild(el('div', 'pbc-name', c.name));
+        const n = (pvState.tabs || []).filter((tab) => tab.kind === 'web' && !tab.private && tab.container === c.id).length;
+        if (n > 0) meta.appendChild(el('div', 'pbc-sub', t('containerTabsCount').replace('{n}', n)));
+        row.append(dot, meta);
+        if (pbcConfirmId === c.id) {
+          const cf = el('div', 'pbc-confirm');
+          cf.appendChild(el('span', '', t('containerDeleteConfirm').replace('{name}', () => c.name)));
+          const del = el('button', 'pb-btn pbc-del', t('containerDelete'));
+          del.onclick = () => { send({ cmd: 'pv_container_delete', id: c.id }); pbcConfirmId = 0; };
+          const cancel = el('button', 'pb-btn', t('cancel'));
+          cancel.onclick = () => { pbcConfirmId = 0; renderContainersPane(); };
+          cf.append(del, cancel);
+          row.appendChild(cf);
+        } else {
+          const ren = el('button', 'pb-btn', t('containerEdit'));
+          ren.onclick = () => {
+            pbcEditId = c.id;
+            pbcColor = c.color;
+            pbcConfirmId = 0;
+            renderContainersPane();
+            const input = $('#pbc-f-name');
+            input.value = c.name;
+            const title = $('#pbc-form-title');
+            if (title) title.textContent = t(pbcEditId ? 'containerEdit' : 'containerNew');
+            const err = $('#pbc-f-err');
+            if (err) err.hidden = true;
+            $('#pbc-form').hidden = false;
+            syncPbcSwatches();
+            input.focus();
+          };
+          const del = el('button', 'pb-btn pbc-del', t('containerDelete'));
+          del.onclick = () => { pbcConfirmId = c.id; renderContainersPane(); };
+          row.append(ren, del);
+        }
+        list.appendChild(row);
+      }
+    }
+    syncPbcSwatches();
   }
   function openBrowserSettings(tab) {
     closeAllPvPanels();
@@ -6506,6 +7146,50 @@
     b.onclick = () => setBrowserSettingsTab(b.dataset.pbs);
   });
   $('#pbs-close').onclick = () => closeBrowserSettings();
+  {
+    const colors = $('#pbc-f-colors');
+    if (colors) {
+      for (const name of Object.keys(PV_CONTAINER_COLORS)) {
+        const sw = el('span', 'pbc-sw');
+        sw.style.setProperty('--sw', PV_CONTAINER_COLORS[name]);
+        sw.dataset.color = name;
+        sw.onclick = () => { pbcColor = name; syncPbcSwatches(); };
+        colors.appendChild(sw);
+      }
+    }
+    syncPbcSwatches();
+  }
+  $('#pbc-new').onclick = () => {
+    pbcEditId = 0;
+    pbcColor = 'blue';
+    $('#pbc-f-name').value = '';
+    const title = $('#pbc-form-title');
+    if (title) title.textContent = t(pbcEditId ? 'containerEdit' : 'containerNew');
+    const err = $('#pbc-f-err');
+    if (err) err.hidden = true;
+    $('#pbc-form').hidden = false;
+    syncPbcSwatches();
+    $('#pbc-f-name').focus();
+  };
+  $('#pbc-f-save').onclick = () => {
+    send({ cmd: 'pv_container_save', id: pbcEditId, name: $('#pbc-f-name').value, color: pbcColor });
+  };
+  $('#pbc-f-cancel').onclick = () => {
+    $('#pbc-form').hidden = true;
+    $('#pbc-f-err').hidden = true;
+  };
+  window.__pvContainerSaved = (res) => {
+    if (!res) return;
+    const form = $('#pbc-form'), err = $('#pbc-f-err');
+    if (res.ok) {
+      form.hidden = true;
+      err.hidden = true;
+    } else {
+      const known = ['empty', 'duplicate', 'too_long', 'too_many'];
+      err.textContent = known.includes(res.error) ? t('containerErr_' + res.error) : t('containerErr_default');
+      err.hidden = false;
+    }
+  };
   $('#pbs-search').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'searchEngine', value: e.target.value });
   $('#pbs-session').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'savedSession', value: e.target.checked });
   $('#pbs-bmbar').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showBookmarksBar', value: e.target.checked });
@@ -6733,12 +7417,44 @@
   $('#preview-btn').onclick = () => send({ cmd: 'preview_toggle' });
   $('#wc-full').onclick = () => send({ cmd: 'win', action: 'full' });
   $('#pv-pane-close').onclick = () => send({ cmd: 'pv_close_pane' });
+  $('#pv-ctx-chip').onclick = (e) => {
+    e.stopPropagation();
+    const active = (pvState.tabs || []).find((tab) => tab.active);
+    const c = active && !active.private && active.kind === 'web' && active.container > 0 ? pvContainer(active.container) : null;
+    if (c) openPvContainerMenu($('#pv-ctx-chip'), c);
+  };
   $('#pv-newtab').onclick = () => {
     const addr = $('#pv-address');
     addr.value = '';
     setAddressView('');
     send({ cmd: 'pv_new_tab' });
     setTimeout(() => addr.focus(), 60);
+  };
+  $('#pv-newtab').oncontextmenu = (e) => {
+    if (!pvContainers().length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePvCtx();
+    const m = $('#pv-ctx');
+    m.textContent = '';
+    const add = (c, none) => {
+      const b = el('button', 'pv-ctx-item');
+      const dl = el('span', 'dotlbl');
+      const dot = el('span', 'pv-ctx-dot' + (none ? ' none' : ''));
+      if (!none) dot.style.background = pvCtxColor(c);
+      dl.append(dot, document.createTextNode(none ? t('containerNone') : c.name));
+      b.appendChild(dl);
+      b.onclick = () => { closePvCtx(); send({ cmd: 'pv_new_tab_in', container: none ? 0 : c.id }); };
+      m.appendChild(b);
+    };
+    add(null, true);
+    for (const c of pvContainers()) add(c, false);
+    m.hidden = false;
+    pvCtxOpen = true;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)) + 'px';
+    syncOverlay();
   };
   // Double-click on empty tab-bar space = new tab (maximize is only the max button).
   $('#pv-tabs-row').addEventListener('dblclick', (e) => {
@@ -6782,6 +7498,158 @@
     renderTabSheet();
     syncOverlay();
   };
+  // ---------- horizontal tab strip drag & drop (pointer events) ----------
+  function pvDragClear() {
+    const d = pvTabDrag;
+    pvTabDrag = null;
+    document.body.classList.remove('pv-tab-drag');
+    if (d) {
+      if (d.el) d.el.classList.remove('dragging');
+      const box = $('#pv-tabs');
+      if (box) {
+        box.querySelectorAll('.drop-into').forEach((x) => x.classList.remove('drop-into'));
+        box.querySelectorAll('.pv-drop-line').forEach((x) => x.remove());
+      }
+    }
+    if (pvDragDirty) { pvDragDirty = false; renderPvChrome(); }
+  }
+  function pvDragCancel() { pvDragClear(); }
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const box = $('#pv-tabs');
+    if (!box || !box.contains(e.target)) return;
+    if (e.target.closest('.pv-tab-close, .pv-tab-audio, .pv-grp-pill')) return;
+    const item = e.target.closest('.pv-tab');
+    if (!item || !box.contains(item)) return;
+    try { item.setPointerCapture(e.pointerId); } catch (_) {}
+    item.addEventListener('lostpointercapture', () => { if (pvTabDrag) pvDragCancel(); }, { once: true });
+    const id = Number(item.dataset.tabId);
+    const tab = (pvState.tabs || []).find((x) => x.id === id);
+    if (!tab) return;
+    pvTabDrag = {
+      tab, el: item, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+      active: false, tabs: [], pills: [], mode: null, targetEl: null,
+      intoGid: 0, before: null, insertIndex: 0,
+    };
+  });
+  document.addEventListener('pointermove', (e) => {
+    const d = pvTabDrag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) <= 5) return;
+      d.active = true;
+      document.body.classList.add('pv-tab-drag');
+      if (d.el) d.el.classList.add('dragging');
+      const box0 = $('#pv-tabs');
+      if (box0) {
+        box0.querySelectorAll('.pv-tab').forEach((item) => {
+          if (item === d.el) return;
+          const id = Number(item.dataset.tabId);
+          const tab = (pvState.tabs || []).find((x) => x.id === id);
+          if (!tab) return;
+          const r = item.getBoundingClientRect();
+          d.tabs.push({ el: item, tab, rect: r, cx: r.left + r.width / 2 });
+        });
+        box0.querySelectorAll('.pv-grp-pill').forEach((el2) => {
+          const host = el2.closest('.pv-grp');
+          const gid = host ? Number(host.dataset.group) : 0;
+          const r = el2.getBoundingClientRect();
+          d.pills.push({ el: el2, gid, rect: r });
+        });
+      }
+    }
+    const box = $('#pv-tabs');
+    if (!box) return;
+    if (d.targetEl) { d.targetEl.classList.remove('drop-into'); d.targetEl = null; }
+    box.querySelectorAll('.drop-into').forEach((x) => x.classList.remove('drop-into'));
+    box.querySelectorAll('.pv-drop-line').forEach((x) => x.remove());
+    d.mode = null; d.before = null; d.intoGid = 0;
+    const br = box.getBoundingClientRect();
+    if (e.clientX < br.left - 4 || e.clientX > br.right + 4
+        || e.clientY < br.top - 4 || e.clientY > br.bottom + 6) {
+      d.mode = null; d.before = null; d.intoGid = 0;
+      return;
+    }
+    const dragTab = d.tab;
+    const x = e.clientX, y = e.clientY;
+    if (dragTab.pinned) {
+      const overFree = d.tabs.some((it) => !it.tab.pinned
+        && x >= it.rect.left && x <= it.rect.right && y >= it.rect.top && y <= it.rect.bottom);
+      if (overFree) return;
+    }
+    const canInto = !dragTab.pinned && !dragTab.private;
+    if (canInto) {
+      for (const it of d.pills) {
+        const r = it.rect;
+        if (it.gid && it.gid !== (dragTab.group || 0)
+            && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+          d.mode = 'join';
+          d.targetEl = it.el;
+          d.intoGid = it.gid;
+          it.el.classList.add('drop-into');
+          return;
+        }
+      }
+    }
+    const candidates = dragTab.pinned ? d.tabs.filter((it) => it.tab.pinned) : d.tabs;
+    let idx = candidates.findIndex((it) => it.cx > x);
+    if (idx < 0) idx = candidates.length;
+    const line = el('div', 'pv-drop-line');
+    const target = candidates[idx];
+    if (target) {
+      d.before = target.tab.id;
+      target.el.parentNode.insertBefore(line, target.el);
+    } else if (candidates.length) {
+      const last = candidates[candidates.length - 1];
+      d.before = null;
+      if (last.el.parentNode) last.el.parentNode.insertBefore(line, last.el.nextSibling);
+    } else {
+      d.before = null;
+      box.appendChild(line);
+    }
+    d.mode = 'insert';
+    d.insertIndex = idx;
+  });
+  function pvDragSuppressClick() {
+    const suppress = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      document.removeEventListener('click', suppress, true);
+    };
+    document.addEventListener('click', suppress, true);
+    setTimeout(() => document.removeEventListener('click', suppress, true), 0);
+  }
+  document.addEventListener('pointerup', (e) => {
+    const d = pvTabDrag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d.active) { pvTabDrag = null; return; }
+    const mode = d.mode;
+    const dragTab = d.tab;
+    let payload = null;
+    if (mode === 'join' && d.intoGid > 0) {
+      payload = { cmd: 'pv_tab_group', tab: dragTab.id, group: d.intoGid };
+    } else if (mode === 'insert') {
+      let group = 0;
+      if (!dragTab.pinned && !dragTab.private && dragTab.group > 0) {
+        const prev = d.insertIndex > 0 ? d.tabs[d.insertIndex - 1] : null;
+        const next = d.insertIndex < d.tabs.length ? d.tabs[d.insertIndex] : null;
+        const adj = (prev && prev.tab.group === dragTab.group) || (next && next.tab.group === dragTab.group);
+        group = adj ? dragTab.group : 0;
+      }
+      payload = { cmd: 'pv_tab_drop', tab: dragTab.id, before: d.before, group };
+    }
+    pvDragClear();
+    if (payload) {
+      pvDragSuppressClick();
+      send(payload);
+    }
+  });
+  document.addEventListener('pointercancel', (e) => {
+    const d = pvTabDrag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    pvDragClear();
+  });
+  window.addEventListener('blur', () => { if (pvTabDrag) pvDragCancel(); });
   $('#changes-btn').onclick = () => {
     refreshChanges(true);
     send({ cmd: 'pv_git_tab' });
@@ -7729,6 +8597,10 @@
     if (!input.value) updateComposer();
   };
   $('#set-name').onchange = saveConfig;
+  $('#set-proxy-on').onchange = (e) => {
+    config.proxyOn = e.target.checked;
+    saveConfig();
+  };
   $('#set-proxy-upstream').onchange = (e) => {
     config.proxyUpstream = e.target.value.trim();
     saveConfig();
