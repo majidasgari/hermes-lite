@@ -1,0 +1,242 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct HqWin HqWin;
+typedef struct HqProfile HqProfile;
+typedef struct HqWebView HqWebView;
+typedef struct HqHost HqHost;
+typedef struct HqFindBar HqFindBar;
+typedef struct HqStatusPill HqStatusPill;
+typedef struct HqDownload HqDownload;
+typedef struct HqPermReq HqPermReq;
+
+/* ---- Callbacks ---- */
+typedef void (*HqVoidCb)(void *ud);
+typedef int (*HqTimerCb)(void *ud);
+typedef int (*HqCloseCb)(void *ud);
+typedef void (*HqResizeCb)(int w, int h, void *ud);
+typedef void (*HqStateCb)(int maximized, int fullscreen, void *ud);
+typedef int (*HqKeyCb)(uint32_t key, uint32_t scancode, uint32_t mods, void *ud);
+typedef void (*HqIpcCb)(const char *body_utf8, void *ud);
+typedef void (*HqStrCb)(const char *s, void *ud);
+typedef void (*HqBytesCb)(const uint8_t *data, size_t len, void *ud);
+typedef void (*HqStrListCb)(const char *const *items, size_t count, void *ud);
+typedef void (*HqBoolCb)(int ok, void *ud);
+
+typedef void (*HqDownloadCb)(HqDownload *dl, const char *url, const char *suggested_name, const char *mime, int64_t total_bytes, void *ud);
+typedef void (*HqDlProgressCb)(int64_t received, int64_t total, void *ud);
+typedef void (*HqDlStateCb)(int state, const char *error, void *ud); /* 0=active, 1=done, 2=cancelled, 3=failed */
+
+typedef void (*HqFindChangedCb)(const char *text, void *ud);
+typedef void (*HqFindStepCb)(int forward, void *ud);
+
+typedef struct HqWebCallbacks {
+    void (*on_load)(int phase, const char *url, void *ud); /* 0=started, 1=committed, 2=finished, 3=failed */
+    void (*on_title)(const char *title, void *ud);
+    void (*on_icon)(const uint8_t *png, size_t len, void *ud);
+    void (*on_hover)(const char *url, void *ud);
+    void (*on_audio)(int playing, void *ud);
+    void (*on_muted)(int muted, void *ud);
+    void (*on_fullscreen)(int enter, void *ud);
+    void (*on_find_result)(uint32_t active_match, uint32_t total_matches, void *ud);
+    void (*on_new_window)(const char *url, int background, void *ud);
+    int (*on_nav_request)(const char *url, int is_main_frame, void *ud); /* return 0 to block */
+    void (*on_permission)(const char *host, const char *kind, HqPermReq *req, void *ud);
+    void (*on_context_menu)(
+        int x, int y,
+        const char *link_url,
+        const char *media_url,
+        int media_type, /* 0=none, 1=image, 2=video, 3=audio */
+        int is_editable,
+        int has_selection,
+        void *ud
+    );
+    void (*on_wheel_zoom)(int dir, void *ud);
+    void (*on_destroy)(void *ud);
+} HqWebCallbacks;
+
+/* Key modifier bitmask shared between C++ and Rust */
+#define HQ_MOD_CTRL   (1u << 0)
+#define HQ_MOD_SHIFT  (1u << 1)
+#define HQ_MOD_ALT    (1u << 2)
+#define HQ_MOD_SUPER  (1u << 3)
+
+/* ---- App & Event Loop ---- */
+void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_bypass, int disable_gpu);
+void hq_register_ui_html(const char *host, const char *html_utf8, size_t len);
+int hq_app_run(void);
+void hq_app_quit(void);
+void hq_set_dark_theme(int dark);
+void hq_post_idle(HqVoidCb cb, void *ud);
+uint64_t hq_post_timer(uint32_t ms, int repeat, HqTimerCb cb, void *ud);
+void hq_cancel_timer(uint64_t id);
+void hq_get_versions(char *qt_buf, size_t qt_cap, char *chromium_buf, size_t ch_cap);
+void hq_monitor_workarea(int *x, int *y, int *w, int *h);
+
+/* ---- Adblock ---- */
+void hq_adblock_set_rules(const char *json_utf8, size_t len);
+void hq_adblock_set_enabled(int enabled);
+
+/* ---- Profiles & Downloads ---- */
+HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral);
+void hq_profile_set_download_cb(HqProfile *p, HqDownloadCb cb, void *ud);
+void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache);
+void hq_profile_clear_site_cookies(HqProfile *p, const char *host);
+int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path);
+
+void hq_download_accept(HqDownload *dl, const char *dir, const char *filename);
+void hq_download_cancel(HqDownload *dl);
+void hq_download_set_callbacks(HqDownload *dl, HqDlProgressCb on_prog, HqDlStateCb on_state, void *ud);
+void hq_download_free_handle(HqDownload *dl);
+
+/* ---- Windows ---- */
+HqWin *hq_win_create(
+    const char *title,
+    int w,
+    int h,
+    int frameless,
+    int transparent,
+    const char *desktop_id,
+    const char *icon_path,
+    int keep_above
+);
+void hq_win_set_close_cb(HqWin *win, HqCloseCb cb, void *ud);
+void hq_win_set_resize_cb(HqWin *win, HqResizeCb cb, void *ud);
+void hq_win_set_state_cb(HqWin *win, HqStateCb cb, void *ud);
+void hq_win_set_key_cb(HqWin *win, HqKeyCb cb, void *ud);
+void hq_win_show(HqWin *win);
+void hq_win_hide(HqWin *win);
+void hq_win_present(HqWin *win);
+void hq_win_close(HqWin *win);
+void hq_win_destroy(HqWin *win);
+void hq_win_maximize(HqWin *win);
+void hq_win_unmaximize(HqWin *win);
+void hq_win_minimize(HqWin *win);
+void hq_win_fullscreen(HqWin *win);
+void hq_win_unfullscreen(HqWin *win);
+int hq_win_is_maximized(HqWin *win);
+int hq_win_is_fullscreen(HqWin *win);
+int hq_win_is_visible(HqWin *win);
+void hq_win_size(HqWin *win, int *w, int *h);
+void hq_win_resize(HqWin *win, int w, int h);
+void hq_win_set_title(HqWin *win, const char *title);
+void hq_win_set_backdrop(HqWin *win, int enabled, double r, double g, double b);
+void hq_win_start_move(HqWin *win);
+void hq_win_start_resize(HqWin *win, const char *edge);
+void hq_win_add_resize_handles(HqWin *win);
+void hq_win_raise_overlays(HqWin *win);
+void hq_win_set_base_webview(HqWin *win, HqWebView *wv);
+
+/* ---- Host (QStackedWidget), Status Pill, Find Bar ---- */
+HqHost *hq_host_create(HqWin *parent);
+void hq_host_reparent(HqHost *h, HqWin *new_parent);
+void hq_host_set_rect(HqHost *h, int x, int y, int w, int ht);
+void hq_host_set_visible(HqHost *h, int visible);
+int hq_host_is_visible(HqHost *h);
+void hq_host_add_webview(HqHost *h, HqWebView *wv);
+void hq_host_remove_webview(HqHost *h, HqWebView *wv);
+void hq_host_set_active_webview(HqHost *h, HqWebView *wv);
+
+void hq_wv_reparent_to_win(HqWebView *wv, HqWin *win);
+void hq_wv_return_to_host(HqWebView *wv, HqHost *h);
+
+HqStatusPill *hq_status_create(HqWin *parent);
+void hq_status_reparent(HqStatusPill *p, HqWin *new_parent);
+void hq_status_update(HqStatusPill *p, const char *text, int rtl, int left, int bottom, int visible, int dark);
+
+HqFindBar *hq_findbar_create(
+    HqWin *parent,
+    HqFindChangedCb on_changed,
+    HqFindStepCb on_step,
+    HqVoidCb on_close,
+    void *ud
+);
+void hq_findbar_reparent(HqFindBar *b, HqWin *new_parent);
+void hq_findbar_set_pos(HqFindBar *b, int top, int right);
+void hq_findbar_show(HqFindBar *b, const char *placeholder);
+void hq_findbar_hide(HqFindBar *b);
+void hq_findbar_set_count(HqFindBar *b, const char *text);
+void hq_findbar_set_dark(HqFindBar *b, int dark);
+void hq_findbar_text(HqFindBar *b, char *buf, size_t cap);
+
+/* ---- WebView ---- */
+HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqIpcCb on_ipc, void *ipc_ud);
+void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud);
+void hq_wv_destroy(HqWebView *wv);
+void hq_wv_load_url(HqWebView *wv, const char *url);
+void hq_wv_load_html(HqWebView *wv, const char *html, const char *base_url);
+void hq_wv_eval(HqWebView *wv, const char *js);
+void hq_wv_eval_cb(HqWebView *wv, const char *js, HqStrCb cb, void *ud);
+void hq_wv_back(HqWebView *wv);
+void hq_wv_forward(HqWebView *wv);
+void hq_wv_reload(HqWebView *wv);
+void hq_wv_reload_hard(HqWebView *wv);
+void hq_wv_stop(HqWebView *wv);
+int hq_wv_can_back(HqWebView *wv);
+int hq_wv_can_forward(HqWebView *wv);
+void hq_wv_url(HqWebView *wv, char *buf, size_t cap);
+void hq_wv_title(HqWebView *wv, char *buf, size_t cap);
+double hq_wv_zoom(HqWebView *wv);
+void hq_wv_set_zoom(HqWebView *wv, double zoom);
+int hq_wv_is_playing_audio(HqWebView *wv);
+int hq_wv_is_muted(HqWebView *wv);
+void hq_wv_set_muted(HqWebView *wv, int muted);
+void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);
+void hq_wv_focus(HqWebView *wv);
+void hq_wv_find(HqWebView *wv, const char *q, int forward);
+void hq_wv_find_stop(HqWebView *wv);
+void hq_wv_print(HqWebView *wv, HqWin *parent);
+void hq_wv_open_devtools(HqWebView *wv);
+void hq_wv_snapshot_png(HqWebView *wv, int max_w, HqBytesCb cb, void *ud);
+void hq_wv_favicon_png(HqWebView *wv, HqBytesCb cb, void *ud);
+void hq_wv_set_user_styles(HqWebView *wv, const char *css_utf8);
+void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js);
+void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect */
+
+void hq_perm_reply(HqPermReq *req, int allow);
+
+/* ---- Native Dialogs, Popup Menus, Clipboard, Icons ---- */
+void hq_file_dialog(
+    HqWin *parent,
+    int mode, /* 0=open1, 1=openN, 2=save, 3=dir1, 4=dirN */
+    const char *title,
+    const char *dir,
+    const char *default_name,
+    const char *filter,
+    HqStrListCb cb,
+    void *ud
+);
+void hq_confirm_dialog(
+    HqWin *parent,
+    const char *title,
+    const char *message,
+    const char *yes_lbl,
+    const char *no_lbl,
+    HqBoolCb cb,
+    void *ud
+);
+void hq_popup_menu(
+    HqWin *parent,
+    const char *items_json,
+    int x,
+    int y,
+    int rtl,
+    int align_end,
+    HqStrCb cb,
+    void *ud
+);
+void hq_clipboard_set_text(const char *text);
+int hq_clipboard_has_image(void);
+void hq_clipboard_read_image_png(HqBytesCb cb, void *ud);
+void hq_clipboard_read_uris(HqStrListCb cb, void *ud);
+void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud);
+
+#ifdef __cplusplus
+}
+#endif

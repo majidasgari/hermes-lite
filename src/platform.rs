@@ -11,7 +11,6 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use base64::Engine;
-use gtk::prelude::*;
 
 #[derive(Clone, Debug)]
 pub struct DesktopApp {
@@ -466,16 +465,7 @@ pub fn icon_data_url(icon: &str) -> Option<String> {
         ));
     }
     // Absolute paths embedded in .desktop files sometimes have no extension.
-    let theme = gtk::IconTheme::default()?;
-    if let Ok(Some(pix)) = theme.load_icon(icon, 48, gtk::IconLookupFlags::empty()) {
-        if let Ok(png) = pix.save_to_bufferv("png", &[]) {
-            return Some(format!(
-                "data:image/png;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(png)
-            ));
-        }
-    }
-    None
+    crate::qt_ffi::icon_data_url(icon)
 }
 
 // ---------- global shortcuts (KDE KGlobalAccel) ----------

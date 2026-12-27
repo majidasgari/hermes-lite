@@ -1,7 +1,8 @@
-// Packs vendor/viewer/ into an in-memory tar embedded in the binary, so the viewer
-// libraries (EmbedPDF, foliate-js) need no install step and no network.
+// Packs vendor/viewer/ into an in-memory tar embedded in the binary, and builds the
+// Qt 6 + QtWebEngine (Chromium) C++ static library via CMake + Ninja.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
@@ -16,6 +17,45 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
         } else {
             out.push((r, path));
         }
+    }
+}
+
+fn build_qt() {
+    println!("cargo:rerun-if-changed=qt/CMakeLists.txt");
+    println!("cargo:rerun-if-changed=qt/hermes_qt.h");
+    println!("cargo:rerun-if-changed=qt/hermes_qt.cpp");
+
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let build_dir = out_dir.join("qt-build");
+    let cfg = Command::new("cmake")
+        .args(["-S", "qt", "-B"])
+        .arg(&build_dir)
+        .args(["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"])
+        .status()
+        .expect("failed to invoke cmake for qt/");
+    assert!(cfg.success(), "cmake configure failed for qt/");
+
+    let bld = Command::new("cmake")
+        .arg("--build")
+        .arg(&build_dir)
+        .status()
+        .expect("failed to invoke cmake --build for qt/");
+    assert!(bld.success(), "cmake build failed for qt/");
+
+    println!("cargo:rustc-link-search=native={}", build_dir.display());
+    println!("cargo:rustc-link-lib=static=hermes_qt");
+    for lib in [
+        "Qt6WebEngineWidgets",
+        "Qt6WebEngineCore",
+        "Qt6WebChannel",
+        "Qt6PrintSupport",
+        "Qt6Widgets",
+        "Qt6Gui",
+        "Qt6Network",
+        "Qt6Core",
+        "stdc++",
+    ] {
+        println!("cargo:rustc-link-lib={lib}");
     }
 }
 
@@ -36,10 +76,9 @@ fn main() {
         header[..n].copy_from_slice(&nb[..n]);
         let size = format!("{:011o}\0", data.len());
         header[124..136].copy_from_slice(size.as_bytes());
-        let mode = format!("{:07o}\0", if name.ends_with(".wasm") || name.ends_with(".js") || name.ends_with(".html") { 0o644 } else { 0o644 });
+        let mode = format!("{:07o}\0", 0o644);
         header[100..108].copy_from_slice(mode.as_bytes());
         header[156] = b'0';
-        // checksum: spaces while summing
         for b in header.iter_mut().skip(148).take(8) { *b = b' '; }
         let sum: u32 = header.iter().map(|&b| b as u32).sum();
         let ck = format!("{:06o}\0 ", sum);
@@ -52,4 +91,6 @@ fn main() {
     tar.extend_from_slice(&[0u8; 1024]);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("viewer.tar");
     fs::write(out, tar).expect("write viewer.tar");
+
+    build_qt();
 }

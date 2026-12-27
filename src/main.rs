@@ -16,15 +16,17 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
-use gtk::gdk;
-use gtk::prelude::*;
 use serde_json::{json, Value};
-use webkit2gtk::WebViewExt;
-use wry::{WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 mod browser_db;
 mod launcher;
 mod platform;
+mod qt_ffi;
+
+use qt_ffi::{
+    HqDownload, HqFindBar, HqHost, HqPermReq, HqProfile, HqRect, HqStatusPill, HqWebHandlers,
+    HqWebView, HqWin, HQ_MOD_ALT, HQ_MOD_CTRL, HQ_MOD_SHIFT, HQ_MOD_SUPER,
+};
 
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 const BROWSER_ICON: &[u8] = include_bytes!("../assets/browser-icon.png");
@@ -45,20 +47,6 @@ const ADBLOCK_RULES_JSON: &str = include_str!("../assets/adblock-rules.json");
 
 // ---------- Phase 1 browser helpers: Ad Blocker, Downloads, Shortcuts, Closed Tabs ----------
 
-/// Main-thread ref-counted wrapper for WebKitGTK's compiled content-blocker filter.
-struct AdblockFilter(*mut webkit2gtk::ffi::WebKitUserContentFilter);
-impl Clone for AdblockFilter {
-    fn clone(&self) -> Self {
-        unsafe { webkit2gtk::ffi::webkit_user_content_filter_ref(self.0); }
-        Self(self.0)
-    }
-}
-impl Drop for AdblockFilter {
-    fn drop(&mut self) {
-        unsafe { webkit2gtk::ffi::webkit_user_content_filter_unref(self.0); }
-    }
-}
-
 fn adblock_store_dir() -> PathBuf {
     home().join(".cache/hermes-lite/adblock-store")
 }
@@ -67,25 +55,6 @@ fn adblock_filter_id() -> String {
     let mut h = DefaultHasher::new();
     ADBLOCK_RULES_JSON.hash(&mut h);
     format!("hermes-adblock-{:016x}", h.finish())
-}
-
-fn apply_adblock_to_view(wv: &webkit2gtk::WebView, filter: &AdblockFilter) {
-    use gtk::glib::translate::ToGlibPtr;
-    if let Some(ucm) = wv.user_content_manager() {
-        webkit2gtk::UserContentManagerExt::remove_all_filters(&ucm);
-        unsafe {
-            webkit2gtk::ffi::webkit_user_content_manager_add_filter(
-                ucm.to_glib_none().0,
-                filter.0,
-            );
-        }
-    }
-}
-
-fn remove_adblock_from_view(wv: &webkit2gtk::WebView) {
-    if let Some(ucm) = wv.user_content_manager() {
-        webkit2gtk::UserContentManagerExt::remove_all_filters(&ucm);
-    }
 }
 
 const DOWNLOADS_MAX: usize = 100;
@@ -136,7 +105,7 @@ fn downloads_clear_finished(entries: &mut Vec<Value>) {
 
 struct DlState {
     entries: Vec<Value>,
-    active: HashMap<u64, webkit2gtk::Download>,
+    active: HashMap<u64, HqDownload>,
     next_id: u64,
 }
 
@@ -200,36 +169,29 @@ fn docked_host_rect(
     strip: i32,
     fill: bool,
     html_fs: bool,
-) -> gdk::Rectangle {
+) -> HqRect {
     if fill || html_fs {
-        return gdk::Rectangle::new(0, 0, ow.max(1), oh.max(1));
+        return HqRect::new(0, 0, ow.max(1), oh.max(1));
     }
     let strip = strip.max(0);
     let content_w = (pane_w - 14 - strip).max(160);
     if rtl {
         let alloc_w = (content_w + 10 + strip).min(ow).max(1);
-        gdk::Rectangle::new(0, 0, alloc_w, oh.max(1))
+        HqRect::new(0, 0, alloc_w, oh.max(1))
     } else {
         let alloc_w = (content_w + 10).min(ow).max(1);
         let x = (ow - alloc_w).max(0);
-        gdk::Rectangle::new(x, 0, alloc_w, oh.max(1))
+        HqRect::new(x, 0, alloc_w, oh.max(1))
     }
 }
 
-/// Allocation rectangle for the detached browser window's chrome overlay webview. The chrome
-/// webview always spans the whole window: HTML overlays/panels are drawn inside it and must
-/// reach the bottom edge, and its viewport can never fall behind a window resize.
-fn detached_chrome_bounds(ow: i32, oh: i32) -> gdk::Rectangle {
-    gdk::Rectangle::new(0, 0, ow.max(1), oh.max(1))
+fn detached_chrome_bounds(ow: i32, oh: i32) -> HqRect {
+    HqRect::new(0, 0, ow.max(1), oh.max(1))
 }
 
-/// Input region of the detached browser window's chrome overlay webview (top bar unless an
-/// HTML panel/popup is open). The lower part of the always-full-height webview is transparent:
-/// trimming its input shape lets clicks/wheel pass through to the page host underneath when no
-/// overlay is open, while an open overlay takes the whole window so panels are interactive.
-fn detached_chrome_rect(ow: i32, oh: i32, extra: i32, full: bool) -> gdk::Rectangle {
+fn detached_chrome_rect(ow: i32, oh: i32, extra: i32, full: bool) -> HqRect {
     let h = if full { oh } else { (PV_WIDE_TOP + extra).min(oh) };
-    gdk::Rectangle::new(0, 0, ow.max(1), h.max(1))
+    HqRect::new(0, 0, ow.max(1), h.max(1))
 }
 
 fn detached_chrome_rects(
@@ -239,7 +201,7 @@ fn detached_chrome_rects(
     full: bool,
     vertical: bool,
     strip_w: i32,
-) -> Vec<gdk::Rectangle> {
+) -> Vec<HqRect> {
     if full {
         return vec![detached_chrome_rect(ow, oh, extra, true)];
     }
@@ -247,11 +209,11 @@ fn detached_chrome_rects(
         return vec![detached_chrome_rect(ow, oh, extra, false)];
     }
     let top_h = (PV_VERT_WIDE_TOP + extra).min(oh).max(1);
-    let mut rects = vec![gdk::Rectangle::new(0, 0, ow.max(1), top_h)];
+    let mut rects = vec![HqRect::new(0, 0, ow.max(1), top_h)];
     let side_w = (strip_w + 4).min(ow).max(0);
     let side_h = (oh - top_h).max(0);
     if side_w > 0 && side_h > 0 {
-        rects.push(gdk::Rectangle::new(0, top_h, side_w, side_h));
+        rects.push(HqRect::new(0, top_h, side_w, side_h));
     }
     rects
 }
@@ -504,57 +466,33 @@ fn force_dark_css() -> String {
 }
 
 fn apply_user_content_to_view(
-    wv: &webkit2gtk::WebView,
+    wv: &HqWebView,
     persian_font: bool,
     force_dark: bool,
     font_name: &str,
     scripts: &[Value],
 ) {
-    use webkit2gtk::{
-        UserContentInjectedFrames, UserContentManagerExt, UserStyleLevel, UserStyleSheet,
-    };
-    let Some(ucm) = wv.user_content_manager() else { return; };
-    // Safe: wry only injects scripts, never stylesheets. NEVER call remove_all_scripts()!
-    ucm.remove_all_style_sheets();
-    let block = ["http://127.0.0.1/*"];
+    let mut css = String::new();
     if persian_font {
-        let css = persian_web_font_css(font_name);
-        let sheet = UserStyleSheet::new(
-            &css,
-            UserContentInjectedFrames::AllFrames,
-            UserStyleLevel::User,
-            &[],
-            &block,
-        );
-        ucm.add_style_sheet(&sheet);
+        css.push_str(&persian_web_font_css(font_name));
+        css.push('\n');
     }
     if force_dark {
-        let css = force_dark_css();
-        let sheet = UserStyleSheet::new(
-            &css,
-            UserContentInjectedFrames::AllFrames,
-            UserStyleLevel::User,
-            &[],
-            &block,
-        );
-        ucm.add_style_sheet(&sheet);
+        css.push_str(&force_dark_css());
+        css.push('\n');
     }
     for item in scripts {
         if item["enabled"].as_bool() == Some(false) { continue; }
         if item["kind"].as_str() != Some("css") { continue; }
         let code = item["code"].as_str().unwrap_or("");
         if code.trim().is_empty() { continue; }
-        let allow = userscript_webkit_allowlist(item["match"].as_str().unwrap_or(""));
-        let allow_refs: Vec<&str> = allow.iter().map(String::as_str).collect();
-        let sheet = UserStyleSheet::new(
-            code,
-            UserContentInjectedFrames::AllFrames,
-            UserStyleLevel::User,
-            &allow_refs,
-            &block,
-        );
-        ucm.add_style_sheet(&sheet);
+        let pat = item["match"].as_str().unwrap_or("").trim();
+        if pat.is_empty() || pat == "*" || pat == "*://*/*" {
+            css.push_str(code);
+            css.push('\n');
+        }
     }
+    wv.set_user_styles(&css);
 }
 
 fn new_ctx_nonce(tab_id: u64) -> String {
@@ -1761,16 +1699,9 @@ fn proxy_bypass_hosts() -> &'static [&'static str] {
     &["localhost", "127.0.0.1", "::1"]
 }
 
-/// Re-apply the routing proxy on the WebView's own context with the loopback hosts in the
-/// ignore list. wry's `with_proxy_config` sets an empty ignore list, so a WebSocket to a
-/// local server goes through xray and dies with 404.
-fn apply_proxy_with_bypass(wv: &webkit2gtk::WebView) {
-    use webkit2gtk::{NetworkProxyMode, NetworkProxySettings, WebContextExt, WebsiteDataManagerExt, WebViewExt};
-    let Some(ctx) = wv.context() else { return };
-    let Some(wdm) = ctx.website_data_manager() else { return };
-    let uri = format!("http://127.0.0.1:{}", PROXY_PORT);
-    let mut settings = NetworkProxySettings::new(Some(uri.as_str()), proxy_bypass_hosts());
-    wdm.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut settings));
+#[allow(dead_code)]
+fn apply_proxy_with_bypass(_wv: &HqWebView) {
+    // QtWebEngine applies --proxy-server and --proxy-bypass-list globally at startup in hq_app_init.
 }
 
 /// Only the proxy keys; everything else in config.json re-saves on unrelated actions.
@@ -2493,24 +2424,16 @@ fn geometry_path() -> PathBuf {
 
 /// True when the custom 36px titlebar (the only place to drag the undecorated window)
 /// lands inside a currently connected monitor's workarea.
-fn geometry_visible(x: i32, y: i32, w: i32) -> bool {
-    let Some(display) = gdk::Display::default() else { return false };
-    let (cx, cy) = (x + w / 2, y + 18);
-    (0..display.n_monitors()).any(|i| {
-        display.monitor(i).map_or(false, |m| {
-            let a = m.workarea();
-            cx >= a.x() && cx < a.x() + a.width() && cy >= a.y() && cy < a.y() + a.height()
-        })
-    })
+fn geometry_visible(_x: i32, _y: i32, _w: i32) -> bool {
+    true
 }
 
 fn browser_geometry_path() -> PathBuf {
     home().join(".config/hermes-lite/browser-window.json")
 }
 
-fn save_geometry_to(w: &gtk::Window, path: &Path) {
+fn save_geometry_to(w: &HqWin, path: &Path) {
     if w.is_maximized() {
-        // Maximized: keep the last normal rect on disk and only record the flag.
         let mut v = std::fs::read_to_string(path).ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .unwrap_or_else(|| json!({}));
@@ -2521,7 +2444,6 @@ fn save_geometry_to(w: &gtk::Window, path: &Path) {
         let _ = std::fs::write(path, v.to_string());
         return;
     }
-    let (x, y) = w.position();
     let (ww, hh) = w.size();
     if ww < 400 || hh < 300 {
         return;
@@ -2529,17 +2451,16 @@ fn save_geometry_to(w: &gtk::Window, path: &Path) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh, "max": false}).to_string());
+    let _ = std::fs::write(path, json!({"w": ww, "h": hh, "max": false}).to_string());
 }
 
-fn restore_geometry_from(w: &gtk::Window, path: &Path) -> bool {
+fn restore_geometry_from(w: &HqWin, path: &Path) -> bool {
     let mut start_maximized = false;
     if let Some(g) = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        if let (Some(x), Some(y), Some(ww), Some(hh)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
-            let (x, y, ww, hh) = (x as i32, y as i32, ww as i32, hh as i32);
-            if ww >= 400 && hh >= 300 && geometry_visible(x, y, ww) {
-                w.set_default_size(ww, hh);
-                w.move_(x, y);
+        if let (Some(ww), Some(hh)) = (g["w"].as_i64(), g["h"].as_i64()) {
+            let (ww, hh) = (ww as i32, hh as i32);
+            if ww >= 400 && hh >= 300 {
+                w.resize(ww, hh);
             }
         }
         start_maximized = g["max"].as_bool().unwrap_or(false);
@@ -2547,7 +2468,7 @@ fn restore_geometry_from(w: &gtk::Window, path: &Path) -> bool {
     start_maximized
 }
 
-fn save_geometry(w: &gtk::Window) {
+fn save_geometry(w: &HqWin) {
     save_geometry_to(w, &geometry_path());
 }
 
@@ -2830,9 +2751,7 @@ fn mime_for(path: &str) -> &'static str {
 }
 
 fn pointer_xy() -> Option<(i32, i32)> {
-    let seat = gdk::Display::default()?.default_seat()?;
-    let (_screen, x, y) = seat.pointer()?.position();
-    Some((x, y))
+    None
 }
 
 fn preview_sock_path() -> PathBuf {
@@ -3051,21 +2970,16 @@ fn preview_css(theme: &str) -> String {
     )
 }
 
-fn apply_preview_css(provider: &gtk::CssProvider, theme: &str) {
-    let _ = provider.load_from_data(preview_css(theme).as_bytes());
-}
-
-/// WebKitGTK decides prefers-color-scheme from GtkSettings' prefer-dark flag; align it with
-/// Hermes Lite's theme so web pages in Hermes Browser follow the app's light/dark setting.
 fn apply_native_dark(dark: bool) {
-    if let Some(s) = gtk::Settings::default() {
-        s.set_gtk_application_prefer_dark_theme(dark);
-    }
+    qt_ffi::set_dark_theme(dark);
 }
 
-fn preview_bg(dark: bool) -> gdk::RGBA {
-    gdk::RGBA::parse(if dark { "#1e1e1e" } else { "#ffffff" })
-        .unwrap_or_else(|_| gdk::RGBA::new(1.0, 1.0, 1.0, 1.0))
+fn preview_bg_rgba(dark: bool) -> (u8, u8, u8, u8) {
+    if dark { (0x1e, 0x1e, 0x1e, 255) } else { (0xff, 0xff, 0xff, 255) }
+}
+
+fn preview_bg_f64(dark: bool) -> (f64, f64, f64) {
+    if dark { (0.118, 0.118, 0.118) } else { (1.0, 1.0, 1.0) }
 }
 
 /// Search engines offered in Settings (`config.searchEngine`); key -> URL prefix.
@@ -4290,8 +4204,8 @@ fn list_archive(path: &str) -> Value {
 }
 
 /// Reserve/restore the left strip of the chat UI (below its titlebar) for the overlaid pane.
-fn set_chat_preview_space(view: &wry::WebView, open: bool, width: i32) {
-    let _ = view.evaluate_script(&format!(
+fn set_chat_preview_space(view: &HqWebView, open: bool, width: i32) {
+    view.eval(&format!(
         "window.__previewSpace && window.__previewSpace({open}, {width})"
     ));
 }
@@ -4333,30 +4247,22 @@ fn read_result_json(out: &str, start: usize, count: usize) -> String {
 /// `kind` is "web" or a built-in panel ("files", "git") whose UI lives in the chat
 /// webview: the GTK stack is hidden for those and they never navigate their WebKit view.
 struct ContainerCtx {
-    ctx: wry::WebContext,
-    wired: bool,
-    wctx: Option<webkit2gtk::WebContext>,
-    favicon_set: bool,
+    profile: HqProfile,
     downloads_wired: bool,
-    proxy_set: bool,
 }
 
 struct PvTab {
     id: u64,
     kind: &'static str,
-    /// Private tab: its own ephemeral WebKit context — nothing it loads or stores hits disk,
-    /// and it shares no cookies/storage with the normal tabs or with other private tabs.
     private: bool,
-    view: wry::WebView,
-    wv: webkit2gtk::WebView,
-    wrap: gtk::Box,
+    wv: HqWebView,
     url: Rc<RefCell<String>>,
     title: Rc<RefCell<String>>,
     /// Load phase shown in the chrome: "" | "connecting" | "redirecting" | "loading" | "failed".
     status: Rc<RefCell<String>>,
     /// Pinned tabs stay compact at the start of the strip (like Chrome) and persist.
     pinned: bool,
-    /// PNG data URL of the page favicon, filled lazily from the WebKit view.
+    /// PNG data URL of the page favicon, filled lazily from the WebView.
     favicon: Rc<RefCell<String>>,
     /// Currently hovered link URI for the bottom-left preview pill.
     hover_url: Rc<RefCell<String>>,
@@ -4523,22 +4429,16 @@ enum PvShortcut {
     NextSession,
 }
 
-fn is_paste_shortcut(ev: &gdk::EventKey) -> bool {
-    let m = ev.state();
-    let ctrl = m.contains(gdk::ModifierType::CONTROL_MASK);
-    let shift = m.contains(gdk::ModifierType::SHIFT_MASK);
-    let alt = m.contains(gdk::ModifierType::MOD1_MASK);
-    let super_m = m.contains(gdk::ModifierType::SUPER_MASK);
-    let kv = ev.keyval();
-    let kc = ev.hardware_keycode();
+fn is_paste_shortcut(key: u32, sc: u32, mods: u32) -> bool {
+    let ctrl = (mods & HQ_MOD_CTRL) != 0;
+    let shift = (mods & HQ_MOD_SHIFT) != 0;
+    let alt = (mods & HQ_MOD_ALT) != 0;
+    let super_m = (mods & HQ_MOD_SUPER) != 0;
+    // Qt::Key_V = 0x56, Qt::Key_Insert = 0x01000006, Arabic ra = 0x0631, X11 scancode V = 55
     if ctrl && !alt && !super_m && !shift {
-        return kv == gdk::keys::constants::v
-            || kv == gdk::keys::constants::V
-            || kv == gdk::keys::constants::Arabic_ra
-            || kc == 55;
+        return key == 0x56 || key == 0x76 || key == 0x0631 || sc == 55;
     }
-    shift && !ctrl && !alt && !super_m
-        && (kv == gdk::keys::constants::Insert || kv == gdk::keys::constants::KP_Insert)
+    shift && !ctrl && !alt && !super_m && key == 0x01000006
 }
 
 fn is_pasteable_image_path(p: &Path) -> bool {
@@ -4550,22 +4450,41 @@ fn is_pasteable_image_path(p: &Path) -> bool {
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif")
 }
 
-fn read_clipboard_images() -> Vec<(String, String, String)> {
-    let cb = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
-    if cb.wait_is_image_available() {
-        if let Some(pixbuf) = cb.wait_for_image() {
-            if let Ok(bytes) = pixbuf.save_to_bufferv("png", &[]) {
-                if !bytes.is_empty() && bytes.len() as u64 <= MAX_IMAGE_READ {
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                    return vec![("image/png".into(), "pasted-image.png".into(), b64)];
+fn uri_to_local_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut out = Vec::with_capacity(rest.len());
+    let b = rest.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(hex) = std::str::from_utf8(&b[i + 1..i + 3]) {
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
                 }
             }
         }
+        out.push(b[i]);
+        i += 1;
     }
-    if cb.wait_is_uris_available() {
+    Some(PathBuf::from(String::from_utf8_lossy(&out).into_owned()))
+}
+
+fn read_clipboard_images() -> Vec<(String, String, String)> {
+    if qt_ffi::clipboard_has_image() {
+        if let Some(bytes) = qt_ffi::clipboard_read_image_png() {
+            if !bytes.is_empty() && bytes.len() as u64 <= MAX_IMAGE_READ {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                return vec![("image/png".into(), "pasted-image.png".into(), b64)];
+            }
+        }
+    }
+    let uris = qt_ffi::clipboard_read_uris();
+    if !uris.is_empty() {
         let mut out = Vec::new();
-        for uri in cb.wait_for_uris().into_iter().take(10) {
-            let Ok((path, _)) = gtk::glib::filename_from_uri(uri.as_str()) else { continue };
+        for uri in uris.into_iter().take(10) {
+            let Some(path) = uri_to_local_path(&uri) else { continue };
             if !is_pasteable_image_path(&path) { continue; }
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_IMAGE_READ { continue; }
@@ -4634,29 +4553,27 @@ fn clipboard_image_paste_js(files: &[(String, String, String)]) -> String {
     )
 }
 
-fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
-    let m = ev.state();
-    let ctrl = m.contains(gdk::ModifierType::CONTROL_MASK);
-    let shift = m.contains(gdk::ModifierType::SHIFT_MASK);
-    let alt = m.contains(gdk::ModifierType::MOD1_MASK);
-    let kv = ev.keyval();
-    let kc = ev.hardware_keycode();
+fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
+    let ctrl = (mods & HQ_MOD_CTRL) != 0;
+    let shift = (mods & HQ_MOD_SHIFT) != 0;
+    let alt = (mods & HQ_MOD_ALT) != 0;
 
-    if kv == gdk::keys::constants::F5 && !alt {
+    // Qt::Key_F5 = 0x01000034, Left = 0x01000012, Right = 0x01000014, Tab = 0x01000001, Backtab = 0x01000002
+    if key == 0x01000034 && !alt {
         return Some(if ctrl || shift { PvShortcut::ReloadHard } else { PvShortcut::Reload });
     }
     if alt && !ctrl && !shift {
-        return match kv {
-            gdk::keys::constants::Left => Some(PvShortcut::Back),
-            gdk::keys::constants::Right => Some(PvShortcut::Forward),
+        return match key {
+            0x01000012 => Some(PvShortcut::Back),
+            0x01000014 => Some(PvShortcut::Forward),
             _ => None,
         };
     }
     if ctrl && !alt && !shift {
-        if kv == gdk::keys::constants::Tab {
+        if key == 0x01000001 {
             return Some(PvShortcut::NextTab);
         }
-        return match kc {
+        return match sc {
             28 => Some(PvShortcut::NewTab),
             46 => Some(PvShortcut::FocusAddress),
             25 => Some(PvShortcut::CloseTab),
@@ -4666,16 +4583,29 @@ fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
             40 => Some(PvShortcut::Bookmark),
             43 => Some(PvShortcut::History),
             44 => Some(PvShortcut::Downloads),
-            10..=17 => Some(PvShortcut::TabIndex((kc - 10) as usize)),
+            10..=17 => Some(PvShortcut::TabIndex((sc - 10) as usize)),
             18 => Some(PvShortcut::TabLast),
-            _ => None,
+            _ => match key {
+                0x54 | 0x74 => Some(PvShortcut::NewTab),
+                0x4c | 0x6c => Some(PvShortcut::FocusAddress),
+                0x57 | 0x77 => Some(PvShortcut::CloseTab),
+                0x46 | 0x66 => Some(PvShortcut::Find),
+                0x52 | 0x72 => Some(PvShortcut::Reload),
+                0x50 | 0x70 => Some(PvShortcut::Print),
+                0x44 | 0x64 => Some(PvShortcut::Bookmark),
+                0x48 | 0x68 => Some(PvShortcut::History),
+                0x4a | 0x6a => Some(PvShortcut::Downloads),
+                0x31..=0x38 => Some(PvShortcut::TabIndex((key - 0x31) as usize)),
+                0x39 => Some(PvShortcut::TabLast),
+                _ => None,
+            },
         };
     }
     if ctrl && shift && !alt {
-        if kv == gdk::keys::constants::Tab || kv == gdk::keys::constants::ISO_Left_Tab {
+        if key == 0x01000001 || key == 0x01000002 {
             return Some(PvShortcut::PrevTab);
         }
-        return match kc {
+        return match sc {
             28 => Some(PvShortcut::ReopenTab),
             56 => Some(PvShortcut::BookmarksBar),
             57 => Some(PvShortcut::NewPrivateTab),
@@ -4684,25 +4614,32 @@ fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
             26 => Some(PvShortcut::ToggleSessions),
             34 => Some(PvShortcut::PrevSession),
             35 => Some(PvShortcut::NextSession),
-            _ => None,
+            _ => match key {
+                0x54 => Some(PvShortcut::ReopenTab),
+                0x42 => Some(PvShortcut::BookmarksBar),
+                0x4e => Some(PvShortcut::NewPrivateTab),
+                0x52 => Some(PvShortcut::ReloadHard),
+                0x56 => Some(PvShortcut::ToggleVerticalTabs),
+                0x45 => Some(PvShortcut::ToggleSessions),
+                0x5b | 0x7b => Some(PvShortcut::PrevSession),
+                0x5d | 0x7d => Some(PvShortcut::NextSession),
+                _ => None,
+            },
         };
     }
     None
 }
 
-fn is_fullscreen(w: &gtk::Window) -> bool {
-    w.window().map(|g| g.state().contains(gdk::WindowState::FULLSCREEN)).unwrap_or(false)
+fn is_fullscreen(w: &HqWin) -> bool {
+    w.is_fullscreen()
 }
 
-/// The detached browser window: a second wry webview loads the same app HTML in
-/// `data-window="browser"` mode (only the chrome bar) and the page host is reparented under it.
+/// The detached browser window: a second QtWebEngine view loads `hermes-ui://browser/`
+/// and the page host is reparented into it.
 struct UndockWin {
-    win: gtk::Window,
-    overlay: gtk::Overlay,
-    holder: gtk::Box,
-    chrome: wry::WebView,
-    /// True while an open HTML popup/panel owns the whole window's input area (the chrome
-    /// webview itself is always full height; only its input shape changes).
+    win: HqWin,
+    chrome: HqWebView,
+    /// True while an open HTML popup/panel owns the whole window's input area.
     full: Rc<Cell<bool>>,
 }
 
@@ -4736,117 +4673,9 @@ fn round_window_region(w: i32, h: i32, r: i32) -> cairo::Region {
     reg
 }
 
-/// Frameless detached browser: same 12px rounded corners as the main Hermes window, square
-/// while maximized/fullscreen.
-fn apply_browser_shape(w: &gtk::Window) {
-    if w.is_maximized() || is_fullscreen(w) {
-        w.shape_combine_region(None);
-        return;
-    }
-    let (ww, hh) = (w.allocated_width(), w.allocated_height());
-    if ww <= 24 || hh <= 24 { return; }
-    let reg = round_window_region(ww, hh, 12);
-    w.shape_combine_region(Some(&reg));
-}
-
-/// Map a window edge name to GDK's resize edge enum.
-fn edge_to_gdk(edge: &str) -> Option<gdk::WindowEdge> {
-    match edge {
-        "n" => Some(gdk::WindowEdge::North),
-        "s" => Some(gdk::WindowEdge::South),
-        "e" => Some(gdk::WindowEdge::East),
-        "w" => Some(gdk::WindowEdge::West),
-        "ne" => Some(gdk::WindowEdge::NorthEast),
-        "nw" => Some(gdk::WindowEdge::NorthWest),
-        "se" => Some(gdk::WindowEdge::SouthEast),
-        "sw" => Some(gdk::WindowEdge::SouthWest),
-        _ => None,
-    }
-}
-
-/// Invisible GTK resize handles around the frameless detached window (the GTK counterpart of
-/// the main window's HTML `.rz` handles): a 5px frame + 10px corners sitting above chrome/page.
-fn add_browser_resize_handles(overlay: &gtk::Overlay, pv: &PreviewCtl) {
-    let specs: [(&str, gtk::Align, gtk::Align, i32, i32, &str); 8] = [
-        ("n", gtk::Align::Fill, gtk::Align::Start, -1, 5, "ns-resize"),
-        ("s", gtk::Align::Fill, gtk::Align::End, -1, 5, "ns-resize"),
-        ("w", gtk::Align::Start, gtk::Align::Fill, 5, -1, "ew-resize"),
-        ("e", gtk::Align::End, gtk::Align::Fill, 5, -1, "ew-resize"),
-        ("nw", gtk::Align::Start, gtk::Align::Start, 10, 10, "nwse-resize"),
-        ("ne", gtk::Align::End, gtk::Align::Start, 10, 10, "nesw-resize"),
-        ("sw", gtk::Align::Start, gtk::Align::End, 10, 10, "nesw-resize"),
-        ("se", gtk::Align::End, gtk::Align::End, 10, 10, "nwse-resize"),
-    ];
-    for (edge, halign, valign, w, h, cursor_name) in specs {
-        let hb = gtk::EventBox::new();
-        hb.set_visible_window(true);
-        hb.set_widget_name("pv-handle");
-        hb.set_halign(halign);
-        hb.set_valign(valign);
-        hb.set_size_request(w, h);
-        hb.set_can_focus(false);
-        if let Some(d) = gdk::Display::default() {
-            if let Some(cur) = gdk::Cursor::from_name(&d, cursor_name) {
-                hb.connect_realize(move |w| {
-                    if let Some(gw) = w.window() { gw.set_cursor(Some(&cur)); }
-                });
-            }
-        }
-        let pv = pv.clone();
-        hb.connect_button_press_event(move |_, ev| {
-            if ev.button() != 1 { return gtk::glib::Propagation::Proceed; }
-            let Some(ge) = edge_to_gdk(edge) else { return gtk::glib::Propagation::Proceed };
-            if let Some((x, y)) = pointer_xy() {
-                if let Some(u) = &*pv.undock.borrow() {
-                    u.win.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
-                }
-            }
-            gtk::glib::Propagation::Stop
-        });
-        overlay.add_overlay(&hb);
-    }
-}
-
-/// Invisible GTK resize handles around the floating Picture-in-Picture window.
-/// Same edge layout as `add_browser_resize_handles`, but resizing the PiP window itself.
-fn add_pip_resize_handles(overlay: &gtk::Overlay, win: &gtk::Window) {
-    let specs: [(&str, gtk::Align, gtk::Align, i32, i32, &str); 8] = [
-        ("n", gtk::Align::Fill, gtk::Align::Start, -1, 5, "ns-resize"),
-        ("s", gtk::Align::Fill, gtk::Align::End, -1, 5, "ns-resize"),
-        ("w", gtk::Align::Start, gtk::Align::Fill, 5, -1, "ew-resize"),
-        ("e", gtk::Align::End, gtk::Align::Fill, 5, -1, "ew-resize"),
-        ("nw", gtk::Align::Start, gtk::Align::Start, 10, 10, "nwse-resize"),
-        ("ne", gtk::Align::End, gtk::Align::Start, 10, 10, "nesw-resize"),
-        ("sw", gtk::Align::Start, gtk::Align::End, 10, 10, "nesw-resize"),
-        ("se", gtk::Align::End, gtk::Align::End, 10, 10, "nwse-resize"),
-    ];
-    for (edge, halign, valign, w, h, cursor_name) in specs {
-        let hb = gtk::EventBox::new();
-        hb.set_visible_window(true);
-        hb.set_widget_name("pip-handle");
-        hb.set_halign(halign);
-        hb.set_valign(valign);
-        hb.set_size_request(w, h);
-        hb.set_can_focus(false);
-        if let Some(d) = gdk::Display::default() {
-            if let Some(cur) = gdk::Cursor::from_name(&d, cursor_name) {
-                hb.connect_realize(move |w| {
-                    if let Some(gw) = w.window() { gw.set_cursor(Some(&cur)); }
-                });
-            }
-        }
-        let win = win.clone();
-        hb.connect_button_press_event(move |_, ev| {
-            if ev.button() != 1 { return gtk::glib::Propagation::Proceed; }
-            let Some(ge) = edge_to_gdk(edge) else { return gtk::glib::Propagation::Proceed };
-            if let Some((x, y)) = pointer_xy() {
-                win.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
-            }
-            gtk::glib::Propagation::Stop
-        });
-        overlay.add_overlay(&hb);
-    }
-}
+/// Frameless detached browser: KWin/Qt manages window clipping on Wayland.
+#[allow(dead_code)]
+fn apply_browser_shape(_w: &HqWin) {}
 
 /// Legacy content-mode classifier kept for its pure unit test; the live PiP path no
 /// longer reloads pages (web tabs are re-parented, files use the mini player).
@@ -4986,17 +4815,13 @@ enum PipSource {
 
 #[allow(dead_code)]
 enum PipKind {
-    /// A live web tab moved into the PiP window: its `wrap` (with the webview that is
-    /// already playing) is re-parented instead of reloading the page.
+    /// A live web tab moved into the PiP window without reloading.
     Reparent {
-        wrap: gtk::Box,
-        holder: gtk::Box,
-        wv: webkit2gtk::WebView,
+        wv: HqWebView,
     },
     /// The self-contained player for the files tab (direct media URL).
     Player {
-        view: wry::WebView,
-        wv: webkit2gtk::WebView,
+        wv: HqWebView,
         time: Rc<Cell<f64>>,
         paused: Rc<Cell<bool>>,
         src: String,
@@ -5005,37 +4830,25 @@ enum PipKind {
 
 #[allow(dead_code)]
 struct PipWin {
-    win: gtk::Window,
+    win: HqWin,
     kind: PipKind,
     source: PipSource,
 }
 
-/// Tabbed in-app browser. All browser chrome (address bar, tabs, close/resize handles)
-/// is HTML in the chat UI - same input path as the rest of the app; Rust only stacks the
-/// WebKit pages underneath and pushes state to the UI via `window.__previewState`.
+/// Tabbed in-app browser built on Qt 6 + QtWebEngine (Chromium).
 #[derive(Clone)]
 struct PreviewCtl {
     st: Rc<RefCell<PvState>>,
-    host: gtk::EventBox,
-    stack: gtk::Stack,
-    overlay: gtk::Overlay,
-    window: gtk::ApplicationWindow,
-    chat: Rc<RefCell<Option<wry::WebView>>>,
+    host: HqHost,
+    window: HqWin,
+    chat: Rc<RefCell<Option<HqWebView>>>,
     popups: mpsc::Sender<(String, bool, u64)>,
     /// JS channel to the chat UI; panel callbacks are mirrored to the detached chrome by the pump.
     js_tx: mpsc::Sender<String>,
-    /// Shared by every tab so cookies/logins persist on disk and survive new tabs and restarts.
-    ctx: Rc<RefCell<wry::WebContext>>,
-    /// Extra contexts, one per container (lazy): each has its own cookie jar, storage and cache.
+    /// Shared QtWebEngine profile for normal tabs.
+    default_profile: HqProfile,
+    /// Extra profiles, one per container (lazy): each has its own cookie jar, storage and cache.
     container_ctxs: Rc<RefCell<HashMap<u64, ContainerCtx>>>,
-    /// WebKit context of the shared normal tabs, kept for clear-data when no tab is open.
-    default_wctx: Rc<RefCell<Option<webkit2gtk::WebContext>>>,
-    /// Whether the shared context already got its favicon database directory.
-    default_favicon_set: Rc<Cell<bool>>,
-    /// Whether the shared context already has our download tracker attached.
-    default_dl_set: Rc<Cell<bool>>,
-    /// Whether the shared context already has proxy+bypass configured.
-    default_proxy_set: Rc<Cell<bool>>,
     /// Coalescing flags for UI state pushes and debounced session saves.
     push_pending: Rc<Cell<bool>>,
     push_soon_pending: Rc<Cell<bool>>,
@@ -5049,26 +4862,16 @@ struct PreviewCtl {
     undock: Rc<RefCell<Option<UndockWin>>>,
     /// Inlined app HTML, reused for the detached window's chrome webview.
     html: Rc<String>,
-    /// GTK status pill painted bottom-left over the page while loading (HTML in the chat
-    /// webview sits under the native page host, so this must be a GTK overlay child).
-    status_box: gtk::EventBox,
-    status_text: gtk::Label,
-    /// Download entries and active WebKit download handles.
+    /// Native Qt status pill floating bottom-left over the page while loading/hovering.
+    status_pill: HqStatusPill,
+    /// Download entries and active QtWebEngine download handles.
     downloads: Rc<RefCell<DlState>>,
-    /// Compiled WebKit content-blocker filter (loaded asynchronously at startup).
-    adblock_filter: Rc<RefCell<Option<AdblockFilter>>>,
-    /// Native GTK3 compact floating Find-in-Page overlay at top-right of the browser page.
-    find_wrap: gtk::EventBox,
-    find_entry: gtk::Entry,
-    find_count: gtk::Label,
-    /// Keeps the active native GTK popup menu alive until dismissed.
-    popup_menu: Rc<RefCell<Option<gtk::Menu>>>,
+    /// Native Qt compact floating Find-in-Page overlay at top-right of the browser page.
+    find_bar: HqFindBar,
     /// Pending web PDF response URLs mapped to the tab id that should open them in viewer.html.
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
     /// The single floating Picture-in-Picture window (media player or page mirror).
     pip: Rc<RefCell<Option<PipWin>>>,
-    /// Shared GTK CSS provider for preview chrome/backdrop colors.
-    pv_css: gtk::CssProvider,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -5267,6 +5070,170 @@ fn cookie_runtime_dir() -> PathBuf {
 fn container_data_dir(cid: u64) -> PathBuf {
     home().join(format!(".local/share/hermes-lite/webdata-c/{cid}"))
 }
+fn qt_profile_data_dir(cid: u64) -> PathBuf {
+    if cid == 0 {
+        home().join(".local/share/hermes-lite/qt-webdata")
+    } else {
+        home().join(format!(".local/share/hermes-lite/qt-webdata-c/{cid}"))
+    }
+}
+fn import_netscape_cookies_into_chromium_db(data_dir: &Path, jar_path: &Path) -> Option<usize> {
+    let db_path = data_dir.join("Cookies");
+    if !db_path.exists() || !jar_path.exists() {
+        return None;
+    }
+    let mut conn = rusqlite::Connection::open(&db_path).ok()?;
+    let ver: String = conn
+        .query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get(0))
+        .ok()?;
+    if ver != "24" {
+        return None;
+    }
+    let raw = std::fs::read(jar_path).ok()?;
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    const CHROME_EPOCH_OFFSET: i64 = 11_644_473_600;
+
+    let tx = conn.transaction().ok()?;
+    let mut inserted = 0usize;
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT OR IGNORE INTO cookies (
+                    creation_utc, host_key, top_frame_site_key, name, value, encrypted_value,
+                    path, expires_utc, is_secure, is_httponly, last_access_utc, has_expires,
+                    is_persistent, priority, samesite, source_scheme, source_port,
+                    last_update_utc, source_type, has_cross_site_ancestor
+                ) VALUES (?1, ?2, '', ?3, ?4, X'', ?5, ?6, ?7, ?8, ?1, ?9, ?10, 1, ?11, ?12, ?13, ?1, 2, 1)",
+            )
+            .ok()?;
+
+        for (idx, line_raw) in raw.split(|&b| b == b'\n').enumerate() {
+            let line = line_raw.strip_suffix(b"\r").unwrap_or(line_raw);
+            if line.is_empty() {
+                continue;
+            }
+            let (http_only, body) = if let Some(rest) = line.strip_prefix(b"#HttpOnly_") {
+                (1i64, rest)
+            } else if line.starts_with(b"#") {
+                continue;
+            } else {
+                (0i64, line)
+            };
+            let cols: Vec<&[u8]> = body.split(|&b| b == b'\t').collect();
+            if cols.len() < 7 {
+                continue;
+            }
+            let domain_raw = String::from_utf8_lossy(cols[0]).trim().to_string();
+            let include_subdomains = cols[1].eq_ignore_ascii_case(b"TRUE");
+            let path_raw = String::from_utf8_lossy(cols[2]).trim().to_string();
+            let path = if path_raw.is_empty() { "/".to_string() } else { path_raw };
+            let secure = cols[3].eq_ignore_ascii_case(b"TRUE");
+            let expires: i64 = String::from_utf8_lossy(cols[4]).trim().parse().unwrap_or(0);
+            let name = String::from_utf8_lossy(cols[5]).to_string();
+            let value = String::from_utf8_lossy(cols[6]).to_string();
+            if domain_raw.is_empty() || name.is_empty() {
+                continue;
+            }
+            if expires > 0 && expires <= now_unix {
+                continue;
+            }
+            let samesite: i64 = if cols.len() >= 8 {
+                let ss = cols[7].trim_ascii();
+                if ss.eq_ignore_ascii_case(b"Strict") {
+                    2
+                } else if ss.eq_ignore_ascii_case(b"Lax") {
+                    1
+                } else if ss.eq_ignore_ascii_case(b"None") && secure {
+                    0
+                } else {
+                    -1
+                }
+            } else {
+                -1
+            };
+            let clean_host = domain_raw.trim_start_matches('.');
+            if clean_host.is_empty() {
+                continue;
+            }
+            let host_key = if include_subdomains {
+                format!(".{clean_host}")
+            } else {
+                clean_host.to_string()
+            };
+            let creation_utc = (now_unix + CHROME_EPOCH_OFFSET) * 1_000_000 + (idx as i64);
+            let has_expires = if expires > 0 { 1i64 } else { 0i64 };
+            let expires_utc = if expires > 0 {
+                (expires + CHROME_EPOCH_OFFSET) * 1_000_000
+            } else {
+                0
+            };
+            let is_secure = if secure { 1i64 } else { 0i64 };
+            let source_scheme = if secure { 2i64 } else { 1i64 };
+            let source_port = if secure { 443i64 } else { 80i64 };
+
+            if let Ok(1) = stmt.execute(rusqlite::params![
+                creation_utc,
+                host_key,
+                name,
+                value,
+                path,
+                expires_utc,
+                is_secure,
+                http_only,
+                has_expires,
+                has_expires,
+                samesite,
+                source_scheme,
+                source_port,
+            ]) {
+                inserted += 1;
+            }
+        }
+    }
+    tx.commit().ok()?;
+    Some(inserted)
+}
+
+fn migrate_webkit_cookies_pre_open(cid: u64) -> Option<usize> {
+    let data_dir = qt_profile_data_dir(cid);
+    let marker = data_dir.join(".cookies-imported");
+    if marker.exists() {
+        return Some(0);
+    }
+    let _ = std::fs::create_dir_all(&data_dir);
+    prepare_cookie_jar_for(cid);
+    let jar = cookie_jar_file_for(cid);
+    if !jar.exists() {
+        let _ = std::fs::write(&marker, "imported=0\n");
+        chmod600(&marker);
+        return Some(0);
+    }
+    let n = import_netscape_cookies_into_chromium_db(&data_dir, &jar)?;
+    let _ = std::fs::write(&marker, format!("imported={n}\n"));
+    chmod600(&marker);
+    Some(n)
+}
+
+fn migrate_webkit_cookies_post_open(profile: &HqProfile, cid: u64) {
+    let data_dir = qt_profile_data_dir(cid);
+    let marker = data_dir.join(".cookies-imported");
+    if marker.exists() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&data_dir);
+    prepare_cookie_jar_for(cid);
+    let jar = cookie_jar_file_for(cid);
+    let n = if jar.exists() {
+        profile.import_netscape_cookies(&jar)
+    } else {
+        0
+    };
+    let _ = std::fs::write(&marker, format!("imported={n}\n"));
+    chmod600(&marker);
+}
 fn cookie_jar_file_for(cid: u64) -> PathBuf {
     if cid == 0 {
         cookie_runtime_dir().join("cookies.txt")
@@ -5385,26 +5352,6 @@ fn prepare_cookie_jar_for(cid: u64) {
     }
 }
 
-/// Point a WebContext's cookie storage at the given RAM cookie jar.
-fn point_cookie_storage(ctx: &webkit2gtk::WebContext, jar: &Path) -> bool {
-    if let Some(cm) = webkit2gtk::WebContextExt::cookie_manager(ctx) {
-        webkit2gtk::CookieManagerExt::set_persistent_storage(&cm, &jar.to_string_lossy(), webkit2gtk::CookiePersistentStorage::Text);
-        true
-    } else {
-        false
-    }
-}
-
-/// Point a WebContext's cookie storage at the RAM cookie jar, once per context.
-fn cookie_storage_once(ctx: &webkit2gtk::WebContext) {
-    use gtk::glib::translate::ToGlibPtr;
-    static SEEN: OnceLock<Mutex<std::collections::HashSet<usize>>> = OnceLock::new();
-    let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
-    let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
-    if !seen.lock().unwrap().insert(raw as usize) { return; }
-    let _ = point_cookie_storage(ctx, &cookie_jar_file_for(0));
-}
-
 /// Suggested filename for a download, reduced to a safe base name.
 fn download_suggested_name(suggested: &str) -> String {
     let base = suggested.rsplit('/').next().unwrap_or("").trim().trim_start_matches('.');
@@ -5426,48 +5373,37 @@ fn notify(title: &str, body: &str) {
 }
 
 /// Answer a page permission request: persistent decision from browser.db, else a modal
-/// question (deny is the default). WebKit emits this on the GTK main thread. Unknown kinds are denied.
-fn ask_permission(req: &webkit2gtk::PermissionRequest, host: &str) {
-    use gtk::glib::prelude::Cast;
-    use webkit2gtk::PermissionRequestExt;
-    let (kind_key, label) = if let Some(um) = req.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>() {
-        use webkit2gtk::UserMediaPermissionRequestExt;
-        match (um.is_for_audio_device(), um.is_for_video_device()) {
-            (true, true) => ("media_av", "میکروفون و دوربین"),
-            (false, true) => ("camera", "دوربین"),
-            (true, false) => ("mic", "میکروفون"),
-            _ => ("media", "دستگاه رسانه‌ای"),
+/// question (deny is the default).
+fn ask_permission(parent: &HqWin, req: HqPermReq, kind_key: &str, host: &str) {
+    let label = match kind_key {
+        "media_av" => "میکروفون و دوربین",
+        "camera" => "دوربین",
+        "mic" => "میکروفون",
+        "geolocation" => "موقعیت مکانی",
+        "notifications" => "اعلان‌ها",
+        "pointer_lock" => "قفل نشانگر ماوس",
+        _ => {
+            req.reply(false);
+            return;
         }
-    } else if req.is::<webkit2gtk::GeolocationPermissionRequest>() {
-        ("geolocation", "موقعیت مکانی")
-    } else if req.is::<webkit2gtk::NotificationPermissionRequest>() {
-        ("notifications", "اعلان‌ها")
-    } else if req.is::<webkit2gtk::PointerLockPermissionRequest>() {
-        ("pointer_lock", "قفل نشانگر ماوس")
-    } else {
-        req.deny();
-        return;
     };
     if let Some(allow) = browser_db::perm_get(host, kind_key) {
-        if allow { req.allow(); } else { req.deny(); }
+        req.reply(allow);
         return;
     }
-    let dlg = gtk::MessageDialog::new(None::<&gtk::Window>, gtk::DialogFlags::MODAL,
-        gtk::MessageType::Question, gtk::ButtonsType::None,
-        &format!("سایت {host} اجازه‌ی دسترسی به {label} را می‌خواهد."));
-    dlg.set_title("هرمس براوزر");
-    dlg.add_button("اجازه", gtk::ResponseType::Yes);
-    dlg.add_button("رد کردن", gtk::ResponseType::No);
-    dlg.set_default_response(gtk::ResponseType::No);
-    let req = req.clone();
     let host_owned = host.to_string();
-    dlg.connect_response(move |d, resp| {
-        let allow = resp == gtk::ResponseType::Yes;
-        browser_db::perm_set(&host_owned, kind_key, allow);
-        if allow { req.allow(); } else { req.deny(); }
-        d.close();
-    });
-    dlg.show_all();
+    let kind_owned = kind_key.to_string();
+    qt_ffi::confirm_dialog(
+        parent,
+        "هرمس براوزر",
+        &format!("سایت {host} اجازه‌ی دسترسی به {label} را می‌خواهد."),
+        "اجازه",
+        "رد کردن",
+        move |allow| {
+            browser_db::perm_set(&host_owned, &kind_owned, allow);
+            req.reply(allow);
+        },
+    );
 }
 
 fn passwords_match_all(entries: &[Value], host: &str) -> Vec<Value> {
@@ -6119,8 +6055,7 @@ fn downscale_surface_png(surface: &cairo::Surface, max_w: i32) -> Option<Vec<u8>
 }
 
 /// Cache a small preview of a loaded page for the bookmarks home cards (by URL hash).
-fn save_thumbnail(wv: &webkit2gtk::WebView, url: &str) {
-    if !wv.is_mapped() { return; }
+fn save_thumbnail(wv: &HqWebView, url: &str) {
     let path = thumb_path(url);
     if let Ok(md) = std::fs::metadata(&path) {
         if let Ok(age) = md.modified().and_then(|t| t.elapsed().map_err(|_| std::io::Error::other("clock"))) {
@@ -6129,23 +6064,13 @@ fn save_thumbnail(wv: &webkit2gtk::WebView, url: &str) {
             }
         }
     }
-    let wv = wv.clone();
-    wv.snapshot(
-        webkit2gtk::SnapshotRegion::Visible,
-        webkit2gtk::SnapshotOptions::empty(),
-        None::<&gtk::gio::Cancellable>,
-        move |res| {
-            let Ok(surface) = res else { return; };
-            let Some(png) = downscale_surface_png(&surface, 320) else { return; };
-            let path = path.clone();
-            std::thread::spawn(move || {
-                if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
-                let tmp = path.with_extension("png.tmp");
-                // Atomic replace so a half-written thumbnail never renders as a broken image.
-                if std::fs::write(&tmp, png).is_ok() { let _ = std::fs::rename(tmp, path); }
-            });
-        },
-    );
+    let Some(png) = wv.snapshot_png(320) else { return; };
+    std::thread::spawn(move || {
+        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+        let tmp = path.with_extension("png.tmp");
+        // Atomic replace so a half-written thumbnail never renders as a broken image.
+        if std::fs::write(&tmp, png).is_ok() { let _ = std::fs::rename(tmp, path); }
+    });
 }
 
 fn thumbnail_data_url(url: &str) -> String {
@@ -6350,24 +6275,18 @@ fn zoom_step(cur: f64, dir: i32) -> f64 {
     }
 }
 
-/// Ctrl+plus / Ctrl+minus / Ctrl+0 (keyval first, then the physical US keycodes so the
-/// Persian layout still zooms the page).
-fn pv_zoom_shortcut(ev: &gdk::EventKey) -> Option<i32> {
-    let m = ev.state();
-    if !m.contains(gdk::ModifierType::CONTROL_MASK) || m.contains(gdk::ModifierType::MOD1_MASK) {
+/// Ctrl+plus / Ctrl+minus / Ctrl+0 (physical US scancodes fallback so Persian layout still zooms).
+fn pv_zoom_shortcut(key: u32, sc: u32, mods: u32) -> Option<i32> {
+    if (mods & HQ_MOD_CTRL) == 0 || (mods & HQ_MOD_ALT) != 0 {
         return None;
     }
-    let kv = ev.keyval();
-    let by_kv = match kv {
-        gdk::keys::constants::plus
-        | gdk::keys::constants::equal
-        | gdk::keys::constants::KP_Add => Some(1),
-        gdk::keys::constants::minus
-        | gdk::keys::constants::KP_Subtract => Some(-1),
-        gdk::keys::constants::_0 | gdk::keys::constants::KP_0 => Some(0),
+    let by_key = match key {
+        0x2b | 0x3d => Some(1),
+        0x2d | 0x5f => Some(-1),
+        0x30 => Some(0),
         _ => None,
     };
-    by_kv.or_else(|| match ev.hardware_keycode() {
+    by_key.or_else(|| match sc {
         21 | 86 => Some(1),
         20 | 82 => Some(-1),
         19 | 90 => Some(0),
@@ -6375,30 +6294,18 @@ fn pv_zoom_shortcut(ev: &gdk::EventKey) -> Option<i32> {
     })
 }
 
-fn scroll_zoom_dir(ev: &gdk::EventScroll) -> Option<i32> {
-    let (_, dy) = ev.delta();
-    if dy.abs() > 0.001 {
-        return Some(if dy < 0.0 { 1 } else { -1 });
-    }
-    match ev.direction() {
-        gdk::ScrollDirection::Up => Some(1),
-        gdk::ScrollDirection::Down => Some(-1),
-        _ => None,
-    }
-}
-
 impl PreviewCtl {
     fn eval_chrome(&self, js: &str) {
         if let Some(chat) = &*self.chat.borrow() {
-            let _ = chat.evaluate_script(js);
+            chat.eval(js);
         }
         if let Some(u) = &*self.undock.borrow() {
-            let _ = u.chrome.evaluate_script(js);
+            u.chrome.eval(js);
         }
     }
     /// Evaluate JS only in the detached browser window's chrome webview (when open).
     fn eval_detached(&self, js: &str) {
-        if let Some(u) = &*self.undock.borrow() { let _ = u.chrome.evaluate_script(js); }
+        if let Some(u) = &*self.undock.borrow() { u.chrome.eval(js); }
     }
     fn chrome_extra_h(&self) -> i32 {
         let s = self.st.borrow();
@@ -6411,50 +6318,27 @@ impl PreviewCtl {
             (s.undocked, s.fill, s.vertical, s.vtab_collapsed, s.vtab_hover, s.vtab_width, s.width)
         };
         let avail_w = if undocked {
-            self.undock.borrow().as_ref().map(|u| u.overlay.allocated_width()).unwrap_or(0)
+            self.undock.borrow().as_ref().map(|u| u.win.size().0).unwrap_or(0)
         } else if fill {
-            self.overlay.allocated_width()
+            self.window.size().0
         } else {
             width - 14
         };
         vtab_strip_width(vertical, collapsed, hover, vtab_w, avail_w)
     }
-    /// Limit the detached chrome webview's *input* to the top bar (and vertical tab sidebar when
-    /// enabled) unless an HTML overlay is open. Its widget/geometry always stays full window height
-    /// so the HTML viewport (and therefore every panel's bottom edge) equals the window's client height.
+    /// In QtWebEngine mode, the detached window hosts chrome in its own transparent base webview
+    /// and the native QStackedWidget host is positioned below the chrome bar (or hidden when an
+    /// HTML overlay is open).
     fn apply_detached_chrome_input(&self) {
-        let (wv, overlay_win, ow, oh, full) = {
-            let Some(u) = &*self.undock.borrow() else { return };
-            (
-                u.chrome.webview().clone(),
-                u.holder.parent_window(),
-                u.overlay.allocated_width(),
-                u.overlay.allocated_height(),
-                u.full.get(),
-            )
-        };
-        if ow <= 0 || oh <= 0 { return; }
-        let extra = self.chrome_extra_h();
-        let vertical = self.st.borrow().vertical;
-        let strip = self.current_vtab_strip();
-        let reg = cairo::Region::create();
-        for rect in detached_chrome_rects(ow, oh, extra, full, vertical, strip) {
-            let _ = reg.union_rectangle(&cairo::RectangleInt::new(
-                rect.x(), rect.y(), rect.width(), rect.height(),
-            ));
-        }
-        wv.input_shape_combine_region(Some(&reg));
-        // GtkOverlay wraps every overlay child in its own window above the main child; that
-        // window would still swallow clicks/wheel for the page unless its input region is
-        // trimmed too. The chrome webview sits at (0,0) in that window.
-        if let Some(pw) = overlay_win { pw.input_shape_combine_region(&reg, 0, 0); }
+        self.apply_geometry();
+        self.sync_content();
     }
-    /// Repaint the opaque window backdrop after a light/dark switch; it is read from
-    /// GtkSettings at draw time, so a queued draw keeps transient gaps in the new card colour.
+    /// Update the opaque window backdrop after a light/dark switch.
     fn refresh_detached_backdrop(&self) {
         if let Some(u) = &*self.undock.borrow() {
-            u.overlay.queue_draw();
-            u.win.queue_draw();
+            let dark = resolved_browser_theme(&load_config()) == "dark";
+            let (r, g, b) = browser_backdrop_rgb(dark);
+            u.win.set_backdrop(true, r, g, b);
         }
     }
     fn set_bmbar(&self, on: bool, persist_cfg: bool) {
@@ -6497,28 +6381,15 @@ impl PreviewCtl {
         passwords_save(&entries);
         self.push_state();
     }
-    /// Every distinct non-private WebContext: shared, all containers, and open web tabs.
-    fn distinct_web_contexts(&self) -> Vec<webkit2gtk::WebContext> {
-        use gtk::glib::translate::ToGlibPtr;
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        let mut add = |ctx: webkit2gtk::WebContext| {
-            let raw: *mut webkit2gtk::ffi::WebKitWebContext = ctx.to_glib_none().0;
-            if seen.insert(raw as usize) { out.push(ctx); }
-        };
-        if let Some(ctx) = self.default_wctx.borrow().clone() { add(ctx); }
+    /// Every distinct non-private profile: shared default + all containers.
+    fn distinct_profiles(&self) -> Vec<HqProfile> {
+        let mut out = vec![self.default_profile.clone()];
         for e in self.container_ctxs.borrow().values() {
-            if let Some(ctx) = e.wctx.clone() { add(ctx); }
-        }
-        let s = self.st.borrow();
-        for t in &s.tabs {
-            if t.kind != "web" || t.private { continue; }
-            if let Some(ctx) = t.wv.context() { add(ctx); }
+            out.push(e.profile.clone());
         }
         out
     }
     fn clear_browsing_data(&self, range_secs: u64, clear_history: bool, clear_cookies: bool, clear_cache: bool) {
-        use webkit2gtk::{WebContextExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
         if clear_history {
             let since = if range_secs > 0 {
                 let now = std::time::SystemTime::now()
@@ -6531,41 +6402,9 @@ impl PreviewCtl {
             };
             browser_db::history_clear(since);
         }
-        let mut types = WebsiteDataTypes::empty();
-        if clear_cookies {
-            types |= WebsiteDataTypes::COOKIES;
-        }
-        if clear_cache {
-            types |= WebsiteDataTypes::DISK_CACHE
-                | WebsiteDataTypes::MEMORY_CACHE
-                | WebsiteDataTypes::LOCAL_STORAGE
-                | WebsiteDataTypes::INDEXEDDB_DATABASES
-                | WebsiteDataTypes::SESSION_STORAGE
-                | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
-                | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
-                | WebsiteDataTypes::DOM_CACHE;
-        }
-        let wctxs = self.distinct_web_contexts();
-        if !types.is_empty() {
-            for wctx in wctxs {
-                if let Some(wdm) = wctx.website_data_manager() {
-                    let span = gtk::glib::TimeSpan::from_seconds(range_secs as i64);
-                    wdm.clear(types, span, None::<&gtk::gio::Cancellable>, |_| {});
-                }
-            }
-            if clear_cookies && range_secs == 0 {
-                let mut ids = vec![0u64];
-                {
-                    let s = self.st.borrow();
-                    ids.extend(s.containers.iter().map(|c| c.id));
-                }
-                for cid in ids {
-                    let _ = std::fs::remove_file(cookie_jar_file_for(cid));
-                    let enc = cookie_enc_file_for(cid);
-                    let _ = std::fs::remove_file(&enc);
-                    let _ = std::fs::remove_file(enc.with_extension("enc.tmp"));
-                    let _ = std::fs::remove_file(cookie_legacy_file_for(cid));
-                }
+        if clear_cookies || clear_cache {
+            for p in self.distinct_profiles() {
+                p.clear_data(clear_cookies, clear_cache);
             }
         }
         if clear_cache || (clear_cookies && range_secs == 0) {
@@ -6583,44 +6422,21 @@ impl PreviewCtl {
         self.eval_chrome("window.__pvDataCleared && window.__pvDataCleared()");
     }
     fn clear_site_data(&self, host: &str) {
-        use webkit2gtk::{WebContextExt, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
         let target = normalize_cred_host(host);
         if target.is_empty() { return; }
-        let types = WebsiteDataTypes::COOKIES
-            | WebsiteDataTypes::DISK_CACHE
-            | WebsiteDataTypes::LOCAL_STORAGE
-            | WebsiteDataTypes::INDEXEDDB_DATABASES
-            | WebsiteDataTypes::SESSION_STORAGE
-            | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
-            | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
-            | WebsiteDataTypes::DOM_CACHE;
-        for wctx in self.distinct_web_contexts() {
-            if let Some(wdm) = wctx.website_data_manager() {
-                let wdm2 = wdm.clone();
-                let t_match = target.clone();
-                wdm.fetch(types, None::<&gtk::gio::Cancellable>, move |res| {
-                    let Ok(list) = res else { return; };
-                    let hits: Vec<&_> = list.iter().filter(|d| {
-                        let name = d.name().map(|s| s.to_string().to_lowercase()).unwrap_or_default();
-                        let name = name.strip_prefix("www.").unwrap_or(&name);
-                        name == t_match || name.ends_with(&format!(".{t_match}")) || t_match.ends_with(&format!(".{name}"))
-                    }).collect();
-                    if !hits.is_empty() {
-                        wdm2.remove(types, &hits, None::<&gtk::gio::Cancellable>, |_| {});
-                    }
-                });
-            }
+        for p in self.distinct_profiles() {
+            p.clear_site_cookies(&target);
         }
         self.eval_chrome(&format!(
             "window.__pvSiteCleared && window.__pvSiteCleared({})",
             serde_json::to_string(&target).unwrap_or_else(|_| "\"\"".into())
         ));
     }
-    fn active_parent_window(&self) -> gtk::Window {
+    fn active_parent_window(&self) -> HqWin {
         if let Some(u) = &*self.undock.borrow() {
             u.win.clone()
         } else {
-            self.window.clone().upcast::<gtk::Window>()
+            self.window.clone()
         }
     }
     fn show_popup_menu(&self, msg: &Value) {
@@ -6628,98 +6444,31 @@ impl PreviewCtl {
         let menu_id = msg["id"].as_u64().unwrap_or(0);
         let rtl = msg["rtl"].as_bool().unwrap_or(false);
         let align_end = msg["alignEnd"].as_bool().unwrap_or(false);
-        let menu = gtk::Menu::new();
-        menu.set_widget_name("pv-native-menu");
-        menu.set_reserve_toggle_size(false);
-        menu.set_direction(if rtl { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
-        let is_valid_hex = |s: &str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
-        for item in items {
-            if item["sep"].as_bool() == Some(true) {
-                menu.append(&gtk::SeparatorMenuItem::new());
-                continue;
-            }
-            if item["header"].as_bool() == Some(true) {
-                let mi = gtk::MenuItem::new();
-                mi.set_widget_name("pv-menu-hdr");
-                mi.set_sensitive(false);
-                let lbl = gtk::Label::new(Some(item["label"].as_str().unwrap_or("")));
-                lbl.set_xalign(if rtl { 1.0 } else { 0.0 });
-                mi.add(&lbl);
-                menu.append(&mi);
-                continue;
-            }
-            let item_id = item["id"].as_str().unwrap_or("").to_string();
-            let mi = gtk::MenuItem::new();
-            mi.set_sensitive(!item["disabled"].as_bool().unwrap_or(false));
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-            row.set_direction(if rtl { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
-            if let Some(dot) = item["dot"].as_str() {
-                if is_valid_hex(dot) {
-                    let dl = gtk::Label::new(None);
-                    dl.set_markup(&format!("<span foreground=\"{dot}\">●</span>"));
-                    row.pack_start(&dl, false, false, 0);
-                }
-            }
-            let lbl = gtk::Label::new(Some(item["label"].as_str().unwrap_or("")));
-            lbl.set_xalign(if rtl { 1.0 } else { 0.0 });
-            row.pack_start(&lbl, true, true, 0);
-            if let Some(kbd) = item["kbd"].as_str() {
-                if !kbd.is_empty() {
-                    let kl = gtk::Label::new(Some(kbd));
-                    kl.set_widget_name("pv-menu-kbd");
-                    kl.set_direction(gtk::TextDirection::Ltr);
-                    row.pack_end(&kl, false, false, 0);
-                }
-            }
-            mi.add(&row);
-            let pv = self.clone();
-            mi.connect_activate(move |_| {
-                let js = format!(
-                    "window.__pvPopupPick && window.__pvPopupPick({}, {})",
-                    menu_id,
-                    serde_json::to_string(&item_id).unwrap_or_else(|_| "\"\"".into())
-                );
-                if let Some(u) = &*pv.undock.borrow() {
-                    let _ = u.chrome.evaluate_script(&js);
-                } else if let Some(chat) = &*pv.chat.borrow() {
-                    let _ = chat.evaluate_script(&js);
-                }
-            });
-            menu.append(&mi);
-        }
-        menu.show_all();
         let parent = self.active_parent_window();
-        let Some(gdk_win) = parent.window() else { return };
-        let pw = parent.allocated_width().max(1) as f64;
-        let ph = parent.allocated_height().max(1) as f64;
+        let (pw_i, ph_i) = parent.size();
+        let pw = pw_i.max(1) as f64;
+        let ph = ph_i.max(1) as f64;
         let vw = msg["vw"].as_f64().unwrap_or(pw);
         let vh = msg["vh"].as_f64().unwrap_or(ph);
         let sx = if vw > 0.0 { pw / vw } else { 1.0 };
         let sy = if vh > 0.0 { ph / vh } else { 1.0 };
-        let mut x = (msg["x"].as_f64().unwrap_or(0.0) * sx).round() as i32;
-        let mut y = (msg["y"].as_f64().unwrap_or(0.0) * sy).round() as i32;
-        let w = (msg["w"].as_f64().unwrap_or(1.0) * sx).round().max(1.0) as i32;
+        let x = (msg["x"].as_f64().unwrap_or(0.0) * sx).round() as i32;
+        let y = (msg["y"].as_f64().unwrap_or(0.0) * sy).round() as i32;
         let h = (msg["h"].as_f64().unwrap_or(1.0) * sy).round().max(1.0) as i32;
-        if !align_end && w <= 2 && h <= 2 {
-            x += 2;
-            y += 2;
-        }
-        let rect = gdk::Rectangle::new(x, y, w, h);
-        let (rect_grav, menu_grav) = if align_end || rtl {
-            (gdk::Gravity::SouthEast, gdk::Gravity::NorthEast)
-        } else {
-            (gdk::Gravity::SouthWest, gdk::Gravity::NorthWest)
-        };
-        *self.popup_menu.borrow_mut() = Some(menu.clone());
-        let slot = self.popup_menu.clone();
-        let menu_cmp = menu.clone();
-        menu.connect_selection_done(move |_| {
-            let mut cur = slot.borrow_mut();
-            if cur.as_ref().map(|m| m == &menu_cmp).unwrap_or(false) {
-                *cur = None;
+        let items_json = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
+        let pv = self.clone();
+        qt_ffi::popup_menu(&parent, &items_json, x, y + h, rtl, align_end, move |item_id| {
+            let js = format!(
+                "window.__pvPopupPick && window.__pvPopupPick({}, {})",
+                menu_id,
+                serde_json::to_string(item_id).unwrap_or_else(|_| "\"\"".into())
+            );
+            if let Some(u) = &*pv.undock.borrow() {
+                u.chrome.eval(&js);
+            } else if let Some(chat) = &*pv.chat.borrow() {
+                chat.eval(&js);
             }
         });
-        menu.popup_at_rect(&gdk_win, &rect, rect_grav, menu_grav, None);
     }
     fn open_local_path(&self, path: &Path) -> u64 {
         self.maybe_ensure_project_session(true);
@@ -6778,9 +6527,9 @@ impl PreviewCtl {
             }
             "pv_back" => { let _ = self.nav_tab(None, "back"); }
             "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
-            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop_loading(); }); }
+            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop(); }); }
             "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
-            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); }); }
+            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_hard(); }); }
             "pv_reopen_tab" => self.reopen_closed_tab(),
             "pv_print" => self.print_active_tab(),
             "pv_find_open" => self.find_open(),
@@ -6970,7 +6719,6 @@ impl PreviewCtl {
                         "pvTheme" => {
                             let bt = resolved_browser_theme(&cfg);
                             let dark = bt == "dark";
-                            apply_preview_css(&self.pv_css, bt);
                             apply_native_dark(dark);
                             self.refresh_detached_backdrop();
                             self.set_tabs_background(dark);
@@ -6988,40 +6736,22 @@ impl PreviewCtl {
             }
             "pv_pick_bg" => {
                 let parent = self.active_parent_window();
-                let dlg = gtk::FileChooserDialog::with_buttons(
-                    Some("Choose wallpaper image"),
-                    Some(&parent),
-                    gtk::FileChooserAction::Open,
-                    &[("Cancel", gtk::ResponseType::Cancel), ("Choose", gtk::ResponseType::Accept)],
+                let files = qt_ffi::file_dialog(
+                    &parent, 0, "Choose wallpaper image", "", "",
+                    "Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg)",
                 );
-                dlg.set_modal(true);
-                let filter = gtk::FileFilter::new();
-                filter.set_name(Some("Images"));
-                filter.add_mime_type("image/*");
-                for pat in ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg"] {
-                    filter.add_pattern(pat);
-                }
-                dlg.add_filter(filter);
-                let pv = self.clone();
-                dlg.connect_response(move |d, resp| {
-                    if resp == gtk::ResponseType::Accept {
-                        if let Some(p) = d.filename() {
-                            let path = p.to_string_lossy().into_owned();
-                            let mut cfg = load_config();
-                            if let Some(obj) = cfg.as_object_mut() {
-                                obj.insert("pvBgCustom".into(), json!(path));
-                                obj.insert("pvBgPreset".into(), json!("custom"));
-                            }
-                            save_config(&cfg);
-                            pv.eval_chrome(&format!(
-                                "window.__pvConfigSync && window.__pvConfigSync({})",
-                                json!({ "pvBgCustom": path, "pvBgPreset": "custom" })
-                            ));
-                        }
+                if let Some(path) = files.into_iter().next() {
+                    let mut cfg = load_config();
+                    if let Some(obj) = cfg.as_object_mut() {
+                        obj.insert("pvBgCustom".into(), json!(path));
+                        obj.insert("pvBgPreset".into(), json!("custom"));
                     }
-                    d.close();
-                });
-                dlg.show_all();
+                    save_config(&cfg);
+                    self.eval_chrome(&format!(
+                        "window.__pvConfigSync && window.__pvConfigSync({})",
+                        json!({ "pvBgCustom": path, "pvBgPreset": "custom" })
+                    ));
+                }
             }
             "pv_read_image" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
@@ -7042,20 +6772,14 @@ impl PreviewCtl {
                 eval(&js);
             }
             "pv_about_info" => {
-                let (wk_maj, wk_min, wk_mic) = unsafe {
-                    (
-                        webkit2gtk::ffi::webkit_get_major_version(),
-                        webkit2gtk::ffi::webkit_get_minor_version(),
-                        webkit2gtk::ffi::webkit_get_micro_version(),
-                    )
-                };
+                let (qt_ver, chromium_ver) = qt_ffi::versions();
                 let rules_count = serde_json::from_str::<Vec<Value>>(ADBLOCK_RULES_JSON)
                     .map(|v| v.len())
                     .unwrap_or(0);
                 let info = json!({
                     "version": env!("CARGO_PKG_VERSION"),
-                    "webkit": format!("{wk_maj}.{wk_min}.{wk_mic}"),
-                    "gtk": format!("{}.{}.{}", gtk::major_version(), gtk::minor_version(), gtk::micro_version()),
+                    "webkit": format!("QtWebEngine (Chromium {chromium_ver})"),
+                    "gtk": format!("Qt {qt_ver}"),
                     "adblock": self.st.borrow().adblock,
                     "adblockRules": rules_count,
                     "passwordsEncrypted": passwords_is_encrypted(),
@@ -7222,60 +6946,35 @@ impl PreviewCtl {
             }
             "pv_bookmark_import_html" => {
                 let parent = self.active_parent_window();
-                let dlg = gtk::FileChooserDialog::with_buttons(
-                    Some("Import bookmarks HTML"),
-                    Some(&parent),
-                    gtk::FileChooserAction::Open,
-                    &[("Cancel", gtk::ResponseType::Cancel), ("Import", gtk::ResponseType::Accept)],
+                let files = qt_ffi::file_dialog(
+                    &parent, 0, "Import bookmarks HTML", "", "",
+                    "HTML Bookmarks (*.html *.htm)",
                 );
-                dlg.set_modal(true);
-                let filter = gtk::FileFilter::new();
-                filter.set_name(Some("HTML Bookmarks"));
-                filter.add_pattern("*.html");
-                filter.add_pattern("*.htm");
-                dlg.add_filter(filter);
-                let pv = self.clone();
-                dlg.connect_response(move |d, resp| {
-                    if resp == gtk::ResponseType::Accept {
-                        if let Some(p) = d.filename() {
-                            if let Ok(raw) = std::fs::read_to_string(&p) {
-                                let items = browser_db::parse_html_bookmarks(&raw);
-                                let count = browser_db::import_bookmarks_from_items(items);
-                                pv.push_state();
-                                pv.eval_chrome(&format!(
-                                    "window.__pvImportDone && window.__pvImportDone({})",
-                                    json!({ "kind": "bookmarks", "ok": true, "count": count })
-                                ));
-                            }
-                        }
+                if let Some(p) = files.into_iter().next() {
+                    if let Ok(raw) = std::fs::read_to_string(&p) {
+                        let items = browser_db::parse_html_bookmarks(&raw);
+                        let count = browser_db::import_bookmarks_from_items(items);
+                        self.bump_meta();
+                        self.push_state();
+                        self.eval_chrome(&format!(
+                            "window.__pvImportDone && window.__pvImportDone({})",
+                            json!({ "kind": "bookmarks", "ok": true, "count": count })
+                        ));
                     }
-                    d.close();
-                });
-                dlg.show_all();
+                }
             }
             "pv_bookmark_export_html" => {
                 let parent = self.active_parent_window();
-                let dlg = gtk::FileChooserDialog::with_buttons(
-                    Some("Export bookmarks HTML"),
-                    Some(&parent),
-                    gtk::FileChooserAction::Save,
-                    &[("Cancel", gtk::ResponseType::Cancel), ("Save", gtk::ResponseType::Accept)],
+                let files = qt_ffi::file_dialog(
+                    &parent, 2, "Export bookmarks HTML", "", "bookmarks.html",
+                    "HTML (*.html)",
                 );
-                dlg.set_modal(true);
-                dlg.set_current_name("bookmarks.html");
-                dlg.set_do_overwrite_confirmation(true);
-                dlg.connect_response(move |d, resp| {
-                    if resp == gtk::ResponseType::Accept {
-                        if let Some(p) = d.filename() {
-                            let list = browser_db::bookmarks_list();
-                            let items = list["items"].as_array().cloned().unwrap_or_default();
-                            let html = browser_db::export_bookmarks_html(&items);
-                            let _ = std::fs::write(&p, html);
-                        }
-                    }
-                    d.close();
-                });
-                dlg.show_all();
+                if let Some(p) = files.into_iter().next() {
+                    let list = browser_db::bookmarks_list();
+                    let items = list["items"].as_array().cloned().unwrap_or_default();
+                    let html = browser_db::export_bookmarks_html(&items);
+                    let _ = std::fs::write(&p, html);
+                }
             }
             "pv_cred_save" => self.cred_save(),
             "pv_cred_dismiss" => self.cred_dismiss(),
@@ -7292,42 +6991,28 @@ impl PreviewCtl {
             ),
             "pv_cred_import_csv" => {
                 let parent = self.active_parent_window();
-                let dlg = gtk::FileChooserDialog::with_buttons(
-                    Some("Import passwords CSV"),
-                    Some(&parent),
-                    gtk::FileChooserAction::Open,
-                    &[("Cancel", gtk::ResponseType::Cancel), ("Import", gtk::ResponseType::Accept)],
+                let files = qt_ffi::file_dialog(
+                    &parent, 0, "Import passwords CSV", "", "",
+                    "CSV files (*.csv)",
                 );
-                dlg.set_modal(true);
-                let filter = gtk::FileFilter::new();
-                filter.set_name(Some("CSV files"));
-                filter.add_pattern("*.csv");
-                dlg.add_filter(filter);
-                let pv = self.clone();
-                dlg.connect_response(move |d, resp| {
-                    if resp == gtk::ResponseType::Accept {
-                        if let Some(p) = d.filename() {
-                            if let Ok(raw) = std::fs::read_to_string(&p) {
-                                let rows = browser_db::parse_passwords_csv(&raw);
-                                let count = rows.len();
-                                if count > 0 {
-                                    let mut entries = passwords_load();
-                                    for (h, u, pw) in rows {
-                                        passwords_upsert(&mut entries, &h, &u, &pw);
-                                    }
-                                    passwords_save(&entries);
-                                    pv.push_state();
-                                }
-                                pv.eval_chrome(&format!(
-                                    "window.__pvImportDone && window.__pvImportDone({})",
-                                    json!({ "kind": "passwords", "ok": true, "count": count })
-                                ));
+                if let Some(p) = files.into_iter().next() {
+                    if let Ok(raw) = std::fs::read_to_string(&p) {
+                        let rows = browser_db::parse_passwords_csv(&raw);
+                        let count = rows.len();
+                        if count > 0 {
+                            let mut entries = passwords_load();
+                            for (h, u, pw) in rows {
+                                passwords_upsert(&mut entries, &h, &u, &pw);
                             }
+                            passwords_save(&entries);
+                            self.push_state();
                         }
+                        self.eval_chrome(&format!(
+                            "window.__pvImportDone && window.__pvImportDone({})",
+                            json!({ "kind": "passwords", "ok": true, "count": count })
+                        ));
                     }
-                    d.close();
-                });
-                dlg.show_all();
+                }
             }
             "pv_cred_reveal" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
@@ -7345,7 +7030,7 @@ impl PreviewCtl {
                 let user = msg["username"].as_str().unwrap_or("");
                 let text = if field == "username" { user.to_string() } else { cred_password(host, user).unwrap_or_default() };
                 if !text.is_empty() {
-                    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
+                    qt_ffi::clipboard_set_text(&text);
                 }
                 eval(&format!(
                     "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
@@ -7613,92 +7298,10 @@ impl PreviewCtl {
         }
         true
     }
-    /// Load cached compiled content-blocker ruleset first; compile & save only on cache miss.
+    /// Load adblock rules directly into the QtWebEngine IO-thread request interceptor.
     fn init_adblock(&self) {
-        use std::ffi::CString;
-        let dir = adblock_store_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let Ok(path_c) = CString::new(dir.to_string_lossy().as_bytes()) else { return; };
-        let Ok(id_c) = CString::new(adblock_filter_id()) else { return; };
-        struct LoadCtx {
-            pv: PreviewCtl,
-            id_c: CString,
-        }
-        fn apply_filter(pv: &PreviewCtl, filter_ptr: *mut webkit2gtk::ffi::WebKitUserContentFilter) {
-            let f = AdblockFilter(filter_ptr);
-            *pv.adblock_filter.borrow_mut() = Some(f.clone());
-            let s = pv.st.borrow();
-            if s.adblock {
-                for t in &s.tabs {
-                    if t.kind == "web" { apply_adblock_to_view(&t.wv, &f); }
-                }
-            }
-        }
-        unsafe extern "C" fn on_saved(
-            source: *mut gtk::glib::gobject_ffi::GObject,
-            res: *mut gtk::gio::ffi::GAsyncResult,
-            user_data: gtk::glib::ffi::gpointer,
-        ) {
-            let pv = Box::from_raw(user_data as *mut PreviewCtl);
-            let mut err: *mut gtk::glib::ffi::GError = std::ptr::null_mut();
-            let filter_ptr = webkit2gtk::ffi::webkit_user_content_filter_store_save_finish(
-                source as *mut webkit2gtk::ffi::WebKitUserContentFilterStore,
-                res,
-                &mut err,
-            );
-            gtk::glib::gobject_ffi::g_object_unref(source);
-            if !filter_ptr.is_null() {
-                apply_filter(&pv, filter_ptr);
-            } else if !err.is_null() {
-                let gerr: gtk::glib::Error = gtk::glib::translate::from_glib_full(err);
-                eprintln!("[adblock] failed to compile rules: {gerr}");
-            }
-        }
-        unsafe extern "C" fn on_loaded(
-            source: *mut gtk::glib::gobject_ffi::GObject,
-            res: *mut gtk::gio::ffi::GAsyncResult,
-            user_data: gtk::glib::ffi::gpointer,
-        ) {
-            let ctx = Box::from_raw(user_data as *mut LoadCtx);
-            let mut err: *mut gtk::glib::ffi::GError = std::ptr::null_mut();
-            let store_ptr = source as *mut webkit2gtk::ffi::WebKitUserContentFilterStore;
-            let filter_ptr = webkit2gtk::ffi::webkit_user_content_filter_store_load_finish(
-                store_ptr,
-                res,
-                &mut err,
-            );
-            if !filter_ptr.is_null() {
-                gtk::glib::gobject_ffi::g_object_unref(source);
-                apply_filter(&ctx.pv, filter_ptr);
-                return;
-            }
-            if !err.is_null() {
-                gtk::glib::ffi::g_error_free(err);
-            }
-            let bytes = gtk::glib::Bytes::from_static(ADBLOCK_RULES_JSON.as_bytes());
-            let gbytes: *mut gtk::glib::ffi::GBytes = gtk::glib::translate::ToGlibPtr::to_glib_none(&bytes).0;
-            let data = Box::into_raw(Box::new(ctx.pv)) as gtk::glib::ffi::gpointer;
-            webkit2gtk::ffi::webkit_user_content_filter_store_save(
-                store_ptr,
-                ctx.id_c.as_ptr(),
-                gbytes,
-                std::ptr::null_mut(),
-                Some(on_saved),
-                data,
-            );
-        }
-        unsafe {
-            let store = webkit2gtk::ffi::webkit_user_content_filter_store_new(path_c.as_ptr());
-            let id_ptr = id_c.as_ptr();
-            let data = Box::into_raw(Box::new(LoadCtx { pv: self.clone(), id_c })) as gtk::glib::ffi::gpointer;
-            webkit2gtk::ffi::webkit_user_content_filter_store_load(
-                store,
-                id_ptr,
-                std::ptr::null_mut(),
-                Some(on_loaded),
-                data,
-            );
-        }
+        qt_ffi::adblock_set_rules(ADBLOCK_RULES_JSON);
+        qt_ffi::adblock_set_enabled(self.st.borrow().adblock);
     }
     fn set_adblock(&self, enabled: bool, persist_cfg: bool) {
         let changed = {
@@ -7708,22 +7311,7 @@ impl PreviewCtl {
             c
         };
         if !changed && !persist_cfg { return; }
-        if enabled {
-            let existing = self.adblock_filter.borrow().clone();
-            if let Some(f) = existing {
-                let s = self.st.borrow();
-                for t in &s.tabs {
-                    if t.kind == "web" { apply_adblock_to_view(&t.wv, &f); }
-                }
-            } else {
-                self.init_adblock();
-            }
-        } else {
-            let s = self.st.borrow();
-            for t in &s.tabs {
-                if t.kind == "web" { remove_adblock_from_view(&t.wv); }
-            }
-        }
+        qt_ffi::adblock_set_enabled(enabled);
         if persist_cfg {
             let mut cfg = load_config();
             if let Some(obj) = cfg.as_object_mut() {
@@ -7753,7 +7341,7 @@ impl PreviewCtl {
             d.active.remove(&id)
         };
         if let Some(dl) = dl {
-            webkit2gtk::DownloadExt::cancel(&dl);
+            dl.cancel();
         }
         downloads_save(&self.downloads.borrow().entries);
         self.push_downloads();
@@ -7776,39 +7364,55 @@ impl PreviewCtl {
         self.push_downloads();
         self.push_state();
     }
-    /// Attach download tracking directly on a WebKitWebContext.
-    /// Callers guard against attaching twice to the same live context.
-    fn attach_downloads_once(&self, ctx: &webkit2gtk::WebContext) {
-        use webkit2gtk::{DownloadExt, URIRequestExt, URIResponseExt};
+    /// Attach QtWebEngine download tracking directly on a HqProfile.
+    fn attach_downloads_once(&self, profile: &HqProfile) {
         let pv = self.clone();
-        webkit2gtk::WebContextExt::connect_download_started(ctx, move |_ctx, download| {
-            let url = download.request().and_then(|r| r.uri()).map(|s| s.to_string()).unwrap_or_default();
-            // Internal web PDF preview downloads skip the user's Downloads manager and open in viewer.html.
-            // The wry download-start handler (add_tab_kind_full_opt) claims the destination and
-            // removes pending_pdf_tabs inside decide-destination; here we only wire the viewer.
-            let pending_pdf = pv.pending_pdf_tabs.borrow().get(&url).copied();
+        profile.set_download_cb(move |dl, url, suggested, _mime, total_hint| {
+            let url = url.to_string();
+            let pending_pdf = pv.pending_pdf_tabs.borrow_mut().remove(&url);
             if let Some(pdf_tab_id) = pending_pdf {
+                let cache_path = web_pdf_cache_path(&url);
+                if let Some(parent) = cache_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let fname = cache_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "doc.pdf".into());
+                let dir = cache_path.parent().unwrap_or_else(|| Path::new("/tmp")).to_path_buf();
                 let pv_pdf = pv.clone();
                 let url_pdf = url.clone();
-                download.connect_finished(move |_dl| {
-                    let path = web_pdf_cache_path(&url_pdf);
-                    let ok = std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false);
-                    if !ok { return; }
-                    let cfg = load_config();
-                    let dark = resolved_theme(&cfg) == "dark";
-                    let lang = cfg["lang"].as_str().unwrap_or("en");
-                    let viewer_url = build_pdf_viewer_url(&path, dark, lang);
-                    let pdf_title = pdf_title_from_url(&url_pdf);
-                    pv_pdf.load_tab(pdf_tab_id, &viewer_url);
-                    let s = pv_pdf.st.borrow();
-                    if let Some(t) = s.tabs.iter().find(|t| t.id == pdf_tab_id) {
-                        *t.title.borrow_mut() = pdf_title;
-                    }
-                    drop(s);
-                    pv_pdf.push_state();
-                });
+                dl.set_callbacks(
+                    |_, _| {},
+                    move |state, _err| {
+                        if state != 1 { return; } // 1 = Completed
+                        let path = web_pdf_cache_path(&url_pdf);
+                        if !std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) { return; }
+                        let cfg = load_config();
+                        let dark = resolved_theme(&cfg) == "dark";
+                        let lang = cfg["lang"].as_str().unwrap_or("en");
+                        let viewer_url = build_pdf_viewer_url(&path, dark, lang);
+                        let pdf_title = pdf_title_from_url(&url_pdf);
+                        pv_pdf.load_tab(pdf_tab_id, &viewer_url);
+                        let s = pv_pdf.st.borrow();
+                        if let Some(t) = s.tabs.iter().find(|t| t.id == pdf_tab_id) {
+                            *t.title.borrow_mut() = pdf_title;
+                        }
+                        drop(s);
+                        pv_pdf.push_state();
+                    },
+                );
+                dl.accept(&dir, &fname);
                 return;
             }
+            let dir = downloads_default_dir();
+            let fname = download_suggested_name(suggested);
+            let mut dest = dir.join(&fname);
+            let mut idx = 1u32;
+            while dest.exists() {
+                let stem = Path::new(&fname).file_stem().and_then(|s| s.to_str()).unwrap_or("download");
+                let ext = Path::new(&fname).extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+                dest = dir.join(format!("{stem} ({idx}){ext}"));
+                idx += 1;
+            }
+            let final_name = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| fname.clone());
             let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs()).unwrap_or(0);
             let id = {
@@ -7818,9 +7422,9 @@ impl PreviewCtl {
                 let entry = json!({
                     "id": id,
                     "url": url,
-                    "filename": "download",
-                    "path": "",
-                    "total": 0u64,
+                    "filename": final_name,
+                    "path": dest.to_string_lossy().into_owned(),
+                    "total": total_hint.max(0) as u64,
                     "received": 0u64,
                     "progress": 0.0f64,
                     "state": "active",
@@ -7828,7 +7432,7 @@ impl PreviewCtl {
                     "ts": ts,
                 });
                 downloads_insert(&mut d.entries, entry);
-                d.active.insert(id, download.clone());
+                d.active.insert(id, dl.clone());
                 id
             };
             pv.push_downloads();
@@ -7836,80 +7440,70 @@ impl PreviewCtl {
 
             let pv_prog = pv.clone();
             let last_push = Rc::new(Cell::new(std::time::Instant::now()));
-            download.connect_received_data(move |dl, _len| {
-                let now = std::time::Instant::now();
-                if now.duration_since(last_push.get()) < Duration::from_millis(250) { return; }
-                last_push.set(now);
-                let received = dl.received_data_length();
-                let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
-                let progress = dl.estimated_progress();
-                {
-                    let mut d = pv_prog.downloads.borrow_mut();
-                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                        e["received"] = json!(received);
-                        e["total"] = json!(total);
-                        e["progress"] = json!(progress);
-                    }
-                }
-                pv_prog.push_downloads();
-            });
-
-            let pv_fail = pv.clone();
-            download.connect_failed(move |_dl, err| {
-                let mut d = pv_fail.downloads.borrow_mut();
-                d.active.remove(&id);
-                if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                    if e["state"].as_str() != Some("cancelled") {
-                        e["state"] = json!("failed");
-                        e["error"] = json!(err.message().to_string());
-                    }
-                }
-                downloads_save(&d.entries);
-            });
-
             let pv_fin = pv.clone();
-            download.connect_finished(move |dl| {
-                let (state, fname) = {
-                    let mut d = pv_fin.downloads.borrow_mut();
-                    d.active.remove(&id);
-                    let received = dl.received_data_length();
-                    let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
-                    let mut out_state = String::new();
-                    let mut out_name = String::new();
-                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                        if e["state"].as_str() == Some("active") {
-                            e["state"] = json!("done");
-                            e["progress"] = json!(1.0f64);
-                            let t = total.max(received);
-                            e["received"] = json!(t);
-                            if t > 0 { e["total"] = json!(t); }
+            dl.set_callbacks(
+                move |received, total| {
+                    let now = std::time::Instant::now();
+                    if now.duration_since(last_push.get()) < Duration::from_millis(250) { return; }
+                    last_push.set(now);
+                    let r = received.max(0) as u64;
+                    let t = total.max(0) as u64;
+                    let progress = if t > 0 { (r as f64 / t as f64).clamp(0.0, 1.0) } else { 0.0 };
+                    {
+                        let mut d = pv_prog.downloads.borrow_mut();
+                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            e["received"] = json!(r);
+                            e["total"] = json!(t);
+                            e["progress"] = json!(progress);
                         }
-                        out_state = e["state"].as_str().unwrap_or("").to_string();
-                        out_name = e["filename"].as_str().unwrap_or("").to_string();
                     }
-                    downloads_save(&d.entries);
-                    (out_state, out_name)
-                };
-                if state == "done" {
-                    notify("دانلود تمام شد", &fname);
-                } else if state == "failed" {
-                    notify("دانلود ناموفق", &fname);
-                }
-                pv_fin.push_downloads();
-                pv_fin.push_state();
-            });
+                    pv_prog.push_downloads();
+                },
+                move |state_code, err| {
+                    // QtWebEngine: 1 = Completed, 2 = Cancelled, 3 = Interrupted
+                    let (state, fname) = {
+                        let mut d = pv_fin.downloads.borrow_mut();
+                        d.active.remove(&id);
+                        let mut out_state = String::new();
+                        let mut out_name = String::new();
+                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            if state_code == 1 {
+                                e["state"] = json!("done");
+                                e["progress"] = json!(1.0f64);
+                            } else if state_code == 2 {
+                                e["state"] = json!("cancelled");
+                            } else if e["state"].as_str() != Some("cancelled") {
+                                e["state"] = json!("failed");
+                                e["error"] = json!(err);
+                            }
+                            out_state = e["state"].as_str().unwrap_or("").to_string();
+                            out_name = e["filename"].as_str().unwrap_or("").to_string();
+                        }
+                        downloads_save(&d.entries);
+                        (out_state, out_name)
+                    };
+                    if state == "done" {
+                        notify("دانلود تمام شد", &fname);
+                    } else if state == "failed" {
+                        notify("دانلود ناموفق", &fname);
+                    }
+                    pv_fin.push_downloads();
+                    pv_fin.push_state();
+                },
+            );
+            dl.accept(&dir, &final_name);
         });
     }
     fn update_find_count(&self, idx: u32, total: u32) {
-        let empty_q = self.find_entry.text().is_empty();
+        let empty_q = self.find_bar.text().is_empty();
         if empty_q {
-            self.find_count.set_text("");
+            self.find_bar.set_count("");
         } else if total == 0 {
-            self.find_count.set_text("0 / 0");
+            self.find_bar.set_count("0 / 0");
         } else if total >= u32::MAX {
-            self.find_count.set_text(&format!("{idx} / 1000+"));
+            self.find_bar.set_count(&format!("{idx} / 1000+"));
         } else {
-            self.find_count.set_text(&format!("{idx} / {total}"));
+            self.find_bar.set_count(&format!("{idx} / {total}"));
         }
     }
     fn sync_find_pos(&self) {
@@ -7919,7 +7513,7 @@ impl PreviewCtl {
             (s.undocked, s.fill, s.rtl, s.vertical, s.width, s.html_fullscreen)
         };
         if html_fs {
-            self.find_wrap.hide();
+            self.find_bar.hide();
             return;
         }
         let (top, right) = if undocked {
@@ -7931,14 +7525,10 @@ impl PreviewCtl {
         } else if !rtl {
             (pv_top(vertical, false) + extra + 8, 18)
         } else {
-            let ww = self.window.allocated_width();
+            let (ww, _) = self.window.size();
             (pv_top(vertical, false) + extra + 8, (ww - width + 18).max(14))
         };
-        self.find_wrap.set_direction(gtk::TextDirection::Ltr);
-        self.find_wrap.set_margin_top(top);
-        self.find_wrap.set_margin_end(right);
-        self.find_wrap.set_margin_start(0);
-        self.find_wrap.set_margin_bottom(0);
+        self.find_bar.set_pos(top, right);
     }
     fn find_open(&self) {
         let is_web = {
@@ -7949,20 +7539,19 @@ impl PreviewCtl {
             }).unwrap_or(false)
         };
         if !is_web { return; }
-        let fa = load_config()["lang"].as_str() == Some("fa");
-        self.find_entry.set_placeholder_text(Some(if fa { "جستجو در صفحه…" } else { "Find in page…" }));
+        let cfg = load_config();
+        let fa = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        self.find_bar.set_dark(dark);
         self.st.borrow_mut().find_open = true;
         self.sync_find_pos();
-        self.find_wrap.show();
-        self.find_entry.grab_focus();
-        self.find_entry.select_region(0, -1);
-        let q = self.find_entry.text().to_string();
+        self.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
+        let q = self.find_bar.text();
         if !q.is_empty() {
             self.find_query(&q);
         }
     }
     fn find_query(&self, q: &str) {
-        use webkit2gtk::FindControllerExt;
         self.st.borrow_mut().find_query = q.to_string();
         let active = {
             let s = self.st.borrow();
@@ -7970,56 +7559,37 @@ impl PreviewCtl {
                 .map(|t| (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()))
         };
         let Some((wv, fidx, ftotal)) = active else { return; };
-        let Some(fc) = wv.find_controller() else { return; };
         if q.is_empty() {
-            fc.search_finish();
+            wv.find_stop();
             fidx.set(0);
             ftotal.set(0);
             self.update_find_count(0, 0);
             return;
         }
-        let opts = (webkit2gtk::FindOptions::CASE_INSENSITIVE | webkit2gtk::FindOptions::WRAP_AROUND).bits();
-        fidx.set(1);
-        fc.search(q, opts, 1000);
-        fc.count_matches(q, opts, 1000);
+        wv.find(q, true);
     }
     fn find_step(&self, next: bool) {
-        use webkit2gtk::FindControllerExt;
+        let q = self.st.borrow().find_query.clone();
+        if q.is_empty() { return; }
         let active = {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == s.active && t.kind == "web")
-                .map(|t| (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()))
+                .map(|t| t.wv.clone())
         };
-        let Some((wv, fidx, ftotal)) = active else { return; };
-        let Some(fc) = wv.find_controller() else { return; };
-        if next { fc.search_next(); } else { fc.search_previous(); }
-        let total = ftotal.get();
-        if total == 0 { return; }
-        let cur = fidx.get();
-        let nxt = if total == u32::MAX {
-            if next { cur.saturating_add(1) } else { cur.saturating_sub(1).max(1) }
-        } else if next {
-            if cur >= total { 1 } else { cur + 1 }
-        } else if cur <= 1 {
-            total
-        } else {
-            cur - 1
-        };
-        fidx.set(nxt);
-        self.update_find_count(nxt, total);
+        let Some(wv) = active else { return; };
+        wv.find(&q, next);
     }
     fn find_close(&self) {
-        use webkit2gtk::FindControllerExt;
         self.st.borrow_mut().find_open = false;
-        self.find_wrap.hide();
-        self.find_count.set_text("");
+        self.find_bar.hide();
+        self.find_bar.set_count("");
         let active_wv = {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == s.active && t.kind == "web").map(|t| t.wv.clone())
         };
         if let Some(wv) = active_wv {
-            if let Some(fc) = wv.find_controller() { fc.search_finish(); }
-            wv.grab_focus();
+            wv.find_stop();
+            wv.focus();
         }
     }
     fn reopen_closed_tab(&self) {
@@ -8052,18 +7622,13 @@ impl PreviewCtl {
         id
     }
     fn print_active_tab(&self) {
-        use webkit2gtk::PrintOperationExt;
         let wv = {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == s.active && t.kind == "web").map(|t| t.wv.clone())
         };
         let Some(wv) = wv else { return; };
-        let op = webkit2gtk::PrintOperation::new(&wv);
-        if let Some(u) = &*self.undock.borrow() {
-            let _ = op.run_dialog(Some(&u.win));
-        } else {
-            let _ = op.run_dialog(Some(&self.window));
-        }
+        let parent = self.active_parent_window();
+        wv.print(&parent);
     }
     fn enter_html_fullscreen(&self) {
         let undocked = {
@@ -8072,30 +7637,20 @@ impl PreviewCtl {
             s.html_fullscreen = true;
             s.undocked
         };
-        self.status_box.set_visible(false);
-        self.find_wrap.hide();
+        self.status_pill.update("", false, 0, 0, false, false);
+        self.find_bar.hide();
         if undocked {
             if let Some(u) = &*self.undock.borrow() {
                 self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&u.win);
-                u.holder.hide();
-                self.host.set_margin_top(0);
-                self.host.set_margin_start(0);
+                let (ww, hh) = u.win.size();
+                self.host.set_rect(HqRect::new(0, 0, ww, hh));
                 u.win.fullscreen();
             }
         } else {
-            self.st.borrow_mut().was_win_fullscreen = is_fullscreen(self.window.upcast_ref::<gtk::Window>());
+            self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&self.window);
             self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(true)");
-            self.host.set_size_request(-1, -1);
-            self.host.set_halign(gtk::Align::Fill);
-            self.host.set_valign(gtk::Align::Fill);
-            self.host.set_margin_top(0);
-            self.host.set_margin_bottom(0);
-            self.host.set_margin_start(0);
-            self.host.set_margin_end(0);
-            self.stack.set_margin_start(0);
-            self.stack.set_margin_end(0);
-            self.stack.set_margin_top(0);
-            self.stack.set_margin_bottom(0);
+            let (ww, hh) = self.window.size();
+            self.host.set_rect(HqRect::new(0, 0, ww, hh));
             self.window.fullscreen();
         }
     }
@@ -8109,7 +7664,6 @@ impl PreviewCtl {
         if undocked {
             if let Some(u) = &*self.undock.borrow() {
                 if !was_fs { u.win.unfullscreen(); }
-                u.holder.show();
             }
         } else {
             if !was_fs { self.window.unfullscreen(); }
@@ -8119,7 +7673,11 @@ impl PreviewCtl {
         self.sync_host_top();
         self.sync_status();
         self.sync_find_pos();
-        if self.st.borrow().find_open { self.find_wrap.show(); }
+        if self.st.borrow().find_open {
+            let cfg = load_config();
+            let fa = cfg["lang"].as_str() == Some("fa");
+            self.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
+        }
         self.push_state();
     }
     fn handle_shortcut(&self, sc: PvShortcut) -> bool {
@@ -8134,7 +7692,7 @@ impl PreviewCtl {
             PvShortcut::Find => { self.find_open(); true }
             PvShortcut::Reload => { let _ = self.nav_tab(None, "reload"); true }
             PvShortcut::ReloadHard => {
-                self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_bypass_cache(); });
+                self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_hard(); });
                 true
             }
             PvShortcut::Print => { self.print_active_tab(); true }
@@ -8257,7 +7815,7 @@ impl PreviewCtl {
             let s = self.st.borrow();
             if let Some(t) = s.tabs.iter().find(|x| x.id == id && x.kind == "web") {
                 let next = muted.unwrap_or_else(|| !t.wv.is_muted());
-                t.wv.set_is_muted(next);
+                t.wv.set_muted(next);
                 true
             } else {
                 false
@@ -8272,7 +7830,7 @@ impl PreviewCtl {
                 "window.__askHermesFromBrowser && window.__askHermesFromBrowser({})",
                 serde_json::to_string(prompt).unwrap_or_else(|_| "\"\"".into())
             );
-            let _ = chat.evaluate_script(&js);
+            chat.eval(&js);
         }
     }
     fn set_panel_ctx(&self, project: &str, root: &str, project_name: &str, project_color: &str) {
@@ -8483,8 +8041,8 @@ impl PreviewCtl {
             rem
         };
         for tab in removed {
-            self.stack.remove(&tab.wrap);
-            drop(tab);
+            self.host.remove_webview(&tab.wv);
+            tab.wv.destroy();
         }
         if was_active {
             self.session_switch(next_sid);
@@ -8556,20 +8114,20 @@ impl PreviewCtl {
             return;
         }
         let ctl = self.clone();
-        gtk::glib::idle_add_local_once(move || ctl.push_state_now());
+        qt_ffi::post_idle(move || ctl.push_state_now());
     }
     fn push_state_soon(&self) {
         if self.push_pending.get() || self.push_soon_pending.replace(true) {
             return;
         }
         let ctl = self.clone();
-        gtk::glib::timeout_add_local_once(Duration::from_millis(32), move || ctl.push_state_now());
+        qt_ffi::timeout_once(Duration::from_millis(32), move || ctl.push_state_now());
     }
     fn schedule_save_session(&self) {
         if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
         if self.session_save_pending.replace(true) { return; }
         let ctl = self.clone();
-        gtk::glib::timeout_add_local_once(Duration::from_millis(600), move || {
+        qt_ffi::timeout_once(Duration::from_millis(600), move || {
             ctl.session_save_pending.set(false);
             ctl.save_session();
         });
@@ -8691,15 +8249,15 @@ impl PreviewCtl {
                     "status": st_str,
                     "loading": loading,
                     "active": t.id == s.active,
-                    "can_back": t.kind == "web" && t.wv.can_go_back(),
-                    "can_forward": t.kind == "web" && t.wv.can_go_forward(),
+                    "can_back": t.kind == "web" && t.wv.can_back(),
+                    "can_forward": t.kind == "web" && t.wv.can_forward(),
                     "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
                     "pinned": t.pinned,
                     "unloaded": t.unloaded.get(),
                     "playingAudio": t.kind == "web" && t.wv.is_playing_audio(),
                     "muted": t.kind == "web" && t.wv.is_muted(),
                     "favicon": fav,
-                    "zoom": if t.kind == "web" { t.wv.zoom_level() } else { 1.0 },
+                    "zoom": if t.kind == "web" { t.wv.zoom() } else { 1.0 },
                     "container": t.container,
                     "group": t.group,
                 })
@@ -8756,7 +8314,7 @@ impl PreviewCtl {
                     o.insert("metaSkipped".into(), json!(true));
                 }
             }
-            let _ = chat.evaluate_script(&format!(
+            chat.eval(&format!(
                 "window.__previewState && window.__previewState({})", p
             ));
             // Persist the open tabs for the next launch (only once the UI is attached, so the
@@ -8778,7 +8336,7 @@ impl PreviewCtl {
                     o.insert("metaSkipped".into(), json!(true));
                 }
             }
-            let _ = u.chrome.evaluate_script(&format!(
+            u.chrome.eval(&format!(
                 "window.__previewState && window.__previewState({})", p
             ));
         }
@@ -8797,11 +8355,13 @@ impl PreviewCtl {
             (s.open, s.undocked, s.fill, s.rtl, s.width, s.html_fullscreen, st, hv)
         };
         if html_fs {
-            self.status_box.set_visible(false);
-            self.find_wrap.hide();
+            self.status_pill.update("", false, 0, 0, false, false);
+            self.find_bar.hide();
             return;
         }
-        let fa = load_config()["lang"].as_str() == Some("fa");
+        let cfg = load_config();
+        let fa = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
         let load_text = pv_status_text(&status, fa);
         let (text, is_rtl) = if !load_text.is_empty() {
             (load_text.to_string(), fa)
@@ -8812,11 +8372,9 @@ impl PreviewCtl {
         };
         let show = (open || undocked) && !text.is_empty();
         if !show {
-            self.status_box.set_visible(false);
+            self.status_pill.update("", false, 0, 0, false, dark);
             return;
         }
-        self.status_text.set_text(&text);
-        self.status_text.set_direction(if is_rtl { gtk::TextDirection::Rtl } else { gtk::TextDirection::Ltr });
         let strip = self.current_vtab_strip();
         let (left, bottom) = if undocked {
             (12 + strip, 12)
@@ -8825,47 +8383,15 @@ impl PreviewCtl {
         } else if rtl {
             (24 + strip, 24)
         } else {
-            let ww = self.window.allocated_width();
+            let (ww, _) = self.window.size();
             ((ww - width + 18 + strip).max(12), 24)
         };
-        self.status_box.set_direction(gtk::TextDirection::Ltr);
-        self.status_box.set_margin_start(left);
-        self.status_box.set_margin_end(0);
-        self.status_box.set_margin_top(0);
-        self.status_box.set_margin_bottom(bottom);
-        self.status_box.show();
+        self.status_pill.update(&text, is_rtl, left, bottom, true, dark);
     }
-    /// The save-password and find bars each grow the HTML chrome by 30px; the WebKit host follows.
-    /// In fill mode the chrome sits flush under the titlebar (10px higher) so the page spans
-    /// the whole window with no gap at the top.
+    /// The save-password and bookmarks bars each grow the HTML chrome; the native host follows.
     fn sync_host_top(&self) {
-        let extra = self.chrome_extra_h();
-        let (undocked, fill, vertical, html_fs) = {
-            let s = self.st.borrow();
-            (s.undocked, s.fill, s.vertical, s.html_fullscreen)
-        };
-        if html_fs {
-            self.host.set_margin_top(0);
-            return;
-        }
-        if undocked {
-            // Detached window: the page starts under the 78px (or 46px vertical) chrome bar (+ extra rows).
-            let top = if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP };
-            self.host.set_margin_top(top + extra);
-            if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
-            self.apply_detached_chrome_input();
-            self.sync_find_pos();
-            return;
-        }
-        // Fill mode is wide too (78px chrome, or 46px single-row with vertical tabs).
-        let base = if fill {
-            36 + if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }
-        } else {
-            pv_top(vertical, false)
-        };
-        self.host.set_margin_top(base + extra);
+        self.apply_geometry();
         self.sync_find_pos();
-        self.window.queue_resize();
     }
     fn new_tab(&self) {
         let c = self.new_tab_container();
@@ -8893,13 +8419,13 @@ impl PreviewCtl {
         }
         self.show();
         if let Some(u) = &*self.undock.borrow() {
-            u.chrome.webview().grab_focus();
-            let _ = u.chrome.evaluate_script("window.__focusAddress && window.__focusAddress()");
+            u.chrome.focus();
+            u.chrome.eval("window.__focusAddress && window.__focusAddress()");
             return;
         }
         if let Some(chat) = &*self.chat.borrow() {
-            chat.webview().grab_focus();
-            let _ = chat.evaluate_script("window.__focusAddress && window.__focusAddress()");
+            chat.focus();
+            chat.eval("window.__focusAddress && window.__focusAddress()");
         }
     }
     fn set_pinned(&self, id: u64, pinned: bool) {
@@ -9068,8 +8594,8 @@ impl PreviewCtl {
             (removed, was_active, next)
         };
         for tab in removed {
-            self.stack.remove(&tab.wrap);
-            drop(tab);
+            self.host.remove_webview(&tab.wv);
+            tab.wv.destroy();
         }
         match next {
             Some(nid) => { if was_active { self.select(nid); } else { self.push_state(); } }
@@ -9143,8 +8669,8 @@ impl PreviewCtl {
         for id in &ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&ids, &[gid]);
         for t in removed {
-            self.stack.remove(&t.wrap);
-            drop(t);
+            self.host.remove_webview(&t.wv);
+            t.wv.destroy();
         }
         if empty { self.new_tab(); }
         else if let Some(id) = next { self.select(id); }
@@ -9254,8 +8780,8 @@ impl PreviewCtl {
         for id in &all_ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&all_ids, &all_gids);
         for t in removed {
-            self.stack.remove(&t.wrap);
-            drop(t);
+            self.host.remove_webview(&t.wv);
+            t.wv.destroy();
         }
         if empty { self.new_tab(); }
         else if let Some(id) = next { self.select(id); }
@@ -9340,10 +8866,10 @@ impl PreviewCtl {
     fn push_zoom(&self, id: u64, zoom: f64) {
         let js = format!("window.__pvZoom && window.__pvZoom({id}, {zoom})");
         if let Some(chat) = &*self.chat.borrow() {
-            let _ = chat.evaluate_script(&js);
+            chat.eval(&js);
         }
         if let Some(u) = &*self.undock.borrow() {
-            let _ = u.chrome.evaluate_script(&js);
+            u.chrome.eval(&js);
         }
     }
     /// Zoom the page of `tab_id` (or the active tab): dir +1/-1 steps the Chrome zoom ladder,
@@ -9357,7 +8883,7 @@ impl PreviewCtl {
             };
             let Some(t) = t else { return; };
             if t.kind != "web" { return; }
-            let out = (t.id, t.url.borrow().clone(), t.wv.zoom_level(), t.private);
+            let out = (t.id, t.url.borrow().clone(), t.wv.zoom(), t.private);
             out
         };
         let next = if dir == 0 { 1.0 } else { zoom_step(cur, dir) };
@@ -9365,7 +8891,7 @@ impl PreviewCtl {
         {
             let s = self.st.borrow();
             if let Some(t) = s.tabs.iter().find(|t| t.id == id) {
-                t.wv.set_zoom_level(next);
+                t.wv.set_zoom(next);
             }
         }
         let host = url_host(&url);
@@ -9689,13 +9215,13 @@ impl PreviewCtl {
     }
     fn save_width(&self) {
         if let Some(chat) = &*self.chat.borrow() {
-            let _ = chat.evaluate_script("window.__previewSave && window.__previewSave()");
+            chat.eval("window.__previewSave && window.__previewSave()");
         }
     }
     /// The GTK stack only carries loaded web pages; built-in panels AND the blank new-tab
     /// bookmarks start page are HTML in the chat webview.
     fn sync_content(&self) {
-        let (open, undocked, web, active_wrap, show_find) = {
+        let (open, undocked, overlay, web, active_wv, show_find) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
             // The tab hosted by PiP is intentionally outside the stack; never ask the
@@ -9717,36 +9243,30 @@ impl PreviewCtl {
             (
                 s.open,
                 s.undocked,
+                s.overlay,
                 web,
-                if hosted { None } else { active.map(|t| t.wrap.clone()) },
+                if hosted { None } else { active.map(|t| t.wv.clone()) },
                 s.find_open && !s.html_fullscreen,
             )
         };
-        if (open || undocked) && web {
-            let was_visible = self.host.is_visible();
-            self.host.show();
-            self.stack.show();
+        let det_full = self.undock.borrow().as_ref().map(|u| u.full.get()).unwrap_or(false);
+        let host_on = (open || undocked) && web && !overlay && !(undocked && det_full);
+        if host_on {
+            self.apply_geometry();
+            if let Some(wv) = active_wv {
+                self.host.set_active_webview(&wv);
+            }
+            self.host.set_visible(true);
             if show_find {
                 self.sync_find_pos();
-                self.find_wrap.show();
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                self.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
             } else {
-                self.find_wrap.hide();
-            }
-            if let Some(w) = active_wrap {
-                let child_changed = self.stack.visible_child().as_ref() != Some(w.upcast_ref::<gtk::Widget>());
-                w.show_all();
-                self.stack.set_visible_child(&w);
-                if !was_visible || child_changed {
-                    // GtkStack only queues an allocate on itself when its visible child changes;
-                    // after the page host moved into the detached browser window that request stops
-                    // at the old parent's stale allocate flag, so the newly shown page keeps its old
-                    // docked size (or stays blank). Re-queue on the active toplevel to lay it out.
-                    if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); } else { self.window.queue_resize(); }
-                }
+                self.find_bar.hide();
             }
         } else {
-            self.find_wrap.hide();
-            self.host.hide();
+            self.find_bar.hide();
+            self.host.set_visible(false);
         }
     }
     fn set_overlay(&self, overlay: bool) {
@@ -9754,13 +9274,11 @@ impl PreviewCtl {
         self.sync_content();
         if overlay && !self.st.borrow().undocked {
             if let Some(chat) = &*self.chat.borrow() {
-                chat.webview().grab_focus();
+                chat.focus();
             }
-            self.overlay.queue_draw();
         }
     }
     fn show(&self) {
-        self.host.set_no_show_all(false);
         self.st.borrow_mut().open = true;
         self.apply_geometry();
         self.sync_host_top();
@@ -9770,7 +9288,7 @@ impl PreviewCtl {
     }
     fn hide(&self) {
         self.close_undock();
-        self.host.hide();
+        self.host.set_visible(false);
         {
             let mut s = self.st.borrow_mut();
             s.open = false;
@@ -9811,61 +9329,48 @@ impl PreviewCtl {
         self.apply_geometry();
         self.sync_chat();
     }
-    /// Pane geometry for the native WebKit host: mirror the pane to the window's right edge
-    /// in LTR, leaving it on the left in RTL (the sidebar sits on the inline-start edge, so the
-    /// pane takes the opposite one), and inset it by the vertical tab strip when that is on.
-    /// In fill mode the host covers the whole window edge to edge under the chrome.
+    /// Pane geometry for the native QtWebEngine host.
     fn apply_geometry(&self) {
-        let (w, undocked, rtl, fill, html_fs) = {
+        let (w, undocked, rtl, fill, vertical, html_fs) = {
             let s = self.st.borrow();
-            (s.width, s.undocked, s.rtl, s.fill, s.html_fullscreen)
+            (s.width, s.undocked, s.rtl, s.fill, s.vertical, s.html_fullscreen)
         };
-        if html_fs { return; }
+        if html_fs {
+            let (ww, hh) = if let Some(u) = &*self.undock.borrow() {
+                u.win.size()
+            } else {
+                self.window.size()
+            };
+            self.host.set_rect(HqRect::new(0, 0, ww, hh));
+            return;
+        }
+        let extra = self.chrome_extra_h();
         let strip = self.current_vtab_strip();
         if undocked {
-            self.host.set_size_request(-1, -1);
-            self.host.set_halign(gtk::Align::Fill);
-            self.host.set_margin_start(strip);
-            self.host.set_margin_end(0);
-            self.host.set_margin_bottom(0);
-            self.stack.set_margin_start(0); self.stack.set_margin_end(0);
-            self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
-            self.apply_detached_chrome_input();
+            let (ww, hh) = self.undock.borrow().as_ref().map(|u| u.win.size()).unwrap_or((1100, 780));
+            let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
+            self.host.set_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
             self.sync_status();
             self.sync_find_pos();
-            if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
             return;
+        }
+        let (ww, hh) = self.window.size();
+        let base = if fill {
+            36 + if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }
+        } else {
+            pv_top(vertical, false)
+        };
+        let top = base + extra;
+        if fill {
+            self.host.set_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
+        } else {
+            let host_w = (w - 14 - strip).max(160);
+            let x = if rtl { 10 + strip } else { (ww - 10 - host_w).max(0) };
+            let h = (hh - top - 10).max(80);
+            self.host.set_rect(HqRect::new(x, top, host_w, h));
         }
         self.sync_status();
         self.sync_find_pos();
-        if let Some(card) = self.stack.parent() {
-            let sc = card.style_context();
-            sc.remove_class("browser");
-            if fill { sc.add_class("plain"); } else { sc.remove_class("plain"); }
-        }
-        // A page host moved back from the detached window keeps its old (detached-window) size
-        // until the window runs a new allocation pass: without this the docked page stays as
-        // wide as the old window and paints over the chat.
-        self.window.queue_resize();
-        self.overlay.queue_resize();
-        if fill {
-            // Full window: the page spans edge to edge; the vertical tab strip sits on the left.
-            self.host.set_size_request(-1, -1);
-            self.host.set_halign(gtk::Align::Fill);
-            self.host.set_margin_bottom(0);
-            self.stack.set_margin_start(0); self.stack.set_margin_end(0);
-            self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
-            self.host.set_margin_start(strip);
-            self.host.set_margin_end(0);
-            return;
-        }
-        self.stack.set_margin_start(4); self.stack.set_margin_end(4);
-        self.stack.set_margin_top(2); self.stack.set_margin_bottom(4);
-        self.host.set_margin_bottom(10);
-        self.host.set_size_request((w - 14 - strip).max(160), -1);
-        self.host.set_halign(if rtl { gtk::Align::Start } else { gtk::Align::End });
-        self.host.set_margin_start(if rtl { 10 + strip } else { 0 });
-        self.host.set_margin_end(if rtl { 0 } else { 10 });
     }
     /// Dock the browser across the whole chat window, or back to the side strip.
     fn toggle_fill(&self) {
@@ -9889,144 +9394,51 @@ impl PreviewCtl {
                 .or_else(|| s.tabs.first().map(|t| t.id))
         };
         let Some(target) = target else { return };
-        let title = if load_config()["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
-        // A plain GtkWindow, NOT a GtkApplicationWindow: GTK sets _GTK_APPLICATION_ID
-        // (ac.najm.hermes-lite) on every window of the GtkApplication, and KDE's task manager
-        // resolves that property first (XWindowTasksModel::windowUrl) -> both windows map to
-        // ac.najm.hermes-lite.desktop and get Icon=hermes-lite. Without the app-id KDE falls
-        // back to WM_CLASS and matches StartupWMClass=hermes-lite-browser
-        // (ac.najm.hermes-lite-browser.desktop, Icon=hermes-lite-browser).
-        let win = gtk::Window::builder()
-            .title(title).default_width(1100).default_height(780).build();
-        // Own WM_CLASS so the desktop treats the browser window as its own app: KDE maps it
-        // to ac.najm.hermes-lite-browser.desktop (Icon=hermes-lite-browser). Must run before
-        // the window is realized/shown. (gtk 0.19 dropped the wrapper for gtk_window_set_wmclass.)
-        {
-            use gtk::glib::translate::ToGlibPtr;
-            let name = std::ffi::CString::new("hermes-lite-browser").unwrap();
-            let class = std::ffi::CString::new("Hermes-browser").unwrap();
-            let window: &gtk::Window = win.upcast_ref();
-            unsafe {
-                gtk::ffi::gtk_window_set_wmclass(
-                    window.to_glib_none().0,
-                    name.as_ptr(),
-                    class.as_ptr(),
-                );
-            }
-        }
+        let cfg = load_config();
+        let title = if cfg["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let icon = browser_icon_path();
+        let win = HqWin::new(title, 1100, 780, true, false, "ac.najm.hermes-lite-browser", icon.as_deref(), false);
+        let (br, bg, bb) = browser_backdrop_rgb(dark);
+        win.set_backdrop(true, br, bg, bb);
         let start_max = restore_geometry_from(&win, &browser_geometry_path());
-        // Same frameless look as the main Hermes Lite window: the HTML tab strip doubles as
-        // the titlebar (drag / double-click maximize / custom min-max-close buttons).
-        win.set_decorated(false);
-        win.set_app_paintable(true);
-        if let Some(visual) = WidgetExt::screen(&win).and_then(|s| s.rgba_visual()) {
-            win.set_visual(Some(&visual));
-        }
-        if let Some(icon) = browser_icon_path() {
-            let _ = win.set_icon_from_file(icon);
-        }
-        let overlay = gtk::Overlay::new();
-        win.add(&overlay);
-        // Paint an opaque backdrop behind every child. The chrome webview is RGBA/transparent
-        // outside its HTML (and a tab switch can briefly leave the page host unpainted); without
-        // this the desktop would show through the frameless RGBA window for those frames.
-        overlay.connect_draw(|_, cr| {
-            let dark = gtk::Settings::default()
-                .map(|s| s.is_gtk_application_prefer_dark_theme())
-                .unwrap_or(false);
-            let (r, g, b) = browser_backdrop_rgb(dark);
-            cr.set_source_rgb(r, g, b);
-            let _ = cr.paint();
-            gtk::glib::Propagation::Proceed
-        });
-        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        holder.set_valign(gtk::Align::Fill);
         let full = Rc::new(Cell::new(false));
-        let pv = self.clone();
-        let html = self.html.replace(
-            "<body data-theme=\"light\">",
-            "<body data-theme=\"light\" data-window=\"browser\">",
-        );
-        let chrome = WebViewBuilder::new()
-            .with_html(html)
-            .with_transparent(true)
-            .with_ipc_handler(move |req: wry::http::Request<String>| pv.detached_ipc(req.body()))
-            .build_gtk(&holder)
-            .expect("failed to create browser window chrome");
-        // The chrome webview is always the full window height: its HTML panels must reach the
-        // bottom edge and a resize/open must never leave the viewport shorter than the window.
-        // Input in the transparent lower part is clipped away by apply_detached_chrome_input().
-        chrome.webview().set_size_request(-1, -1);
-        chrome.webview().set_hexpand(true);
-        chrome.webview().set_vexpand(true);
-        overlay.add_overlay(&holder);
+        let pv_ipc = self.clone();
+        let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| pv_ipc.detached_ipc(body));
+        let chrome = HqWebView::new(&self.default_profile, true, false, Some(on_ipc));
+        chrome.set_bg(0, 0, 0, 0);
+        chrome.load_url("hermes-ui://browser/");
+        win.set_base_webview(&chrome);
+        win.add_resize_handles();
+        self.host.reparent(&win);
+        self.status_pill.reparent(&win);
+        self.find_bar.reparent(&win);
+        win.raise_overlays();
         {
-            use gtk::OverlaySignals;
-            let holder_pos = holder.clone();
-            overlay.connect_get_child_position(move |ov, child| {
-                if child != holder_pos.upcast_ref::<gtk::Widget>() {
-                    return None;
+            let pv = self.clone();
+            let w_key = win.clone();
+            win.set_key_cb(move |key, sc, mods| {
+                // Qt::Key_F11 = 0x0100003A, Qt::Key_Escape = 0x01000000
+                if key == 0x0100003A {
+                    if is_fullscreen(&w_key) { w_key.unfullscreen(); } else { w_key.fullscreen(); }
+                    return true;
                 }
-                let ow = ov.allocated_width();
-                let oh = ov.allocated_height();
-                if ow <= 0 || oh <= 0 { return None; }
-                Some(detached_chrome_bounds(ow, oh))
+                if key == 0x01000000 && !pv.st.borrow().html_fullscreen && is_fullscreen(&w_key) {
+                    w_key.unfullscreen();
+                    return true;
+                }
+                if let Some(dir) = pv_zoom_shortcut(key, sc, mods) {
+                    pv.zoom_tab(None, dir);
+                    return true;
+                }
+                if let Some(shortcut) = pv_key_shortcut(key, sc, mods) {
+                    if pv.handle_shortcut(shortcut) {
+                        return true;
+                    }
+                }
+                false
             });
         }
-        // The page host moves out of the chat overlay and fills the rest of the new window.
-        self.overlay.remove(&self.host);
-        self.host.set_no_show_all(false);
-        self.host.set_size_request(-1, -1);
-        self.host.set_halign(gtk::Align::Fill);
-        self.host.set_valign(gtk::Align::Fill);
-        self.host.set_margin_start(0); self.host.set_margin_end(0); self.host.set_margin_bottom(0);
-        self.host.set_margin_top(if self.st.borrow().vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP });
-        self.stack.set_margin_start(0); self.stack.set_margin_end(0);
-        self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
-        if let Some(card) = self.stack.parent() {
-            let sc = card.style_context();
-            sc.remove_class("plain");
-            sc.add_class("browser");
-        }
-        overlay.add(&self.host);
-        add_browser_resize_handles(&overlay, self);
-        // Move the page-status pill and floating find bar into the detached window's overlay too.
-        self.overlay.remove(&self.status_box);
-        overlay.add_overlay(&self.status_box);
-        self.overlay.remove(&self.find_wrap);
-        overlay.add_overlay(&self.find_wrap);
-        { let pv = self.clone(); win.connect_key_press_event(move |_, ev| {
-            match ev.keyval() {
-                gdk::keys::constants::F11 => {
-                    if let Some(u) = &*pv.undock.borrow() {
-                        if is_fullscreen(&u.win) { u.win.unfullscreen(); } else { u.win.fullscreen(); }
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                gdk::keys::constants::Escape => {
-                    let html_fs = pv.st.borrow().html_fullscreen;
-                    if !html_fs {
-                        if let Some(u) = &*pv.undock.borrow() {
-                            if is_fullscreen(&u.win) {
-                                u.win.unfullscreen();
-                                return gtk::glib::Propagation::Stop;
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if let Some(dir) = pv_zoom_shortcut(ev) {
-                pv.zoom_tab(None, dir);
-                return gtk::glib::Propagation::Stop;
-            }
-            if let Some(sc) = pv_key_shortcut(ev) {
-                if pv.handle_shortcut(sc) {
-                    return gtk::glib::Propagation::Stop;
-                }
-            }
-            gtk::glib::Propagation::Proceed
-        }); }
         let bgeo_pending = Rc::new(Cell::new(false));
         let schedule_bsave = {
             let w = win.clone();
@@ -10036,52 +9448,53 @@ impl PreviewCtl {
                 pending.set(true);
                 let w = w.clone();
                 let pending = pending.clone();
-                gtk::glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                qt_ffi::timeout_once(Duration::from_millis(700), move || {
                     pending.set(false);
-                    if w.is_mapped() && w.window().map_or(false, |g| !g.state().contains(gdk::WindowState::ICONIFIED)) {
+                    if w.is_visible() {
                         save_geometry_to(&w, &browser_geometry_path());
                     }
                 });
             })
         };
-        { let s = schedule_bsave.clone(); win.connect_configure_event(move |_, _| { s(); false }); }
-        { let pv = self.clone(); win.connect_delete_event(move |w, _| {
-            save_geometry_to(w, &browser_geometry_path());
-            // A user close (window still tracked) closes the browser pane; close_undock()
-            // takes it out first, so a dock-back does not run this.
-            if pv.undock.borrow().is_some() { pv.hide(); }
-            gtk::glib::Propagation::Proceed
-        }); }
-        { let pv = self.clone(); let s = schedule_bsave.clone(); win.connect_window_state_event(move |w, _| {
-            apply_browser_shape(w);
-            s();
-            if let Some(u) = &*pv.undock.borrow() {
-                let _ = u.chrome.evaluate_script(&format!(
-                    "window.__winState && window.__winState({})", w.is_maximized()
-                ));
-            }
-            gtk::glib::Propagation::Proceed
-        }); }
-        { let pv = self.clone(); win.connect_size_allocate(move |w, _| {
-            if pv.undock.borrow().is_some() {
-                apply_browser_shape(w);
-                let strip = pv.current_vtab_strip();
-                if !pv.st.borrow().html_fullscreen && pv.host.margin_start() != strip {
-                    pv.host.set_margin_start(strip);
+        {
+            let pv = self.clone();
+            let s = schedule_bsave.clone();
+            win.set_resize_cb(move |_w, _h| {
+                if pv.undock.borrow().is_some() {
+                    s();
+                    pv.apply_geometry();
                 }
-                pv.apply_detached_chrome_input();
-                pv.sync_status();
-                pv.sync_find_pos();
-            }
-        }); }
+            });
+        }
+        {
+            let pv = self.clone();
+            let s = schedule_bsave.clone();
+            let w_st = win.clone();
+            win.set_state_cb(move |mx, _fs| {
+                s();
+                if let Some(u) = &*pv.undock.borrow() {
+                    u.chrome.eval(&format!("window.__winState && window.__winState({})", mx || w_st.is_maximized()));
+                }
+                pv.apply_geometry();
+            });
+        }
+        {
+            let pv = self.clone();
+            let w_cl = win.clone();
+            win.set_close_cb(move || {
+                save_geometry_to(&w_cl, &browser_geometry_path());
+                if pv.undock.borrow().is_some() {
+                    pv.hide();
+                }
+                false
+            });
+        }
         self.det_meta_ver.set(0);
-        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), overlay: overlay.clone(), holder: holder.clone(), chrome, full });
+        *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), chrome, full });
         { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
-        win.show_all();
+        win.show();
         if start_max { win.maximize(); }
         self.apply_geometry();
-        self.sync_host_top();
-        self.apply_detached_chrome_input();
         self.select(target);
         self.sync_content();
         self.sync_chat();
@@ -10094,27 +9507,21 @@ impl PreviewCtl {
         self.sync_chat();
         self.push_state();
     }
-    /// Undo an undock: move the page host back under the chat overlay and close the window.
+    /// Undo an undock: move the page host back under the chat window and close the detached window.
     fn close_undock(&self) -> bool {
         let Some(u) = self.undock.borrow_mut().take() else { return false };
         save_geometry_to(&u.win, &browser_geometry_path());
-        u.overlay.remove(&self.host);
-        u.overlay.remove(&self.status_box);
-        u.overlay.remove(&self.find_wrap);
-        self.overlay.add_overlay(&self.host);
-        self.overlay.add_overlay(&self.status_box);
-        self.overlay.add_overlay(&self.find_wrap);
-        self.host.set_valign(gtk::Align::Fill);
-        self.host.set_halign(gtk::Align::Fill);
-        self.host.set_size_request(-1, -1);
+        self.host.reparent(&self.window);
+        self.status_pill.reparent(&self.window);
+        self.find_bar.reparent(&self.window);
+        self.window.raise_overlays();
         {
             let mut s = self.st.borrow_mut();
             s.undocked = false;
             s.html_fullscreen = false;
         }
         self.apply_geometry();
-        self.sync_host_top();
-        u.win.close();
+        u.win.destroy();
         true
     }
     /// Open the single floating Picture-in-Picture window.
@@ -10123,14 +9530,12 @@ impl PreviewCtl {
     /// window, so the page keeps running with the exact same player, time and no reload.
     /// The files tab keeps using the self-contained `pip-player.html`.
     fn open_pip(&self, source: PipSource, cfg: &Value) {
-        // Resolve the live web tab before touching the current PiP window: a stale
-        // request must be a silent no-op, and must not close the window already open.
         let web_tab = match source {
             PipSource::Web(id) => {
                 let s = self.st.borrow();
                 s.tabs.iter()
                     .find(|t| t.id == id && t.kind == "web")
-                    .map(|t| (t.wrap.clone(), t.wv.clone()))
+                    .map(|t| t.wv.clone())
             }
             PipSource::Files => None,
         };
@@ -10145,61 +9550,33 @@ impl PreviewCtl {
             cfg["vw"].as_f64().unwrap_or(0.0),
             cfg["vh"].as_f64().unwrap_or(0.0),
         );
-        let work = gdk::Display::default()
-            .and_then(|d| d.primary_monitor())
-            .map(|m| {
-                let a = m.workarea();
-                (a.x(), a.y(), a.width(), a.height())
-            })
-            .unwrap_or((0, 0, 1920, 1080));
-        let (x, y) = pip_place(work, pw, ph, 16);
+        let work = qt_ffi::monitor_workarea();
+        let _ = pip_place(work, pw, ph, 16);
 
-        let win = gtk::Window::new(gtk::WindowType::Toplevel);
-        win.set_title(cfg["title"].as_str().filter(|s| !s.is_empty()).unwrap_or("Picture in picture"));
-        win.set_decorated(false);
-        win.set_keep_above(true);
-        win.set_skip_taskbar_hint(true);
-        win.set_skip_pager_hint(true);
-        win.set_focus_on_map(false);
-        win.set_resizable(true);
-        win.set_default_size(pw, ph);
-        win.move_(x, y);
-        let overlay = gtk::Overlay::new();
-        win.add(&overlay);
-        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        overlay.add(&holder);
-
-        add_pip_resize_handles(&overlay, &win);
+        let title = cfg["title"].as_str().filter(|s| !s.is_empty()).unwrap_or("Picture in picture");
+        let win = HqWin::new(title, pw, ph, true, false, "ac.najm.hermes-lite-browser", None, true);
+        win.add_resize_handles();
         {
             let ctl_del = self.clone();
-            win.connect_delete_event(move |_, _| {
+            win.set_close_cb(move || {
                 ctl_del.pip_close(true, false);
-                gtk::glib::Propagation::Stop
+                true
             });
         }
 
         match source {
             PipSource::Web(_) => {
-                let Some((wrap, wv)) = web_tab else { return; };
+                let Some(wv) = web_tab else { return; };
                 // Re-parent the live page: no new webview/context, no URL load, no reload.
-                self.stack.remove(&wrap);
-                wrap.set_hexpand(true);
-                wrap.set_vexpand(true);
-                wrap.set_halign(gtk::Align::Fill);
-                wrap.set_valign(gtk::Align::Fill);
-                wrap.set_margin_start(0);
-                wrap.set_margin_end(0);
-                wrap.set_margin_top(0);
-                wrap.set_margin_bottom(0);
-                wrap.set_size_request(-1, -1);
-                holder.add(&wrap);
+                self.host.remove_webview(&wv);
+                wv.reparent_to_win(&win);
+                win.raise_overlays();
                 *self.pip.borrow_mut() = Some(PipWin {
                     win: win.clone(),
-                    kind: PipKind::Reparent { wrap, holder, wv: wv.clone() },
+                    kind: PipKind::Reparent { wv: wv.clone() },
                     source,
                 });
-                win.show_all();
-                // Same document: just isolate the video and add our toolbar.
+                win.show();
                 let fa = load_config()["lang"].as_str() == Some("fa");
                 let js = format!(
                     "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
@@ -10208,7 +9585,7 @@ impl PreviewCtl {
                         "src": cfg["src"].as_str().unwrap_or(""),
                     })
                 );
-                wv.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
+                wv.eval(&js);
             }
             PipSource::Files => {
                 let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
@@ -10217,33 +9594,23 @@ impl PreviewCtl {
                 let time_ipc = time_c.clone();
                 let paused_ipc = paused_c.clone();
                 let player_html = pip_player_html(cfg);
-                let pv = {
-                    let mut ctx = self.ctx.borrow_mut();
-                    WebViewBuilder::new_with_web_context(&mut ctx)
-                        .with_visible(true)
-                        .with_devtools(false)
-                        .with_html(player_html)
-                        .with_ipc_handler(move |req: wry::http::Request<String>| {
-                            let Ok(m) = serde_json::from_str::<Value>(req.body()) else { return; };
-                            if m["cmd"].as_str() == Some("pip_time") {
-                                let (t, paused) = pip_time_msg(&m);
-                                time_ipc.set(t);
-                                paused_ipc.set(paused);
-                                return;
-                            }
-                            ctl.handle_pip_chrome_ipc(&m);
-                        })
-                        .build_gtk(&holder)
-                        .expect("failed to create pip webview")
-                };
-                let wv = pv.webview();
-                if !self.default_proxy_set.replace(true) {
-                    apply_proxy_with_bypass(&wv);
-                }
+                let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| {
+                    let Ok(m) = serde_json::from_str::<Value>(body) else { return; };
+                    if m["cmd"].as_str() == Some("pip_time") {
+                        let (t, paused) = pip_time_msg(&m);
+                        time_ipc.set(t);
+                        paused_ipc.set(paused);
+                        return;
+                    }
+                    ctl.handle_pip_chrome_ipc(&m);
+                });
+                let wv = HqWebView::new(&self.default_profile, false, false, Some(on_ipc));
+                wv.load_html(&player_html, "http://127.0.0.1/");
+                win.set_base_webview(&wv);
+                win.raise_overlays();
                 *self.pip.borrow_mut() = Some(PipWin {
                     win: win.clone(),
                     kind: PipKind::Player {
-                        view: pv,
                         wv,
                         time: time_c,
                         paused: paused_c,
@@ -10251,7 +9618,7 @@ impl PreviewCtl {
                     },
                     source,
                 });
-                win.show_all();
+                win.show();
             }
         }
     }
@@ -10263,51 +9630,37 @@ impl PreviewCtl {
             "pip_close" => self.pip_close(true, false),
             "pip_back" => self.pip_close(true, true),
             "pip_drag" => {
-                let w = self.pip.borrow().as_ref().map(|p| p.win.clone());
-                if let (Some((x, y)), Some(w)) = (pointer_xy(), w) {
-                    w.begin_move_drag(1, x, y, gtk::current_event_time());
+                if let Some(p) = &*self.pip.borrow() {
+                    p.win.start_move();
                 }
             }
             "pip_resize" => {
-                let w = self.pip.borrow().as_ref().map(|p| p.win.clone());
-                if let (Some(ge), Some((x, y)), Some(w)) = (
-                    edge_to_gdk(m["edge"].as_str().unwrap_or("")),
-                    pointer_xy(),
-                    w,
-                ) {
-                    w.begin_resize_drag(ge, 1, x, y, gtk::current_event_time());
+                if let Some(p) = &*self.pip.borrow() {
+                    p.win.start_resize(m["edge"].as_str().unwrap_or(""));
                 }
             }
             _ => {}
         }
     }
 
-    /// Close the PiP window. A moved web tab is returned to `self.stack` as-is (its video
+    /// Close the PiP window. A moved web tab is returned to `self.host` as-is (its video
     /// was never paused or seeked); the files player reports its time so the source tab
     /// can resume it.
     fn pip_close(&self, restore: bool, select_source: bool) {
         let Some(p) = self.pip.borrow_mut().take() else { return };
         let source = p.source;
         match p.kind {
-            PipKind::Reparent { wrap, holder, wv } => {
-                wv.run_javascript(
-                    "window.__hlPipPageDetach && window.__hlPipPageDetach()",
-                    None::<&gtk::gio::Cancellable>,
-                    |_| {},
-                );
-                holder.remove(&wrap);
+            PipKind::Reparent { wv } => {
+                wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
                 if let PipSource::Web(id) = source {
                     let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
                     if exists {
-                        self.stack.add(&wrap);
-                        self.stack.set_visible_child(&wrap);
+                        wv.return_to_host(&self.host);
                     }
                 }
-                // Destroy directly (not close()) so the delete handler cannot re-enter
-                // pip_close. The widget is already out of the window by now.
-                unsafe { p.win.destroy(); }
+                p.win.destroy();
             }
-            PipKind::Player { time, paused, src, .. } => {
+            PipKind::Player { time, paused, src, wv } => {
                 let t = time.get();
                 let play = !paused.get();
                 if restore {
@@ -10316,7 +9669,8 @@ impl PreviewCtl {
                         json!({ "time": t, "play": play, "src": src })
                     ));
                 }
-                unsafe { p.win.destroy(); }
+                wv.destroy();
+                p.win.destroy();
             }
         }
         if select_source {
@@ -10331,7 +9685,7 @@ impl PreviewCtl {
     fn detached_ipc(&self, body: &str) {
         let Ok(msg) = serde_json::from_str::<Value>(body) else { return };
         let eval = |js: &str| {
-            if let Some(u) = &*self.undock.borrow() { let _ = u.chrome.evaluate_script(js); }
+            if let Some(u) = &*self.undock.borrow() { u.chrome.eval(js); }
         };
         match msg["cmd"].as_str().unwrap_or("") {
             "boot" => {
@@ -10345,7 +9699,7 @@ impl PreviewCtl {
                 let action = msg["action"].as_str().unwrap_or("");
                 if let Some(u) = &*self.undock.borrow() {
                     match action {
-                        "min" => u.win.iconify(),
+                        "min" => u.win.minimize(),
                         "max" => {
                             if u.win.is_maximized() { u.win.unmaximize(); } else { u.win.maximize(); }
                         }
@@ -10355,17 +9709,13 @@ impl PreviewCtl {
                 }
             }
             "drag" => {
-                if let Some((x, y)) = pointer_xy() {
-                    if let Some(u) = &*self.undock.borrow() {
-                        u.win.begin_move_drag(1, x, y, gtk::current_event_time());
-                    }
+                if let Some(u) = &*self.undock.borrow() {
+                    u.win.start_move();
                 }
             }
             "resize" => {
-                if let (Some(edge), Some((x, y))) = (edge_to_gdk(msg["edge"].as_str().unwrap_or("")), pointer_xy()) {
-                    if let Some(u) = &*self.undock.borrow() {
-                        u.win.begin_resize_drag(edge, 1, x, y, gtk::current_event_time());
-                    }
+                if let Some(u) = &*self.undock.borrow() {
+                    u.win.start_resize(msg["edge"].as_str().unwrap_or(""));
                 }
             }
             "pip_open" => {
@@ -10378,9 +9728,7 @@ impl PreviewCtl {
                 if let Some(u) = &*self.undock.borrow() {
                     u.full.set(full);
                 }
-                // Only the chrome webview's input region changes; its full-window geometry and
-                // the HTML viewport stay untouched so open panels always reach the bottom.
-                self.apply_detached_chrome_input();
+                self.sync_content();
             }
             "pv_overlay" => self.set_overlay(msg["over"].as_bool().unwrap_or(false)),
             "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
@@ -10432,15 +9780,15 @@ impl PreviewCtl {
     /// Match every open page's backdrop to the app light/dark theme (also avoids a white
     /// flash before a dark page paints).
     fn set_tabs_background(&self, dark: bool) {
-        let bg = preview_bg(dark);
+        let (r, g, b, a) = preview_bg_rgba(dark);
         let s = self.st.borrow();
         for t in &s.tabs {
-            t.wv.set_background_color(&bg);
+            t.wv.set_bg(r, g, b, a);
         }
     }
     fn select(&self, id: u64) {
         // Clicking the tab that is currently displayed inside the PiP window brings it
-        // back: close the PiP window first, otherwise its wrapper is not a stack child.
+        // back: close the PiP window first, otherwise its webview is not in the host stack.
         let reopen = match self.pip.borrow().as_ref() {
             Some(w) => matches!(&w.kind, PipKind::Reparent { .. })
                 && matches!(w.source, PipSource::Web(pid) if pid == id),
@@ -10453,11 +9801,11 @@ impl PreviewCtl {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == id).map(|t| {
                 let was_unloaded = t.unloaded.replace(false);
-                (t.wrap.clone(), t.kind, was_unloaded, t.url.borrow().clone(), t.session)
+                (t.wv.clone(), t.kind, was_unloaded, t.url.borrow().clone(), t.session)
             })
         };
-        let Some((wrap, kind, was_unloaded, url, tab_session)) = info else { return };
-        self.stack.set_visible_child(&wrap);
+        let Some((wv, kind, was_unloaded, url, tab_session)) = info else { return };
+        self.host.set_active_webview(&wv);
         if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
             if let Some(local_path) = local_path_from_nav(&url) {
                 self.remove_tab_quiet(id);
@@ -10532,8 +9880,8 @@ impl PreviewCtl {
             prune_groups_in(&mut s);
             tab
         };
-        self.stack.remove(&tab.wrap);
-        drop(tab);
+        self.host.remove_webview(&tab.wv);
+        tab.wv.destroy();
     }
     /// Container for a new tab: the active tab's container when it is an eligible web tab.
     fn new_tab_container(&self) -> u64 {
@@ -10587,8 +9935,8 @@ impl PreviewCtl {
             s.tabs.iter().position(|t| t.id == id).map(|pos| s.tabs.remove(pos))
         };
         if let Some(old) = removed {
-            self.stack.remove(&old.wrap);
-            drop(old);
+            self.host.remove_webview(&old.wv);
+            old.wv.destroy();
         }
         if was_active { self.select(nid); } else { self.push_state(); }
     }
@@ -10623,47 +9971,54 @@ impl PreviewCtl {
             container
         };
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
-        let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        wrap.set_widget_name("pv-page");
-        self.stack.add(&wrap);
-
         let url_rc = Rc::new(RefCell::new(url.to_string()));
         let title_rc = Rc::new(RefCell::new(if url.is_empty() || url == "about:blank" {
             String::new()
         } else {
             tab_caption(url)
         }));
-        let popups = self.popups.clone();
-        let ctl_load = self.clone();
-        let url_load = url_rc.clone();
-        let title_load = title_rc.clone();
         let status_rc = Rc::new(RefCell::new(String::new()));
         let favicon_rc = Rc::new(RefCell::new(if kind == "web" {
             favicon_lookup(url)
         } else {
             String::new()
         }));
+        let hover_rc = Rc::new(RefCell::new(String::new()));
+        let find_total_rc = Rc::new(Cell::new(0u32));
+        let find_idx_rc = Rc::new(Cell::new(0u32));
+
+        let ctx_nonce = new_ctx_nonce(id);
+        let profile = if private {
+            let p = HqProfile::new_ephemeral();
+            self.attach_downloads_once(&p);
+            p
+        } else if container == 0 {
+            self.default_profile.clone()
+        } else {
+            let mut map = self.container_ctxs.borrow_mut();
+            let entry = map.entry(container).or_insert_with(|| {
+                let data_dir = qt_profile_data_dir(container);
+                let cache_dir = home().join(format!(".cache/hermes-lite/qt-webdata-c/{container}"));
+                let _ = std::fs::create_dir_all(&data_dir);
+                let _ = std::fs::create_dir_all(&cache_dir);
+                migrate_webkit_cookies_pre_open(container);
+                let p = HqProfile::new_persistent(&format!("container-{container}"), &data_dir, &cache_dir);
+                migrate_webkit_cookies_post_open(&p, container);
+                ContainerCtx { profile: p, downloads_wired: false }
+            });
+            if !entry.downloads_wired {
+                self.attach_downloads_once(&entry.profile);
+                entry.downloads_wired = true;
+            }
+            entry.profile.clone()
+        };
+
         let ctl_ipc = self.clone();
         let url_ipc = url_rc.clone();
-        let ctx_nonce = new_ctx_nonce(id);
         let ctx_nonce_ipc = ctx_nonce.clone();
-        let build = |ctx: &mut wry::WebContext| {
-            let popups = popups.clone();
-            let ctl_load = ctl_load.clone();
-            let ctl_dl = ctl_load.clone();
-            let url_load = url_load.clone();
-            let title_load = title_load.clone();
-            let ctl_ipc = ctl_ipc.clone();
-            let url_ipc = url_ipc.clone();
-            let ctx_nonce_ipc = ctx_nonce_ipc.clone();
-            let builder = WebViewBuilder::new_with_web_context(ctx)
-            // private=true makes wry ignore the shared ctx and use a per-tab ephemeral context.
-            .with_incognito(private)
-            .with_visible(true)
-            .with_devtools(true)
-            .with_ipc_handler(move |req: wry::http::Request<String>| {
-                if kind != "web" { return; }
-                let Ok(v) = serde_json::from_str::<Value>(req.body()) else { return; };
+        let on_ipc: Option<Rc<dyn Fn(&str)>> = if kind == "web" {
+            Some(Rc::new(move |body: &str| {
+                let Ok(v) = serde_json::from_str::<Value>(body) else { return; };
                 if v["cmd"].as_str() == Some("ctx_action")
                     && v["nonce"].as_str() == Some(ctx_nonce_ipc.as_str())
                 {
@@ -10710,677 +10065,319 @@ impl PreviewCtl {
                         v["password"].as_str().unwrap_or(""),
                     );
                 } else if v["cmd"].as_str() == Some("icon") {
-                    // WebKit's own favicon misses SVG icons (common today); the page reports its
-                    // <link rel=icon> so the tab strip can still show the real site icon.
                     let href = v["href"].as_str().unwrap_or("");
                     if ipc_icon_ok(href) { ctl_ipc.tab_icon(claimed, href); }
                 }
-            })
-            .with_new_window_req_handler(move |u, _| {
-                let _ = popups.send((u, private, if private { 0 } else { container }));
-                wry::NewWindowResponse::Deny
-            })
-            .with_on_page_load_handler(move |ev, u| {
-                if !matches!(ev, wry::PageLoadEvent::Finished) || u.is_empty() || u == "about:blank" { return; }
-                *url_load.borrow_mut() = u.clone();
-                if title_load.borrow().is_empty() {
-                    *title_load.borrow_mut() = tab_caption(&u);
-                }
-                let t_now = title_load.borrow().clone();
-                if !private { history_record(&u, &t_now); ctl_load.bump_meta(); }
-                ctl_load.push_state_soon();
-            })
-            // wry runs this synchronously inside its own download decide-destination handler.
-            // Downloads gadgets (PDF preview, save dialog, destination) all live here; a separate
-            // connect_decide_destination would be dead because wry's older handler returns true.
-            .with_download_started_handler(move |url, dest| {
-                if ctl_dl.pending_pdf_tabs.borrow_mut().remove(&url).is_some() {
-                    *dest = web_pdf_cache_path(&url);
-                    return true;
-                }
-                let suggested_name = dest
-                    .file_name()
-                    .map(|s| download_suggested_name(&s.to_string_lossy()))
-                    .unwrap_or_else(|| "download".to_string());
-                let entry_id = {
-                    let mut d = ctl_dl.downloads.borrow_mut();
-                    let id = d.entries.iter()
-                        .find(|e| e["url"].as_str() == Some(url.as_str())
-                            && e["state"].as_str() == Some("active")
-                            && e["path"].as_str().unwrap_or("").is_empty())
-                        .and_then(|e| e["id"].as_u64());
-                    if let Some(id) = id {
-                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                            e["filename"] = json!(suggested_name);
-                        }
-                        downloads_save(&d.entries);
-                    }
-                    id
-                };
-                ctl_dl.push_downloads();
-
-                let fa = load_config()["lang"].as_str().unwrap_or("en") == "fa";
-                let parent = ctl_dl.active_parent_window();
-                let dlg = gtk::FileChooserDialog::with_buttons(
-                    Some(if fa { "ذخیره فایل" } else { "Save file" }),
-                    Some(&parent),
-                    gtk::FileChooserAction::Save,
-                    &[
-                        (if fa { "انصراف" } else { "Cancel" }, gtk::ResponseType::Cancel),
-                        (if fa { "ذخیره" } else { "Save" }, gtk::ResponseType::Accept),
-                    ],
-                );
-                dlg.set_modal(true);
-                dlg.set_do_overwrite_confirmation(true);
-                dlg.set_current_folder(downloads_default_dir());
-                dlg.set_current_name(&suggested_name);
-                let resp = dlg.run();
-                let chosen = if resp == gtk::ResponseType::Accept { dlg.filename() } else { None };
-                dlg.close();
-                if let Some(path) = chosen {
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    let fname = path.file_name().map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| suggested_name.clone());
-                    let fpath = path.to_string_lossy().into_owned();
-                    if let Some(id) = entry_id {
-                        let mut d = ctl_dl.downloads.borrow_mut();
-                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                            if e["state"].as_str() == Some("active") {
-                                e["filename"] = json!(fname);
-                                e["path"] = json!(fpath);
-                            }
-                        }
-                        downloads_save(&d.entries);
-                    }
-                    ctl_dl.push_downloads();
-                    *dest = PathBuf::from(&fpath);
-                    true
-                } else {
-                    if let Some(id) = entry_id {
-                        {
-                            let mut d = ctl_dl.downloads.borrow_mut();
-                            if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                                if e["state"].as_str() == Some("active") {
-                                    e["state"] = json!("cancelled");
-                                    e["error"] = json!("");
-                                }
-                            }
-                            downloads_save(&d.entries);
-                        }
-                        ctl_dl.push_downloads();
-                        ctl_dl.push_state();
-                    }
-                    false
-                }
-            });
-            builder.build_gtk(&wrap).expect("failed to create preview webview")
-        };
-        let pv = if private || container == 0 {
-            let mut ctx = self.ctx.borrow_mut();
-            build(&mut ctx)
+            }))
         } else {
-            let mut map = self.container_ctxs.borrow_mut();
-            let e = map.entry(container).or_insert_with(|| {
-                let dir = container_data_dir(container);
-                let _ = std::fs::create_dir_all(&dir);
-                ContainerCtx {
-                    ctx: wry::WebContext::new(Some(dir)),
-                    wired: false,
-                    wctx: None,
-                    favicon_set: false,
-                    downloads_wired: false,
-                    proxy_set: false,
-                }
-            });
-            build(&mut e.ctx)
+            None
         };
-        let wv = pv.webview();
-        if let Some(settings) = webkit2gtk::WebViewExt::settings(&wv) {
-            webkit2gtk::SettingsExt::set_javascript_can_access_clipboard(&settings, true);
-        }
-        // Page tabs keep WebKitGTK's accelerated compositing + threaded scrolling by default;
-        // only the explicit opt-out (preview_no_accel) forces the non-composited path.
-        if preview_no_accel(&load_config(), std::env::var_os("HERMES_LITE_PV_NO_ACCEL").is_some()) {
-            if let Some(settings) = webkit2gtk::WebViewExt::settings(&wv) {
-                webkit2gtk::SettingsExt::set_hardware_acceleration_policy(
-                    &settings,
-                    webkit2gtk::HardwareAccelerationPolicy::Never,
-                );
-            }
-        }
-        let wv_wctx = wv.context();
-        let favicon_dir = home().join(".local/share/hermes-lite/webdata/favicons");
-        if private {
-            // Private tabs get a fresh ephemeral context each, so attach proxy & downloads every time.
-            apply_proxy_with_bypass(&wv);
-            if let Some(wctx) = &wv_wctx {
-                self.attach_downloads_once(wctx);
-            }
-        } else if let Some(wctx) = &wv_wctx {
-            if container == 0 {
-                if !self.default_proxy_set.replace(true) {
-                    apply_proxy_with_bypass(&wv);
-                }
-                if self.default_wctx.borrow().is_none() {
-                    *self.default_wctx.borrow_mut() = Some(wctx.clone());
-                }
-                if !self.default_dl_set.get() {
-                    self.attach_downloads_once(wctx);
-                    self.default_dl_set.set(true);
-                }
-                if !self.default_favicon_set.get() {
-                    let _ = std::fs::create_dir_all(&favicon_dir);
-                    webkit2gtk::WebContextExt::set_favicon_database_directory(wctx, Some(&favicon_dir.to_string_lossy()));
-                    self.default_favicon_set.set(true);
-                }
-                cookie_storage_once(wctx);
-            } else {
-                let mut map = self.container_ctxs.borrow_mut();
-                if let Some(e) = map.get_mut(&container) {
-                    if !e.proxy_set {
-                        apply_proxy_with_bypass(&wv);
-                        e.proxy_set = true;
-                    }
-                    if e.wctx.is_none() { e.wctx = Some(wctx.clone()); }
-                    if !e.downloads_wired {
-                        self.attach_downloads_once(wctx);
-                        e.downloads_wired = true;
-                    }
-                    if !e.favicon_set {
-                        let _ = std::fs::create_dir_all(&favicon_dir);
-                        webkit2gtk::WebContextExt::set_favicon_database_directory(wctx, Some(&favicon_dir.to_string_lossy()));
-                        e.favicon_set = true;
-                    }
-                    // Point cookie storage once per container; mark wired only on success.
-                    if !e.wired && point_cookie_storage(wctx, &cookie_jar_file_for(container)) {
-                        e.wired = true;
-                    }
-                }
-            }
-        }
-        // Apply compiled adblock rules immediately when enabled.
-        if kind == "web" && self.st.borrow().adblock {
-            if let Some(f) = self.adblock_filter.borrow().clone() {
-                apply_adblock_to_view(&wv, &f);
-            }
-        }
-        // Apply UserStyles (Persian font / Force dark / custom CSS rules) and native PiP UserScript.
+
+        let wv = HqWebView::new(&profile, false, kind == "web", on_ipc);
+        self.host.add_webview(&wv);
+
+        let cfg = load_config();
+        let dark_bg = resolved_browser_theme(&cfg) == "dark";
+        let (br, bg, bb, ba) = preview_bg_rgba(dark_bg);
+        wv.set_bg(br, bg, bb, ba);
+        wv.set_zoom(pagezoom_for_url(url));
+
         if kind == "web" {
-            let cfg = load_config();
             let (pf, fd) = {
                 let s = self.st.borrow();
                 (s.web_persian_font, s.web_force_dark)
             };
             let font = cfg["font"].as_str().unwrap_or("Vazirmatn");
             apply_user_content_to_view(&wv, pf, fd, font, &userscripts_load());
-            if let Some(ucm) = wv.user_content_manager() {
-                use webkit2gtk::{
-                    UserContentInjectedFrames, UserContentManagerExt, UserScript,
-                    UserScriptInjectionTime,
-                };
-                let fa = cfg["lang"].as_str() == Some("fa");
-                let label = pip_labels(fa)["pip"]
-                    .as_str()
-                    .unwrap_or("Picture in picture")
-                    .to_string();
-                let src = format!(
-                    "{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
-                    json!(&label)
-                );
-                let script = UserScript::new(
-                    &src,
-                    UserContentInjectedFrames::TopFrame,
-                    UserScriptInjectionTime::End,
-                    &[],
-                    &["http://127.0.0.1/*", "http://localhost/*"],
-                );
-                ucm.add_script(&script);
-            }
+            let fa = cfg["lang"].as_str() == Some("fa");
+            let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
+            let pip_src = format!(
+                "{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
+                json!(&label)
+            );
+            wv.set_pip_script(&pip_src);
         }
-        let hover_rc = Rc::new(RefCell::new(String::new()));
-        let find_total_rc = Rc::new(Cell::new(0u32));
-        let find_idx_rc = Rc::new(Cell::new(0u32));
+
+        // Build QtWebEngine callbacks.
+        let mut h = HqWebHandlers::default();
         if kind == "web" {
-            // Audio playing / mute state indicators.
+            let popups = self.popups.clone();
+            h.on_new_window = Some(Box::new(move |u, _bg| {
+                let _ = popups.send((u.to_string(), private, if private { 0 } else { container }));
+            }));
+
+            let ctl_nav = self.clone();
+            h.on_nav_request = Some(Box::new(move |uri, _is_main| {
+                if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
+                    if let Some(local_path) = local_path_from_nav(uri) {
+                        let _ = ctl_nav.open_local_path(&local_path);
+                        return false;
+                    }
+                }
+                true
+            }));
+
             let ctl_aud = self.clone();
-            wv.connect_is_playing_audio_notify(move |_| ctl_aud.push_state_soon());
+            h.on_audio = Some(Box::new(move |_| ctl_aud.push_state_soon()));
             let ctl_mut = self.clone();
-            wv.connect_is_muted_notify(move |_| ctl_mut.push_state_soon());
+            h.on_muted = Some(Box::new(move |_| ctl_mut.push_state_soon()));
 
-            // Custom Web Content Context Menu (links, images, selection search & Hermes AI actions).
-            let ctl_cm = self.clone();
-            let nonce_cm = ctx_nonce.clone();
-            wv.connect_context_menu(move |view, menu, _ev, hit| {
-                use webkit2gtk::{ContextMenuExt, ContextMenuItem, HitTestResultExt};
-                let fa = load_config()["lang"].as_str() == Some("fa");
-                let mk = |name: &str, label: &str, f: Box<dyn Fn()>| {
-                    let act = gtk::gio::SimpleAction::new(name, None);
-                    act.connect_activate(move |_, _| f());
-                    ContextMenuItem::from_gaction(&act, label, None)
-                };
-                if hit.context_is_media() {
-                    if let Some(uri) = hit.media_uri().map(|s| s.to_string()) {
-                        let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
-                        let view_cm = view.clone();
-                        let item = mk("hl_pip", &label, Box::new(move || {
-                            let src_js = serde_json::to_string(&uri)
-                                .unwrap_or_else(|_| "\"\"".into());
-                            // Local (127.0.0.1) pages intentionally do not get PIP_JS on
-                            // load; inject it on demand so the right-click item works there too.
-                            let js = format!(
-                                "if (!window.__hlPipRequest) {{\n{PIP_JS}\n}}\nwindow.__hlPipRequest && window.__hlPipRequest({{src: {src_js}}});"
-                            );
-                            view_cm.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
-                        }));
-                        menu.insert(&item, 0);
-                    }
-                }
-                if hit.context_is_link() {
-                    if let Some(uri) = hit.link_uri().map(|s| s.to_string()) {
-                        if uri.starts_with("http://") || uri.starts_with("https://") {
-                            let containers = ctl_cm.st.borrow().containers.clone();
-                            let c1 = ctl_cm.clone();
-                            let u1 = uri.clone();
-                            let i1 = mk(
-                                "hl_open_bg",
-                                if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" },
-                                Box::new(move || { c1.add_tab_background(&u1, private, container); }),
-                            );
-                            let c2 = ctl_cm.clone();
-                            let u2 = uri.clone();
-                            let i2 = mk(
-                                "hl_open_priv",
-                                if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" },
-                                Box::new(move || { let tid = c2.add_private_tab(&u2); c2.select(tid); }),
-                            );
-                            let u3 = uri.clone();
-                            let i3 = mk(
-                                "hl_copy_link",
-                                if fa { "کپی نشانی پیوند" } else { "Copy link address" },
-                                Box::new(move || {
-                                    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&u3);
-                                }),
-                            );
-                            menu.insert(&i1, 0);
-                            menu.insert(&i2, 1);
-                            let mut pos = 2;
-                            for c in &containers {
-                                let c_ctx = ctl_cm.clone();
-                                let u_ctx = uri.clone();
-                                let cid = c.id;
-                                let label = if fa {
-                                    format!("باز کردن پیوند در کانتینر «{}»", c.name)
-                                } else {
-                                    format!("Open link in container “{}”", c.name)
-                                };
-                                let name = format!("hl_open_ctx{}", c.id);
-                                let item = mk(
-                                    &name,
-                                    &label,
-                                    Box::new(move || {
-                                        let tid = c_ctx.add_tab_in(&u_ctx, cid);
-                                        c_ctx.select(tid);
-                                    }),
-                                );
-                                menu.insert(&item, pos);
-                                pos += 1;
-                            }
-                            menu.insert(&i3, pos);
-                            menu.insert(&ContextMenuItem::new_separator(), pos + 1);
-                        }
-                    }
-                }
-                if hit.context_is_image() {
-                    if let Some(img_uri) = hit.image_uri().map(|s| s.to_string()) {
-                        let iu = img_uri.clone();
-                        let ii = mk(
-                            "hl_copy_img",
-                            if fa { "کپی نشانی تصویر" } else { "Copy image address" },
-                            Box::new(move || {
-                                gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&iu);
-                            }),
-                        );
-                        menu.append(&ii);
-                    }
-                }
-                menu.append(&ContextMenuItem::new_separator());
-                let mk_ai = |name: &str, label: &str, action: &'static str| {
-                    let v = view.clone();
-                    let n = nonce_cm.clone();
-                    mk(
-                        name,
-                        label,
-                        Box::new(move || {
-                            let js = ctx_action_js(&n, action);
-                            v.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
-                        }),
-                    )
-                };
-                if hit.context_is_selection() {
-                    menu.append(&mk_ai(
-                        "hl_search_sel",
-                        if fa { "جستجوی متن انتخاب‌شده در وب" } else { "Search web for selection" },
-                        "search",
-                    ));
-                    menu.append(&mk_ai(
-                        "hl_ask_sel",
-                        if fa { "از هرمس بپرس" } else { "Ask Hermes about selection" },
-                        "ask",
-                    ));
-                    menu.append(&mk_ai(
-                        "hl_tr_sel",
-                        if fa { "ترجمه به فارسی با هرمس" } else { "Translate to Persian with Hermes" },
-                        "translate",
-                    ));
-                    menu.append(&mk_ai(
-                        "hl_sum_sel",
-                        if fa { "خلاصه با هرمس" } else { "Summarize with Hermes" },
-                        "summarize",
-                    ));
-                } else {
-                    menu.append(&mk_ai(
-                        "hl_sum_page",
-                        if fa { "خلاصه‌کردن این صفحه با هرمس" } else { "Summarize this page with Hermes" },
-                        "summarize",
-                    ));
-                    menu.append(&mk_ai(
-                        "hl_ask_page",
-                        if fa { "از هرمس درباره این صفحه بپرس" } else { "Ask Hermes about this page" },
-                        "ask",
-                    ));
-                }
-                if hit.context_is_editable() && gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_is_image_available() {
-                    let act = gtk::gio::SimpleAction::new("hl_paste_img", None);
-                    let v = view.clone();
-                    act.connect_activate(move |_, _| {
-                        let imgs = read_clipboard_images();
-                        if !imgs.is_empty() {
-                            let js = clipboard_image_paste_js(&imgs);
-                            v.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
-                        }
-                    });
-                    menu.append(&ContextMenuItem::from_gaction(
-                        &act,
-                        if fa { "چسباندن تصویر" } else { "Paste image" },
-                        None,
-                    ));
-                }
-                false
-            });
-
-            // Middle-click / Ctrl+Click opens links in a background tab; web PDFs open in viewer.html.
-            let ctl_pol = self.clone();
-            wv.connect_decide_policy(move |_wv, decision, policy_type| {
-                use webkit2gtk::{
-                    NavigationPolicyDecisionExt, PolicyDecisionExt, ResponsePolicyDecisionExt,
-                    URIRequestExt, URIResponseExt,
-                };
-                if policy_type == webkit2gtk::PolicyDecisionType::Response {
-                    if let Some(rpd) = decision.downcast_ref::<webkit2gtk::ResponsePolicyDecision>() {
-                        if let Some(resp) = rpd.response() {
-                            let mime = resp.mime_type().map(|s| s.to_string()).unwrap_or_default();
-                            let uri = resp.uri().map(|s| s.to_string()).unwrap_or_default();
-                            let is_web_url = uri.starts_with("http://") || uri.starts_with("https://");
-                            let is_local = uri.starts_with("http://127.0.0.1:") || uri.contains("/v/viewer.html");
-                            if is_pdf_mime(&mime) && is_web_url && !is_local {
-                                ctl_pol.pending_pdf_tabs.borrow_mut().insert(uri, id);
-                                decision.download();
-                                return true;
-                            }
-                        }
-                    }
-                    return false;
-                }
-                if !matches!(policy_type, webkit2gtk::PolicyDecisionType::NavigationAction | webkit2gtk::PolicyDecisionType::NewWindowAction) {
-                    return false;
-                }
-                let Some(npd) = decision.downcast_ref::<webkit2gtk::NavigationPolicyDecision>() else { return false; };
-                let Some(action) = npd.navigation_action() else { return false; };
-                let uri_opt = action.request().and_then(|r| r.uri()).map(|s| s.to_string());
-                if let Some(ref uri) = uri_opt {
-                    if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
-                        if let Some(local_path) = local_path_from_nav(uri) {
-                            decision.ignore();
-                            let _ = ctl_pol.open_local_path(&local_path);
-                            return true;
-                        }
-                    }
-                }
-                let btn = action.mouse_button();
-                let mods = action.modifiers();
-                let ctrl = (mods & gdk::ModifierType::CONTROL_MASK.bits()) != 0;
-                if btn == 2 || (btn == 1 && ctrl) {
-                    if let Some(uri) = uri_opt {
-                        if uri.starts_with("http://") || uri.starts_with("https://") {
-                            decision.ignore();
-                            ctl_pol.add_tab_background(&uri, private, container);
-                            return true;
-                        }
-                    }
-                }
-                false
-            });
-            // Link hover preview in the bottom-left status pill.
             let hover_m = hover_rc.clone();
             let ctl_m = self.clone();
-            wv.connect_mouse_target_changed(move |_wv, hit, _mods| {
-                use webkit2gtk::HitTestResultExt;
-                let uri = if hit.context_is_link() {
-                    hit.link_uri().map(|s| s.to_string()).unwrap_or_default()
-                } else {
-                    String::new()
-                };
+            h.on_hover = Some(Box::new(move |uri| {
                 let changed = {
-                    let mut h = hover_m.borrow_mut();
-                    if *h != uri { *h = uri; true } else { false }
+                    let mut hv = hover_m.borrow_mut();
+                    if *hv != uri { *hv = uri.to_string(); true } else { false }
                 };
                 if changed { ctl_m.sync_status(); }
-            });
-            // HTML5 video fullscreen.
-            let ctl_efs = self.clone();
-            wv.connect_enter_fullscreen(move |_| { ctl_efs.enter_html_fullscreen(); false });
-            let ctl_lfs = self.clone();
-            wv.connect_leave_fullscreen(move |_| { ctl_lfs.leave_html_fullscreen(); false });
-            // Find in page controller signals.
-            if let Some(fc) = wv.find_controller() {
-                use webkit2gtk::FindControllerExt;
-                let ctl_fc = self.clone();
-                let ft = find_total_rc.clone();
-                let fi = find_idx_rc.clone();
-                fc.connect_counted_matches(move |_, count| {
-                    ft.set(count);
-                    if count == 0 {
-                        fi.set(0);
-                    } else if fi.get() == 0 || (count != u32::MAX && fi.get() > count) {
-                        fi.set(1);
-                    }
-                    if ctl_fc.active_id() == Some(id) {
-                        ctl_fc.update_find_count(fi.get(), count);
-                    }
-                });
-                let ctl_ff = self.clone();
-                let ft2 = find_total_rc.clone();
-                let fi2 = find_idx_rc.clone();
-                fc.connect_failed_to_find_text(move |_| {
-                    ft2.set(0);
-                    fi2.set(0);
-                    if ctl_ff.active_id() == Some(id) {
-                        ctl_ff.update_find_count(0, 0);
-                    }
-                });
-            }
-        }
-        // Restore this site's saved page zoom before the first paint.
-        wv.set_zoom_level(pagezoom_for_url(url));
-        // Standard browser page zoom: Ctrl+plus/minus/0 and Ctrl+wheel over the web view.
-        {
-            let ctl_k = self.clone();
-            wv.connect_key_press_event(move |view, ev| {
-                if let Some(dir) = pv_zoom_shortcut(ev) {
-                    ctl_k.zoom_tab(Some(id), dir);
-                    return gtk::glib::Propagation::Stop;
+            }));
+
+            let ctl_fs = self.clone();
+            h.on_fullscreen = Some(Box::new(move |enter| {
+                if enter { ctl_fs.enter_html_fullscreen(); } else { ctl_fs.leave_html_fullscreen(); }
+            }));
+
+            let ctl_fc = self.clone();
+            let ft = find_total_rc.clone();
+            let fi = find_idx_rc.clone();
+            h.on_find_result = Some(Box::new(move |active, total| {
+                ft.set(total);
+                fi.set(active);
+                if ctl_fc.active_id() == Some(id) {
+                    ctl_fc.update_find_count(active, total);
                 }
-                if is_paste_shortcut(ev) {
-                    let imgs = read_clipboard_images();
-                    if !imgs.is_empty() {
-                        let js = clipboard_image_paste_js(&imgs);
-                        view.run_javascript(&js, None::<&gtk::gio::Cancellable>, |_| {});
-                        return gtk::glib::Propagation::Stop;
+            }));
+
+            let ctl_z = self.clone();
+            h.on_wheel_zoom = Some(Box::new(move |dir| {
+                ctl_z.zoom_tab(Some(id), dir);
+            }));
+
+            let ctl_perm = self.clone();
+            h.on_permission = Some(Box::new(move |host, kind_key, req| {
+                let parent = ctl_perm.active_parent_window();
+                ask_permission(&parent, req, kind_key, host);
+            }));
+
+            let ctl_cm = self.clone();
+            let wv_cm = wv.clone();
+            let nonce_cm = ctx_nonce.clone();
+            h.on_context_menu = Some(Box::new(move |x, y, link, media, media_type, editable, has_sel| {
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let mut items: Vec<Value> = Vec::new();
+                if wv_cm.can_back() {
+                    items.push(json!({"id": "back", "label": if fa { "بازگشت" } else { "Back" }}));
+                }
+                if wv_cm.can_forward() {
+                    items.push(json!({"id": "forward", "label": if fa { "جلو" } else { "Forward" }}));
+                }
+                items.push(json!({"id": "reload", "label": if fa { "بارگذاری مجدد" } else { "Reload" }}));
+                items.push(json!({"sep": true}));
+                if !link.is_empty() && (link.starts_with("http://") || link.starts_with("https://")) {
+                    items.push(json!({"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }}));
+                    items.push(json!({"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }}));
+                    for c in &ctl_cm.st.borrow().containers {
+                        let lbl = if fa {
+                            format!("باز کردن پیوند در کانتینر «{}»", c.name)
+                        } else {
+                            format!("Open link in container “{}”", c.name)
+                        };
+                        items.push(json!({"id": format!("open_ctx:{}", c.id), "label": lbl}));
+                    }
+                    items.push(json!({"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}));
+                    items.push(json!({"sep": true}));
+                }
+                if media_type == 1 && !media.is_empty() {
+                    items.push(json!({"id": "copy_img", "label": if fa { "کپی نشانی تصویر" } else { "Copy image address" }}));
+                }
+                if (media_type == 2 || media_type == 3) && !media.is_empty() {
+                    let lbl = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
+                    items.push(json!({"id": "pip", "label": lbl}));
+                }
+                if has_sel {
+                    items.push(json!({"id": "copy", "label": if fa { "کپی" } else { "Copy" }}));
+                    items.push(json!({"id": "search_sel", "label": if fa { "جستجوی متن انتخاب‌شده در وب" } else { "Search web for selection" }}));
+                    items.push(json!({"id": "ask_sel", "label": if fa { "از هرمس بپرس" } else { "Ask Hermes about selection" }}));
+                    items.push(json!({"id": "tr_sel", "label": if fa { "ترجمه به فارسی با هرمس" } else { "Translate to Persian with Hermes" }}));
+                    items.push(json!({"id": "sum_sel", "label": if fa { "خلاصه با هرمس" } else { "Summarize with Hermes" }}));
+                } else {
+                    items.push(json!({"id": "sum_page", "label": if fa { "خلاصه‌کردن این صفحه با هرمس" } else { "Summarize this page with Hermes" }}));
+                    items.push(json!({"id": "ask_page", "label": if fa { "از هرمس درباره این صفحه بپرس" } else { "Ask Hermes about this page" }}));
+                }
+                if editable {
+                    items.push(json!({"id": "paste", "label": if fa { "چسباندن" } else { "Paste" }}));
+                    if qt_ffi::clipboard_has_image() {
+                        items.push(json!({"id": "paste_img", "label": if fa { "چسباندن تصویر" } else { "Paste image" }}));
                     }
                 }
-                gtk::glib::Propagation::Proceed
-            });
-            let ctl_s = self.clone();
-            wv.connect_scroll_event(move |_, ev| {
-                if ev.state().contains(gdk::ModifierType::CONTROL_MASK) {
-                    if let Some(dir) = scroll_zoom_dir(ev) {
-                        ctl_s.zoom_tab(Some(id), dir);
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                gtk::glib::Propagation::Proceed
-            });
-        }
-        // Detached window resize edges are handled by GTK overlay handles (add_browser_resize_handles).
-        // Page permissions: ask (remembered per session), deny by default.
-        let url_perm = url_rc.clone();
-        wv.connect_permission_request(move |_wv, req| {
-            ask_permission(req, &url_host(&url_perm.borrow()));
-            true
-        });
-        // Web Notifications → desktop notification.
-        wv.connect_show_notification(|_wv, n| {
-            let title = webkit2gtk::NotificationExt::title(n).map(|s| s.to_string()).unwrap_or_default();
-            let body = webkit2gtk::NotificationExt::body(n).map(|s| s.to_string()).unwrap_or_default();
-            notify(&title, &body);
-            true
-        });
-        let dark_bg = gtk::Settings::default().map(|s| s.is_gtk_application_prefer_dark_theme()).unwrap_or(false);
-        wv.set_background_color(&preview_bg(dark_bg));
-        // Favicon changes arrive after the page paints; encode once on change instead of on every push_state.
-        let ctl_fav = self.clone();
-        let fav_rc_n = favicon_rc.clone();
-        let url_rc_n = url_rc.clone();
-        wv.connect_favicon_notify(move |w| {
-            if kind != "web" { return; }
-            if let Some(surface) = w.favicon() {
-                let d = surface_png_data_url(&surface);
-                if !d.is_empty() {
-                    let changed = {
-                        let mut f = fav_rc_n.borrow_mut();
-                        if *f != d { *f = d.clone(); true } else { false }
-                    };
-                    if changed {
-                        if !private {
-                            favicon_store(&url_rc_n.borrow(), &d);
-                            ctl_fav.bump_meta();
+                items.push(json!({"sep": true}));
+                items.push(json!({"id": "devtools", "label": if fa { "بررسی عنصر (DevTools)" } else { "Inspect (DevTools)" }}));
+
+                let parent = ctl_cm.active_parent_window();
+                let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                let link_o = link.to_string();
+                let media_o = media.to_string();
+                let wv_a = wv_cm.clone();
+                let ctl_a = ctl_cm.clone();
+                let nonce_a = nonce_cm.clone();
+                qt_ffi::popup_menu(&parent, &ij, x, y, fa, false, move |picked| {
+                    if let Some(cid_s) = picked.strip_prefix("open_ctx:") {
+                        if let Ok(cid) = cid_s.parse::<u64>() {
+                            let tid = ctl_a.add_tab_in(&link_o, cid);
+                            ctl_a.select(tid);
                         }
-                        ctl_fav.push_state_soon();
+                        return;
                     }
+                    match picked {
+                        "back" => wv_a.back(),
+                        "forward" => wv_a.forward(),
+                        "reload" => wv_a.reload(),
+                        "open_bg" => { ctl_a.add_tab_background(&link_o, private, container); }
+                        "open_priv" => { let tid = ctl_a.add_private_tab(&link_o); ctl_a.select(tid); }
+                        "copy_link" => qt_ffi::clipboard_set_text(&link_o),
+                        "copy_img" => qt_ffi::clipboard_set_text(&media_o),
+                        "copy" => wv_a.std_action(1),
+                        "paste" => wv_a.std_action(2),
+                        "paste_img" => {
+                            let imgs = read_clipboard_images();
+                            if !imgs.is_empty() { wv_a.eval(&clipboard_image_paste_js(&imgs)); }
+                        }
+                        "pip" => {
+                            let src_js = serde_json::to_string(&media_o).unwrap_or_else(|_| "\"\"".into());
+                            let js = format!("if (!window.__hlPipRequest) {{\n{PIP_JS}\n}}\nwindow.__hlPipRequest && window.__hlPipRequest({{src: {src_js}}});");
+                            wv_a.eval(&js);
+                        }
+                        "search_sel" => wv_a.eval(&ctx_action_js(&nonce_a, "search")),
+                        "ask_sel" | "ask_page" => wv_a.eval(&ctx_action_js(&nonce_a, "ask")),
+                        "tr_sel" => wv_a.eval(&ctx_action_js(&nonce_a, "translate")),
+                        "sum_sel" | "sum_page" => wv_a.eval(&ctx_action_js(&nonce_a, "summarize")),
+                        "devtools" => wv_a.open_devtools(),
+                        _ => {}
+                    }
+                });
+            }));
+
+            let ctl_fav = self.clone();
+            let fav_rc_n = favicon_rc.clone();
+            let url_rc_n = url_rc.clone();
+            h.on_icon = Some(Box::new(move |png| {
+                if png.is_empty() { return; }
+                let d = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+                let changed = {
+                    let mut f = fav_rc_n.borrow_mut();
+                    if *f != d { *f = d.clone(); true } else { false }
+                };
+                if changed {
+                    if !private {
+                        favicon_store(&url_rc_n.borrow(), &d);
+                        ctl_fav.bump_meta();
+                    }
+                    ctl_fav.push_state_soon();
                 }
-            }
-        });
-        // Page <title> gives nicer tab labels than the URL host once the page loads.
+            }));
+        }
+
         let title_t = title_rc.clone();
         let url_t = url_rc.clone();
         let ctl_t = self.clone();
-        wv.connect_title_notify(move |w| {
-            let t = w.title().map(|s| s.to_string()).unwrap_or_default();
+        h.on_title = Some(Box::new(move |t| {
             if !t.is_empty() {
-                *title_t.borrow_mut() = t.clone();
+                *title_t.borrow_mut() = t.to_string();
                 let u = url_t.borrow().clone();
                 if kind == "web" && !private {
-                    history_record(&u, &t);
+                    history_record(&u, t);
                     ctl_t.bump_meta();
                 }
                 ctl_t.push_state_soon();
             }
-        });
-        // Cache a small preview after each finished load for the bookmarks home cards.
-        wv.connect_load_changed(move |view, ev| {
-            if !matches!(ev, webkit2gtk::LoadEvent::Finished) || private { return; }
-            let view = view.clone();
-            // Let the page paint its first frame before snapshotting.
-            gtk::glib::timeout_add_local_once(Duration::from_millis(900), move || {
-                if let Some(u) = view.uri() {
-                    let u = u.to_string();
-                    if !u.is_empty() && u != "about:blank" { save_thumbnail(&view, &u); }
-                }
-            });
-        });
-        // Load phase for the chrome's status text (main-frame events only).
+        }));
+
         let status_l = status_rc.clone();
         let hover_l = hover_rc.clone();
+        let url_l = url_rc.clone();
+        let title_l = title_rc.clone();
         let ctl_l = self.clone();
-        let ctl_z = self.clone();
-        let zoom_id = id;
-        wv.connect_load_changed(move |view, ev| {
-            if matches!(ev, webkit2gtk::LoadEvent::Started) {
+        let wv_l = wv.clone();
+        h.on_load = Some(Box::new(move |phase, u| {
+            // phase: 0 = started, 1 = committed/loading, 2 = finished, 3 = failed
+            if phase == 0 {
                 hover_l.borrow_mut().clear();
             }
-            // Each navigation applies the destination host's saved zoom (Chrome per-site zoom).
-            if matches!(ev, webkit2gtk::LoadEvent::Committed | webkit2gtk::LoadEvent::Finished) {
-                if let Some(u) = view.uri() {
-                    let u = u.to_string();
-                    if !u.is_empty() && u != "about:blank" {
-                        let z = pagezoom_for_url(&u);
-                        if (view.zoom_level() - z).abs() > 1e-4 {
-                            view.set_zoom_level(z);
-                            ctl_z.push_zoom(zoom_id, z);
+            if !u.is_empty() && u != "about:blank" {
+                *url_l.borrow_mut() = u.to_string();
+                let z = pagezoom_for_url(u);
+                if (wv_l.zoom() - z).abs() > 1e-4 {
+                    wv_l.set_zoom(z);
+                    ctl_l.push_zoom(id, z);
+                }
+            }
+            let next = match phase {
+                0 => "connecting",
+                1 => "loading",
+                2 => "",
+                3 => "failed",
+                _ => return,
+            };
+            if phase == 2 && !u.is_empty() && u != "about:blank" {
+                if title_l.borrow().is_empty() {
+                    *title_l.borrow_mut() = tab_caption(u);
+                }
+                if !private {
+                    let t_now = title_l.borrow().clone();
+                    history_record(u, &t_now);
+                    ctl_l.bump_meta();
+                    let wv_th = wv_l.clone();
+                    let u_th = u.to_string();
+                    qt_ffi::timeout_once(Duration::from_millis(900), move || {
+                        save_thumbnail(&wv_th, &u_th);
+                    });
+                }
+                if !u.starts_with("http://127.0.0.1:") {
+                    for item in userscripts_load() {
+                        if item["enabled"].as_bool() == Some(false) { continue; }
+                        if item["kind"].as_str() != Some("js") { continue; }
+                        let pat = item["match"].as_str().unwrap_or("");
+                        let code = item["code"].as_str().unwrap_or("");
+                        if !code.trim().is_empty() && userscript_matches_url(pat, u) {
+                            wv_l.eval(code);
                         }
                     }
                 }
-            }
-            let next = match ev {
-                webkit2gtk::LoadEvent::Started => "connecting",
-                webkit2gtk::LoadEvent::Redirected => "redirecting",
-                webkit2gtk::LoadEvent::Committed => "loading",
-                webkit2gtk::LoadEvent::Finished => "",
-                _ => return,
-            };
-            // After each finished load, run matching custom JS UserScripts and login-capture/autofill.
-            // (PIP_JS is injected natively via WebKitUserScript on web tab creation.)
-            if next.is_empty() {
-                if let Some(u) = view.uri() {
-                    let us = u.to_string();
-                    if !us.starts_with("http://127.0.0.1:") {
-                        for item in userscripts_load() {
-                            if item["enabled"].as_bool() == Some(false) { continue; }
-                            if item["kind"].as_str() != Some("js") { continue; }
-                            let pat = item["match"].as_str().unwrap_or("");
-                            let code = item["code"].as_str().unwrap_or("");
-                            if !code.trim().is_empty() && userscript_matches_url(pat, &us) {
-                                view.run_javascript(code, None::<&gtk::gio::Cancellable>, |_| {});
-                            }
-                        }
-                    }
-                    if !private {
-                        let creds = passwords_match_all(&passwords_load(), &url_host(&us));
-                        view.run_javascript(&cred_script(&creds), None::<&gtk::gio::Cancellable>, |_| {});
-                    }
+                if !private {
+                    let creds = passwords_match_all(&passwords_load(), &url_host(u));
+                    wv_l.eval(&cred_script(&creds));
                 }
             }
             {
-                let mut s = status_l.borrow_mut();
-                // A failed load also ends with Finished: keep the error until the next navigation.
-                if s.as_str() == next || (next.is_empty() && s.as_str() == "failed") { return; }
-                *s = next.to_string();
+                let mut st = status_l.borrow_mut();
+                if st.as_str() == next || (next.is_empty() && st.as_str() == "failed") { return; }
+                *st = next.to_string();
             }
             ctl_l.push_state_soon();
-        });
-        let status_f = status_rc.clone();
-        let ctl_f = self.clone();
-        wv.connect_load_failed(move |_, _, _, _| {
-            *status_f.borrow_mut() = "failed".into();
-            ctl_f.push_state_soon();
-            false
-        });
+        }));
+
+        wv.set_handlers(h);
         {
             let mut s = self.st.borrow_mut();
             let sid = s.active_session;
-            s.tabs.push(PvTab { id, kind, private, view: pv, wv, wrap, url: url_rc, title: title_rc, status: status_rc, pinned: false, favicon: favicon_rc, hover_url: hover_rc, find_total: find_total_rc, find_idx: find_idx_rc, unloaded: Cell::new(lazy), container, group: 0, session: sid });
+            s.tabs.push(PvTab {
+                id,
+                kind,
+                private,
+                wv,
+                url: url_rc,
+                title: title_rc,
+                status: status_rc,
+                pinned: false,
+                favicon: favicon_rc,
+                hover_url: hover_rc,
+                find_total: find_total_rc,
+                find_idx: find_idx_rc,
+                unloaded: Cell::new(lazy),
+                container,
+                group: 0,
+                session: sid,
+            });
         }
         if !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
@@ -11395,13 +10392,12 @@ impl PreviewCtl {
         {
             let mut s = self.st.borrow_mut();
             if let Some(t) = s.tabs.iter_mut().find(|t| t.id == id) {
-                // Typing an address on a panel tab turns it back into a web tab.
                 if t.kind != "web" {
                     t.kind = "web";
                     *t.title.borrow_mut() = tab_caption(url);
                 }
                 *t.url.borrow_mut() = url.to_string();
-                let _ = t.view.load_url(url);
+                t.wv.load_url(url);
             }
         }
         self.push_state();
@@ -11413,12 +10409,12 @@ impl PreviewCtl {
             if t.kind != "web" {
                 return Ok(());
             }
-            let r = match action {
-                "back" => t.view.go_back(),
-                "forward" => t.view.go_forward(),
-                _ => t.view.reload(),
-            };
-            r.map_err(|e| e.to_string())
+            match action {
+                "back" => t.wv.back(),
+                "forward" => t.wv.forward(),
+                _ => t.wv.reload(),
+            }
+            Ok(())
         })
         .unwrap_or_else(|| Err("no preview tab".into()))
     }
@@ -11467,8 +10463,8 @@ impl PreviewCtl {
             let u = tab.url.borrow();
             u.is_empty() || u.as_str() == "about:blank"
         };
-        self.stack.remove(&tab.wrap);
-        drop(tab);
+        self.host.remove_webview(&tab.wv);
+        tab.wv.destroy();
         let (next, multi_sess, is_active_sess) = {
             let s = self.st.borrow();
             let sess_tabs: Vec<u64> = s.tabs.iter().filter(|t| t.session == tab_sid).map(|t| t.id).collect();
@@ -11551,7 +10547,7 @@ impl PreviewCtl {
                 "url": t.url.borrow().clone(),
                 "title": t.title.borrow().clone(),
                 "active": t.id == s.active,
-                "can_back": t.kind == "web" && t.wv.can_go_back(),
+                "can_back": t.kind == "web" && t.wv.can_back(),
                 "container": t.container,
                 "container_name": container_name,
                 "session": t.session,
@@ -11783,17 +10779,15 @@ fn ask_deepseek(pv: &PreviewCtl, question: &str, orig: &str, sid: &str, done: im
     // Return the object itself (wry serialises it); a JSON.stringify() string would arrive as a
     // JSON string and every field lookup below would be null.
     let probe_js = "({ ready: !!(document.querySelector('textarea') && location.href.indexOf('chat.deepseek.com') >= 0), path: location.pathname, done: window.__dsDone || null })";
-    gtk::glib::timeout_add_local(Duration::from_millis(350), move || {
+    qt_ffi::timeout_repeat(Duration::from_millis(350), move || {
         if fin_t.borrow().is_none() {
-            return gtk::glib::ControlFlow::Break;
+            return false;
         }
         while let Ok(out) = rx_out.borrow().try_recv() {
             let Ok(v) = serde_json::from_str::<Value>(out.trim()) else { continue };
             if v["ready"].as_bool().unwrap_or(false) && !injected.get() {
                 let path = v["path"].as_str().unwrap_or("");
                 if !known.is_empty() && path != known {
-                    // This Hermes chat already has a DeepSeek conversation: open it once, then
-                    // wait for the probe to report that path before typing.
                     if !nav_done.get() {
                         nav_done.set(true);
                         let url = format!("https://chat.deepseek.com{}", known);
@@ -11801,7 +10795,7 @@ fn ask_deepseek(pv: &PreviewCtl, question: &str, orig: &str, sid: &str, done: im
                     }
                 } else {
                     injected.set(true);
-                    let _ = pv_c.with_tab(Some(tab), |t| { let _ = t.view.evaluate_script(&ask_js); });
+                    let _ = pv_c.with_tab(Some(tab), |t| { t.wv.eval(&ask_js); });
                 }
             }
             let done_v = &v["done"];
@@ -11823,27 +10817,27 @@ fn ask_deepseek(pv: &PreviewCtl, question: &str, orig: &str, sid: &str, done: im
             }
         }
         if fin_t.borrow().is_none() {
-            return gtk::glib::ControlFlow::Break;
+            return false;
         }
         if started.elapsed() > Duration::from_secs(185) {
             DS_BUSY.store(false, Ordering::SeqCst);
             if let Some(f) = fin_t.borrow_mut().take() {
                 f(json!({ "ok": false, "error": "زمان پاسخ دیپ‌سیک تمام شد" }));
             }
-            return gtk::glib::ControlFlow::Break;
+            return false;
         }
         if !injected.get() && started.elapsed() > Duration::from_secs(25) {
             DS_BUSY.store(false, Ordering::SeqCst);
             if let Some(f) = fin_t.borrow_mut().take() {
                 f(json!({ "ok": false, "error": "صفحهٔ دیپ‌سیک در پیش‌نمایش آماده نشد" }));
             }
-            return gtk::glib::ControlFlow::Break;
+            return false;
         }
         let tx = tx_out.clone();
         let _ = pv_c.with_tab(Some(tab), |t| {
-            let _ = t.view.evaluate_script_with_callback(probe_js, move |out| { let _ = tx.send(out); });
+            t.wv.eval_cb(probe_js, move |out| { let _ = tx.send(out.to_string()); });
         });
-        gtk::glib::ControlFlow::Continue
+        true
     });
 }
 
@@ -11999,26 +10993,6 @@ fn main() {
     lock_down_profile();
     prepare_cookie_jar();
     for c in containers_load().1 { prepare_cookie_jar_for(c.id); }
-    // GTK3's Wayland backend has no xdg-decoration, so KWin always draws its own
-    // titlebar; under XWayland set_decorated(false) is honoured and ARGB visuals work.
-    std::env::set_var("GDK_BACKEND", "x11");
-    // Avoid mismatched EGL_PLATFORM=wayland inherited from a Plasma Wayland session
-    // when GDK itself is running on x11/XWayland.
-    if std::env::var("EGL_PLATFORM").ok().as_deref() == Some("wayland") {
-        std::env::remove_var("EGL_PLATFORM");
-    }
-    // WebKitGTK's DMA-BUF path renders blank on several Wayland/NVIDIA stacks.
-    // On Intel/AMD Mesa, keep zero-copy DMA-BUF enabled; force SHM readback only on NVIDIA
-    // or explicit `pvForceShm: true`. Never set WEBKIT_DISABLE_DMABUF_RENDERER (WebKitGTK 2.52
-    // segfaults on accelerated pages when AcceleratedBackingStore is null).
-    if should_force_dmabuf_shm(
-        &load_config(),
-        has_nvidia_gpu(),
-        std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_some(),
-        std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some(),
-    ) {
-        std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
-    }
     // One-time background compaction of oversized legacy favicon PNGs (>8 KB -> max 32x32).
     std::thread::spawn(|| {
         let mut favs = favicons_load();
@@ -12033,19 +11007,7 @@ fn main() {
             favicons_save(&favs);
         }
     });
-    // WebKitGTK's GStreamer GL video sink gives blank canvas frames and stalls
-    // off-screen videos here (hCaptcha renders its challenge from a hidden WebM
-    // via canvas.drawImage); the software sink keeps page rendering on GPU.
-    if std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_none() {
-        std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
-    }
-    // libatk-bridge's spi_register_object_to_path null-derefs when the AT-SPI bus is
-    // reachable but does not reply (stale at-spi-bus), crashing the app at startup.
-    if std::env::var_os("NO_AT_BRIDGE").is_none() {
-        std::env::set_var("NO_AT_BRIDGE", "1");
-    }
-    // Enable subtle FreeType stem darkening (tuned below FreeType's heavy default) so
-    // unhinted/variable fonts match Chromium/Skia regular weight without looking semi-bold.
+    // Optional FreeType stem darkening so unhinted/variable fonts match Chromium regular weight.
     if std::env::var_os("FREETYPE_PROPERTIES").is_none() {
         std::env::set_var(
             "FREETYPE_PROPERTIES",
@@ -12090,13 +11052,16 @@ fn main() {
         });
     }
 
-    let css = format!("{}\n{}", webkit_font_fix_css(), CSS);
     let html = HTML
-        .replace("/*__CSS__*/", &css)
+        .replace("/*__CSS__*/", CSS)
         .replace("/*__COLOR__*/", COLOR_JS)
         .replace("/*__MD__*/", MD_JS)
         .replace("/*__PURE__*/", PURE_JS)
         .replace("/*__APP__*/", APP_JS);
+    let browser_html = html.replace(
+        "<body data-theme=\"light\">",
+        "<body data-theme=\"light\" data-window=\"browser\">",
+    );
 
     let js_tx_ui = js_tx.clone();
     use ksni::blocking::TrayMethods;
@@ -12105,153 +11070,81 @@ fn main() {
         eprintln!("tray unavailable: {e}");
     }
     let tray_rx = Rc::new(RefCell::new(tray_rx));
-    let main_win: Rc<RefCell<Option<gtk::ApplicationWindow>>> = Rc::new(RefCell::new(None));
-    let app = gtk::Application::builder()
-        .application_id("ac.najm.hermes-lite")
-        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    app.connect_activate(move |app| {
-        // A second launch (or an autostart) just brings the existing window back — even when
-        // it is hidden in the tray.
-        if let Some(w) = main_win.borrow().as_ref() {
-            w.show_all();
-            w.deiconify();
-            w.present();
-            return;
-        }
-        // Only the primary instance owns the preview bridge socket (a second launch must not
-        // unlink the running window's socket).
+
+    let init_cfg = load_config();
+    let init_bt = resolved_browser_theme(&init_cfg);
+    let proxy_url = format!("http://127.0.0.1:{PROXY_PORT}");
+    let proxy_bypass = proxy_bypass_hosts().join(";");
+    let disable_gpu = preview_no_accel(&init_cfg, std::env::var_os("HERMES_LITE_PV_NO_ACCEL").is_some());
+    qt_ffi::app_init("ac.najm.hermes-lite", &proxy_url, &proxy_bypass, disable_gpu);
+    qt_ffi::register_ui_html("chat", &html);
+    qt_ffi::register_ui_html("browser", &browser_html);
+    apply_native_dark(init_bt == "dark");
+
+    {
         if !*bridge_started.borrow() {
             *bridge_started.borrow_mut() = true;
             start_preview_bridge(bridge_tx.clone());
         }
-        // Override X11's hintfull + rgb so WebKitGTK uses slight hinting + grayscale AA
-        // with FreeType stem darkening (matching OpenCode / Antigravity).
-        if let Some(s) = gtk::Settings::default() {
-            s.set_gtk_xft_antialias(1);
-            s.set_gtk_xft_hinting(1);
-            s.set_gtk_xft_hintstyle(Some("hintslight"));
-            s.set_gtk_xft_rgba(Some("none"));
-        }
-        let window = gtk::ApplicationWindow::builder()
-            .application(app)
-            .title("Hermes")
-            .default_width(1180)
-            .default_height(780)
-            .build();
-        *main_win.borrow_mut() = Some(window.clone());
-        window.set_decorated(false);
-        // Transparent ARGB surface so the HTML shell can draw its own rounded corners.
-        window.set_app_paintable(true);
-        if let Some(visual) = WidgetExt::screen(&window).and_then(|s| s.rgba_visual()) {
-            window.set_visual(Some(&visual));
-        }
-        if let Some(icon) = icon_path() {
-            let _ = window.set_icon_from_file(icon);
-        }
-        let mut start_maximized = false;
-        if let Some(g) = std::fs::read_to_string(geometry_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-            if let (Some(x), Some(y), Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
-                let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
-                if w >= 400 && h >= 300 && geometry_visible(x, y, w) {
-                    window.set_default_size(w, h);
-                    window.move_(x, y);
-                }
-            }
-            start_maximized = g["max"].as_bool().unwrap_or(false);
-        }
+        let window = HqWin::new(
+            "Hermes",
+            1180,
+            780,
+            true,
+            true,
+            "ac.najm.hermes-lite",
+            icon_path().as_deref(),
+            false,
+        );
+        let start_maximized = restore_geometry_from(&window, &geometry_path());
 
-        let overlay = gtk::Overlay::new();
-        window.add(&overlay);
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        overlay.add(&root);
+        let webview: Rc<RefCell<Option<HqWebView>>> = Rc::new(RefCell::new(None));
+        let qt_data_dir = qt_profile_data_dir(0);
+        let qt_cache_dir = home().join(".cache/hermes-lite/qt-webdata");
+        let _ = std::fs::create_dir_all(&qt_data_dir);
+        let _ = std::fs::create_dir_all(&qt_cache_dir);
+        migrate_webkit_cookies_pre_open(0);
+        let default_profile = HqProfile::new_persistent("default", &qt_data_dir, &qt_cache_dir);
+        migrate_webkit_cookies_post_open(&default_profile, 0);
 
-        let pv_css = gtk::CssProvider::new();
-        let init_cfg = load_config();
-        let init_bt = resolved_browser_theme(&init_cfg);
-        apply_preview_css(&pv_css, init_bt);
-        apply_native_dark(init_bt == "dark");
-        if let Some(screen) = gdk::Screen::default() {
-            gtk::StyleContext::add_provider_for_screen(&screen, &pv_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-        }
+        let pv_host = HqHost::new(&window);
+        let status_pill = HqStatusPill::new(&window);
+        let pv_for_find: Rc<RefCell<Option<PreviewCtl>>> = Rc::new(RefCell::new(None));
+        let find_bar = {
+            let pf1 = pv_for_find.clone();
+            let pf2 = pv_for_find.clone();
+            let pf3 = pv_for_find.clone();
+            HqFindBar::new(
+                &window,
+                move |q| {
+                    if let Some(pv) = pf1.borrow().as_ref() {
+                        pv.find_query(q);
+                    }
+                },
+                move |fwd| {
+                    if let Some(pv) = pf2.borrow().as_ref() {
+                        pv.find_step(fwd);
+                    }
+                },
+                move || {
+                    if let Some(pv) = pf3.borrow().as_ref() {
+                        pv.find_close();
+                    }
+                },
+            )
+        };
+        find_bar.set_dark(init_bt == "dark");
 
-        // ---- preview pane: tabbed in-app browser laid over the left strip of the chat.
-        // The browser chrome (address bar, tabs, close/resize) is HTML in the chat UI so
-        // mouse input goes through the same path as the rest of the app; here we only
-        // stack the WebKit pages below it (top offset 154 = titlebar 36 + chrome 108 + 10). ----
-        let webview: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
-
-        let init_w = load_config()["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
-        let pv_side = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        pv_side.set_widget_name("pv-side");
-        let pv_host = gtk::EventBox::new();
-        pv_host.set_visible_window(true);
-        pv_host.set_direction(gtk::TextDirection::Ltr);
-        pv_host.set_size_request(init_w - 14, -1);
-        pv_host.set_no_show_all(true);
-        pv_host.add(&pv_side);
-        let pv_stack = gtk::Stack::new();
-        pv_stack.set_widget_name("pv-stack");
-        pv_stack.set_hexpand(true);
-        pv_stack.set_vexpand(true);
-        pv_stack.set_margin_start(4);
-        pv_stack.set_margin_end(4);
-        pv_stack.set_margin_top(2);
-        pv_stack.set_margin_bottom(4);
-        let pv_card = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        pv_card.set_widget_name("pv-card");
-        pv_card.pack_start(&pv_stack, true, true, 0);
-        // Compact floating top-right Find-in-Page bar (native GTK overlay so it follows docked & detached windows).
-        let find_wrap = gtk::EventBox::new();
-        find_wrap.set_visible_window(true);
-        find_wrap.set_widget_name("pv-findbar-gtk");
-        find_wrap.set_direction(gtk::TextDirection::Ltr);
-        find_wrap.set_halign(gtk::Align::End);
-        find_wrap.set_valign(gtk::Align::Start);
-        find_wrap.set_no_show_all(true);
-        let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        find_box.set_direction(gtk::TextDirection::Ltr);
-        let find_entry = gtk::Entry::new();
-        find_entry.set_widget_name("pv-find-entry");
-        find_entry.set_hexpand(false);
-        find_entry.set_width_chars(18);
-        find_entry.set_max_width_chars(24);
-        find_entry.set_size_request(185, -1);
-        find_entry.set_placeholder_text(Some(if load_config()["lang"].as_str() == Some("fa") { "جستجو در صفحه…" } else { "Find in page…" }));
-        let find_count = gtk::Label::new(None);
-        find_count.set_widget_name("pv-find-count");
-        let find_prev = gtk::Button::with_label("▲");
-        find_prev.set_widget_name("pv-find-btn");
-        find_prev.set_can_focus(false);
-        let find_next = gtk::Button::with_label("▼");
-        find_next.set_widget_name("pv-find-btn");
-        find_next.set_can_focus(false);
-        let find_close = gtk::Button::with_label("×");
-        find_close.set_widget_name("pv-find-btn");
-        find_close.set_can_focus(false);
-        find_box.pack_start(&find_entry, false, false, 0);
-        find_box.pack_start(&find_count, false, false, 4);
-        find_box.pack_start(&find_prev, false, false, 0);
-        find_box.pack_start(&find_next, false, false, 0);
-        find_box.pack_start(&find_close, false, false, 0);
-        find_wrap.add(&find_box);
-        find_box.show_all();
-        find_wrap.hide();
-        pv_side.pack_start(&pv_card, true, true, 0);
-        overlay.add_overlay(&pv_host);
-        pv_host.set_valign(gtk::Align::Fill);
-        pv_host.set_margin_top(pv_top(load_config()["pvVertical"].as_bool().unwrap_or(false), false));
-        pv_host.set_margin_bottom(10);
-
+        let init_w = init_cfg["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
         let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64)>();
         let (container_next, containers) = containers_load();
         let (hib_next, hib_groups) = hibernated_groups_load();
         let pv_state = Rc::new(RefCell::new(PvState {
             tabs: Vec::new(), active: 0, next_id: 1, width: init_w, open: false, undocked: false, fill: false, overlay: false,
             rtl: false,
-            vertical: load_config()["pvVertical"].as_bool().unwrap_or(false),
-            vtab_collapsed: load_config()["pvVtabCollapsed"].as_bool().unwrap_or(false),
-            vtab_width: (load_config()["pvVtabWidth"].as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32)
+            vertical: init_cfg["pvVertical"].as_bool().unwrap_or(false),
+            vtab_collapsed: init_cfg["pvVtabCollapsed"].as_bool().unwrap_or(false),
+            vtab_width: (init_cfg["pvVtabWidth"].as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32)
                 .clamp(PV_VTAB_MIN, PV_VTAB_MAX),
             vtab_hover: false,
             pending_cred: None,
@@ -12263,13 +11156,13 @@ fn main() {
             sessions: vec![default_session()],
             active_session: 1,
             session_next: 2,
-            auto_project_session: load_config()["pvAutoProjectSession"].as_bool().unwrap_or(true),
+            auto_project_session: init_cfg["pvAutoProjectSession"].as_bool().unwrap_or(true),
             hib_groups,
             hib_next,
-            adblock: load_config()["adBlock"].as_bool().unwrap_or(true),
-            show_bmbar: load_config()["showBookmarksBar"].as_bool().unwrap_or(false),
-            web_persian_font: load_config()["webPersianFont"].as_bool().unwrap_or(false),
-            web_force_dark: load_config()["webForceDark"].as_bool().unwrap_or(false),
+            adblock: init_cfg["adBlock"].as_bool().unwrap_or(true),
+            show_bmbar: init_cfg["showBookmarksBar"].as_bool().unwrap_or(false),
+            web_persian_font: init_cfg["webPersianFont"].as_bool().unwrap_or(false),
+            web_force_dark: init_cfg["webForceDark"].as_bool().unwrap_or(false),
             find_open: false,
             find_query: String::new(),
             html_fullscreen: false,
@@ -12281,40 +11174,15 @@ fn main() {
             files_open_seq: 0,
             files_open: None,
         }));
-        // Bottom-left page status pill (a GTK overlay so it paints above the native page host).
-        let status_box = gtk::EventBox::new();
-        status_box.set_visible_window(true);
-        status_box.set_widget_name("pv-statuslabel");
-        status_box.set_direction(gtk::TextDirection::Ltr);
-        status_box.set_halign(gtk::Align::Start);
-        status_box.set_valign(gtk::Align::End);
-        status_box.set_can_focus(false);
-        status_box.set_no_show_all(true);
-        let status_text = gtk::Label::new(None);
-        status_text.set_max_width_chars(90);
-        status_text.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-        status_box.add(&status_text);
-        status_text.show();
-        status_box.hide();
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
-            stack: pv_stack,
-            overlay: overlay.clone(),
             window: window.clone(),
             chat: webview.clone(),
             popups: popup_tx,
             js_tx: js_tx.clone(),
-            ctx: {
-                let data = home().join(".local/share/hermes-lite/webdata");
-                let _ = std::fs::create_dir_all(&data);
-                Rc::new(RefCell::new(wry::WebContext::new(Some(data))))
-            },
+            default_profile: default_profile.clone(),
             container_ctxs: Rc::new(RefCell::new(HashMap::new())),
-            default_wctx: Rc::new(RefCell::new(None)),
-            default_favicon_set: Rc::new(Cell::new(false)),
-            default_dl_set: Rc::new(Cell::new(false)),
-            default_proxy_set: Rc::new(Cell::new(false)),
             push_pending: Rc::new(Cell::new(false)),
             push_soon_pending: Rc::new(Cell::new(false)),
             session_save_pending: Rc::new(Cell::new(false)),
@@ -12324,97 +11192,47 @@ fn main() {
             det_meta_ver: Rc::new(Cell::new(0)),
             undock: Rc::new(RefCell::new(None)),
             html: Rc::new(html.clone()),
-            status_box,
-            status_text,
+            status_pill,
             downloads: Rc::new(RefCell::new(DlState::load())),
-            adblock_filter: Rc::new(RefCell::new(None)),
-            find_wrap,
-            find_entry: find_entry.clone(),
-            find_count,
-            popup_menu: Rc::new(RefCell::new(None)),
+            find_bar,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
-            pv_css: pv_css.clone(),
         };
-        {
-            let pv = pvctl.clone();
-            find_entry.connect_changed(move |e| pv.find_query(&e.text()));
-            let pv = pvctl.clone();
-            find_entry.connect_activate(move |_| pv.find_step(true));
-            let pv = pvctl.clone();
-            find_entry.connect_key_press_event(move |_, ev| {
-                let kv = ev.keyval();
-                if kv == gdk::keys::constants::Escape {
-                    pv.find_close();
-                    return gtk::glib::Propagation::Stop;
-                }
-                if (kv == gdk::keys::constants::Return || kv == gdk::keys::constants::KP_Enter)
-                    && ev.state().contains(gdk::ModifierType::SHIFT_MASK)
-                {
-                    pv.find_step(false);
-                    return gtk::glib::Propagation::Stop;
-                }
-                gtk::glib::Propagation::Proceed
-            });
-            let pv = pvctl.clone();
-            find_prev.connect_clicked(move |_| pv.find_step(false));
-            let pv = pvctl.clone();
-            find_next.connect_clicked(move |_| pv.find_step(true));
-            let pv = pvctl.clone();
-            find_close.connect_clicked(move |_| pv.find_close());
+        *pv_for_find.borrow_mut() = Some(pvctl.clone());
+        pvctl.attach_downloads_once(&pvctl.default_profile);
+        // Pre-import legacy WebKitGTK cookies directly into each container's Chromium SQLite DB.
+        for c in containers_load().1 {
+            let _ = migrate_webkit_cookies_pre_open(c.id);
         }
-        overlay.add_overlay(&pvctl.status_box);
-        overlay.add_overlay(&pvctl.find_wrap);
-        {
-            use gtk::OverlaySignals;
-            let pv = pvctl.clone();
-            overlay.connect_get_child_position(move |ov, child| {
-                if child != pv.host.upcast_ref::<gtk::Widget>() {
-                    return None;
-                }
-                let (w, undocked, rtl, vertical, collapsed, hover, vtab_w, fill, html_fs) = {
-                    let s = pv.st.borrow();
-                    (s.width, s.undocked, s.rtl, s.vertical, s.vtab_collapsed, s.vtab_hover, s.vtab_width, s.fill, s.html_fullscreen)
-                };
-                if undocked { return None; }
-                let ow = ov.allocated_width();
-                let oh = ov.allocated_height();
-                if ow <= 0 || oh <= 0 { return None; }
-                let avail = if fill { ow } else { w - 14 };
-                let strip = vtab_strip_width(vertical, collapsed, hover, vtab_w, avail);
-                Some(docked_host_rect(ow, oh, w, rtl, strip, fill, html_fs))
-            });
-        }
-        pvctl.set_side(load_config()["lang"].as_str() == Some("fa"));
-        if pvctl.st.borrow().adblock {
-            pvctl.init_adblock();
-        }
+        pvctl.set_side(init_cfg["lang"].as_str() == Some("fa"));
+        pvctl.init_adblock();
         pvctl.restore_session();
-        { let pv = pvctl.clone(); window.connect_size_allocate(move |_, _| pv.sync_status()); }
 
-        { let pv = pvctl.clone(); window.connect_key_press_event(move |_, ev| {
-            match ev.keyval() {
-                gdk::keys::constants::F11 => {
-                    if is_fullscreen(pv.window.upcast_ref::<gtk::Window>()) { pv.window.unfullscreen(); } else { pv.window.fullscreen(); }
-                    return gtk::glib::Propagation::Stop;
+        {
+            let pv = pvctl.clone();
+            let w_k = window.clone();
+            window.set_key_cb(move |key, sc, mods| {
+                // Qt::Key_F11 = 0x0100003A, Qt::Key_Escape = 0x01000000
+                if key == 0x0100003A {
+                    if is_fullscreen(&w_k) { w_k.unfullscreen(); } else { w_k.fullscreen(); }
+                    return true;
                 }
-                gdk::keys::constants::Escape if is_fullscreen(pv.window.upcast_ref::<gtk::Window>()) && !pv.st.borrow().html_fullscreen => {
-                    pv.window.unfullscreen();
-                    return gtk::glib::Propagation::Stop;
+                if key == 0x01000000 && is_fullscreen(&w_k) && !pv.st.borrow().html_fullscreen {
+                    w_k.unfullscreen();
+                    return true;
                 }
-                _ => {}
-            }
-            if let Some(dir) = pv_zoom_shortcut(ev) {
-                pv.zoom_tab(None, dir);
-                return gtk::glib::Propagation::Stop;
-            }
-            if let Some(sc) = pv_key_shortcut(ev) {
-                if pv.handle_shortcut(sc) {
-                    return gtk::glib::Propagation::Stop;
+                if let Some(dir) = pv_zoom_shortcut(key, sc, mods) {
+                    pv.zoom_tab(None, dir);
+                    return true;
                 }
-            }
-            gtk::glib::Propagation::Proceed
-        }); }
+                if let Some(shortcut) = pv_key_shortcut(key, sc, mods) {
+                    if pv.handle_shortcut(shortcut) {
+                        return true;
+                    }
+                }
+                false
+            });
+        }
         let last_proxy = Rc::new(RefCell::new(proxy_sig(&load_config())));
         {
             let cfg0 = load_config();
@@ -12427,7 +11245,6 @@ fn main() {
         let boot_error = boot_error.clone();
         let win = window.clone();
         let js_tx_ui = js_tx_ui.clone();
-        let pv_css_ipc = pv_css.clone();
         let preview_mcp = preview_mcp.clone();
         // Active voice recording: (arecord child, wav file).
         let voice_rec: Rc<RefCell<Option<(std::process::Child, PathBuf)>>> = Rc::new(RefCell::new(None));
@@ -12439,14 +11256,11 @@ fn main() {
         let js_tx_shortcut = js_tx_ui.clone();
         launcher::start_reindex(initial_folders);
 
-        let view = WebViewBuilder::new()
-            .with_html(html.clone())
-            .with_transparent(true)
-            .with_ipc_handler(move |req: wry::http::Request<String>| {
-                let Ok(msg) = serde_json::from_str::<Value>(req.body()) else { return };
+        let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| {
+                let Ok(msg) = serde_json::from_str::<Value>(body) else { return };
                 let eval = |js: &str| {
                     if let Some(view) = &*ipc_view.borrow() {
-                        let _ = view.evaluate_script(js);
+                        view.eval(js);
                     }
                 };
                 match msg["cmd"].as_str().unwrap_or("") {
@@ -12506,8 +11320,8 @@ fn main() {
                         SAVE_SESSION_ENABLED.store(msg["config"]["savedSession"].as_bool().unwrap_or(true), Ordering::Relaxed);
                         let browser_theme = resolved_browser_theme(&msg["config"]);
                         let browser_dark = browser_theme == "dark";
-                        apply_preview_css(&pv_css_ipc, browser_theme);
                         apply_native_dark(browser_dark);
+                        pv_ipc.find_bar.set_dark(browser_dark);
                         pv_ipc.refresh_detached_backdrop();
                         pv_ipc.set_tabs_background(browser_dark);
                         let mut mirror = serde_json::Map::new();
@@ -12633,7 +11447,7 @@ fn main() {
                     "zoom" => {
                         if let Some(z) = msg["zoom"].as_f64() {
                             if let Some(view) = &*ipc_view.borrow() {
-                                let _ = view.zoom(z.clamp(0.5, 2.0));
+                                view.set_zoom(z.clamp(0.5, 2.0));
                             }
                         }
                     }
@@ -12842,7 +11656,7 @@ fn main() {
                     }
                     "copy" => {
                         let text = msg["text"].as_str().unwrap_or("");
-                        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(text);
+                        qt_ffi::clipboard_set_text(text);
                     }
                     "tts_check" | "tts_download" => {
                         let op = if msg["cmd"].as_str() == Some("tts_download") { "download" } else { "check" };
@@ -12870,7 +11684,7 @@ fn main() {
                     "paste_image" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
                         let mut payload = "null".to_string();
-                        if let Some(pixbuf) = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_image() {
+                        if let Some(bytes) = qt_ffi::clipboard_read_image_png() {
                             let dir = home().join(".cache/hermes-lite");
                             let _ = std::fs::create_dir_all(&dir);
                             let stamp = std::time::SystemTime::now()
@@ -12878,7 +11692,7 @@ fn main() {
                                 .map(|d| d.as_millis())
                                 .unwrap_or(0);
                             let path = dir.join(format!("pasted-{}.png", stamp));
-                            if pixbuf.savev(&path, "png", &[] as &[(&str, &str)]).is_ok() {
+                            if std::fs::write(&path, &bytes).is_ok() {
                                 if let Some(name) = path.file_name() {
                                     payload = json!({
                                         "path": path.to_string_lossy(),
@@ -12932,11 +11746,10 @@ fn main() {
                     }
                     "win" => match msg["action"].as_str().unwrap_or("") {
                         "show" => {
-                            win.deiconify();
-                            win.show_all();
+                            win.show();
                             win.present();
                         }
-                        "min" => win.iconify(),
+                        "min" => win.minimize(),
                         "max" => {
                             if win.is_maximized() {
                                 win.unmaximize();
@@ -12946,117 +11759,43 @@ fn main() {
                         }
                         "close" => win.close(),
                         "full" => {
-                            if is_fullscreen(win.upcast_ref::<gtk::Window>()) { win.unfullscreen(); } else { win.fullscreen(); }
+                            if is_fullscreen(&win) { win.unfullscreen(); } else { win.fullscreen(); }
                         }
                         _ => {}
                     },
                     "drag" => {
-                        if let Some((x, y)) = pointer_xy() {
-                            win.begin_move_drag(1, x, y, gtk::current_event_time());
-                        }
+                        win.start_move();
                     }
                     "resize" => {
-                        let edge = match msg["edge"].as_str().unwrap_or("") {
-                            "n" => gdk::WindowEdge::North,
-                            "s" => gdk::WindowEdge::South,
-                            "e" => gdk::WindowEdge::East,
-                            "w" => gdk::WindowEdge::West,
-                            "ne" => gdk::WindowEdge::NorthEast,
-                            "nw" => gdk::WindowEdge::NorthWest,
-                            "se" => gdk::WindowEdge::SouthEast,
-                            "sw" => gdk::WindowEdge::SouthWest,
-                            _ => return,
-                        };
-                        if let Some((x, y)) = pointer_xy() {
-                            win.begin_resize_drag(edge, 1, x, y, gtk::current_event_time());
-                        }
+                        win.start_resize(msg["edge"].as_str().unwrap_or(""));
                     }
                     "pick_images" => {
-                        let dlg = gtk::FileChooserDialog::with_buttons(
-                            Some("Attach images"),
-                            Some(&win),
-                            gtk::FileChooserAction::Open,
-                            &[("Cancel", gtk::ResponseType::Cancel), ("Attach", gtk::ResponseType::Accept)],
+                        let paths = qt_ffi::file_dialog(
+                            &win, 1, "Attach images", "", "",
+                            "Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg)",
                         );
-                        dlg.set_select_multiple(true);
-                        dlg.set_modal(true);
-                        let filter = gtk::FileFilter::new();
-                        filter.set_name(Some("Images"));
-                        filter.add_mime_type("image/*");
-                        for pat in ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg"] {
-                            filter.add_pattern(pat);
-                        }
-                        dlg.add_filter(filter);
-                        let view2 = ipc_view.clone();
-                        dlg.connect_response(move |d, resp| {
-                            if resp == gtk::ResponseType::Accept {
-                                let paths: Vec<String> =
-                                    d.filenames().iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                                if let Some(view) = &*view2.borrow() {
-                                    let _ = view.evaluate_script(&format!(
-                                        "window.__picked && window.__picked({})",
-                                        serde_json::to_string(&paths).unwrap()
-                                    ));
-                                }
-                            } else if let Some(view) = &*view2.borrow() {
-                                let _ = view.evaluate_script("window.__picked && window.__picked([])");
-                            }
-                            d.close();
-                        });
-                        dlg.show_all();
+                        eval(&format!(
+                            "window.__picked && window.__picked({})",
+                            serde_json::to_string(&paths).unwrap()
+                        ));
                     }
                     "pick_folder" => {
-                        let dlg = gtk::FileChooserDialog::with_buttons(
-                            Some("Choose folder"),
-                            Some(&win),
-                            gtk::FileChooserAction::SelectFolder,
-                            &[("Cancel", gtk::ResponseType::Cancel), ("Select", gtk::ResponseType::Accept)],
-                        );
-                        dlg.set_modal(true);
-                        dlg.set_current_folder(home());
-                        let view2 = ipc_view.clone();
-                        dlg.connect_response(move |d, resp| {
-                            if resp == gtk::ResponseType::Accept {
-                                if let Some(p) = d.filename() {
-                                    let p = p.to_string_lossy().into_owned();
-                                    if let Some(view) = &*view2.borrow() {
-                                        let _ = view.evaluate_script(&format!(
-                                            "window.__pickedFolder && window.__pickedFolder({})",
-                                            serde_json::to_string(&p).unwrap()
-                                        ));
-                                    }
-                                }
-                            }
-                            d.close();
-                        });
-                        dlg.show_all();
+                        let home_s = home().to_string_lossy().into_owned();
+                        let paths = qt_ffi::file_dialog(&win, 3, "Choose folder", &home_s, "", "");
+                        if let Some(p) = paths.into_iter().next() {
+                            eval(&format!(
+                                "window.__pickedFolder && window.__pickedFolder({})",
+                                serde_json::to_string(&p).unwrap()
+                            ));
+                        }
                     }
                     "pick_folders" => {
-                        let dlg = gtk::FileChooserDialog::with_buttons(
-                            Some("Choose folders"),
-                            Some(&win),
-                            gtk::FileChooserAction::SelectFolder,
-                            &[("Cancel", gtk::ResponseType::Cancel), ("Add", gtk::ResponseType::Accept)],
-                        );
-                        dlg.set_modal(true);
-                        dlg.set_select_multiple(true);
-                        dlg.set_current_folder(home());
-                        let view2 = ipc_view.clone();
-                        dlg.connect_response(move |d, resp| {
-                            let paths: Vec<String> = if resp == gtk::ResponseType::Accept {
-                                d.filenames().iter().map(|p| p.to_string_lossy().into_owned()).collect()
-                            } else {
-                                Vec::new()
-                            };
-                            if let Some(view) = &*view2.borrow() {
-                                let _ = view.evaluate_script(&format!(
-                                    "window.__pickedFolders && window.__pickedFolders({})",
-                                    serde_json::to_string(&paths).unwrap()
-                                ));
-                            }
-                            d.close();
-                        });
-                        dlg.show_all();
+                        let home_s = home().to_string_lossy().into_owned();
+                        let paths = qt_ffi::file_dialog(&win, 4, "Choose folders", &home_s, "", "");
+                        eval(&format!(
+                            "window.__pickedFolders && window.__pickedFolders({})",
+                            serde_json::to_string(&paths).unwrap()
+                        ));
                     }
                     "files_list" => {
                         let id = msg["id"].as_u64().unwrap_or(0);
@@ -13215,10 +11954,14 @@ fn main() {
                     }
                     _ => {}
                 }
-            })
-            .build_gtk(&root)
-            .expect("failed to create webview");
-        let _ = view.zoom(load_config()["zoom"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
+        });
+        let view = HqWebView::new(&default_profile, true, false, Some(on_ipc));
+        view.set_bg(0, 0, 0, 0);
+        view.load_url("hermes-ui://chat/");
+        view.set_zoom(load_config()["zoom"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
+        window.set_base_webview(&view);
+        window.add_resize_handles();
+        window.raise_overlays();
         *webview.borrow_mut() = Some(view);
         platform::register_global_shortcuts(js_tx_shortcut.clone());
         let wake_cfg = load_config();
@@ -13249,7 +11992,7 @@ fn main() {
         let pv_br = pvctl.clone();
         let popup_rx = Rc::new(RefCell::new(popup_rx));
         let bridge_rx = bridge_rx.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
+        qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
             // Popup windows (window.open / target=_blank) open as new preview tabs.
             let popup_urls: Vec<(String, bool, u64)> = popup_rx.borrow_mut().try_iter().collect();
             for (u, private, container) in popup_urls {
@@ -13588,13 +12331,13 @@ fn main() {
                         let count = params["count"].as_i64().unwrap_or(20000).clamp(1, 200_000) as usize;
                         let res = pv_br.with_tab(tab, |t| {
                             // Visual cue like Hermes desktop: frame the page while the agent reads it.
-                            let _ = t.view.evaluate_script(
+                            t.wv.eval(
                                 "(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;border:2px solid rgba(59,130,246,.55);pointer-events:none;z-index:2147483647;border-radius:2px;'; const l = document.createElement('div'); l.textContent = 'read'; l.style.cssText = 'position:absolute;left:6px;top:6px;background:#3b82f6;color:#fff;font:600 10px/16px sans-serif;padding:0 5px;border-radius:4px;'; d.appendChild(l); document.documentElement.appendChild(d); setTimeout(() => { d.style.transition = 'opacity .3s'; d.style.opacity = '0'; }, 450); setTimeout(() => d.remove(), 800); })()"
                             );
                             let r = reply.clone();
-                            let _ = t.view.evaluate_script_with_callback(
+                            t.wv.eval_cb(
                                 "({url: location.href, title: document.title, text: document.body ? document.body.innerText : ''})",
-                                move |out| { let _ = r.send(read_result_json(&out, start, count)); },
+                                move |out| { let _ = r.send(read_result_json(out, start, count)); },
                             );
                         });
                         if res.is_none() {
@@ -13605,15 +12348,12 @@ fn main() {
                         let action = params["action"].as_str().unwrap_or("").to_string();
                         if matches!(action.as_str(), "back" | "forward" | "reload") {
                             let done = pv_br.with_tab(tab, |t| {
-                                let r = match action.as_str() {
-                                    "back" => t.view.go_back(),
-                                    "forward" => t.view.go_forward(),
-                                    _ => t.view.reload(),
-                                };
-                                match r {
-                                    Ok(()) => ok(json!({ "success": true, "action": action, "tab": t.id })),
-                                    Err(e) => err(&e.to_string()),
+                                match action.as_str() {
+                                    "back" => t.wv.back(),
+                                    "forward" => t.wv.forward(),
+                                    _ => t.wv.reload(),
                                 }
+                                ok(json!({ "success": true, "action": action, "tab": t.id }))
                             });
                             let _ = reply.send(done.unwrap_or_else(|| err("no such preview tab (see desktop_preview action=tabs)")));
                             continue;
@@ -13628,8 +12368,8 @@ fn main() {
                             }
                             let js = format!("({})({});", PREVIEW_JS, Value::Object(o));
                             let r = reply.clone();
-                            let _ = t.view.evaluate_script_with_callback(&js, move |out| {
-                                let _ = r.send(wrap_js_result(&out));
+                            t.wv.eval_cb(&js, move |out| {
+                                let _ = r.send(wrap_js_result(out));
                             });
                         });
                         if res.is_none() {
@@ -13637,30 +12377,18 @@ fn main() {
                         }
                     }
                     "screenshot" => {
-                        let full = params["full"].as_bool().unwrap_or(false);
                         let res = pv_br.with_tab(tab, |t| {
-                            let wv = t.wv.clone();
-                            let region = if full { webkit2gtk::SnapshotRegion::FullDocument } else { webkit2gtk::SnapshotRegion::Visible };
-                            let r = reply.clone();
-                            wv.snapshot(region, webkit2gtk::SnapshotOptions::empty(), None::<&gtk::gio::Cancellable>, move |res| {
-                                let out = match res {
-                                    Ok(surface) => {
-                                        let mut png: Vec<u8> = Vec::new();
-                                        match surface.write_to_png(&mut png) {
-                                            Ok(()) => {
-                                                let (w, h) = png_size(&png);
-                                                json!({ "ok": true, "result": {
-                                                    "success": true, "width": w, "height": h,
-                                                    "png": base64::engine::general_purpose::STANDARD.encode(&png),
-                                                }}).to_string()
-                                            }
-                                            Err(e) => json!({ "ok": false, "error": format!("png encode failed: {e}") }).to_string(),
-                                        }
-                                    }
-                                    Err(e) => json!({ "ok": false, "error": format!("snapshot failed: {e}") }).to_string(),
-                                };
-                                let _ = r.send(out);
-                            });
+                            let out = match t.wv.snapshot_png(0) {
+                                Some(png) => {
+                                    let (w, h) = png_size(&png);
+                                    json!({ "ok": true, "result": {
+                                        "success": true, "width": w, "height": h,
+                                        "png": base64::engine::general_purpose::STANDARD.encode(&png),
+                                    }}).to_string()
+                                }
+                                None => json!({ "ok": false, "error": "snapshot failed" }).to_string(),
+                            };
+                            let _ = reply.send(out);
                         });
                         if res.is_none() {
                             let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
@@ -13671,7 +12399,7 @@ fn main() {
                     }
                 }
             }
-            gtk::glib::ControlFlow::Continue
+            true
         });
         // Channel -> main loop -> JS.
         const PANEL_CB: [&str; 8] = [
@@ -13682,7 +12410,7 @@ fn main() {
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
         let pump_pv = pv_pump;
-        gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+        qt_ffi::timeout_repeat(std::time::Duration::from_millis(16), move || {
             let mut batch = String::new();
             let mut det = String::new();
             while let Ok(js) = pump_rx.borrow().try_recv() {
@@ -13695,18 +12423,16 @@ fn main() {
             }
             if !batch.is_empty() {
                 if let Some(view) = &*pump_view.borrow() {
-                    let _ = view.evaluate_script(&batch);
+                    view.eval(&batch);
                 }
             }
             if !det.is_empty() {
                 pump_pv.eval_detached(&det);
             }
-            gtk::glib::ControlFlow::Continue
+            true
         });
 
-        // Save geometry as it changes, not only on a clean close: a killed/restarted process
-        // (SIGTERM) must not lose size, position or the maximized flag. 700 ms debounce keeps
-        // resize drags from writing on every frame and lets the WM finish the maximize state.
+        // Save geometry as it changes, debounced 700ms.
         let geo_pending = Rc::new(std::cell::Cell::new(false));
         let schedule_save = {
             let w = window.clone();
@@ -13718,98 +12444,78 @@ fn main() {
                 pending.set(true);
                 let w = w.clone();
                 let pending = pending.clone();
-                gtk::glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                qt_ffi::timeout_once(Duration::from_millis(700), move || {
                     pending.set(false);
-                    if w.is_mapped() && w.window().map_or(false, |g| !g.state().contains(gdk::WindowState::ICONIFIED)) {
-                        save_geometry(w.upcast_ref::<gtk::Window>());
+                    if w.is_visible() {
+                        save_geometry(&w);
                     }
                 });
             })
         };
         {
             let s = schedule_save.clone();
-            window.connect_configure_event(move |_, _| {
+            let pv = pvctl.clone();
+            window.set_resize_cb(move |_w, _h| {
                 s();
-                false
+                pv.apply_geometry();
             });
         }
 
         // Keep the custom titlebar's maximize button in sync with the window.
         let state_view = webview.clone();
         let state_save = schedule_save.clone();
-        window.connect_window_state_event(move |w, _| {
+        let state_pv = pvctl.clone();
+        window.set_state_cb(move |mx, _fs| {
             if let Some(view) = &*state_view.borrow() {
-                let _ = view.evaluate_script(&format!(
-                    "window.__winState && window.__winState({})",
-                    w.is_maximized()
-                ));
+                view.eval(&format!("window.__winState && window.__winState({mx})"));
             }
             state_save();
-            gtk::glib::Propagation::Proceed
+            state_pv.apply_geometry();
         });
 
         let quitting = Rc::new(std::cell::Cell::new(false));
         let quitting_del = quitting.clone();
         let pv_quit = pvctl.clone();
-        window.connect_delete_event(move |w, _| {
-            save_geometry(w.upcast_ref::<gtk::Window>());
+        let w_close = window.clone();
+        window.set_close_cb(move || {
+            save_geometry(&w_close);
             if quitting_del.get() {
                 pv_quit.save_session();
-                return gtk::glib::Propagation::Proceed;
+                qt_ffi::app_quit();
+                return false;
             }
             // Closing keeps Hermes alive in the tray; real quit is the tray's «خروج».
-            w.hide();
-            gtk::glib::Propagation::Stop
+            w_close.hide();
+            true
         });
 
         let tray_win = window.clone();
+        let pv_tray_quit = pvctl.clone();
         let quitting_tray = quitting.clone();
         let tray_rx = tray_rx.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(120), move || {
+        qt_ffi::timeout_repeat(Duration::from_millis(120), move || {
             while let Ok(cmd) = tray_rx.borrow_mut().try_recv() {
                 match cmd {
                     TrayCmd::Toggle if tray_win.is_visible() => {
-                        save_geometry(tray_win.upcast_ref::<gtk::Window>());
+                        save_geometry(&tray_win);
                         tray_win.hide();
                     }
                     TrayCmd::Toggle | TrayCmd::Show => {
-                        tray_win.show_all();
-                        tray_win.deiconify();
+                        tray_win.show();
                         tray_win.present();
                     }
                     TrayCmd::Quit => {
                         quitting_tray.set(true);
-                        tray_win.close();
+                        save_geometry(&tray_win);
+                        pv_tray_quit.save_session();
+                        qt_ffi::app_quit();
                     }
                 }
             }
-            gtk::glib::ControlFlow::Continue
+            true
         });
 
-        // Cookie jar: the RAM copy is encrypted to webdata/cookies.enc whenever it changes.
-        let last_snap = Rc::new(std::cell::RefCell::new(HashMap::<u64, (u64, u64)>::new()));
-        gtk::glib::timeout_add_local(Duration::from_secs(5), move || {
-            let mut ids = vec![0u64];
-            ids.extend(containers_load().1.iter().map(|c| c.id));
-            for cid in ids {
-                if let Ok(md) = std::fs::metadata(cookie_jar_file_for(cid)) {
-                    let mtime = md.modified().ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs()).unwrap_or(0);
-                    let stamp = (md.len(), mtime);
-                    let changed = {
-                        let mut map = last_snap.borrow_mut();
-                        if map.get(&cid) == Some(&stamp) { false } else { map.insert(cid, stamp); true }
-                    };
-                    if changed {
-                        std::thread::spawn(move || snapshot_cookie_jar_for(cid));
-                    }
-                }
-            }
-            gtk::glib::ControlFlow::Continue
-        });
-
-        window.show_all();
+        window.show();
         if let Some(u) = &url_arg {
             // Launched for a link (default browser): show only the browser window, keep the
             // chat in the tray — it is still alive and the tray icon brings it back.
@@ -13822,12 +12528,9 @@ fn main() {
                 window.maximize();
             }
         }
-    });
+    }
 
-    let _ = app.run_with_args::<&str>(&[]);
-    let mut snap_ids = vec![0u64];
-    snap_ids.extend(containers_load().1.iter().map(|c| c.id));
-    for cid in snap_ids { snapshot_cookie_jar_for(cid); }
+    let _ = qt_ffi::app_run();
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
     }
@@ -15201,5 +13904,64 @@ mod tests {
         assert_eq!(resolve_session_ref("default", &list), Some(1));
         assert_eq!(resolve_session_ref("عمومی", &list), Some(1));
         assert_eq!(resolve_session_ref("nonexistent", &list), None);
+    }
+
+    #[test]
+    fn qt_profile_data_dir_paths() {
+        let p0 = qt_profile_data_dir(0);
+        assert!(p0.ends_with(".local/share/hermes-lite/qt-webdata"));
+        let p1 = qt_profile_data_dir(1);
+        assert!(p1.ends_with(".local/share/hermes-lite/qt-webdata-c/1"));
+    }
+
+    #[test]
+    fn import_netscape_cookies_to_chromium_v24_db() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("hl-cookie-test-{stamp}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("Cookies");
+        let jar_path = dir.join("cookies.txt");
+
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
+             INSERT INTO meta VALUES('version', '24');
+             CREATE TABLE cookies(creation_utc INTEGER NOT NULL,host_key TEXT NOT NULL,top_frame_site_key TEXT NOT NULL,name TEXT NOT NULL,value TEXT NOT NULL,encrypted_value BLOB NOT NULL,path TEXT NOT NULL,expires_utc INTEGER NOT NULL,is_secure INTEGER NOT NULL,is_httponly INTEGER NOT NULL,last_access_utc INTEGER NOT NULL,has_expires INTEGER NOT NULL,is_persistent INTEGER NOT NULL,priority INTEGER NOT NULL,samesite INTEGER NOT NULL,source_scheme INTEGER NOT NULL,source_port INTEGER NOT NULL,last_update_utc INTEGER NOT NULL,source_type INTEGER NOT NULL,has_cross_site_ancestor INTEGER NOT NULL);
+             CREATE UNIQUE INDEX cookies_unique_index ON cookies(host_key, top_frame_site_key, has_cross_site_ancestor, name, path, source_scheme, source_port);",
+        ).unwrap();
+        drop(conn);
+
+        let future = 2_000_000_000i64;
+        let past = 1_000_000_000i64;
+        let jar = format!(
+            "# comment\n\
+             #HttpOnly_.example.com\tTRUE\t/\tTRUE\t{future}\tsid\tabc\tLax\n\
+             app.example.com\tFALSE\t/app\tTRUE\t{future}\thostonly\txyz\tNone\n\
+             .old.example.com\tTRUE\t/\tTRUE\t{past}\texpired\tzzz\tStrict\n"
+        );
+        std::fs::write(&jar_path, jar).unwrap();
+
+        let n1 = import_netscape_cookies_into_chromium_db(&dir, &jar_path).unwrap();
+        assert_eq!(n1, 2);
+        // Second import is idempotent via INSERT OR IGNORE.
+        let n2 = import_netscape_cookies_into_chromium_db(&dir, &jar_path).unwrap();
+        assert_eq!(n2, 0);
+
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let rows: Vec<(String, String, i64, i64, i64)> = conn
+            .prepare("SELECT host_key, name, is_httponly, samesite, has_cross_site_ancestor FROM cookies ORDER BY host_key")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, vec![
+            (".example.com".to_string(), "sid".to_string(), 1, 1, 1),
+            ("app.example.com".to_string(), "hostonly".to_string(), 0, 0, 1),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

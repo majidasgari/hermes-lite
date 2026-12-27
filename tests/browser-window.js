@@ -1,6 +1,6 @@
 // Checks for the detached browser window's panel geometry: `node tests/browser-window.js`
-// Static checks on the GTK/WebKit contract in src/main.rs plus a headless-Chrome layout
-// check of the real ui/app.css: panels in the detached window must reach the bottom edge.
+// Static checks on the Qt6/QtWebEngine contract in src/main.rs and qt/hermes_qt.cpp plus a
+// headless-Chrome layout check of the real ui/app.css: panels in the detached window must reach the bottom edge.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -10,72 +10,34 @@ const assert = require('assert');
 const CHROME = '/usr/bin/google-chrome-stable';
 const root = path.join(__dirname, '..');
 const mainRs = fs.readFileSync(path.join(root, 'src', 'main.rs'), 'utf8');
+const qtCpp = fs.readFileSync(path.join(root, 'qt', 'hermes_qt.cpp'), 'utf8');
 const appCss = fs.readFileSync(path.join(root, 'ui', 'app.css'), 'utf8');
 
-// ---- Rust side: the chrome webview is always full-window; only its input region toggles. ----
-const boundsIdx = mainRs.indexOf('fn detached_chrome_bounds(');
-assert(boundsIdx >= 0, 'detached_chrome_bounds exists');
-const boundsEnd = mainRs.indexOf('\n}', boundsIdx);
-const boundsBody = mainRs.slice(boundsIdx, boundsEnd);
-assert(boundsBody.includes('gdk::Rectangle::new(0, 0, ow.max(1), oh.max(1))'),
-  'chrome webview geometry always spans the full window');
-
-const posIdx = mainRs.indexOf('overlay.connect_get_child_position');
-assert(posIdx >= 0, 'detached overlay has get-child-position');
-const posBlock = mainRs.slice(posIdx, mainRs.indexOf('});', posIdx) + 3);
-assert(posBlock.includes('detached_chrome_bounds(ow, oh)'),
-  'detached chrome allocation uses the full-window bounds');
-assert(!posBlock.includes('chrome_extra_h'), 'top bar height no longer changes chrome geometry');
-
-const rectIdx = mainRs.indexOf('fn detached_chrome_rect(');
-assert(rectIdx >= 0, 'detached_chrome_rect exists');
-const rectBody = mainRs.slice(rectIdx, mainRs.indexOf('\n}', rectIdx));
-assert(rectBody.includes('if full { oh } else { (PV_WIDE_TOP + extra).min(oh) }'),
-  'input region is full only while an HTML overlay is open, else the top bar');
+// ---- Qt6 / Rust side: custom UI scheme, native Wayland drag/resize, overlay host hiding. ----
 assert(/const PV_WIDE_TOP: i32 = 78;/.test(mainRs), 'PV_WIDE_TOP is 78');
+assert(mainRs.includes('hermes-ui://browser/'), 'detached window loads hermes-ui://browser/');
+assert(qtCpp.includes('hq_host_set_visible'), 'Qt shim exposes hq_host_set_visible');
+assert(qtCpp.includes('startSystemMove'), 'Qt shim uses native Wayland startSystemMove');
+assert(qtCpp.includes('startSystemResize'), 'Qt shim uses native Wayland startSystemResize');
 
-const inputIdx = mainRs.indexOf('fn apply_detached_chrome_input(');
-assert(inputIdx >= 0, 'apply_detached_chrome_input exists');
-const inputBody = mainRs.slice(inputIdx, mainRs.indexOf('\n    }', inputIdx));
-assert(inputBody.includes('wv.input_shape_combine_region(Some(&reg))'),
-  'input shape is combined on the chrome webview');
-assert(inputBody.includes('pw.input_shape_combine_region(&reg, 0, 0)'),
-  'the GtkOverlay child window also gets the trimmed input region');
-
-const armIdx = mainRs.indexOf('"pv_chrome_h" => {');
-assert(armIdx >= 0, 'pv_chrome_h IPC arm exists');
-const armEnd = mainRs.indexOf('"pv_undock"', armIdx);
-const armBody = mainRs.slice(armIdx, armEnd);
-assert(armBody.includes('apply_detached_chrome_input()'),
-  'pv_chrome_h updates the input region');
-assert(!armBody.includes('set_size_request'), 'pv_chrome_h never resizes the chrome widget');
-assert(!armBody.includes('set_vexpand'), 'pv_chrome_h never toggles chrome expansion');
-assert(!armBody.includes('set_valign'), 'pv_chrome_h never changes the holder alignment');
-
-// Page WebViews keep WebKitGTK's accelerated-compositing default; only the explicit opt-out
-// (config.pvAccel === false, or HERMES_LITE_PV_NO_ACCEL) forces the non-composited path.
-const addIdx = mainRs.indexOf('fn add_tab_kind_full_opt(');
-assert(addIdx >= 0, 'add_tab_kind_full_opt exists');
-const pageWvIdx = mainRs.indexOf('let wv = pv.webview();', addIdx);
-assert(pageWvIdx >= 0, 'page webview creation exists');
-const pageWvBlock = mainRs.slice(pageWvIdx, pageWvIdx + 1400);
-assert(/if\s+preview_no_accel\(/.test(pageWvBlock), 'acceleration is the default; Never only under opt-out');
-// The Never policy exists exactly once in the file (inside the opt-out gate).
-assert.strictEqual(mainRs.split('HardwareAccelerationPolicy::Never').length - 1, 1,
-  'HardwareAccelerationPolicy::Never appears exactly once (inside the opt-out gate)');
+// GPU acceleration is enabled by default; only the explicit opt-out (config.pvAccel === false,
+// or HERMES_LITE_PV_NO_ACCEL) passes disable_gpu=1 to QtWebEngine.
+assert(/let disable_gpu = preview_no_accel\(/.test(mainRs), 'acceleration is the default; disable_gpu only under opt-out');
+assert(qtCpp.includes('--disable-gpu'), 'Qt shim honors disable_gpu flag');
 const fnIdx = mainRs.indexOf('fn preview_no_accel(');
 assert(fnIdx >= 0, 'preview_no_accel exists');
 const fnBody = mainRs.slice(fnIdx, mainRs.indexOf('\n}', fnIdx) + 2);
-assert(fnBody.includes('env_flag ||'), 'env opt-out forces the non-composited path');
+assert(fnBody.includes('env_flag ||'), 'env opt-out forces the software path');
 assert(fnBody.includes('cfg["pvAccel"].as_bool() == Some(false)'), 'only an explicit pvAccel:false opts out');
 
-// The page host must be unmapped while an HTML overlay/panel is open — in the detached
-// window too — so an accelerated page surface never paints over the chrome's HTML.
+// The page host must be hidden while an HTML overlay/panel is open — in the detached
+// window too — so native Chromium content never paints over chrome panels.
 const syncIdx = mainRs.indexOf('fn sync_content(');
 assert(syncIdx >= 0, 'sync_content exists');
 const syncBody = mainRs.slice(syncIdx, mainRs.indexOf('\n    fn set_overlay(', syncIdx));
 assert(!syncBody.includes('s.undocked || !s.overlay'), 'no undocked bypass in the overlay predicate');
 assert(/&& !s\.overlay\b/.test(syncBody), 'page host hidden while an overlay is open');
+assert(/host_on = .* && !overlay/.test(syncBody), 'host visibility checks !overlay');
 const detIdx = mainRs.indexOf('fn detached_ipc(');
 assert(detIdx >= 0, 'detached_ipc exists');
 const detBody = mainRs.slice(detIdx, mainRs.indexOf('\n    fn ', detIdx + 10));

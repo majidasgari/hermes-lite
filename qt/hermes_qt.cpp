@@ -1,0 +1,2007 @@
+#include "hermes_qt.h"
+
+#include <QApplication>
+#include <QBuffer>
+#include <QByteArray>
+#include <QClipboard>
+#include <QColor>
+#include <QContextMenuEvent>
+#include <QCoreApplication>
+#include <QCursor>
+#include <QDateTime>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QNetworkCookie>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPalette>
+#include <QPointer>
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QStackedWidget>
+#include <QStyleHints>
+#include <QTimeZone>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+#include <QWindow>
+
+#include <QWebChannel>
+#include <QWebEngineContextMenuRequest>
+#include <QWebEngineCookieStore>
+#include <QWebEngineDownloadRequest>
+#include <QWebEngineFindTextResult>
+#include <QWebEngineFullScreenRequest>
+#include <QWebEngineHistory>
+#include <QWebEnginePage>
+#include <QWebEnginePermission>
+#include <QWebEngineProfile>
+#include <QWebEngineScript>
+#include <QWebEngineScriptCollection>
+#include <QWebEngineSettings>
+#include <QWebEngineUrlRequestInfo>
+#include <QWebEngineUrlRequestInterceptor>
+#include <QWebEngineUrlRequestJob>
+#include <QWebEngineUrlScheme>
+#include <QWebEngineUrlSchemeHandler>
+#include <QWebEngineView>
+
+#include <atomic>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace {
+
+QApplication *g_app = nullptr;
+std::mutex g_ui_mutex;
+std::unordered_map<std::string, QByteArray> g_ui_html;
+std::mutex g_timer_mutex;
+std::unordered_map<uint64_t, QPointer<QTimer>> g_timers;
+uint64_t g_next_timer_id = 1;
+QString g_qwebchannel_js;
+
+std::atomic<bool> g_adblock_enabled{true};
+std::shared_mutex g_adblock_mutex;
+std::unordered_set<std::string> g_adblock_domains;
+std::vector<QRegularExpression> g_adblock_regexes;
+QString g_adblock_cosmetic_css;
+
+static void copy_str_to_buf(const QString &s, char *buf, size_t cap) {
+    if (!buf || cap == 0) return;
+    QByteArray utf8 = s.toUtf8();
+    size_t n = static_cast<size_t>(utf8.size());
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, utf8.constData(), n);
+    buf[n] = '\0';
+}
+
+static uint32_t qt_mods_to_hq(Qt::KeyboardModifiers m) {
+    uint32_t out = 0;
+    if (m & Qt::ControlModifier) out |= HQ_MOD_CTRL;
+    if (m & Qt::ShiftModifier) out |= HQ_MOD_SHIFT;
+    if (m & Qt::AltModifier) out |= HQ_MOD_ALT;
+    if (m & Qt::MetaModifier) out |= HQ_MOD_SUPER;
+    return out;
+}
+
+static bool host_matches_adblock(const QString &host_in) {
+    std::string host = host_in.toLower().toStdString();
+    if (host.empty()) return false;
+    if (g_adblock_domains.find(host) != g_adblock_domains.end()) return true;
+    size_t pos = 0;
+    while ((pos = host.find('.', pos)) != std::string::npos) {
+        pos += 1;
+        if (pos >= host.size()) break;
+        if (g_adblock_domains.find(host.substr(pos)) != g_adblock_domains.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static QByteArray image_to_png_bytes(const QImage &img) {
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    return bytes;
+}
+
+static QString load_qwebchannel_js() {
+    if (!g_qwebchannel_js.isEmpty()) return g_qwebchannel_js;
+    QFile f(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
+    if (f.open(QIODevice::ReadOnly)) {
+        g_qwebchannel_js = QString::fromUtf8(f.readAll());
+    }
+    return g_qwebchannel_js;
+}
+
+/* ---- Custom URL Scheme Handler: hermes-ui://<host>/ ---- */
+class HqUiSchemeHandler : public QWebEngineUrlSchemeHandler {
+    Q_OBJECT
+public:
+    explicit HqUiSchemeHandler(QObject *parent = nullptr) : QWebEngineUrlSchemeHandler(parent) {}
+    void requestStarted(QWebEngineUrlRequestJob *job) override {
+        QUrl url = job->requestUrl();
+        std::string host = url.host().toLower().toStdString();
+        QByteArray data;
+        {
+            std::lock_guard<std::mutex> lk(g_ui_mutex);
+            auto it = g_ui_html.find(host);
+            if (it != g_ui_html.end()) {
+                data = it->second;
+            }
+        }
+        if (data.isEmpty()) {
+            job->fail(QWebEngineUrlRequestJob::UrlNotFound);
+            return;
+        }
+        auto *buf = new QBuffer(job);
+        buf->setData(data);
+        buf->open(QIODevice::ReadOnly);
+        job->reply(QByteArrayLiteral("text/html;charset=utf-8"), buf);
+    }
+};
+
+/* ---- Native IO-thread Adblock Request Interceptor ---- */
+class HqAdblockInterceptor : public QWebEngineUrlRequestInterceptor {
+    Q_OBJECT
+public:
+    explicit HqAdblockInterceptor(QObject *parent = nullptr) : QWebEngineUrlRequestInterceptor(parent) {}
+    void interceptRequest(QWebEngineUrlRequestInfo &info) override {
+        if (!g_adblock_enabled.load(std::memory_order_relaxed)) return;
+        const QUrl reqUrl = info.requestUrl();
+        const QString scheme = reqUrl.scheme();
+        if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) return;
+
+        // Only block third-party requests
+        const QUrl firstParty = info.firstPartyUrl();
+        const QString reqHost = reqUrl.host().toLower();
+        const QString fpHost = firstParty.host().toLower();
+        if (!fpHost.isEmpty()) {
+            if (reqHost == fpHost || reqHost.endsWith(QLatin1Char('.') + fpHost) || fpHost.endsWith(QLatin1Char('.') + reqHost)) {
+                return;
+            }
+        }
+
+        std::shared_lock<std::shared_mutex> lk(g_adblock_mutex);
+        if (host_matches_adblock(reqHost)) {
+            info.block(true);
+            return;
+        }
+        if (!g_adblock_regexes.empty()) {
+            const QString urlStr = reqUrl.toString();
+            for (const auto &re : g_adblock_regexes) {
+                if (re.match(urlStr).hasMatch()) {
+                    info.block(true);
+                    return;
+                }
+            }
+        }
+    }
+};
+
+/* ---- IPC Bridge exposed through QWebChannel ---- */
+class HqIpcBridge : public QObject {
+    Q_OBJECT
+public:
+    HqIpcCb cb = nullptr;
+    void *ud = nullptr;
+    explicit HqIpcBridge(QObject *parent = nullptr) : QObject(parent) {}
+
+public slots:
+    void post(const QString &body) {
+        if (cb) {
+            QByteArray utf8 = body.toUtf8();
+            cb(utf8.constData(), ud);
+        }
+    }
+};
+
+static QString make_ipc_shim_script() {
+    QString qwc = load_qwebchannel_js();
+    // Synchronous queue before QWebChannel connects so boot/early send() calls never drop.
+    return qwc + QStringLiteral(R"JS(
+;(function(){
+  if (window.__hqIpcInit) return;
+  window.__hqIpcInit = true;
+  var queue = [];
+  var bridge = null;
+  window.ipc = window.ipc || {
+    postMessage: function(msg) {
+      var s = typeof msg === 'string' ? msg : JSON.stringify(msg);
+      if (bridge) {
+        try { bridge.post(s); } catch (e) {}
+      } else {
+        queue.push(s);
+      }
+    }
+  };
+  if (typeof QWebChannel === 'function' && window.qt && window.qt.webChannelTransport) {
+    try {
+      new QWebChannel(window.qt.webChannelTransport, function(channel) {
+        bridge = channel.objects.hlBridge;
+        if (!bridge) return;
+        var pending = queue.splice(0, queue.length);
+        for (var i = 0; i < pending.length; i++) {
+          try { bridge.post(pending[i]); } catch (e) {}
+        }
+      });
+    } catch (e) {}
+  }
+})();
+)JS");
+}
+
+static QString make_cosmetic_adblock_script() {
+    std::shared_lock<std::shared_mutex> lk(g_adblock_mutex);
+    if (!g_adblock_enabled.load(std::memory_order_relaxed) || g_adblock_cosmetic_css.isEmpty()) {
+        return QString();
+    }
+    QByteArray cssJson = QJsonDocument(QJsonArray{g_adblock_cosmetic_css}).toJson(QJsonDocument::Compact);
+    return QStringLiteral(
+        "(function(){try{var s=document.getElementById('__hl_adblock_css');"
+        "if(!s){s=document.createElement('style');s.id='__hl_adblock_css';"
+        "s.textContent=(") + QString::fromUtf8(cssJson) + QStringLiteral(
+        ")[0];(document.head||document.documentElement).appendChild(s);}}catch(e){}})();");
+}
+
+} // namespace
+
+/* ---- Opaque C struct definitions ---- */
+struct HqPermReq {
+    QWebEnginePermission perm;
+    explicit HqPermReq(const QWebEnginePermission &p) : perm(p) {}
+};
+
+struct HqDownload {
+    QPointer<QWebEngineDownloadRequest> req;
+    explicit HqDownload(QWebEngineDownloadRequest *r) : req(r) {}
+};
+
+struct HqProfile {
+    QWebEngineProfile *profile = nullptr;
+    HqAdblockInterceptor *interceptor = nullptr;
+    HqUiSchemeHandler *ui_handler = nullptr;
+    bool ephemeral = false;
+};
+
+class HqWebPage;
+
+struct HqWebViewImpl;
+
+class HqQWebEngineView : public QWebEngineView {
+    Q_OBJECT
+public:
+    HqWebViewImpl *owner = nullptr;
+    explicit HqQWebEngineView(QWebEngineProfile *profile, QWidget *parent = nullptr)
+        : QWebEngineView(profile, parent) {}
+
+protected:
+    void contextMenuEvent(QContextMenuEvent *ev) override;
+    void wheelEvent(QWheelEvent *ev) override;
+};
+
+class HqWebPage : public QWebEnginePage {
+    Q_OBJECT
+public:
+    HqWebViewImpl *owner = nullptr;
+    explicit HqWebPage(QWebEngineProfile *profile, QObject *parent = nullptr)
+        : QWebEnginePage(profile, parent) {}
+
+protected:
+    QWebEnginePage *createWindow(WebWindowType type) override;
+    bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool isMainFrame) override;
+};
+
+struct HqWebViewImpl {
+    HqQWebEngineView *view = nullptr;
+    HqWebPage *page = nullptr;
+    QWebChannel *channel = nullptr;
+    HqIpcBridge *bridge = nullptr;
+    HqWebCallbacks cbs{};
+    void *cb_ud = nullptr;
+    bool is_web_tab = false;
+    bool owned_by_layout = false;
+    QPointer<QWidget> devtools_win;
+    QPointer<QWebEngineView> devtools_view;
+};
+
+struct HqWebView {
+    HqWebViewImpl impl;
+};
+
+static QString perm_type_key(QWebEnginePermission::PermissionType t) {
+    switch (t) {
+        case QWebEnginePermission::PermissionType::MediaAudioCapture: return QStringLiteral("mic");
+        case QWebEnginePermission::PermissionType::MediaVideoCapture: return QStringLiteral("camera");
+        case QWebEnginePermission::PermissionType::MediaAudioVideoCapture: return QStringLiteral("media_av");
+        case QWebEnginePermission::PermissionType::Geolocation: return QStringLiteral("geolocation");
+        case QWebEnginePermission::PermissionType::Notifications: return QStringLiteral("notifications");
+        case QWebEnginePermission::PermissionType::MouseLock: return QStringLiteral("pointer_lock");
+        default: return QString();
+    }
+}
+
+void HqQWebEngineView::contextMenuEvent(QContextMenuEvent *ev) {
+    if (!owner || !owner->is_web_tab || !owner->cbs.on_context_menu) {
+        QWebEngineView::contextMenuEvent(ev);
+        return;
+    }
+    QWebEngineContextMenuRequest *req = lastContextMenuRequest();
+    QByteArray linkUtf8 = req ? req->linkUrl().toString().toUtf8() : QByteArray();
+    QByteArray mediaUtf8 = req ? req->mediaUrl().toString().toUtf8() : QByteArray();
+    int mtype = 0;
+    if (req) {
+        switch (req->mediaType()) {
+            case QWebEngineContextMenuRequest::MediaTypeImage: mtype = 1; break;
+            case QWebEngineContextMenuRequest::MediaTypeVideo: mtype = 2; break;
+            case QWebEngineContextMenuRequest::MediaTypeAudio: mtype = 3; break;
+            default: mtype = 0; break;
+        }
+    }
+    int is_edit = (req && req->isContentEditable()) ? 1 : 0;
+    int has_sel = (req && !req->selectedText().isEmpty()) ? 1 : 0;
+    QPoint gp = ev->globalPos();
+    owner->cbs.on_context_menu(
+        gp.x(), gp.y(),
+        linkUtf8.constData(),
+        mediaUtf8.constData(),
+        mtype, is_edit, has_sel,
+        owner->cb_ud
+    );
+    ev->accept();
+}
+
+void HqQWebEngineView::wheelEvent(QWheelEvent *ev) {
+    if (owner && owner->is_web_tab && owner->cbs.on_wheel_zoom && (ev->modifiers() & Qt::ControlModifier)) {
+        int dy = ev->angleDelta().y();
+        if (dy != 0) {
+            owner->cbs.on_wheel_zoom(dy > 0 ? 1 : -1, owner->cb_ud);
+            ev->accept();
+            return;
+        }
+    }
+    QWebEngineView::wheelEvent(ev);
+}
+
+QWebEnginePage *HqWebPage::createWindow(WebWindowType type) {
+    if (!owner || !owner->cbs.on_new_window) {
+        return nullptr;
+    }
+    int bg = (type == QWebEnginePage::WebBrowserBackgroundTab) ? 1 : 0;
+    // Catch the requested URL on a short-lived dummy page and immediately discard it.
+    auto *tmp = new QWebEnginePage(profile(), this);
+    HqWebViewImpl *o = owner;
+    QPointer<QWebEnginePage> tmpPtr(tmp);
+    connect(tmp, &QWebEnginePage::urlChanged, this, [o, bg, tmpPtr](const QUrl &url) {
+        if (!url.isEmpty() && url.scheme() != QLatin1String("about")) {
+            QByteArray u = url.toString().toUtf8();
+            if (o && o->cbs.on_new_window) {
+                o->cbs.on_new_window(u.constData(), bg, o->cb_ud);
+            }
+            if (tmpPtr) tmpPtr->deleteLater();
+        }
+    });
+    QTimer::singleShot(5000, tmp, [tmpPtr]() {
+        if (tmpPtr) tmpPtr->deleteLater();
+    });
+    return tmp;
+}
+
+bool HqWebPage::acceptNavigationRequest(const QUrl &url, NavigationType type, bool isMainFrame) {
+    Q_UNUSED(type);
+    if (owner && owner->cbs.on_nav_request) {
+        QByteArray u = url.toString().toUtf8();
+        if (!owner->cbs.on_nav_request(u.constData(), isMainFrame ? 1 : 0, owner->cb_ud)) {
+            return false;
+        }
+    }
+    return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
+}
+
+/* ---- Frameless window widget with backdrop & edge resize handles ---- */
+class HqWindowWidget : public QWidget {
+    Q_OBJECT
+public:
+    HqCloseCb close_cb = nullptr;
+    void *close_ud = nullptr;
+    HqResizeCb resize_cb = nullptr;
+    void *resize_ud = nullptr;
+    HqStateCb state_cb = nullptr;
+    void *state_ud = nullptr;
+    HqKeyCb key_cb = nullptr;
+    void *key_ud = nullptr;
+
+    QPointer<QWidget> base_wv;
+    QList<QWidget *> resize_handles;
+    bool backdrop_enabled = false;
+    QColor backdrop_color = QColor(245, 245, 245);
+    bool frameless = false;
+    bool last_max = false;
+    bool last_fs = false;
+
+    explicit HqWindowWidget(bool is_frameless, bool transparent, bool keep_above)
+        : QWidget(nullptr), frameless(is_frameless) {
+        Qt::WindowFlags flags = Qt::Window;
+        if (is_frameless) flags |= Qt::FramelessWindowHint;
+        if (keep_above) flags |= Qt::WindowStaysOnTopHint;
+        setWindowFlags(flags);
+        if (transparent) {
+            setAttribute(Qt::WA_TranslucentBackground, true);
+        }
+    }
+
+    void update_resize_handles_geometry() {
+        if (resize_handles.size() != 8) return;
+        const int w = width();
+        const int h = height();
+        const int e = 5;
+        const int c = 10;
+        bool hide_handles = isMaximized() || isFullScreen();
+        for (auto *hw : resize_handles) hw->setVisible(!hide_handles);
+        if (hide_handles) return;
+        resize_handles[0]->setGeometry(c, 0, qMax(1, w - 2 * c), e);         // n
+        resize_handles[1]->setGeometry(c, h - e, qMax(1, w - 2 * c), e);     // s
+        resize_handles[2]->setGeometry(0, c, e, qMax(1, h - 2 * c));         // w
+        resize_handles[3]->setGeometry(w - e, c, e, qMax(1, h - 2 * c));     // e
+        resize_handles[4]->setGeometry(0, 0, c, c);                          // nw
+        resize_handles[5]->setGeometry(w - c, 0, c, c);                      // ne
+        resize_handles[6]->setGeometry(0, h - c, c, c);                      // sw
+        resize_handles[7]->setGeometry(w - c, h - c, c, c);                  // se
+        for (auto *hw : resize_handles) hw->raise();
+    }
+
+    bool eventFilter(QObject *obj, QEvent *ev) override {
+        if (ev->type() == QEvent::KeyPress && key_cb) {
+            auto *w = qobject_cast<QWidget *>(obj);
+            if (w && (w == this || this->isAncestorOf(w))) {
+                auto *ke = static_cast<QKeyEvent *>(ev);
+                uint32_t mods = qt_mods_to_hq(ke->modifiers());
+                if (key_cb(static_cast<uint32_t>(ke->key()), static_cast<uint32_t>(ke->nativeScanCode()), mods, key_ud)) {
+                    return true;
+                }
+            }
+        }
+        return QWidget::eventFilter(obj, ev);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *ev) override {
+        if (backdrop_enabled) {
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(backdrop_color);
+            if (!frameless || isMaximized() || isFullScreen()) {
+                p.drawRect(rect());
+            } else {
+                p.drawRoundedRect(rect(), 12, 12);
+            }
+        }
+        QWidget::paintEvent(ev);
+    }
+
+    void resizeEvent(QResizeEvent *ev) override {
+        QWidget::resizeEvent(ev);
+        if (base_wv) {
+            base_wv->setGeometry(0, 0, width(), height());
+        }
+        update_resize_handles_geometry();
+        if (resize_cb) {
+            resize_cb(width(), height(), resize_ud);
+        }
+    }
+
+    void changeEvent(QEvent *ev) override {
+        QWidget::changeEvent(ev);
+        if (ev->type() == QEvent::WindowStateChange) {
+            bool mx = isMaximized();
+            bool fs = isFullScreen();
+            if (mx != last_max || fs != last_fs) {
+                last_max = mx;
+                last_fs = fs;
+                update_resize_handles_geometry();
+                if (state_cb) {
+                    state_cb(mx ? 1 : 0, fs ? 1 : 0, state_ud);
+                }
+                update();
+            }
+        }
+    }
+
+    void closeEvent(QCloseEvent *ev) override {
+        if (close_cb) {
+            if (!close_cb(close_ud)) {
+                ev->ignore();
+                return;
+            }
+        }
+        ev->accept();
+    }
+};
+
+class HqResizeHandle : public QWidget {
+    Q_OBJECT
+public:
+    Qt::Edges edges;
+    HqWindowWidget *win;
+    HqResizeHandle(Qt::Edges e, Qt::CursorShape cur, HqWindowWidget *parent)
+        : QWidget(parent), edges(e), win(parent) {
+        setCursor(cur);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setMouseTracking(true);
+    }
+protected:
+    void mousePressEvent(QMouseEvent *ev) override {
+        if (ev->button() == Qt::LeftButton && win && win->windowHandle()) {
+            win->windowHandle()->startSystemResize(edges);
+            ev->accept();
+            return;
+        }
+        QWidget::mousePressEvent(ev);
+    }
+};
+
+struct HqWin {
+    HqWindowWidget *w = nullptr;
+    QPointer<QWidget> status_pill;
+    QPointer<QWidget> find_bar;
+    QPointer<QWidget> host_widget;
+    QString desktop_id;
+};
+
+struct ScopedDesktopId {
+    QString prev;
+    bool changed = false;
+    explicit ScopedDesktopId(const QString &id) {
+        if (!id.isEmpty()) {
+            prev = QGuiApplication::desktopFileName();
+            if (prev != id) {
+                QGuiApplication::setDesktopFileName(id);
+                changed = true;
+            }
+        }
+    }
+    ~ScopedDesktopId() {
+        if (changed) QGuiApplication::setDesktopFileName(prev);
+    }
+};
+
+struct HqHost {
+    QWidget *wrap = nullptr;
+    QStackedWidget *stack = nullptr;
+};
+
+struct HqStatusPill {
+    QWidget *box = nullptr;
+    QLabel *label = nullptr;
+};
+
+struct HqFindBar {
+    QWidget *box = nullptr;
+    QLineEdit *entry = nullptr;
+    QLabel *count = nullptr;
+    QPushButton *prev = nullptr;
+    QPushButton *next = nullptr;
+    QPushButton *close_btn = nullptr;
+};
+
+/* ================================================================ */
+/*                          C API Implementation                    */
+/* ================================================================ */
+
+static char g_dummy_arg0[] = "hermes-lite";
+static char *g_dummy_argv[] = { g_dummy_arg0, nullptr };
+static int g_dummy_argc = 1;
+
+extern "C" {
+
+void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_bypass, int disable_gpu) {
+    if (g_app) return;
+
+    // Register custom UI scheme BEFORE constructing QApplication.
+    QWebEngineUrlScheme uiScheme("hermes-ui");
+    uiScheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
+    uiScheme.setFlags(
+        QWebEngineUrlScheme::SecureScheme |
+        QWebEngineUrlScheme::LocalAccessAllowed |
+        QWebEngineUrlScheme::ContentSecurityPolicyIgnored |
+        QWebEngineUrlScheme::FetchApiAllowed |
+        QWebEngineUrlScheme::CorsEnabled
+    );
+    QWebEngineUrlScheme::registerScheme(uiScheme);
+
+    if (qEnvironmentVariableIsEmpty("QTWEBENGINE_CHROMIUM_FLAGS")) {
+        QStringList flags;
+        if (proxy_url && proxy_url[0] != '\0') {
+            flags << QStringLiteral("--proxy-server=%1").arg(QString::fromUtf8(proxy_url));
+        }
+        if (proxy_bypass && proxy_bypass[0] != '\0') {
+            flags << QStringLiteral("--proxy-bypass-list=%1").arg(QString::fromUtf8(proxy_bypass));
+        }
+        flags << QStringLiteral("--enable-quic");
+        flags << QStringLiteral("--enable-smooth-scrolling");
+        if (disable_gpu) {
+            flags << QStringLiteral("--disable-gpu");
+        } else {
+            flags << QStringLiteral("--enable-gpu-rasterization");
+            flags << QStringLiteral("--ignore-gpu-blocklist");
+        }
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.join(' ').toUtf8());
+    }
+
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    g_app = new QApplication(g_dummy_argc, g_dummy_argv);
+    if (app_id && app_id[0] != '\0') {
+        QGuiApplication::setDesktopFileName(QString::fromUtf8(app_id));
+    }
+    QCoreApplication::setApplicationName(QStringLiteral("hermes-lite"));
+    QApplication::setQuitOnLastWindowClosed(false);
+}
+
+void hq_register_ui_html(const char *host, const char *html_utf8, size_t len) {
+    if (!host || !html_utf8) return;
+    std::lock_guard<std::mutex> lk(g_ui_mutex);
+    g_ui_html[QString::fromUtf8(host).toLower().toStdString()] = QByteArray(html_utf8, static_cast<qsizetype>(len));
+}
+
+int hq_app_run(void) {
+    if (!g_app) return 1;
+    return g_app->exec();
+}
+
+void hq_app_quit(void) {
+    if (g_app) {
+        QMetaObject::invokeMethod(g_app, []() { g_app->quit(); }, Qt::QueuedConnection);
+    }
+}
+
+void hq_set_dark_theme(int dark) {
+    if (!g_app) return;
+    QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+}
+
+void hq_post_idle(HqVoidCb cb, void *ud) {
+    if (!cb || !g_app) return;
+    QTimer::singleShot(0, g_app, [cb, ud]() { cb(ud); });
+}
+
+uint64_t hq_post_timer(uint32_t ms, int repeat, HqTimerCb cb, void *ud) {
+    if (!cb || !g_app) return 0;
+    uint64_t id;
+    auto *t = new QTimer(g_app);
+    t->setInterval(static_cast<int>(ms));
+    t->setSingleShot(!repeat);
+    {
+        std::lock_guard<std::mutex> lk(g_timer_mutex);
+        id = g_next_timer_id++;
+        g_timers[id] = t;
+    }
+    QObject::connect(t, &QTimer::timeout, g_app, [id, repeat, cb, ud]() {
+        int cont = cb(ud);
+        if (!repeat || !cont) {
+            QPointer<QTimer> tp;
+            {
+                std::lock_guard<std::mutex> lk(g_timer_mutex);
+                auto it = g_timers.find(id);
+                if (it != g_timers.end()) {
+                    tp = it->second;
+                    g_timers.erase(it);
+                }
+            }
+            if (tp) {
+                tp->stop();
+                tp->deleteLater();
+            }
+        }
+    });
+    t->start();
+    return id;
+}
+
+void hq_cancel_timer(uint64_t id) {
+    QPointer<QTimer> tp;
+    {
+        std::lock_guard<std::mutex> lk(g_timer_mutex);
+        auto it = g_timers.find(id);
+        if (it != g_timers.end()) {
+            tp = it->second;
+            g_timers.erase(it);
+        }
+    }
+    if (tp) {
+        tp->stop();
+        tp->deleteLater();
+    }
+}
+
+void hq_get_versions(char *qt_buf, size_t qt_cap, char *chromium_buf, size_t ch_cap) {
+    copy_str_to_buf(QString::fromLatin1(qVersion()), qt_buf, qt_cap);
+    copy_str_to_buf(QString::fromLatin1(qWebEngineChromiumVersion()), chromium_buf, ch_cap);
+}
+
+void hq_monitor_workarea(int *x, int *y, int *w, int *h) {
+    QScreen *scr = QGuiApplication::primaryScreen();
+    QRect r = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+    if (x) *x = r.x();
+    if (y) *y = r.y();
+    if (w) *w = r.width();
+    if (h) *h = r.height();
+}
+
+void hq_adblock_set_rules(const char *json_utf8, size_t len) {
+    if (!json_utf8) return;
+    QJsonParseError err{};
+    QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json_utf8, static_cast<qsizetype>(len)), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isArray()) return;
+
+    std::unordered_set<std::string> domains;
+    std::vector<QRegularExpression> regexes;
+    QStringList selectors;
+
+    // Fast extractor for ^https?://([a-z0-9-]+\.)*domain\.tld/$
+    static const QRegularExpression simpleDomRe(
+        QStringLiteral("^\\^https\\?://\\(\\[a-z0-9-\\]\\+\\\\\\.\\)\\*([a-z0-9\\\\.-]+)/$"));
+
+    const QJsonArray arr = doc.array();
+    for (const auto &v : arr) {
+        if (!v.isObject()) continue;
+        const QJsonObject obj = v.toObject();
+        const QJsonObject action = obj.value(QLatin1String("action")).toObject();
+        const QString atype = action.value(QLatin1String("type")).toString();
+        if (atype == QLatin1String("css-display-none")) {
+            const QString sel = action.value(QLatin1String("selector")).toString().trimmed();
+            if (!sel.isEmpty()) selectors << sel;
+            continue;
+        }
+        if (atype != QLatin1String("block")) continue;
+        const QString uf = obj.value(QLatin1String("trigger")).toObject().value(QLatin1String("url-filter")).toString();
+        if (uf.isEmpty()) continue;
+
+        auto m = simpleDomRe.match(uf);
+        if (m.hasMatch()) {
+            QString dom = m.captured(1);
+            dom.replace(QStringLiteral("\\."), QStringLiteral("."));
+            dom = dom.toLower();
+            if (!dom.isEmpty() && !dom.endsWith(QLatin1Char('.'))) {
+                domains.insert(dom.toStdString());
+                continue;
+            }
+        }
+        QRegularExpression re(uf, QRegularExpression::CaseInsensitiveOption);
+        if (re.isValid()) {
+            regexes.push_back(re);
+        }
+    }
+
+    QString css;
+    if (!selectors.isEmpty()) {
+        css = selectors.join(QLatin1String(", ")) + QStringLiteral(" { display: none !important; }");
+    }
+
+    std::unique_lock<std::shared_mutex> lk(g_adblock_mutex);
+    g_adblock_domains = std::move(domains);
+    g_adblock_regexes = std::move(regexes);
+    g_adblock_cosmetic_css = css;
+}
+
+void hq_adblock_set_enabled(int enabled) {
+    g_adblock_enabled.store(enabled != 0, std::memory_order_relaxed);
+}
+
+HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral) {
+    auto *p = new HqProfile();
+    p->ephemeral = (ephemeral != 0);
+    if (p->ephemeral) {
+        p->profile = new QWebEngineProfile(g_app);
+    } else {
+        p->profile = new QWebEngineProfile(QString::fromUtf8(storage_name ? storage_name : "default"), g_app);
+        if (data_dir && data_dir[0] != '\0') {
+            QDir().mkpath(QString::fromUtf8(data_dir));
+            p->profile->setPersistentStoragePath(QString::fromUtf8(data_dir));
+        }
+        if (cache_dir && cache_dir[0] != '\0') {
+            QDir().mkpath(QString::fromUtf8(cache_dir));
+            p->profile->setCachePath(QString::fromUtf8(cache_dir));
+        }
+        p->profile->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+        p->profile->setHttpCacheMaximumSize(512 * 1024 * 1024);
+        p->profile->setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
+    }
+
+    // Install custom UI scheme handler on every profile
+    p->ui_handler = new HqUiSchemeHandler(p->profile);
+    p->profile->installUrlSchemeHandler("hermes-ui", p->ui_handler);
+
+    // Install native IO-thread adblock interceptor on browsing profiles
+    QString sname = QString::fromUtf8(storage_name ? storage_name : "");
+    if (sname != QLatin1String("hermes-ui")) {
+        p->interceptor = new HqAdblockInterceptor(p->profile);
+        p->profile->setUrlRequestInterceptor(p->interceptor);
+    }
+    return p;
+}
+
+void hq_profile_set_download_cb(HqProfile *p, HqDownloadCb cb, void *ud) {
+    if (!p || !p->profile || !cb) return;
+    QObject::connect(p->profile, &QWebEngineProfile::downloadRequested, p->profile,
+        [cb, ud](QWebEngineDownloadRequest *req) {
+            auto *dl = new HqDownload(req);
+            QByteArray url = req->url().toString().toUtf8();
+            QByteArray fname = req->suggestedFileName().toUtf8();
+            QByteArray mime = req->mimeType().toUtf8();
+            cb(dl, url.constData(), fname.constData(), mime.constData(), req->totalBytes(), ud);
+        });
+}
+
+void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache) {
+    if (!p || !p->profile) return;
+    if (clear_cookies && p->profile->cookieStore()) {
+        p->profile->cookieStore()->deleteAllCookies();
+    }
+    if (clear_cache) {
+        p->profile->clearHttpCache();
+        p->profile->clearAllVisitedLinks();
+    }
+}
+
+void hq_profile_clear_site_cookies(HqProfile *p, const char *host) {
+    if (!p || !p->profile || !host || !p->profile->cookieStore()) return;
+    QString target = QString::fromUtf8(host).toLower();
+    // QtWebEngine does not expose synchronous cookie enumeration by host in a simple call;
+    // loadAllCookies is async and triggers cookieAdded for existing cookies.
+    auto *store = p->profile->cookieStore();
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = QObject::connect(store, &QWebEngineCookieStore::cookieAdded, store,
+        [store, target](const QNetworkCookie &c) {
+            QString dom = c.domain().toLower();
+            if (dom.startsWith(QLatin1Char('.'))) dom = dom.mid(1);
+            if (dom == target || dom.endsWith(QLatin1Char('.') + target) || target.endsWith(QLatin1Char('.') + dom)) {
+                store->deleteCookie(c);
+            }
+        });
+    QTimer::singleShot(1500, store, [conn]() { QObject::disconnect(*conn); });
+    store->loadAllCookies();
+}
+
+int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path) {
+    if (!p || !p->profile || p->ephemeral || !jar_path || jar_path[0] == '\0') return 0;
+    QWebEngineCookieStore *store = p->profile->cookieStore();
+    if (!store) return 0;
+    QFile f(QString::fromUtf8(jar_path));
+    if (!f.open(QIODevice::ReadOnly)) return 0;
+
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QList<QPair<QNetworkCookie, QUrl>> batch;
+
+    while (!f.atEnd()) {
+        QByteArray line = f.readLine();
+        while (line.endsWith('\n') || line.endsWith('\r')) line.chop(1);
+        if (line.isEmpty()) continue;
+
+        bool httpOnly = false;
+        if (line.startsWith("#HttpOnly_")) {
+            httpOnly = true;
+            line = line.mid(10);
+        } else if (line.startsWith('#')) {
+            continue;
+        }
+
+        const QList<QByteArray> cols = line.split('\t');
+        if (cols.size() < 7) continue;
+
+        const QByteArray domainRaw = cols[0].trimmed();
+        const bool includeSubdomains = (cols[1].trimmed().compare("TRUE", Qt::CaseInsensitive) == 0);
+        const QByteArray pathRaw = cols[2].trimmed();
+        const bool secure = (cols[3].trimmed().compare("TRUE", Qt::CaseInsensitive) == 0);
+        bool expOk = false;
+        const qint64 expires = cols[4].trimmed().toLongLong(&expOk);
+        const QByteArray name = cols[5];
+        const QByteArray value = cols[6];
+
+        if (domainRaw.isEmpty() || name.isEmpty()) continue;
+        if (expOk && expires > 0 && expires <= now) continue;
+
+        QNetworkCookie c(name, value);
+        const QString cookiePath = pathRaw.isEmpty() ? QStringLiteral("/") : QString::fromUtf8(pathRaw);
+        c.setPath(cookiePath);
+        c.setSecure(secure);
+        c.setHttpOnly(httpOnly);
+        if (expOk && expires > 0) {
+            c.setExpirationDate(QDateTime::fromSecsSinceEpoch(expires, QTimeZone::utc()));
+        }
+        if (cols.size() >= 8) {
+            const QByteArray ss = cols[7].trimmed();
+            if (ss.compare("Strict", Qt::CaseInsensitive) == 0) {
+                c.setSameSitePolicy(QNetworkCookie::SameSite::Strict);
+            } else if (ss.compare("Lax", Qt::CaseInsensitive) == 0) {
+                c.setSameSitePolicy(QNetworkCookie::SameSite::Lax);
+            } else if (ss.compare("None", Qt::CaseInsensitive) == 0 && secure) {
+                c.setSameSitePolicy(QNetworkCookie::SameSite::None);
+            }
+        }
+
+        QByteArray cleanHost = domainRaw;
+        while (cleanHost.startsWith('.')) cleanHost = cleanHost.mid(1);
+        if (cleanHost.isEmpty()) continue;
+
+        if (includeSubdomains) {
+            c.setDomain(QStringLiteral(".") + QString::fromUtf8(cleanHost));
+        }
+
+        QUrl origin;
+        origin.setScheme(secure ? QStringLiteral("https") : QStringLiteral("http"));
+        origin.setHost(QString::fromUtf8(cleanHost));
+        origin.setPath(cookiePath);
+
+        batch.append(qMakePair(c, origin));
+    }
+    if (!batch.isEmpty()) {
+        QTimer::singleShot(1500, p->profile, [store, batch]() {
+            for (const auto &pair : batch) {
+                store->setCookie(pair.first, pair.second);
+            }
+        });
+    }
+    return batch.size();
+}
+
+void hq_download_accept(HqDownload *dl, const char *dir, const char *filename) {
+    if (!dl || !dl->req) return;
+    if (dir && dir[0] != '\0') {
+        QDir().mkpath(QString::fromUtf8(dir));
+        dl->req->setDownloadDirectory(QString::fromUtf8(dir));
+    }
+    if (filename && filename[0] != '\0') {
+        dl->req->setDownloadFileName(QString::fromUtf8(filename));
+    }
+    dl->req->accept();
+}
+
+void hq_download_cancel(HqDownload *dl) {
+    if (!dl || !dl->req) return;
+    dl->req->cancel();
+}
+
+void hq_download_set_callbacks(HqDownload *dl, HqDlProgressCb on_prog, HqDlStateCb on_state, void *ud) {
+    if (!dl || !dl->req) return;
+    QWebEngineDownloadRequest *req = dl->req;
+    if (on_prog) {
+        QObject::connect(req, &QWebEngineDownloadRequest::receivedBytesChanged, req, [req, on_prog, ud]() {
+            on_prog(req->receivedBytes(), req->totalBytes(), ud);
+        });
+    }
+    if (on_state) {
+        QObject::connect(req, &QWebEngineDownloadRequest::stateChanged, req, [req, on_state, ud](QWebEngineDownloadRequest::DownloadState st) {
+            int code = 0;
+            switch (st) {
+                case QWebEngineDownloadRequest::DownloadCompleted: code = 1; break;
+                case QWebEngineDownloadRequest::DownloadCancelled: code = 2; break;
+                case QWebEngineDownloadRequest::DownloadInterrupted: code = 3; break;
+                default: return;
+            }
+            QByteArray err = req->interruptReasonString().toUtf8();
+            on_state(code, err.constData(), ud);
+        });
+    }
+}
+
+void hq_download_free_handle(HqDownload *dl) {
+    delete dl;
+}
+
+HqWin *hq_win_create(
+    const char *title,
+    int w,
+    int h,
+    int frameless,
+    int transparent,
+    const char *desktop_id,
+    const char *icon_path,
+    int keep_above
+) {
+    auto *win = new HqWin();
+    if (desktop_id && desktop_id[0] != '\0') {
+        win->desktop_id = QString::fromUtf8(desktop_id);
+    }
+    win->w = new HqWindowWidget(frameless != 0, transparent != 0, keep_above != 0);
+    if (title) win->w->setWindowTitle(QString::fromUtf8(title));
+    win->w->resize(qMax(1, w), qMax(1, h));
+    if (icon_path && icon_path[0] != '\0') {
+        win->w->setWindowIcon(QIcon(QString::fromUtf8(icon_path)));
+    }
+    return win;
+}
+
+void hq_win_set_close_cb(HqWin *win, HqCloseCb cb, void *ud) {
+    if (!win) return;
+    win->w->close_cb = cb;
+    win->w->close_ud = ud;
+}
+
+void hq_win_set_resize_cb(HqWin *win, HqResizeCb cb, void *ud) {
+    if (!win) return;
+    win->w->resize_cb = cb;
+    win->w->resize_ud = ud;
+}
+
+void hq_win_set_state_cb(HqWin *win, HqStateCb cb, void *ud) {
+    if (!win) return;
+    win->w->state_cb = cb;
+    win->w->state_ud = ud;
+}
+
+void hq_win_set_key_cb(HqWin *win, HqKeyCb cb, void *ud) {
+    if (!win) return;
+    win->w->key_cb = cb;
+    win->w->key_ud = ud;
+    if (g_app) {
+        g_app->removeEventFilter(win->w);
+        g_app->installEventFilter(win->w);
+    }
+}
+
+void hq_win_show(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    win->w->show();
+}
+void hq_win_hide(HqWin *win) { if (win && win->w) win->w->hide(); }
+void hq_win_present(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    if (win->w->isMinimized()) win->w->showNormal();
+    win->w->show();
+    win->w->raise();
+    win->w->activateWindow();
+}
+void hq_win_close(HqWin *win) { if (win && win->w) win->w->close(); }
+void hq_win_destroy(HqWin *win) {
+    if (!win) return;
+    if (g_app && win->w) g_app->removeEventFilter(win->w);
+    delete win->w;
+    delete win;
+}
+void hq_win_maximize(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    win->w->showMaximized();
+}
+void hq_win_unmaximize(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    win->w->showNormal();
+}
+void hq_win_minimize(HqWin *win) { if (win && win->w) win->w->showMinimized(); }
+void hq_win_fullscreen(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    win->w->showFullScreen();
+}
+void hq_win_unfullscreen(HqWin *win) {
+    if (!win || !win->w) return;
+    ScopedDesktopId guard(win->desktop_id);
+    win->w->showNormal();
+}
+int hq_win_is_maximized(HqWin *win) { return (win && win->w && win->w->isMaximized()) ? 1 : 0; }
+int hq_win_is_fullscreen(HqWin *win) { return (win && win->w && win->w->isFullScreen()) ? 1 : 0; }
+int hq_win_is_visible(HqWin *win) { return (win && win->w && win->w->isVisible()) ? 1 : 0; }
+void hq_win_size(HqWin *win, int *w, int *h) {
+    if (!win || !win->w) return;
+    if (w) *w = win->w->width();
+    if (h) *h = win->w->height();
+}
+void hq_win_resize(HqWin *win, int w, int h) {
+    if (win && win->w) win->w->resize(qMax(1, w), qMax(1, h));
+}
+void hq_win_set_title(HqWin *win, const char *title) {
+    if (win && win->w && title) win->w->setWindowTitle(QString::fromUtf8(title));
+}
+void hq_win_set_backdrop(HqWin *win, int enabled, double r, double g, double b) {
+    if (!win || !win->w) return;
+    win->w->backdrop_enabled = (enabled != 0);
+    win->w->backdrop_color = QColor::fromRgbF(r, g, b, 1.0);
+    win->w->update();
+}
+void hq_win_start_move(HqWin *win) {
+    if (win && win->w && win->w->windowHandle()) {
+        win->w->windowHandle()->startSystemMove();
+    }
+}
+void hq_win_start_resize(HqWin *win, const char *edge) {
+    if (!win || !win->w || !win->w->windowHandle() || !edge) return;
+    Qt::Edges edges;
+    QString e = QString::fromLatin1(edge);
+    if (e.contains(QLatin1Char('n'))) edges |= Qt::TopEdge;
+    if (e.contains(QLatin1Char('s'))) edges |= Qt::BottomEdge;
+    if (e.contains(QLatin1Char('w'))) edges |= Qt::LeftEdge;
+    if (e.contains(QLatin1Char('e'))) edges |= Qt::RightEdge;
+    if (edges) win->w->windowHandle()->startSystemResize(edges);
+}
+
+void hq_win_add_resize_handles(HqWin *win) {
+    if (!win || !win->w || !win->w->resize_handles.isEmpty()) return;
+    const struct { Qt::Edges e; Qt::CursorShape c; } specs[8] = {
+        { Qt::TopEdge, Qt::SizeVerCursor },
+        { Qt::BottomEdge, Qt::SizeVerCursor },
+        { Qt::LeftEdge, Qt::SizeHorCursor },
+        { Qt::RightEdge, Qt::SizeHorCursor },
+        { Qt::TopEdge | Qt::LeftEdge, Qt::SizeFDiagCursor },
+        { Qt::TopEdge | Qt::RightEdge, Qt::SizeBDiagCursor },
+        { Qt::BottomEdge | Qt::LeftEdge, Qt::SizeBDiagCursor },
+        { Qt::BottomEdge | Qt::RightEdge, Qt::SizeFDiagCursor },
+    };
+    for (const auto &s : specs) {
+        auto *hw = new HqResizeHandle(s.e, s.c, win->w);
+        hw->show();
+        win->w->resize_handles.append(hw);
+    }
+    win->w->update_resize_handles_geometry();
+}
+
+void hq_win_raise_overlays(HqWin *win) {
+    if (!win || !win->w) return;
+    if (win->status_pill) win->status_pill->raise();
+    if (win->find_bar) win->find_bar->raise();
+    win->w->update_resize_handles_geometry();
+}
+
+void hq_win_set_base_webview(HqWin *win, HqWebView *wv) {
+    if (!win || !win->w || !wv || !wv->impl.view) return;
+    wv->impl.view->setParent(win->w);
+    wv->impl.view->setGeometry(0, 0, win->w->width(), win->w->height());
+    wv->impl.view->lower();
+    wv->impl.view->show();
+    wv->impl.owned_by_layout = true;
+    win->w->base_wv = wv->impl.view;
+    hq_win_raise_overlays(win);
+}
+
+HqHost *hq_host_create(HqWin *parent) {
+    auto *h = new HqHost();
+    h->wrap = new QWidget(parent ? parent->w : nullptr);
+    h->wrap->setContentsMargins(0, 0, 0, 0);
+    auto *lay = new QVBoxLayout(h->wrap);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+    h->stack = new QStackedWidget(h->wrap);
+    lay->addWidget(h->stack);
+    h->wrap->hide();
+    if (parent) parent->host_widget = h->wrap;
+    return h;
+}
+
+void hq_host_reparent(HqHost *h, HqWin *new_parent) {
+    if (!h || !h->wrap || !new_parent || !new_parent->w) return;
+    bool vis = h->wrap->isVisible();
+    h->wrap->setParent(new_parent->w);
+    new_parent->host_widget = h->wrap;
+    if (vis) {
+        h->wrap->show();
+        h->wrap->raise();
+    }
+    hq_win_raise_overlays(new_parent);
+}
+
+void hq_host_set_rect(HqHost *h, int x, int y, int w, int ht) {
+    if (!h || !h->wrap) return;
+    h->wrap->setGeometry(x, y, qMax(1, w), qMax(1, ht));
+}
+
+void hq_host_set_visible(HqHost *h, int visible) {
+    if (!h || !h->wrap) return;
+    if (visible) {
+        h->wrap->show();
+        h->wrap->raise();
+        if (auto *pw = qobject_cast<HqWindowWidget *>(h->wrap->parentWidget())) {
+            pw->update_resize_handles_geometry();
+        }
+    } else {
+        h->wrap->hide();
+    }
+}
+
+int hq_host_is_visible(HqHost *h) {
+    return (h && h->wrap && h->wrap->isVisible()) ? 1 : 0;
+}
+
+void hq_host_add_webview(HqHost *h, HqWebView *wv) {
+    if (!h || !h->stack || !wv || !wv->impl.view) return;
+    if (h->stack->indexOf(wv->impl.view) < 0) {
+        h->stack->addWidget(wv->impl.view);
+    }
+    wv->impl.owned_by_layout = true;
+}
+
+void hq_host_remove_webview(HqHost *h, HqWebView *wv) {
+    if (!h || !h->stack || !wv || !wv->impl.view) return;
+    h->stack->removeWidget(wv->impl.view);
+}
+
+void hq_host_set_active_webview(HqHost *h, HqWebView *wv) {
+    if (!h || !h->stack || !wv || !wv->impl.view) return;
+    if (h->stack->indexOf(wv->impl.view) < 0) {
+        h->stack->addWidget(wv->impl.view);
+    }
+    h->stack->setCurrentWidget(wv->impl.view);
+    wv->impl.view->show();
+}
+
+void hq_wv_reparent_to_win(HqWebView *wv, HqWin *win) {
+    if (!wv || !wv->impl.view || !win || !win->w) return;
+    wv->impl.view->setParent(win->w);
+    wv->impl.view->setGeometry(0, 0, win->w->width(), win->w->height());
+    wv->impl.view->show();
+    win->w->base_wv = wv->impl.view;
+    hq_win_raise_overlays(win);
+}
+
+void hq_wv_return_to_host(HqWebView *wv, HqHost *h) {
+    if (!wv || !wv->impl.view || !h || !h->stack) return;
+    if (h->stack->indexOf(wv->impl.view) < 0) {
+        h->stack->addWidget(wv->impl.view);
+    }
+    wv->impl.view->show();
+}
+
+HqStatusPill *hq_status_create(HqWin *parent) {
+    auto *p = new HqStatusPill();
+    p->box = new QWidget(parent ? parent->w : nullptr);
+    auto *lay = new QHBoxLayout(p->box);
+    lay->setContentsMargins(8, 3, 8, 3);
+    p->label = new QLabel(p->box);
+    lay->addWidget(p->label);
+    p->box->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    p->box->hide();
+    if (parent) parent->status_pill = p->box;
+    return p;
+}
+
+void hq_status_reparent(HqStatusPill *p, HqWin *new_parent) {
+    if (!p || !p->box || !new_parent || !new_parent->w) return;
+    p->box->setParent(new_parent->w);
+    new_parent->status_pill = p->box;
+    p->box->raise();
+}
+
+void hq_status_update(HqStatusPill *p, const char *text, int rtl, int left, int bottom, int visible, int dark) {
+    if (!p || !p->box || !p->label) return;
+    if (!visible || !text || text[0] == '\0') {
+        p->box->hide();
+        return;
+    }
+    p->label->setText(QString::fromUtf8(text));
+    p->label->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    p->box->setStyleSheet(dark
+        ? QStringLiteral("QWidget{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
+        : QStringLiteral("QWidget{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
+    p->box->adjustSize();
+    int pw = p->box->parentWidget() ? p->box->parentWidget()->width() : 800;
+    int ph = p->box->parentWidget() ? p->box->parentWidget()->height() : 600;
+    int bw = qMin(p->box->width(), qMax(80, pw - left - 16));
+    int bh = p->box->height();
+    p->box->setGeometry(left, ph - bottom - bh, bw, bh);
+    p->box->show();
+    p->box->raise();
+}
+
+HqFindBar *hq_findbar_create(
+    HqWin *parent,
+    HqFindChangedCb on_changed,
+    HqFindStepCb on_step,
+    HqVoidCb on_close,
+    void *ud
+) {
+    auto *b = new HqFindBar();
+    b->box = new QWidget(parent ? parent->w : nullptr);
+    auto *lay = new QHBoxLayout(b->box);
+    lay->setContentsMargins(6, 4, 6, 4);
+    lay->setSpacing(4);
+    b->entry = new QLineEdit(b->box);
+    b->entry->setFixedWidth(185);
+    b->count = new QLabel(b->box);
+    b->prev = new QPushButton(QStringLiteral("▲"), b->box);
+    b->next = new QPushButton(QStringLiteral("▼"), b->box);
+    b->close_btn = new QPushButton(QStringLiteral("×"), b->box);
+    for (auto *btn : { b->prev, b->next, b->close_btn }) {
+        btn->setFixedSize(22, 22);
+        btn->setFocusPolicy(Qt::NoFocus);
+    }
+    lay->addWidget(b->entry);
+    lay->addWidget(b->count);
+    lay->addWidget(b->prev);
+    lay->addWidget(b->next);
+    lay->addWidget(b->close_btn);
+    b->box->adjustSize();
+    b->box->hide();
+    if (parent) parent->find_bar = b->box;
+
+    if (on_changed) {
+        QObject::connect(b->entry, &QLineEdit::textChanged, b->entry, [on_changed, ud](const QString &t) {
+            QByteArray u = t.toUtf8();
+            on_changed(u.constData(), ud);
+        });
+    }
+    if (on_step) {
+        QObject::connect(b->entry, &QLineEdit::returnPressed, b->entry, [on_step, ud]() {
+            bool shift = (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) != 0;
+            on_step(shift ? 0 : 1, ud);
+        });
+        QObject::connect(b->prev, &QPushButton::clicked, b->prev, [on_step, ud]() { on_step(0, ud); });
+        QObject::connect(b->next, &QPushButton::clicked, b->next, [on_step, ud]() { on_step(1, ud); });
+    }
+    if (on_close) {
+        QObject::connect(b->close_btn, &QPushButton::clicked, b->close_btn, [on_close, ud]() { on_close(ud); });
+    }
+    hq_findbar_set_dark(b, 0);
+    return b;
+}
+
+void hq_findbar_reparent(HqFindBar *b, HqWin *new_parent) {
+    if (!b || !b->box || !new_parent || !new_parent->w) return;
+    b->box->setParent(new_parent->w);
+    new_parent->find_bar = b->box;
+    b->box->raise();
+}
+
+void hq_findbar_set_pos(HqFindBar *b, int top, int right) {
+    if (!b || !b->box) return;
+    b->box->adjustSize();
+    int pw = b->box->parentWidget() ? b->box->parentWidget()->width() : 800;
+    int x = qMax(8, pw - right - b->box->width());
+    b->box->move(x, top);
+}
+
+void hq_findbar_show(HqFindBar *b, const char *placeholder) {
+    if (!b || !b->box || !b->entry) return;
+    if (placeholder) b->entry->setPlaceholderText(QString::fromUtf8(placeholder));
+    b->box->show();
+    b->box->raise();
+    b->entry->setFocus();
+    b->entry->selectAll();
+}
+
+void hq_findbar_hide(HqFindBar *b) {
+    if (!b || !b->box) return;
+    b->box->hide();
+}
+
+void hq_findbar_set_count(HqFindBar *b, const char *text) {
+    if (!b || !b->count) return;
+    b->count->setText(QString::fromUtf8(text ? text : ""));
+    if (b->box) b->box->adjustSize();
+}
+
+void hq_findbar_set_dark(HqFindBar *b, int dark) {
+    if (!b || !b->box) return;
+    b->box->setStyleSheet(dark
+        ? QStringLiteral("QWidget{background:#26262a;border:1px solid #444;border-radius:8px;color:#eee;} QLineEdit{background:#1b1b1e;border:1px solid #3c3c42;border-radius:5px;padding:2px 6px;color:#eee;} QPushButton{background:transparent;border:none;border-radius:4px;color:#ddd;} QPushButton:hover{background:#383840;} QLabel{border:none;background:transparent;font-size:11px;color:#aaa;}")
+        : QStringLiteral("QWidget{background:#ffffff;border:1px solid #d0d7de;border-radius:8px;color:#1f2328;} QLineEdit{background:#f6f8fa;border:1px solid #d0d7de;border-radius:5px;padding:2px 6px;color:#1f2328;} QPushButton{background:transparent;border:none;border-radius:4px;color:#333;} QPushButton:hover{background:#eef1f4;} QLabel{border:none;background:transparent;font-size:11px;color:#57606a;}"));
+}
+
+void hq_findbar_text(HqFindBar *b, char *buf, size_t cap) {
+    if (!b || !b->entry) return;
+    copy_str_to_buf(b->entry->text(), buf, cap);
+}
+
+HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqIpcCb on_ipc, void *ipc_ud) {
+    QWebEngineProfile *prof = (profile && profile->profile) ? profile->profile : QWebEngineProfile::defaultProfile();
+    auto *wv = new HqWebView();
+    wv->impl.is_web_tab = (is_web_tab != 0);
+    wv->impl.view = new HqQWebEngineView(prof, nullptr);
+    wv->impl.view->owner = &wv->impl;
+    wv->impl.page = new HqWebPage(prof, wv->impl.view);
+    wv->impl.page->owner = &wv->impl;
+    wv->impl.view->setPage(wv->impl.page);
+
+    if (transparent) {
+        wv->impl.view->setAttribute(Qt::WA_TranslucentBackground, true);
+        wv->impl.view->setStyleSheet(QStringLiteral("background:transparent;"));
+        wv->impl.page->setBackgroundColor(Qt::transparent);
+    }
+
+    auto *settings = wv->impl.page->settings();
+    settings->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
+    settings->setAttribute(QWebEngineSettings::JavascriptCanAccessClipboard, true);
+    settings->setAttribute(QWebEngineSettings::JavascriptCanPaste, true);
+    settings->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
+    settings->setAttribute(QWebEngineSettings::WebGLEnabled, true);
+    settings->setAttribute(QWebEngineSettings::Accelerated2dCanvasEnabled, true);
+    settings->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);
+    settings->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, true);
+    settings->setAttribute(QWebEngineSettings::PluginsEnabled, true);
+    settings->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
+    settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+
+    // Attach QWebChannel + window.ipc.postMessage shim
+    if (on_ipc) {
+        wv->impl.channel = new QWebChannel(wv->impl.page);
+        wv->impl.bridge = new HqIpcBridge(wv->impl.channel);
+        wv->impl.bridge->cb = on_ipc;
+        wv->impl.bridge->ud = ipc_ud;
+        wv->impl.channel->registerObject(QStringLiteral("hlBridge"), wv->impl.bridge);
+        wv->impl.page->setWebChannel(wv->impl.channel);
+
+        QWebEngineScript shim;
+        shim.setName(QStringLiteral("hl-ipc-shim"));
+        shim.setSourceCode(make_ipc_shim_script());
+        shim.setInjectionPoint(QWebEngineScript::DocumentCreation);
+        shim.setWorldId(QWebEngineScript::MainWorld);
+        shim.setRunsOnSubFrames(false);
+        wv->impl.page->scripts().insert(shim);
+    }
+
+    // Inject cosmetic adblock CSS on web tabs
+    if (is_web_tab) {
+        QString cssJs = make_cosmetic_adblock_script();
+        if (!cssJs.isEmpty()) {
+            QWebEngineScript s;
+            s.setName(QStringLiteral("hl-adblock-css"));
+            s.setSourceCode(cssJs);
+            s.setInjectionPoint(QWebEngineScript::DocumentReady);
+            s.setWorldId(QWebEngineScript::MainWorld);
+            s.setRunsOnSubFrames(true);
+            wv->impl.page->scripts().insert(s);
+        }
+    }
+
+    return wv;
+}
+
+void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
+    if (!wv || !cbs || !wv->impl.page || !wv->impl.view) return;
+    wv->impl.cbs = *cbs;
+    wv->impl.cb_ud = ud;
+    HqWebViewImpl *impl = &wv->impl;
+    QWebEnginePage *page = impl->page;
+    QWebEngineView *view = impl->view;
+
+    if (cbs->on_load) {
+        QObject::connect(view, &QWebEngineView::loadStarted, view, [impl, view]() {
+            QByteArray u = view->url().toString().toUtf8();
+            if (impl->cbs.on_load) impl->cbs.on_load(0, u.constData(), impl->cb_ud);
+        });
+        QObject::connect(view, &QWebEngineView::urlChanged, view, [impl](const QUrl &url) {
+            QByteArray u = url.toString().toUtf8();
+            if (impl->cbs.on_load) impl->cbs.on_load(1, u.constData(), impl->cb_ud);
+        });
+        QObject::connect(view, &QWebEngineView::loadFinished, view, [impl, view](bool ok) {
+            QByteArray u = view->url().toString().toUtf8();
+            if (impl->cbs.on_load) impl->cbs.on_load(ok ? 2 : 3, u.constData(), impl->cb_ud);
+        });
+    }
+    if (cbs->on_title) {
+        QObject::connect(view, &QWebEngineView::titleChanged, view, [impl](const QString &t) {
+            QByteArray u = t.toUtf8();
+            if (impl->cbs.on_title) impl->cbs.on_title(u.constData(), impl->cb_ud);
+        });
+    }
+    if (cbs->on_icon) {
+        QObject::connect(view, &QWebEngineView::iconChanged, view, [impl](const QIcon &icon) {
+            if (icon.isNull() || !impl->cbs.on_icon) return;
+            QPixmap pm = icon.pixmap(32, 32);
+            if (pm.isNull()) return;
+            QByteArray png = image_to_png_bytes(pm.toImage());
+            if (!png.isEmpty()) {
+                impl->cbs.on_icon(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), impl->cb_ud);
+            }
+        });
+    }
+    if (cbs->on_hover) {
+        QObject::connect(page, &QWebEnginePage::linkHovered, view, [impl](const QString &url) {
+            QByteArray u = url.toUtf8();
+            if (impl->cbs.on_hover) impl->cbs.on_hover(u.constData(), impl->cb_ud);
+        });
+    }
+    if (cbs->on_audio) {
+        QObject::connect(page, &QWebEnginePage::recentlyAudibleChanged, view, [impl](bool aud) {
+            if (impl->cbs.on_audio) impl->cbs.on_audio(aud ? 1 : 0, impl->cb_ud);
+        });
+    }
+    if (cbs->on_muted) {
+        QObject::connect(page, &QWebEnginePage::audioMutedChanged, view, [impl](bool muted) {
+            if (impl->cbs.on_muted) impl->cbs.on_muted(muted ? 1 : 0, impl->cb_ud);
+        });
+    }
+    if (cbs->on_fullscreen) {
+        QObject::connect(page, &QWebEnginePage::fullScreenRequested, view, [impl](QWebEngineFullScreenRequest req) {
+            req.accept();
+            if (impl->cbs.on_fullscreen) impl->cbs.on_fullscreen(req.toggleOn() ? 1 : 0, impl->cb_ud);
+        });
+    }
+    if (cbs->on_find_result) {
+        QObject::connect(page, &QWebEnginePage::findTextFinished, view, [impl](const QWebEngineFindTextResult &res) {
+            if (impl->cbs.on_find_result) {
+                impl->cbs.on_find_result(
+                    static_cast<uint32_t>(res.activeMatch()),
+                    static_cast<uint32_t>(res.numberOfMatches()),
+                    impl->cb_ud
+                );
+            }
+        });
+    }
+    if (cbs->on_permission) {
+        QObject::connect(page, &QWebEnginePage::permissionRequested, view, [impl](QWebEnginePermission perm) {
+            QString kind = perm_type_key(perm.permissionType());
+            if (kind.isEmpty()) {
+                perm.deny();
+                return;
+            }
+            auto *req = new HqPermReq(perm);
+            QByteArray host = perm.origin().host().toLower().toUtf8();
+            QByteArray k = kind.toUtf8();
+            impl->cbs.on_permission(host.constData(), k.constData(), req, impl->cb_ud);
+        });
+    }
+}
+
+void hq_wv_destroy(HqWebView *wv) {
+    if (!wv) return;
+    auto on_d = wv->impl.cbs.on_destroy;
+    auto ud = wv->impl.cb_ud;
+    if (wv->impl.devtools_win) wv->impl.devtools_win->close();
+    if (wv->impl.view) {
+        wv->impl.view->setParent(nullptr);
+        wv->impl.view->deleteLater();
+        wv->impl.view = nullptr;
+    }
+    if (on_d) on_d(ud);
+    delete wv;
+}
+
+void hq_wv_load_url(HqWebView *wv, const char *url) {
+    if (!wv || !wv->impl.view || !url) return;
+    wv->impl.view->setUrl(QUrl::fromUserInput(QString::fromUtf8(url)));
+}
+
+void hq_wv_load_html(HqWebView *wv, const char *html, const char *base_url) {
+    if (!wv || !wv->impl.view || !html) return;
+    QUrl base = (base_url && base_url[0] != '\0') ? QUrl(QString::fromUtf8(base_url)) : QUrl(QStringLiteral("about:blank"));
+    wv->impl.view->setHtml(QString::fromUtf8(html), base);
+}
+
+void hq_wv_eval(HqWebView *wv, const char *js) {
+    if (!wv || !wv->impl.page || !js) return;
+    wv->impl.page->runJavaScript(QString::fromUtf8(js));
+}
+
+void hq_wv_eval_cb(HqWebView *wv, const char *js, HqStrCb cb, void *ud) {
+    if (!wv || !wv->impl.page || !js) {
+        if (cb) cb("null", ud);
+        return;
+    }
+    QString code = QString::fromUtf8(js);
+    wv->impl.page->runJavaScript(code, [cb, ud](const QVariant &v) {
+        if (!cb) return;
+        QByteArray out;
+        if (v.isNull() || !v.isValid()) {
+            out = "null";
+        } else if (v.typeId() == QMetaType::QVariantMap || v.typeId() == QMetaType::QVariantList) {
+            out = QJsonDocument::fromVariant(v).toJson(QJsonDocument::Compact);
+        } else if (v.typeId() == QMetaType::QString) {
+            QJsonArray a;
+            a.append(v.toString());
+            QByteArray arr = QJsonDocument(a).toJson(QJsonDocument::Compact);
+            out = arr.mid(1, arr.size() - 2);
+        } else if (v.typeId() == QMetaType::Bool) {
+            out = v.toBool() ? "true" : "false";
+        } else if (v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Int || v.typeId() == QMetaType::LongLong) {
+            out = v.toString().toUtf8();
+        } else {
+            out = QJsonDocument::fromVariant(v).toJson(QJsonDocument::Compact);
+            if (out.isEmpty()) out = "null";
+        }
+        cb(out.constData(), ud);
+    });
+}
+
+void hq_wv_back(HqWebView *wv) { if (wv && wv->impl.view) wv->impl.view->back(); }
+void hq_wv_forward(HqWebView *wv) { if (wv && wv->impl.view) wv->impl.view->forward(); }
+void hq_wv_reload(HqWebView *wv) { if (wv && wv->impl.view) wv->impl.view->reload(); }
+void hq_wv_reload_hard(HqWebView *wv) {
+    if (wv && wv->impl.page) wv->impl.page->triggerAction(QWebEnginePage::ReloadAndBypassCache);
+}
+void hq_wv_stop(HqWebView *wv) { if (wv && wv->impl.view) wv->impl.view->stop(); }
+int hq_wv_can_back(HqWebView *wv) {
+    return (wv && wv->impl.page && wv->impl.page->history()->canGoBack()) ? 1 : 0;
+}
+int hq_wv_can_forward(HqWebView *wv) {
+    return (wv && wv->impl.page && wv->impl.page->history()->canGoForward()) ? 1 : 0;
+}
+void hq_wv_url(HqWebView *wv, char *buf, size_t cap) {
+    if (!wv || !wv->impl.view) { copy_str_to_buf(QString(), buf, cap); return; }
+    copy_str_to_buf(wv->impl.view->url().toString(), buf, cap);
+}
+void hq_wv_title(HqWebView *wv, char *buf, size_t cap) {
+    if (!wv || !wv->impl.view) { copy_str_to_buf(QString(), buf, cap); return; }
+    copy_str_to_buf(wv->impl.view->title(), buf, cap);
+}
+double hq_wv_zoom(HqWebView *wv) {
+    return (wv && wv->impl.view) ? wv->impl.view->zoomFactor() : 1.0;
+}
+void hq_wv_set_zoom(HqWebView *wv, double zoom) {
+    if (wv && wv->impl.view) wv->impl.view->setZoomFactor(qBound(0.25, zoom, 5.0));
+}
+int hq_wv_is_playing_audio(HqWebView *wv) {
+    return (wv && wv->impl.page && wv->impl.page->recentlyAudible()) ? 1 : 0;
+}
+int hq_wv_is_muted(HqWebView *wv) {
+    return (wv && wv->impl.page && wv->impl.page->isAudioMuted()) ? 1 : 0;
+}
+void hq_wv_set_muted(HqWebView *wv, int muted) {
+    if (wv && wv->impl.page) wv->impl.page->setAudioMuted(muted != 0);
+}
+void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a) {
+    if (wv && wv->impl.page) wv->impl.page->setBackgroundColor(QColor(r, g, b, a));
+}
+void hq_wv_focus(HqWebView *wv) {
+    if (wv && wv->impl.view) wv->impl.view->setFocus();
+}
+void hq_wv_find(HqWebView *wv, const char *q, int forward) {
+    if (!wv || !wv->impl.view || !q) return;
+    QWebEnginePage::FindFlags flags;
+    if (!forward) flags |= QWebEnginePage::FindBackward;
+    wv->impl.view->findText(QString::fromUtf8(q), flags);
+}
+void hq_wv_find_stop(HqWebView *wv) {
+    if (!wv || !wv->impl.view) return;
+    wv->impl.view->findText(QString());
+}
+void hq_wv_print(HqWebView *wv, HqWin *parent) {
+    if (!wv || !wv->impl.view) return;
+    auto *printer = new QPrinter(QPrinter::HighResolution);
+    auto *dlg = new QPrintDialog(printer, parent ? parent->w : nullptr);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    QPointer<QWebEngineView> vp(wv->impl.view);
+    QObject::connect(dlg, qOverload<>(&QPrintDialog::accepted), dlg, [vp, printer]() {
+        if (vp) {
+            vp->print(printer);
+            QTimer::singleShot(1000, [printer]() { delete printer; });
+        } else {
+            delete printer;
+        }
+    });
+    QObject::connect(dlg, &QPrintDialog::rejected, dlg, [printer]() { delete printer; });
+    dlg->open();
+}
+
+void hq_wv_open_devtools(HqWebView *wv) {
+    if (!wv || !wv->impl.page) return;
+    if (wv->impl.devtools_win) {
+        wv->impl.devtools_win->show();
+        wv->impl.devtools_win->raise();
+        wv->impl.devtools_win->activateWindow();
+        return;
+    }
+    auto *dv = new QWebEngineView(wv->impl.page->profile());
+    dv->setWindowTitle(QStringLiteral("DevTools — Hermes Browser"));
+    dv->resize(1000, 700);
+    dv->setAttribute(Qt::WA_DeleteOnClose);
+    wv->impl.page->setDevToolsPage(dv->page());
+    wv->impl.devtools_win = dv;
+    wv->impl.devtools_view = dv;
+    dv->show();
+}
+
+void hq_wv_snapshot_png(HqWebView *wv, int max_w, HqBytesCb cb, void *ud) {
+    if (!wv || !wv->impl.view || !cb) {
+        if (cb) cb(nullptr, 0, ud);
+        return;
+    }
+    if (!wv->impl.view->isVisible()) {
+        cb(nullptr, 0, ud);
+        return;
+    }
+    QImage img = wv->impl.view->grab().toImage();
+    if (img.isNull()) {
+        cb(nullptr, 0, ud);
+        return;
+    }
+    if (max_w > 0 && img.width() > max_w) {
+        img = img.scaledToWidth(max_w, Qt::SmoothTransformation);
+    }
+    QByteArray png = image_to_png_bytes(img);
+    cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
+}
+
+void hq_wv_favicon_png(HqWebView *wv, HqBytesCb cb, void *ud) {
+    if (!wv || !wv->impl.view || !cb) {
+        if (cb) cb(nullptr, 0, ud);
+        return;
+    }
+    QIcon icon = wv->impl.view->icon();
+    if (icon.isNull()) {
+        cb(nullptr, 0, ud);
+        return;
+    }
+    QPixmap pm = icon.pixmap(32, 32);
+    if (pm.isNull()) {
+        cb(nullptr, 0, ud);
+        return;
+    }
+    QByteArray png = image_to_png_bytes(pm.toImage());
+    cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
+}
+
+void hq_wv_set_user_styles(HqWebView *wv, const char *css_utf8) {
+    if (!wv || !wv->impl.page) return;
+    auto &scripts = wv->impl.page->scripts();
+    auto existing = scripts.find(QStringLiteral("hl-userstyles"));
+    for (const auto &s : existing) scripts.remove(s);
+    if (!css_utf8 || css_utf8[0] == '\0') return;
+    QByteArray cssJson = QJsonDocument(QJsonArray{QString::fromUtf8(css_utf8)}).toJson(QJsonDocument::Compact);
+    QString js = QStringLiteral(
+        "(function(){try{var s=document.getElementById('__hl_userstyles');"
+        "if(!s){s=document.createElement('style');s.id='__hl_userstyles';"
+        "(document.head||document.documentElement).appendChild(s);}"
+        "s.textContent=(") + QString::fromUtf8(cssJson) + QStringLiteral(")[0];}catch(e){}})();");
+    QWebEngineScript sc;
+    sc.setName(QStringLiteral("hl-userstyles"));
+    sc.setSourceCode(js);
+    sc.setInjectionPoint(QWebEngineScript::DocumentReady);
+    sc.setWorldId(QWebEngineScript::MainWorld);
+    sc.setRunsOnSubFrames(true);
+    scripts.insert(sc);
+}
+
+void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js) {
+    if (!wv || !wv->impl.page) return;
+    auto &scripts = wv->impl.page->scripts();
+    auto existing = scripts.find(QStringLiteral("hl-pip"));
+    for (const auto &s : existing) scripts.remove(s);
+    if (!pip_js || pip_js[0] == '\0') return;
+    QString guarded = QStringLiteral(
+        "if(location.hostname!=='127.0.0.1'&&location.hostname!=='localhost'){\n")
+        + QString::fromUtf8(pip_js)
+        + QStringLiteral("\n}");
+    QWebEngineScript sc;
+    sc.setName(QStringLiteral("hl-pip"));
+    sc.setSourceCode(guarded);
+    sc.setInjectionPoint(QWebEngineScript::DocumentReady);
+    sc.setWorldId(QWebEngineScript::MainWorld);
+    sc.setRunsOnSubFrames(false);
+    scripts.insert(sc);
+}
+
+void hq_wv_std_action(HqWebView *wv, int action) {
+    if (!wv || !wv->impl.page) return;
+    switch (action) {
+        case 0: wv->impl.page->triggerAction(QWebEnginePage::Back); break;
+        case 1: wv->impl.page->triggerAction(QWebEnginePage::Forward); break;
+        case 2: wv->impl.page->triggerAction(QWebEnginePage::Reload); break;
+        case 3: wv->impl.page->triggerAction(QWebEnginePage::Copy); break;
+        case 4: wv->impl.page->triggerAction(QWebEnginePage::Cut); break;
+        case 5: wv->impl.page->triggerAction(QWebEnginePage::Paste); break;
+        case 6: wv->impl.page->triggerAction(QWebEnginePage::SelectAll); break;
+        case 7: wv->impl.page->triggerAction(QWebEnginePage::SavePage); break;
+        case 8: hq_wv_open_devtools(wv); break;
+        default: break;
+    }
+}
+
+void hq_perm_reply(HqPermReq *req, int allow) {
+    if (!req) return;
+    if (allow) req->perm.grant();
+    else req->perm.deny();
+    delete req;
+}
+
+void hq_file_dialog(
+    HqWin *parent,
+    int mode,
+    const char *title,
+    const char *dir,
+    const char *default_name,
+    const char *filter,
+    HqStrListCb cb,
+    void *ud
+) {
+    if (!cb) return;
+    QString qtitle = QString::fromUtf8(title ? title : "");
+    QString qdir = QString::fromUtf8(dir ? dir : "");
+    QString qname = QString::fromUtf8(default_name ? default_name : "");
+    QString qfilter = QString::fromUtf8(filter ? filter : "");
+    QWidget *pw = parent ? parent->w : nullptr;
+
+    QStringList files;
+    if (mode == 0) {
+        QString f = QFileDialog::getOpenFileName(pw, qtitle, qdir, qfilter);
+        if (!f.isEmpty()) files << f;
+    } else if (mode == 1) {
+        files = QFileDialog::getOpenFileNames(pw, qtitle, qdir, qfilter);
+    } else if (mode == 2) {
+        QString start = qdir;
+        if (!qname.isEmpty()) start = QDir(qdir.isEmpty() ? QDir::homePath() : qdir).filePath(qname);
+        QString f = QFileDialog::getSaveFileName(pw, qtitle, start, qfilter);
+        if (!f.isEmpty()) files << f;
+    } else if (mode == 3) {
+        QString d = QFileDialog::getExistingDirectory(pw, qtitle, qdir);
+        if (!d.isEmpty()) files << d;
+    } else if (mode == 4) {
+        QFileDialog dlg(pw, qtitle, qdir);
+        dlg.setFileMode(QFileDialog::Directory);
+        dlg.setOption(QFileDialog::ShowDirsOnly, true);
+        if (dlg.exec() == QDialog::Accepted) {
+            files = dlg.selectedFiles();
+        }
+    }
+
+    std::vector<QByteArray> bufs;
+    std::vector<const char *> ptrs;
+    bufs.reserve(static_cast<size_t>(files.size()));
+    ptrs.reserve(static_cast<size_t>(files.size()));
+    for (const auto &f : files) {
+        bufs.push_back(f.toUtf8());
+        ptrs.push_back(bufs.back().constData());
+    }
+    cb(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size(), ud);
+}
+
+void hq_confirm_dialog(
+    HqWin *parent,
+    const char *title,
+    const char *message,
+    const char *yes_lbl,
+    const char *no_lbl,
+    HqBoolCb cb,
+    void *ud
+) {
+    auto *mb = new QMessageBox(parent ? parent->w : nullptr);
+    mb->setAttribute(Qt::WA_DeleteOnClose);
+    mb->setWindowTitle(QString::fromUtf8(title ? title : "Hermes"));
+    mb->setText(QString::fromUtf8(message ? message : ""));
+    mb->setIcon(QMessageBox::Question);
+    auto *yesBtn = mb->addButton(QString::fromUtf8(yes_lbl ? yes_lbl : "OK"), QMessageBox::YesRole);
+    mb->addButton(QString::fromUtf8(no_lbl ? no_lbl : "Cancel"), QMessageBox::NoRole);
+    mb->setDefaultButton(QMessageBox::NoButton);
+    QObject::connect(mb, &QMessageBox::finished, mb, [mb, yesBtn, cb, ud](int) {
+        int accepted = (mb->clickedButton() == yesBtn) ? 1 : 0;
+        if (cb) cb(accepted, ud);
+    });
+    mb->open();
+}
+
+void hq_popup_menu(
+    HqWin *parent,
+    const char *items_json,
+    int x,
+    int y,
+    int rtl,
+    int align_end,
+    HqStrCb cb,
+    void *ud
+) {
+    if (!items_json) return;
+    QJsonDocument doc = QJsonDocument::fromJson(QByteArray(items_json));
+    if (!doc.isArray()) return;
+    auto *menu = new QMenu(parent ? parent->w : nullptr);
+    menu->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+
+    auto picked = std::make_shared<bool>(false);
+    const QJsonArray arr = doc.array();
+    for (const auto &v : arr) {
+        if (!v.isObject()) continue;
+        const QJsonObject obj = v.toObject();
+        if (obj.value(QLatin1String("sep")).toBool()) {
+            menu->addSeparator();
+            continue;
+        }
+        QString label = obj.value(QLatin1String("label")).toString();
+        if (obj.value(QLatin1String("header")).toBool()) {
+            QAction *a = menu->addAction(label);
+            a->setEnabled(false);
+            continue;
+        }
+        QString id = obj.value(QLatin1String("id")).toString();
+        QString kbd = obj.value(QLatin1String("kbd")).toString();
+        QString fullLabel = kbd.isEmpty() ? label : (label + QStringLiteral("\t") + kbd);
+        QAction *a = menu->addAction(fullLabel);
+        a->setEnabled(!obj.value(QLatin1String("disabled")).toBool());
+        QObject::connect(a, &QAction::triggered, menu, [id, cb, ud, picked]() {
+            if (*picked) return;
+            *picked = true;
+            if (cb) {
+                QByteArray u = id.toUtf8();
+                cb(u.constData(), ud);
+            }
+        });
+    }
+
+    QPoint pos(x, y);
+    if (parent && parent->w) {
+        pos = parent->w->mapToGlobal(QPoint(x, y));
+    }
+    if (align_end || rtl) {
+        menu->adjustSize();
+        pos.rx() -= menu->sizeHint().width();
+    }
+    menu->popup(pos);
+}
+
+void hq_clipboard_set_text(const char *text) {
+    if (!g_app || !text) return;
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(QString::fromUtf8(text));
+    }
+}
+
+int hq_clipboard_has_image(void) {
+    if (!g_app) return 0;
+    auto *cb = QGuiApplication::clipboard();
+    return (cb && cb->mimeData() && cb->mimeData()->hasImage()) ? 1 : 0;
+}
+
+void hq_clipboard_read_image_png(HqBytesCb cb, void *ud) {
+    if (!cb) return;
+    if (!g_app) { cb(nullptr, 0, ud); return; }
+    auto *clip = QGuiApplication::clipboard();
+    if (!clip) { cb(nullptr, 0, ud); return; }
+    QImage img = clip->image();
+    if (img.isNull()) { cb(nullptr, 0, ud); return; }
+    QByteArray png = image_to_png_bytes(img);
+    cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
+}
+
+void hq_clipboard_read_uris(HqStrListCb cb, void *ud) {
+    if (!cb) return;
+    if (!g_app) { cb(nullptr, 0, ud); return; }
+    auto *clip = QGuiApplication::clipboard();
+    if (!clip || !clip->mimeData() || !clip->mimeData()->hasUrls()) {
+        cb(nullptr, 0, ud);
+        return;
+    }
+    std::vector<QByteArray> bufs;
+    std::vector<const char *> ptrs;
+    for (const auto &u : clip->mimeData()->urls()) {
+        if (u.isLocalFile()) {
+            bufs.push_back(u.toLocalFile().toUtf8());
+            ptrs.push_back(bufs.back().constData());
+        }
+    }
+    cb(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size(), ud);
+}
+
+void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud) {
+    if (!cb) return;
+    if (!g_app || !icon_name || icon_name[0] == '\0') { cb(nullptr, 0, ud); return; }
+    QIcon icon = QIcon::fromTheme(QString::fromUtf8(icon_name));
+    if (icon.isNull()) { cb(nullptr, 0, ud); return; }
+    QPixmap pm = icon.pixmap(qMax(16, size), qMax(16, size));
+    if (pm.isNull()) { cb(nullptr, 0, ud); return; }
+    QByteArray png = image_to_png_bytes(pm.toImage());
+    cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
+}
+
+} // extern "C"
+
+#include "hermes_qt.moc"
