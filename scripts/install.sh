@@ -7,6 +7,7 @@ cargo build --release
 install -Dm755 target/release/hermes-lite "$HOME/.local/bin/hermes-lite"
 install -Dm644 assets/icon.svg "$HOME/.local/share/icons/hicolor/scalable/apps/hermes-lite.svg"
 install -Dm644 assets/icon.png "$HOME/.local/share/icons/hicolor/512x512/apps/hermes-lite.png"
+install -Dm644 assets/browser-icon.png "$HOME/.local/share/icons/hicolor/512x512/apps/hermes-lite-browser.png"
 
 DESKTOP="$HOME/.local/share/applications/ac.najm.hermes-lite.desktop"
 install -d "$(dirname "$DESKTOP")"
@@ -19,7 +20,7 @@ Exec=hermes-lite
 Icon=hermes-lite
 Terminal=false
 Categories=Utility;Development;
-StartupWMClass=ac.najm.hermes-lite
+StartupWMClass=hermes-lite
 EOF
 
 BROWSER="$HOME/.local/share/applications/ac.najm.hermes-lite-browser.desktop"
@@ -30,11 +31,11 @@ Name=Hermes Browser
 Name[fa]=مرورگر هرمس
 Comment=Open links in the Hermes browser window (hermes-lite)
 Exec=hermes-lite %u
-Icon=hermes-lite
+Icon=hermes-lite-browser
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/about;
-StartupWMClass=ac.najm.hermes-lite
+StartupWMClass=hermes-lite-browser
 NoDisplay=true
 EOF
 

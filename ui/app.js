@@ -13,10 +13,16 @@
   // A Persian sentence that opens with an English word stays right-to-left and readable.
   const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
   const ANY_LETTER = /\p{L}/u;
+  // A word counts as RTL only when it carries an actual RTL *letter*: Persian/Arabic digits
+  // and punctuation are Script=Arabic too, but «۱۲۳» / «۲-» are not RTL words.
+  const hasRtlLetter = (w) => {
+    for (const ch of w) if (ANY_LETTER.test(ch) && RTL_LETTER.test(ch)) return true;
+    return false;
+  };
   const dirOf = (text) => {
     let rtl = 0, ltr = 0;
     for (const w of text.split(/\s+/)) {
-      if (RTL_LETTER.test(w)) rtl++;
+      if (hasRtlLetter(w)) rtl++;
       else if (ANY_LETTER.test(w)) ltr++;
     }
     return rtl > ltr ? 'rtl' : 'ltr';
@@ -53,8 +59,9 @@
       pinTab: 'Pin tab', unpinTab: 'Unpin tab', verticalTabs: 'Vertical tabs', savedPasswords: 'Saved passwords',
       forwardTab: 'Forward', stopLoading: 'Stop loading', printPage: 'Print / Save PDF',
       downloadsTitle: 'Downloads', downloadsEmpty: 'No downloads yet.', clearDownloads: 'Clear finished',
+      dlSearchPh: 'Search download history', dlClearAll: 'Clear all', dlCopyLink: 'Copy link', dlNoMatch: 'No matching downloads',
       dlActive: 'Downloading…', dlDone: 'Done', dlFailed: 'Failed', dlCancelled: 'Cancelled',
-      dlOpen: 'Open', dlShowFolder: 'Folder', dlCancel: 'Cancel', dlRemove: 'Remove',
+      dlOpen: 'Open', dlShowFolder: 'Open folder', dlCancel: 'Cancel', dlRemove: 'Remove',
       findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
       findInPage: 'Find in page', browserMenu: 'Browser menu',
       browserSettings: 'Browser Settings', aboutBrowser: 'About Hermes Browser',
@@ -96,7 +103,7 @@
       perm_mic: 'Microphone', perm_camera: 'Camera', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
       pwEncrypted: 'Passwords are encrypted with GPG + keyring', importCsv: 'Import CSV', pwGenerate: 'Generate', editPassword: 'Edit',
-      switchToTab: 'Switch to tab', editBookmark: 'Edit',
+      switchToTab: 'Switch to tab', openLink: 'Open link', searchSuffix: '{engine} Search', editBookmark: 'Edit',
       zoomReset: 'Reset zoom',
       savePasswordPrompt: 'Save the password for {host}?', save: 'Save', neverSave: 'Never',
       savedPasswordsEmpty: 'No saved passwords yet — sign in to a site and Hermes Browser offers to save it.',
@@ -136,7 +143,16 @@
       voiceRecording: 'Recording… click or press Space to send, or say «دستور تمام» / «تمام هرمس»',
       voiceRecordingShortcut: 'Recording… press the shortcut again (or click) to stop',
       voiceFailed: 'Voice transcription failed: ', voiceEmpty: 'Could not hear anything',
-      font: 'Persian font', latinFont: 'English font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', zoomOut: 'Zoom out', zoomIn: 'Zoom in', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', language: 'Language',
+      font: 'Persian font', latinFont: 'English font', codeFont: 'Code font', fontSize: 'Font size', zoom: 'Zoom', zoomOut: 'Zoom out', zoomIn: 'Zoom in', theme: 'Theme', light: 'Light', dark: 'Dark', systemTheme: 'System (auto)', toggleTheme: 'Toggle theme', themePaper: 'Book paper', themeRose: 'Rose', themeOcean: 'Ocean', themeMidnight: 'Midnight', themeForest: 'Forest', themeNord: 'Nord', themeAmethyst: 'Amethyst', themeSunset: 'Sunset', language: 'Language',
+      bsAppearance: 'Appearance', ntCustomize: 'Customize', ntCustomizeTitle: 'Customize New Tab', ntSearchPh: 'Search the web or enter URL…', ntMostVisited: 'Most visited',
+      ntGreetingMorning: 'Good morning', ntGreetingAfternoon: 'Good afternoon', ntGreetingEvening: 'Good evening', ntGreetingNight: 'Quiet night',
+      ntThemeAuto: 'Match app', ntChromeStyle: 'Tab bar style', ntChromeClassic: 'Classic', ntChromeFloating: 'Floating', ntChromeCompact: 'Compact',
+      ntWallpapers: 'Wallpaper', ntWallNone: 'None', ntWallCustom: 'Custom', ntWallPick: 'Custom…', ntWallClear: 'None', ntWallBlur: 'Blur', ntWallDim: 'Dim',
+      ntLayoutSection: 'Content', ntShowClock: 'Clock & date', ntShowSearch: 'Search bar', ntShowTopSites: 'Most visited', ntShowBookmarks: 'Bookmarks',
+      ntCardStyle: 'Bookmark style', ntCardsPreview: 'Preview cards', ntCardsCompact: 'Compact tiles', ntAllAppearance: 'All browser appearance settings',
+      ntWallDamavand: 'Damavand dusk', ntWallAurora: 'Polar aurora', ntWallDunes: 'Golden dunes', ntWallHorizon: 'Ocean horizon',
+      ntWallGirih: 'Azure girih', ntWallMist: 'Morning mist', ntWallCosmos: 'Deep cosmos', ntWallArches: 'Minimal arches',
+      ntWallIndigo: 'Indigo silk', ntWallEmerald: 'Emerald glass', ntWallPeach: 'Peach dusk', ntWallFrost: 'Nordic frost',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
       dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch', savedSessionSetting: 'Restore Hermes Browser tabs from the last session',
@@ -163,6 +179,7 @@
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
       secProxy: 'Proxy', proxyOn: 'Proxy on', proxyUpstream: 'Upstream proxy', proxyIran: 'Iranian sites direct', proxyDirect: 'Direct sites (one per line)',
       proxyHint: 'What is neither Iranian nor in your direct list leaves through the upstream proxy; empty upstream = everything direct. One rule per line: a domain (example.com), a full:/domain:/geosite: rule, or an IP range (1.2.3.0/24). Covers the in-app browser and the model (LLM) traffic.',
+      grpHermesBrowser: 'Hermes Browser', pvAccelSetting: 'Hardware acceleration for pages',
       colorTopic: 'Topic words',
       reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
       remove: 'Remove', removeFromQueue: 'Remove from queue', noProjectLower: 'No project', archive: 'Archive', unarchive: 'Unarchive',
@@ -221,8 +238,9 @@
       pinTab: 'سنجاق کردن زبانه', unpinTab: 'برداشتن سنجاق', verticalTabs: 'زبانه‌های عمودی', savedPasswords: 'رمزهای ذخیره‌شده',
       forwardTab: 'جلو', stopLoading: 'توقف بارگذاری', printPage: 'چاپ / ذخیره PDF',
       downloadsTitle: 'دانلودها', downloadsEmpty: 'هنوز دانلودی ندارید.', clearDownloads: 'پاک کردن پایان‌یافته‌ها',
+      dlSearchPh: 'جستجو در تاریخچهٔ دانلود', dlClearAll: 'پاک کردن همه', dlCopyLink: 'کپی پیوند', dlNoMatch: 'دانلودی با این عبارت پیدا نشد',
       dlActive: 'در حال دانلود…', dlDone: 'تکمیل شد', dlFailed: 'ناموفق', dlCancelled: 'لغو شد',
-      dlOpen: 'باز کردن', dlShowFolder: 'پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
+      dlOpen: 'باز کردن', dlShowFolder: 'باز کردن پوشه', dlCancel: 'لغو', dlRemove: 'حذف',
       findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
       findInPage: 'جستجو در صفحه', browserMenu: 'منوی مرورگر',
       browserSettings: 'تنظیمات مرورگر', aboutBrowser: 'دربارهٔ مرورگر هرمس',
@@ -264,7 +282,7 @@
       perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
       pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
-      switchToTab: 'رفتن به زبانه', editBookmark: 'ویرایش',
+      switchToTab: 'رفتن به زبانه', openLink: 'باز کردن نشانی', searchSuffix: 'جستجو با {engine}', editBookmark: 'ویرایش',
       zoomReset: 'بازنشانی زوم',
       savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
       savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
@@ -304,7 +322,16 @@
       voiceRecording: 'در حال ضبط صدا… کلیک/Space برای ارسال، یا بگو «دستور تمام» یا «تمام هرمس»',
       voiceRecordingShortcut: 'در حال ضبط صدا… برای توقف دوباره میان‌بر را بزن یا کلیک کن',
       voiceFailed: 'تبدیل صدا به متن ناموفق بود: ', voiceEmpty: 'صدایی شنیده نشد',
-      font: 'فونت فارسی', latinFont: 'فونت انگلیسی', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', zoomOut: 'کوچک‌نمایی', zoomIn: 'بزرگ‌نمایی', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', language: 'زبان',
+      font: 'فونت فارسی', latinFont: 'فونت انگلیسی', codeFont: 'فونت کد', fontSize: 'اندازهٔ فونت', zoom: 'زوم', zoomOut: 'کوچک‌نمایی', zoomIn: 'بزرگ‌نمایی', theme: 'پوسته', light: 'روشن', dark: 'تیره', systemTheme: 'هماهنگ با سیستم', toggleTheme: 'تغییر پوسته', themePaper: 'کتاب / کاغذ', themeRose: 'صورتی', themeOcean: 'اقیانوس', themeMidnight: 'نیمه‌شب', themeForest: 'جنگل', themeNord: 'نورد', themeAmethyst: 'آمتیست', themeSunset: 'غروب', language: 'زبان',
+      bsAppearance: 'ظاهر و پوسته', ntCustomize: 'سفارشی‌سازی', ntCustomizeTitle: 'سفارشی‌سازی تب جدید', ntSearchPh: 'در وب جستجو کن یا نشانی وارد کن…', ntMostVisited: 'سایت‌های پربازدید',
+      ntGreetingMorning: 'صبح بخیر', ntGreetingAfternoon: 'عصر بخیر', ntGreetingEvening: 'شب بخیر', ntGreetingNight: 'شب آرام',
+      ntThemeAuto: 'هماهنگ با برنامه', ntChromeStyle: 'سبک نوار تب‌ها', ntChromeClassic: 'کلاسیک', ntChromeFloating: 'شناور', ntChromeCompact: 'فشرده',
+      ntWallpapers: 'تصویر پس‌زمینه', ntWallNone: 'ساده', ntWallCustom: 'دلخواه', ntWallPick: 'انتخاب تصویر…', ntWallClear: 'حذف', ntWallBlur: 'تاری', ntWallDim: 'تیرگی',
+      ntLayoutSection: 'بخش‌های صفحه', ntShowClock: 'ساعت و تاریخ', ntShowSearch: 'نوار جستجو', ntShowTopSites: 'سایت‌های پربازدید', ntShowBookmarks: 'بوکمارک‌ها',
+      ntCardStyle: 'نمایش بوکمارک‌ها', ntCardsPreview: 'کارت پیش‌نمایش', ntCardsCompact: 'کاشی فشرده', ntAllAppearance: 'همهٔ تنظیمات ظاهر مرورگر',
+      ntWallDamavand: 'غروب دماوند', ntWallAurora: 'شفق قطبی', ntWallDunes: 'تپه‌های طلایی', ntWallHorizon: 'افق اقیانوس',
+      ntWallGirih: 'گره‌چینی لاجوردی', ntWallMist: 'مه صبحگاهی', ntWallCosmos: 'کیهان عمیق', ntWallArches: 'طاق‌های مینیمال',
+      ntWallIndigo: 'ابریشم نیلی', ntWallEmerald: 'شیشهٔ زمردی', ntWallPeach: 'غروب هلویی', ntWallFrost: 'یخ‌زدگی نوردیک',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
       dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره', savedSessionSetting: 'بازگردانی تب‌های مرورگر هرمس از سشن قبل',
@@ -331,6 +358,7 @@
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
       secProxy: 'پروکسی', proxyOn: 'پروکسی روشن', proxyUpstream: 'پروکسی بالادستی', proxyIran: 'سایت‌های ایران مستقیم', proxyDirect: 'سایت‌های مستقیم (هر خط یکی)',
       proxyHint: 'هر ترافیکی که نه ایرانی باشد نه در لیست مستقیم، از پروکسی بالادستی رد می‌شود؛ بالادستی خالی = همه مستقیم. هر خط یکی: دامنه (example.com)، قاعدهٔ full:/domain:/geosite:، یا رنج IP (1.2.3.0/24). هم روی مرورگر هرمس و هم روی ترافیک مدل (LLM) اعمال می‌شود.',
+      grpHermesBrowser: 'مرورگر هرمس', pvAccelSetting: 'شتاب سخت‌افزاری صفحه‌ها',
       colorTopic: 'کلمات موضوعی',
       reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
       remove: 'حذف', removeFromQueue: 'حذف از صف', noProjectLower: 'بدون پروژه', archive: 'آرشیو', unarchive: 'خروج از آرشیو',
@@ -1077,6 +1105,26 @@
       img.dataset.loading = '1';
       loadLocalImage(img);
     });
+  }
+
+  function openImageViewer(src, title) {
+    const box = $('#img-viewer'), im = $('#img-viewer-img');
+    if (!box || !im || !src) return;
+    im.src = src;
+    im.alt = title || '';
+    box.hidden = false;
+    imgViewerShown = true;
+    syncOverlay();
+  }
+
+  function closeImageViewer() {
+    const box = $('#img-viewer');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    imgViewerShown = false;
+    const im = $('#img-viewer-img');
+    if (im) im.removeAttribute('src');
+    syncOverlay();
   }
 
   function renderUserBubble(bubble, text, imgs) {
@@ -2868,8 +2916,8 @@
     input.selectionStart = snap.s;
     input.selectionEnd = snap.e;
     undoBurst = 0;
-    autosize();
     updateComposer();
+    autosize();
     scheduleDraftSave();
   }
 
@@ -2895,8 +2943,8 @@
         input.value = input.value.replace('@' + a.name + ' ', '');
         snapshotComposer();
         renderAttachments();
-        autosize();
         updateComposer();
+        autosize();
         scheduleDraftSave();
       };
       chip.appendChild(x);
@@ -2934,8 +2982,8 @@
       .filter((a) => a && a.path)
       .map((a) => ({ name: a.name || a.path.split('/').pop(), path: a.path }));
     renderAttachments();
-    autosize();
     updateComposer();
+    autosize();
     resetComposerUndo();
   }
 
@@ -2944,8 +2992,8 @@
     attachments.push({ name: name || path.split('/').pop(), path });
     insertAtCursor('@' + (name || path.split('/').pop()) + ' ');
     renderAttachments();
-    autosize();
     updateComposer();
+    autosize();
     scheduleDraftSave();
     input.focus();
   }
@@ -3430,6 +3478,7 @@
     attachments = [];
     renderAttachments();
     input.value = '';
+    updateComposer();
     autosize();
     resetComposerUndo();
     saveDraftNow();
@@ -3452,8 +3501,8 @@
           input.value = text;
           attachments = files;
           renderAttachments();
-          autosize();
           updateComposer();
+          autosize();
           resetComposerUndo();
         }
         return;
@@ -3601,6 +3650,33 @@
       input.dir = dir;
       if (focused && s != null) input.setSelectionRange(s, e);
     }
+    // WebKitGTK draws the caret of an RTL textarea at the line's left edge when the offset is
+    // right before a hard newline (end of a paragraph); unicode-bidi: plaintext avoids that.
+    // plaintext takes each paragraph's direction from its first strong char, so only use it
+    // when every paragraph's first strong char agrees with its own word-majority direction.
+    // Otherwise (or with no letters at all) keep isolate + the dir attribute above, unchanged.
+    let plain = true, allRtl = true, anyPara = false;
+    for (const p of input.value ? input.value.split('\n') : []) {
+      let r = 0, l = 0;
+      for (const w of p.split(/\s+/)) {
+        if (!w) continue;
+        if (hasRtlLetter(w)) r++;
+        else if (ANY_LETTER.test(w)) l++;
+      }
+      if (r === 0 && l === 0) {
+        if (p.trim()) plain = false; // digits/punctuation-only paragraph resolves LTR under plaintext
+        continue;
+      }
+      const maj = r > l ? 'rtl' : 'ltr';
+      const m = p.match(ANY_LETTER);
+      const first = RTL_LETTER.test(m[0]) ? 'rtl' : 'ltr';
+      if (maj !== first) plain = false;
+      if (maj !== 'rtl') allRtl = false;
+      anyPara = true;
+    }
+    if (!anyPara) { plain = false; allRtl = false; } // letterless value: keep today's isolate/UI-dir
+    input.classList.toggle('bidi-plain', plain);
+    input.classList.toggle('bidi-right', plain && allRtl);
     const v = activeId ? views.get(activeId) : null;
     const busy = !!(v && v.busy);
     const hasText = input.value.trim().length > 0;
@@ -3897,6 +3973,7 @@
     const tpSel = $('#set-titlepos');
     if (tpSel) tpSel.value = TITLE_POS.includes(config.titlePos) ? config.titlePos : 'start';
     applyBg();
+    applyBrowserAppearance();
     if (voiceBtn) voiceBtn.classList.toggle('wake', config.wakeWord !== false);
     applySidebarWidth();
     syncFloating();
@@ -4009,8 +4086,8 @@
     if (persist) saveConfig();
   }
   const MSG_WIDTHS = ['comfortable', 'wide', 'full'];
-  const DARK_THEMES = ['dark', 'midnight', 'forest'];
-  const THEMES = ['light', 'dark', 'paper', 'rose', 'ocean', 'midnight', 'forest'];
+  const DARK_THEMES = ['dark', 'midnight', 'forest', 'nord', 'amethyst'];
+  const THEMES = ['light', 'dark', 'paper', 'rose', 'ocean', 'midnight', 'forest', 'nord', 'amethyst', 'sunset'];
 
   const SIDEBAR_MIN = 200, SIDEBAR_MAX = 560;
   function sidebarWidth() {
@@ -4078,6 +4155,7 @@
     $('#set-hovertimes').checked = config.hoverTimes === true;
     $('#set-resume').checked = config.resumeLast !== false;
     $('#set-saved-tabs').checked = config.savedSession !== false;
+    $('#set-pv-accel').checked = config.pvAccel !== false;
     $('#set-dotmode').value = dotMode();
     $('#set-readaloud').checked = !!config.readAloud;
     $('#readaloud-hint').hidden = true;
@@ -4602,7 +4680,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, pvAccel: true }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -5465,6 +5543,10 @@
       box.innerHTML = tab.kind === 'files' ? FOLDER_SVG : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 4h7M5 8h7M5 12h7"/><circle cx="2.6" cy="4" r=".7" fill="currentColor" stroke="none"/><circle cx="2.6" cy="8" r=".7" fill="currentColor" stroke="none"/><circle cx="2.6" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>';
       return box;
     }
+    if (tab.kind === 'web' && (!tab.url || tab.url === 'about:blank')) {
+      box.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="m10.4 5.6-1.4 3.4-3.4 1.4 1.4-3.4z"/></svg>';
+      return box;
+    }
     if (tab.favicon) {
       const img = document.createElement('img');
       img.alt = '';
@@ -5481,7 +5563,10 @@
     return box;
   }
   function pvTabLabel(tab) {
-    return tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab'));
+    if (tab.kind === 'files') return t('filesTab');
+    if (tab.kind === 'git') return t('changesTab');
+    if (tab.kind === 'web' && (!tab.url || tab.url === 'about:blank')) return t(tab.private ? 'privateTab' : 'newTab');
+    return tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab');
   }
   const SPEAKER_ON_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2"/></svg>';
   const SPEAKER_OFF_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11 6l3.5 4M14.5 6 11 10"/></svg>';
@@ -5831,6 +5916,7 @@
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
     $('#pv-bookmarks').hidden = !newTabMode;
+    if (!newTabMode) closeNtDrawer();
     if (filesMode || gitMode) { closeTabSheet(); closeSuggest(); closeCredsPanel(); }
     $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode);
     $('#pv-urlwrap').hidden = filesMode || gitMode;
@@ -5975,12 +6061,80 @@
     }
     renderContainersPane();
   }
-  // Address-bar history suggestions: prefix match on visited URLs/titles; empty focus lists recent.
+  // Chrome-style address bar suggestions: action row, live engine suggestions, local matches.
   let pvSuggests = [], pvSuggestIdx = -1, pvHistSeq = 0, pvHistTimer = 0, pvSuggestShown = false;
+  let pvSuggestQuery = '', pvSuggestLocal = [], pvSuggestRemote = [];
+  const PV_ICO_SEARCH = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  const PV_ICO_GLOBE = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 8h10.8M8 2.4c3.4 3.2 3.4 8 0 11.2M8 2.4c-3.4 3.2-3.4 8 0 11.2" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+  const PV_ENGINE_NAMES = { google: 'Google', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', yandex: 'Yandex' };
+  const PV_SEARCH_BASES = {
+    google: 'https://www.google.com/search?q=',
+    duckduckgo: 'https://duckduckgo.com/?q=',
+    bing: 'https://www.bing.com/search?q=',
+    brave: 'https://search.brave.com/search?q=',
+    yandex: 'https://yandex.com/search/?text=',
+  };
+  function pvEngineName() {
+    const key = String(config.searchEngine || 'google').toLowerCase();
+    return PV_ENGINE_NAMES[key] || PV_ENGINE_NAMES.google;
+  }
+  function pvSearchUrl(text) {
+    const key = String(config.searchEngine || 'google').toLowerCase();
+    const base = PV_SEARCH_BASES[key] || PV_SEARCH_BASES.google;
+    return base + encodeURIComponent(text || '');
+  }
+  const PV_URL_TLDS = new Set(['com', 'org', 'net', 'ir', 'io', 'dev', 'app', 'co', 'gov', 'edu', 'info', 'me', 'ai', 'tech', 'cloud', 'site', 'xyz', 'tv', 'fyi', 'to', 'uk', 'de', 'fr', 'us', 'cn', 'ru']);
+  function omniboxUrlLike(v) {
+    v = String(v == null ? '' : v).trim();
+    const low = v.toLowerCase();
+    if (low.startsWith('http://') || low.startsWith('https://') || low.startsWith('file://') || low.startsWith('about:') || low.startsWith('hermes://')) return true;
+    if (v.startsWith('/') || v.startsWith('~/')) return true;
+    if (low.startsWith('localhost') || low.startsWith('127.0.0.1') || low.startsWith('0.0.0.0')) return true;
+    if (v.includes('.') && !v.includes(' ')) {
+      const host = v.split('/')[0].split(':')[0];
+      const tld = host.split('.').pop().toLowerCase();
+      return PV_URL_TLDS.has(tld);
+    }
+    return false;
+  }
+  function pvHighlightParts(container, text, parts) {
+    const hay = text.toLowerCase();
+    let pos = 0, hits = 0;
+    while (pos < text.length) {
+      let best = -1, bestLen = 0;
+      for (const p of parts) {
+        if (!p) continue;
+        const at = hay.indexOf(p, pos);
+        if (at >= 0 && (best < 0 || at < best)) { best = at; bestLen = p.length; }
+      }
+      if (best < 0) break;
+      if (best > pos) container.appendChild(document.createTextNode(text.slice(pos, best)));
+      container.appendChild(el('b', 'pv-sg-hit', text.slice(best, best + bestLen)));
+      pos = best + bestLen;
+      hits++;
+    }
+    if (pos < text.length) container.appendChild(document.createTextNode(text.slice(pos)));
+    return hits;
+  }
+  function pvHighlight(container, text, query) {
+    text = text == null ? '' : String(text);
+    const q = (query || '').trim();
+    if (!q) { container.appendChild(document.createTextNode(text)); return; }
+    const hits = pvHighlightParts(container, text, [q.toLowerCase()]);
+    // Chrome also marks the matching labels of a dotted host query (chat.deep → DeepSeek).
+    if (!hits && !/\s/.test(q) && q.includes('.')) {
+      const parts = q.toLowerCase().split('.').map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 1) {
+        container.textContent = '';
+        pvHighlightParts(container, text, parts);
+      }
+    }
+  }
   function closeSuggest() {
     clearTimeout(pvHistTimer);
     pvHistSeq++;
     pvSuggests = []; pvSuggestIdx = -1;
+    pvSuggestQuery = ''; pvSuggestLocal = []; pvSuggestRemote = [];
     pvSuggestShown = false;
     const box = $('#pv-suggest');
     if (box) { box.hidden = true; box.textContent = ''; }
@@ -5992,42 +6146,121 @@
     const on = rows[pvSuggestIdx];
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
+  function pvRunSpecial(url) {
+    const low = String(url || '').trim().toLowerCase();
+    if (low === 'hermes://settings') {
+      openBrowserSettings('general');
+      closeSuggest();
+      $('#pv-address').blur();
+      return true;
+    }
+    if (low === 'hermes://about') {
+      openBrowserAbout();
+      closeSuggest();
+      $('#pv-address').blur();
+      return true;
+    }
+    return false;
+  }
   function chooseSuggest(i) {
     const s = pvSuggests[i];
     if (!s) return;
     const addr = $('#pv-address');
-    addr.value = s.url || '';
-    closeSuggest();
-    if (s.kind === 'tab' && s.tabId != null) send({ cmd: 'pv_select_tab', tab: s.tabId });
-    else send({ cmd: 'pv_navigate', url: s.url });
+    if (s.kind === 'search' || s.kind === 'suggest') {
+      addr.value = s.text || '';
+      send({ cmd: 'pv_navigate', url: pvSearchUrl(s.text) });
+      closeSuggest();
+      addr.blur();
+      return;
+    }
+    if (s.kind === 'url') {
+      if (pvRunSpecial(s.text)) return;
+      addr.value = s.text || addr.value;
+      send({ cmd: 'pv_navigate', url: s.text });
+      closeSuggest();
+      addr.blur();
+      return;
+    }
+    if (s.kind === 'tab' && s.tabId != null) {
+      closeSuggest();
+      send({ cmd: 'pv_select_tab', tab: s.tabId });
+    } else {
+      addr.value = s.url || '';
+      closeSuggest();
+      send({ cmd: 'pv_navigate', url: s.url });
+    }
     addr.blur();
   }
-  function renderSuggest(items) {
+  function renderSuggest() {
     const box = $('#pv-suggest');
     if (!box) return;
-    pvSuggests = (items || []).filter((s) => s && s.url);
-    pvSuggestIdx = -1;
     box.textContent = '';
+    pvSuggests = [];
+    pvSuggestIdx = 0;
+    const qt = (pvSuggestQuery || '').trim();
+    if (qt) {
+      const likeUrl = omniboxUrlLike(qt);
+      pvSuggests.push({ kind: likeUrl ? 'url' : 'search', text: qt, url: qt });
+      for (const raw of (pvSuggestRemote || [])) {
+        const t = typeof raw === 'string' ? raw.trim() : '';
+        if (t) pvSuggests.push({ kind: 'suggest', text: t, url: t });
+      }
+      for (const s of (pvSuggestLocal || [])) {
+        if (s && s.url) pvSuggests.push(s);
+      }
+      if (pvSuggests.length > 10) pvSuggests.length = 10;
+    }
     if (!pvSuggests.length || $('#pv-urlwrap').hidden) {
       box.hidden = true;
+      box.textContent = '';
       pvSuggestShown = false;
       syncOverlay();
       return;
     }
     pvSuggests.forEach((s, i) => {
       const row = el('div', 'pv-sg');
-      const title = el('span', 'pv-sg-title');
-      if (s.kind === 'tab') {
-        title.appendChild(el('span', 'pv-sg-badge', t('switchToTab')));
-      } else if (s.kind === 'bookmark') {
-        title.appendChild(el('span', 'pv-sg-badge', '★' + (s.folder ? ' ' + s.folder : '')));
+      row.dataset.kind = s.kind || '';
+      if (i === pvSuggestIdx) row.classList.add('on');
+      const ico = el('span', 'pv-sg-ico');
+      if (s.kind === 'url') {
+        ico.innerHTML = PV_ICO_GLOBE;
+      } else if (s.kind === 'search' || s.kind === 'suggest') {
+        ico.innerHTML = PV_ICO_SEARCH;
+      } else if (s.favicon) {
+        const img = document.createElement('img');
+        img.className = 'pv-sg-favicon';
+        img.src = s.favicon;
+        img.alt = '';
+        img.width = 16;
+        img.height = 16;
+        ico.appendChild(img);
+      } else {
+        ico.innerHTML = PV_ICO_GLOBE;
       }
-      title.appendChild(document.createTextNode(s.title || s.url));
-      title.dir = 'auto';
-      const url = el('span', 'pv-sg-url', (s.url || '').replace(/^https?:\/\//, ''));
-      url.dir = 'ltr';
-      row.append(title, url);
-      row.title = s.url || '';
+      const textEl = el('span', 'pv-sg-text');
+      textEl.dir = 'auto';
+      if (s.kind === 'url' || s.kind === 'search') {
+        pvHighlight(textEl, s.text || '', qt);
+        textEl.appendChild(document.createTextNode(' - '));
+        const dim = el('span', 'pv-sg-dim');
+        dim.textContent = s.kind === 'url' ? t('openLink') : t('searchSuffix').replace('{engine}', pvEngineName());
+        textEl.appendChild(dim);
+      } else if (s.kind === 'suggest') {
+        pvHighlight(textEl, s.text || '', qt);
+      } else {
+        pvHighlight(textEl, s.title || s.url || '', qt);
+        textEl.appendChild(document.createTextNode(' - '));
+        if (s.kind === 'tab') {
+          textEl.appendChild(el('span', 'pv-sg-dim', t('switchToTab')));
+        } else {
+          const u = String(s.url || '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
+          const uel = el('span', 'pv-sg-url', u);
+          uel.dir = 'ltr';
+          textEl.appendChild(uel);
+        }
+      }
+      row.append(ico, textEl);
+      row.title = s.url || s.text || '';
       row.onmousedown = (e) => { e.preventDefault(); chooseSuggest(i); };
       box.appendChild(row);
     });
@@ -6037,12 +6270,25 @@
   }
   window.__pvHistory = (id, items) => {
     if (id !== pvHistSeq) return;
-    renderSuggest(items);
+    pvSuggestLocal = Array.isArray(items) ? items : [];
+    renderSuggest();
+  };
+  window.__pvSuggest = (id, list) => {
+    if (id !== pvHistSeq) return;
+    pvSuggestRemote = Array.isArray(list) ? list : [];
+    renderSuggest();
   };
   function requestSuggestions(q) {
     clearTimeout(pvHistTimer);
     const id = ++pvHistSeq;
-    pvHistTimer = setTimeout(() => send({ cmd: 'pv_history', id, query: q, limit: 8 }), 110);
+    pvHistTimer = setTimeout(() => {
+      send({ cmd: 'pv_history', id, query: q, limit: 8 });
+      send({
+        cmd: 'pv_suggest', id, query: q,
+        engine: config.searchEngine || 'google',
+        hl: config.lang === 'fa' ? 'fa' : 'en',
+      });
+    }, 110);
   }
   // Bookmarks start page + Bookmarks Bar + Folders + Import/Export
   let pvThumbs = {}, pbSearchQuery = '', pbFolderFilter = '__all__', pbEditId = 0;
@@ -6052,7 +6298,10 @@
     document.querySelectorAll('.pv-thumb-card').forEach((c) => {
       if (c.dataset.bmUrl !== url) return;
       const th = c.querySelector('.pv-bm-thumb');
-      if (th) th.style.backgroundImage = `url("${data}")`;
+      if (th) {
+        th.style.backgroundImage = `url("${data}")`;
+        th.classList.add('has-img');
+      }
     });
   };
   function openBookmarkForm(bm) {
@@ -6157,6 +6406,10 @@
   function renderBookmarksPanel() {
     const panel = $('#pv-bookmarks');
     if (!panel || panel.hidden) return;
+    updateNtClock();
+    renderNtTopSites();
+    const engName = $('#nt-engine-name');
+    if (engName) engName.textContent = pvEngineName();
     const barBtn = $('#pb-bar-toggle');
     if (barBtn) barBtn.classList.toggle('on', !!pvState.showBookmarksBar);
     const bms = pvState.bookmarks || [];
@@ -6190,17 +6443,45 @@
     }
     for (const bm of filtered) {
       const url = bm.url || '';
+      const host = url.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+      const dispHost = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+      const hue = ntHostHue(host || url);
       const card = el('div', 'pv-sheet-tab pv-thumb-card pv-bm-card');
       card.title = url;
       card.dataset.bmUrl = url;
       const thumb = el('div', 'pv-bm-thumb');
-      if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
-      else send({ cmd: 'pv_thumb', url });
+      const fallback = el('div', 'pv-bm-fallback');
+      fallback.style.background = `linear-gradient(135deg, hsla(${hue}, 52%, 52%, 0.22), hsla(${(hue + 40) % 360}, 58%, 46%, 0.10))`;
+      const badge = el('div', 'pv-bm-badge');
+      badge.style.background = `linear-gradient(135deg, hsl(${hue}, 58%, 50%), hsl(${(hue + 28) % 360}, 54%, 40%))`;
+      const letter = ((bm.title || host || '?').replace(/^https?:\/\/(www\.)?/, '').trim().charAt(0) || '?').toUpperCase();
+      if (bm.favicon) {
+        badge.classList.add('has-fav');
+        badge.style.background = 'rgba(255,255,255,0.94)';
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = bm.favicon;
+        img.onerror = () => {
+          badge.classList.remove('has-fav');
+          badge.style.background = `linear-gradient(135deg, hsl(${hue}, 58%, 50%), hsl(${(hue + 28) % 360}, 54%, 40%))`;
+          badge.textContent = letter;
+        };
+        badge.appendChild(img);
+      } else {
+        badge.textContent = letter;
+      }
+      fallback.appendChild(badge);
+      thumb.appendChild(fallback);
+      if (pvThumbs[url]) {
+        thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+        thumb.classList.add('has-img');
+      } else {
+        send({ cmd: 'pv_thumb', url });
+      }
       const meta = el('div', 'pv-bm-meta');
       const title = el('div', 'pv-sheet-title', bm.title || url);
       title.dir = 'auto';
-      const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-      const sub = el('div', 'pv-sheet-url', bm.folder ? bm.folder + ' · ' + host : host);
+      const sub = el('div', 'pv-sheet-url', bm.folder ? bm.folder + ' · ' + dispHost : dispHost);
       sub.dir = 'ltr';
       meta.append(title, sub);
       const ed = el('button', 'pv-bm-edit', '✎');
@@ -6295,8 +6576,10 @@
     const t = e && e.target;
     return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest'));
   }
+  let imgViewerShown = false;
   function wantPvOverlay() {
-    return pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || pvHibOpen || (!browserWin() && !launcherBackdrop.hidden);
+    // pvNewTabMode and pvPanelMode are intentionally not listed: their tabs hide the page host via the `web` condition in sync_content (kind != "web" or empty URL).
+    return imgViewerShown || pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvVtabsOver || pvHibOpen || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
@@ -6309,7 +6592,9 @@
   }
   function syncOverlay() {
     const want = wantPvOverlay();
-    if (!browserWin() && want !== pvOverlaySent) {
+    // Both windows report open HTML overlays; while undocked only the detached chrome window
+    // does (the hidden chat window must not echo `over:false` from a state push).
+    if ((browserWin() || !pvState.undocked) && want !== pvOverlaySent) {
       pvOverlaySent = want;
       send({ cmd: 'pv_overlay', over: want });
     }
@@ -6482,6 +6767,7 @@
       if (h) pvMenuAdd(m, t('clearSiteData'), '', () => send({ cmd: 'pv_clear_site_data', host: h }));
     }
     pvMenuSep(m);
+    pvMenuAdd(m, t('bsAppearance'), '', () => openBrowserSettings('appearance'));
     pvMenuAdd(m, t('containers'), '', () => openBrowserSettings('containers'));
     pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
     pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
@@ -6970,6 +7256,7 @@
     if (e.key === 'Escape') {
       pvDragCancel();
       closePvCtx();
+      closeNtDrawer();
       closeAllPvPanels();
       closeHibPopover();
     }
@@ -6978,7 +7265,7 @@
   // Browser Settings & UserScripts page
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
-  const PBS_TITLES = { general: 'bsGeneral', reading: 'bsReading', privacy: 'bsPrivacy', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', reading: 'bsReading', privacy: 'bsPrivacy', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
@@ -7002,6 +7289,7 @@
     if (h) h.textContent = t(PBS_TITLES[name] || 'bsGeneral');
     if (name === 'scripts') send({ cmd: 'pv_userscripts_list' });
     if (name === 'containers') renderContainersPane();
+    if (name === 'appearance') renderBrowserAppearanceControls();
   }
   function closeBrowserSettings() {
     if (!pvBsetOpen) return;
@@ -7245,12 +7533,62 @@
   $('#pba-open-repo').onclick = () => { closeBrowserAbout(); send({ cmd: 'pv_navigate', url: 'https://github.com/majidasgari/hermes-lite', new_tab: true }); };
   // Downloads panel (Ctrl+J)
   let pvDlItems = [];
+  let pvDlQuery = '';
+  function dlFolder(p) {
+    const s = String(p || '');
+    const i = s.lastIndexOf('/');
+    if (i < 0) return '';
+    return i === 0 ? '/' : s.slice(0, i);
+  }
   function fmtBytes(n) {
     n = Number(n) || 0;
     if (n < 1024) return n + ' B';
     if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
     if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
     return (n / 1073741824).toFixed(2) + ' GB';
+  }
+  function dlTile(name) {
+    const low = String(name || '').toLowerCase();
+    const dot = low.lastIndexOf('.');
+    const ext = dot > 0 ? low.slice(dot + 1) : '';
+    const map = {
+      pdf: ['PDF', '#d93025'],
+      zip: ['ZIP', '#f9ab00'], rar: ['RAR', '#f9ab00'], '7z': ['7Z', '#f9ab00'], tar: ['TAR', '#f9ab00'], gz: ['GZ', '#f9ab00'], tgz: ['TGZ', '#f9ab00'], bz2: ['BZ2', '#f9ab00'],
+      xls: ['XLS', '#188038'], xlsx: ['XLS', '#188038'], csv: ['CSV', '#188038'],
+      doc: ['DOC', '#1a73e8'], docx: ['DOC', '#1a73e8'], rtf: ['DOC', '#1a73e8'],
+      ppt: ['PPT', '#e37400'], pptx: ['PPT', '#e37400'],
+      png: ['IMG', '#9334e6'], jpg: ['IMG', '#9334e6'], jpeg: ['IMG', '#9334e6'], gif: ['IMG', '#9334e6'], webp: ['IMG', '#9334e6'], svg: ['IMG', '#9334e6'],
+      mp3: ['AUD', '#12b5cb'], wav: ['AUD', '#12b5cb'], flac: ['AUD', '#12b5cb'], ogg: ['AUD', '#12b5cb'],
+      mp4: ['VID', '#a142f4'], mkv: ['VID', '#a142f4'], webm: ['VID', '#a142f4'], mov: ['VID', '#a142f4'],
+      txt: ['TXT', '#5f6368'], md: ['MD', '#5f6368'], json: ['JSON', '#5f6368'],
+    };
+    return map[ext] || ['FILE', 'var(--muted)'];
+  }
+  function dlDayKey(ts) {
+    const dt = new Date((Number(ts) || 0) * 1000);
+    return dt.getFullYear() + '-' + (dt.getMonth() + 1) + '-' + dt.getDate();
+  }
+  function dlDayLabel(ts) {
+    const dt = new Date((Number(ts) || 0) * 1000);
+    const loc = lang === 'fa' ? 'fa-IR-u-ca-persian' : 'en-US';
+    try {
+      return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric' }).format(dt);
+    } catch (e) {
+      return dt.toLocaleDateString();
+    }
+  }
+  function dlIconBtn(act, title, svg) {
+    const b = el('button', 'pd-iconbtn');
+    b.dataset.act = act;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.innerHTML = svg;
+    return b;
+  }
+  function dlNum(txt) {
+    const s = el('span', '', txt);
+    s.dir = 'ltr';
+    return s;
   }
   function closeDownloadsPanel() {
     if (!pvDlOpen) return;
@@ -7272,57 +7610,92 @@
     const list = $('#pd-list');
     if (!list) return;
     list.textContent = '';
-    $('#pd-count').textContent = pvDlItems.length ? String(pvDlItems.length) : '';
     if (!pvDlItems.length) {
       list.appendChild(el('div', 'pb-empty', t('downloadsEmpty')));
       return;
     }
-    for (const d of pvDlItems) {
+    const q = pvDlQuery.trim().toLowerCase();
+    const items = q
+      ? pvDlItems.filter((d) => [d.filename || '', d.url || '', dlFolder(d.path)].join('\n').toLowerCase().includes(q))
+      : pvDlItems;
+    if (!items.length) {
+      list.appendChild(el('div', 'pb-empty', t('dlNoMatch')));
+      return;
+    }
+    const LINK_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 9.6l3.2-3.2"/><path d="M8.7 4.8l1.5-1.5a2.1 2.1 0 0 1 3 3l-1.5 1.5"/><path d="M7.3 11.2l-1.5 1.5a2.1 2.1 0 0 1-3-3l1.5-1.5"/></svg>';
+    const FOLDER_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
+    const X_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+    let lastDay = '';
+    for (const d of items) {
+      const dayKey = dlDayKey(d.ts);
+      if (dayKey !== lastDay) {
+        list.appendChild(el('div', 'pd-date', dlDayLabel(d.ts)));
+        lastDay = dayKey;
+      }
       const card = el('div', 'pd-card');
-      const row = el('div', 'pd-row');
+      const [tileLabel, tileColor] = dlTile(d.filename || d.url || '');
+      const tile = el('div', 'pd-tile', tileLabel);
+      tile.style.background = tileColor;
       const info = el('div', 'pd-info');
-      const nm = el('div', 'pd-name', d.filename || d.url || 'download');
       const st = d.state || 'active';
-      let metaText = '';
+      const nameText = d.filename || d.url || 'download';
+      let nm;
+      if (st === 'done' && d.path) {
+        nm = el('button', 'pd-name', nameText);
+        nm.onclick = () => send({ cmd: 'pv_download_open', path: d.path });
+      } else {
+        nm = el('div', 'pd-name', nameText);
+      }
+      nm.dir = 'auto';
+      const meta = el('div', 'pd-meta');
       if (st === 'active') {
-        metaText = d.total > 0 ? fmtBytes(d.received) + ' / ' + fmtBytes(d.total) : fmtBytes(d.received) + ' · ' + t('dlActive');
+        if (d.total > 0) meta.append(dlNum(fmtBytes(d.received) + ' / ' + fmtBytes(d.total)));
+        else meta.append(dlNum(fmtBytes(d.received)), ' · ' + t('dlActive'));
       } else if (st === 'done') {
-        metaText = (d.total > 0 ? fmtBytes(d.total) + ' · ' : '') + t('dlDone');
+        if (d.total > 0) meta.append(dlNum(fmtBytes(d.total)), ' · ' + t('dlDone'));
+        else meta.textContent = t('dlDone');
       } else if (st === 'cancelled') {
-        metaText = t('dlCancelled');
+        meta.textContent = t('dlCancelled');
       } else {
-        metaText = t('dlFailed') + (d.error ? ': ' + d.error : '');
+        meta.textContent = t('dlFailed') + (d.error ? ': ' + d.error : '');
       }
-      const meta = el('div', 'pd-meta', metaText);
+      const folder = dlFolder(d.path);
       info.append(nm, meta);
-      const acts = el('div', 'pd-acts');
-      if (st === 'active') {
-        const c = el('button', 'pd-act', t('dlCancel'));
-        c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
-        acts.appendChild(c);
-      } else {
-        if (st === 'done' && d.path) {
-          const op = el('button', 'pd-act', t('dlOpen'));
-          op.onclick = () => send({ cmd: 'pv_download_open', path: d.path });
-          const fd = el('button', 'pd-act', t('dlShowFolder'));
-          fd.onclick = () => send({ cmd: 'pv_download_folder', path: d.path });
-          acts.append(op, fd);
-        }
-        const rm = el('button', 'pd-act', '×');
-        rm.title = t('dlRemove');
-        rm.onclick = () => send({ cmd: 'pv_download_remove', id: d.id });
-        acts.appendChild(rm);
+      if (folder) {
+        const dirEl = el('div', 'pd-dir', folder);
+        dirEl.dir = 'ltr';
+        dirEl.title = folder;
+        info.appendChild(dirEl);
       }
-      row.append(info, acts);
-      card.appendChild(row);
       if (st === 'active') {
         const bar = el('div', 'pd-bar');
         const fill = el('div', 'pd-fill');
         const pct = Math.max(4, Math.min(100, Math.round((Number(d.progress) || 0) * 100)));
         fill.style.width = pct + '%';
         bar.appendChild(fill);
-        card.appendChild(bar);
+        info.appendChild(bar);
       }
+      const acts = el('div', 'pd-acts');
+      if (d.url) {
+        const link = dlIconBtn('link', t('dlCopyLink'), LINK_SVG);
+        link.onclick = () => send({ cmd: 'copy', text: d.url });
+        acts.appendChild(link);
+      }
+      if (folder) {
+        const fb = dlIconBtn('folder', t('dlShowFolder'), FOLDER_SVG);
+        fb.onclick = () => send({ cmd: 'pv_download_folder', path: d.path });
+        acts.appendChild(fb);
+      }
+      if (st === 'active') {
+        const c = dlIconBtn('cancel', t('dlCancel'), X_SVG);
+        c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
+        acts.appendChild(c);
+      } else {
+        const rm = dlIconBtn('remove', t('dlRemove'), X_SVG);
+        rm.onclick = () => send({ cmd: 'pv_download_remove', id: d.id });
+        acts.appendChild(rm);
+      }
+      card.append(tile, info, acts);
       list.appendChild(card);
     }
   }
@@ -7336,12 +7709,9 @@
   };
   $('#pv-dl-btn').onclick = () => { if (pvDlOpen) closeDownloadsPanel(); else openDownloadsPanel(); };
   $('#pd-close').onclick = () => closeDownloadsPanel();
+  const dlSearch = $('#pd-search');
+  if (dlSearch) dlSearch.addEventListener('input', () => { pvDlQuery = dlSearch.value; renderDownloadsPanel(); });
   $('#pd-clear-btn').onclick = () => send({ cmd: 'pv_download_clear' });
-  $('#pd-clear-nav').onclick = () => send({ cmd: 'pv_download_clear' });
-  { const panel = $('#pv-downloads');
-    if (panel && window.ResizeObserver) {
-      new ResizeObserver(() => panel.classList.toggle('wide', panel.clientWidth >= 620)).observe(panel);
-    } }
   $('#pv-adblock-btn').onclick = () => send({ cmd: 'pv_adblock_toggle' });
   window.__pvConfigSync = (patch) => {
     if (!patch || typeof patch !== 'object') return;
@@ -7350,9 +7720,501 @@
     if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
     const bmSet = $('#set-bmbar');
     if (bmSet && 'showBookmarksBar' in patch) bmSet.checked = !!patch.showBookmarksBar;
+    if ('lang' in patch && browserWin()) applyLang();
+    if ('theme' in patch || 'accent' in patch || 'font' in patch || 'latinFont' in patch || 'mono' in patch) {
+      if (browserWin()) applyConfig();
+    }
+    const appKeys = ['pvTheme', 'pvAccent', 'pvChromeStyle', 'pvBgPreset', 'pvBgCustom', 'pvBgBlur', 'pvBgDim', 'pvNtShowClock', 'pvNtShowSearch', 'pvNtShowTopSites', 'pvNtShowBookmarks', 'pvNtCardStyle', 'theme', 'accent', 'lang'];
+    if (appKeys.some((k) => k in patch)) {
+      applyBrowserAppearance();
+      renderBrowserAppearanceControls();
+    }
+    if ('searchEngine' in patch) {
+      const engName = $('#nt-engine-name');
+      if (engName) engName.textContent = pvEngineName();
+    }
     if (pvBsetOpen) syncBrowserSettingsControls();
     if ('pvVertical' in patch) { applyPvWidth(); renderPvChrome(); }
   };
+
+  // ============================================================================
+  // Browser Appearance System & Modern about:blank New Tab
+  // ============================================================================
+  function svgBg(svg) {
+    return `url("data:image/svg+xml,${encodeURIComponent(svg.trim())}")`;
+  }
+  const PV_WALLPAPERS = [
+    {
+      id: 'damavand-dusk', labelKey: 'ntWallDamavand', tone: 'dark', defaultDim: 16,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="45%" stop-color="#312e59"/><stop offset="72%" stop-color="#9a4b5c"/><stop offset="100%" stop-color="#e89a6a"/></linearGradient><radialGradient id="glow" cx="52%" cy="62%" r="38%"><stop offset="0%" stop-color="#ffd2a6" stop-opacity=".55"/><stop offset="100%" stop-color="#ffd2a6" stop-opacity="0"/></radialGradient></defs><rect width="1600" height="900" fill="url(#sky)"/><rect width="1600" height="900" fill="url(#glow)"/><g fill="#fff" fill-opacity=".65"><circle cx="210" cy="140" r="1.4"/><circle cx="430" cy="95" r="1.1"/><circle cx="690" cy="160" r="1.6"/><circle cx="980" cy="110" r="1.3"/><circle cx="1220" cy="180" r="1.2"/><circle cx="1410" cy="120" r="1.5"/><circle cx="1120" cy="70" r="1"/></g><path d="M0 640 L260 510 L510 580 L800 320 L1080 570 L1320 490 L1600 620 V900 H0Z" fill="#231c35" fill-opacity=".86"/><path d="M760 355 L800 320 L842 358 L818 378 L800 362 L782 380Z" fill="#f3e8e2" fill-opacity=".7"/><path d="M0 720 Q360 610 740 690 T1600 660 V900 H0Z" fill="#171326" fill-opacity=".92"/><path d="M0 790 Q460 720 920 795 T1600 760 V900 H0Z" fill="#0d0b16"/></svg>`),
+    },
+    {
+      id: 'aurora-fjord', labelKey: 'ntWallAurora', tone: 'dark', defaultDim: 14,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#050b16"/><stop offset="60%" stop-color="#0c2233"/><stop offset="100%" stop-color="#13384a"/></linearGradient><linearGradient id="a1" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0"/><stop offset="35%" stop-color="#2dd4bf" stop-opacity=".55"/><stop offset="65%" stop-color="#60a5fa" stop-opacity=".42"/><stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/></linearGradient><linearGradient id="a2" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#34d399" stop-opacity="0"/><stop offset="50%" stop-color="#34d399" stop-opacity=".4"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><rect width="1600" height="900" fill="url(#s)"/><path d="M-80 280 Q380 80 840 240 T1700 180 L1700 420 Q1180 340 760 440 T-80 460Z" fill="url(#a1)"/><path d="M-40 360 Q460 220 960 320 T1680 250 L1680 490 Q1120 430 700 500 T-40 520Z" fill="url(#a2)"/><path d="M0 640 L280 510 L540 600 L780 540 L1060 630 L1380 490 L1600 610 V900 H0Z" fill="#08131d"/><path d="M0 730 L420 670 L820 740 L1240 660 L1600 720 V900 H0Z" fill="#040a11"/></svg>`),
+    },
+    {
+      id: 'golden-dunes', labelKey: 'ntWallDunes', tone: 'light', defaultDim: 8,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f7efe3"/><stop offset="55%" stop-color="#f2d6b6"/><stop offset="100%" stop-color="#e5b384"/></linearGradient><linearGradient id="d1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e6b07e"/><stop offset="100%" stop-color="#c98657"/></linearGradient><linearGradient id="d2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d89462"/><stop offset="100%" stop-color="#a8643f"/></linearGradient></defs><rect width="1600" height="900" fill="url(#sky)"/><circle cx="1140" cy="280" r="88" fill="#fff4e0" fill-opacity=".82"/><path d="M0 540 Q320 420 690 520 T1600 470 V900 H0Z" fill="#eab98c" fill-opacity=".75"/><path d="M0 620 Q460 490 920 610 T1600 540 V900 H0Z" fill="url(#d1)"/><path d="M0 730 Q390 610 820 710 T1600 660 V900 H0Z" fill="url(#d2)"/></svg>`),
+    },
+    {
+      id: 'ocean-horizon', labelKey: 'ntWallHorizon', tone: 'dark', defaultDim: 14,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0d2538"/><stop offset="50%" stop-color="#1e4e68"/><stop offset="100%" stop-color="#6fa8b8"/></linearGradient><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#163c52"/><stop offset="100%" stop-color="#071926"/></linearGradient></defs><rect width="1600" height="540" fill="url(#s)"/><circle cx="800" cy="510" r="140" fill="#d9f0f5" fill-opacity=".22"/><rect y="540" width="1600" height="360" fill="url(#w)"/><path d="M0 570 Q400 555 800 572 T1600 562" fill="none" stroke="#8ad2de" stroke-opacity=".28" stroke-width="2"/><path d="M0 620 Q360 600 760 625 T1600 610" fill="none" stroke="#8ad2de" stroke-opacity=".18" stroke-width="2"/><path d="M0 690 Q460 672 900 698 T1600 680" fill="none" stroke="#8ad2de" stroke-opacity=".14" stroke-width="2"/></svg>`),
+    },
+    {
+      id: 'azure-girih', labelKey: 'ntWallGirih', tone: 'dark', defaultDim: 18,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1f3a"/><stop offset="55%" stop-color="#123a63"/><stop offset="100%" stop-color="#0f4c5c"/></linearGradient><pattern id="g" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M60 0 L120 60 L60 120 L0 60Z M60 18 L102 60 L60 102 L18 60Z M0 0 L120 120 M120 0 L0 120" fill="none" stroke="#7dd3fc" stroke-opacity=".14" stroke-width="1.2"/><circle cx="60" cy="60" r="14" fill="none" stroke="#fbbf24" stroke-opacity=".16" stroke-width="1.2"/></pattern></defs><rect width="1600" height="900" fill="url(#bg)"/><rect width="1600" height="900" fill="url(#g)"/><radialGradient id="v" cx="50%" cy="45%" r="60%"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".18"/><stop offset="100%" stop-color="#020617" stop-opacity=".45"/></radialGradient><rect width="1600" height="900" fill="url(#v)"/></svg>`),
+    },
+    {
+      id: 'morning-mist', labelKey: 'ntWallMist', tone: 'light', defaultDim: 6,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#edf3f6"/><stop offset="100%" stop-color="#d5e2e8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#s)"/><path d="M0 520 Q300 410 640 480 T1320 430 L1600 490 V900 H0Z" fill="#b7cad3" fill-opacity=".55"/><path d="M0 610 Q420 510 860 580 T1600 540 V900 H0Z" fill="#94aeb9" fill-opacity=".6"/><path d="M0 710 Q380 640 820 695 T1600 660 V900 H0Z" fill="#6f8d9b" fill-opacity=".68"/></svg>`),
+    },
+    {
+      id: 'deep-cosmos', labelKey: 'ntWallCosmos', tone: 'dark', defaultDim: 16,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="n1" cx="28%" cy="32%" r="42%"><stop offset="0%" stop-color="#4c1d95" stop-opacity=".55"/><stop offset="100%" stop-color="#090915" stop-opacity="0"/></radialGradient><radialGradient id="n2" cx="76%" cy="68%" r="46%"><stop offset="0%" stop-color="#0e7490" stop-opacity=".42"/><stop offset="100%" stop-color="#090915" stop-opacity="0"/></radialGradient></defs><rect width="1600" height="900" fill="#090915"/><rect width="1600" height="900" fill="url(#n1)"/><rect width="1600" height="900" fill="url(#n2)"/><g fill="#fff"><circle cx="140" cy="180" r="1.4" opacity=".8"/><circle cx="310" cy="420" r="1" opacity=".5"/><circle cx="480" cy="110" r="1.8" opacity=".9"/><circle cx="620" cy="290" r="1.1" opacity=".6"/><circle cx="890" cy="150" r="1.5" opacity=".75"/><circle cx="1040" cy="370" r="1.2" opacity=".65"/><circle cx="1210" cy="140" r="1.7" opacity=".85"/><circle cx="1390" cy="280" r="1.1" opacity=".55"/><circle cx="1490" cy="520" r="1.5" opacity=".7"/><circle cx="740" cy="690" r="1.3" opacity=".6"/><circle cx="390" cy="730" r="1.6" opacity=".75"/><circle cx="1150" cy="740" r="1.2" opacity=".5"/></g></svg>`),
+    },
+    {
+      id: 'minimal-arch', labelKey: 'ntWallArches', tone: 'light', defaultDim: 4,
+      css: svgBg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f6f3ee"/><stop offset="100%" stop-color="#e8e1d7"/></linearGradient></defs><rect width="1600" height="900" fill="url(#bg)"/><path d="M180 900 V460 A210 210 0 0 1 600 460 V900Z" fill="#dfd5c6" fill-opacity=".75"/><path d="M1020 900 V520 A240 240 0 0 1 1500 520 V900Z" fill="#d5cab9" fill-opacity=".65"/><circle cx="800" cy="220" r="140" fill="#efe9df" fill-opacity=".9"/></svg>`),
+    },
+    {
+      id: 'indigo-silk', labelKey: 'ntWallIndigo', tone: 'dark', defaultDim: 12,
+      css: 'radial-gradient(circle at 18% 22%, #4f46e5 0%, transparent 48%), radial-gradient(circle at 82% 76%, #0ea5e9 0%, transparent 50%), linear-gradient(135deg, #111827 0%, #1e1b4b 52%, #0f172a 100%)',
+    },
+    {
+      id: 'emerald-glass', labelKey: 'ntWallEmerald', tone: 'dark', defaultDim: 14,
+      css: 'radial-gradient(circle at 20% 78%, #10b981 0%, transparent 46%), radial-gradient(circle at 80% 18%, #14b8a6 0%, transparent 44%), linear-gradient(135deg, #052e2b 0%, #064e3b 52%, #0b1f1c 100%)',
+    },
+    {
+      id: 'peach-dusk', labelKey: 'ntWallPeach', tone: 'light', defaultDim: 4,
+      css: 'radial-gradient(circle at 22% 24%, #fde68a 0%, transparent 45%), radial-gradient(circle at 82% 72%, #fbcfe8 0%, transparent 48%), linear-gradient(135deg, #fff7ed 0%, #ffedd5 50%, #fce7f3 100%)',
+    },
+    {
+      id: 'nordic-frost', labelKey: 'ntWallFrost', tone: 'light', defaultDim: 4,
+      css: 'radial-gradient(circle at 16% 20%, #dbeafe 0%, transparent 48%), radial-gradient(circle at 84% 78%, #e0e7ff 0%, transparent 46%), linear-gradient(135deg, #f8fafc 0%, #eef2f7 52%, #e2e8f0 100%)',
+    },
+  ];
+  const PV_THEME_META = [
+    { id: 'auto', labelKey: 'ntThemeAuto', frame: '#cbd5e1', body: '#f8fafc' },
+    { id: 'light', labelKey: 'light', frame: '#d8e5f8', body: '#ffffff' },
+    { id: 'dark', labelKey: 'dark', frame: '#1c1d20', body: '#2b2c30' },
+    { id: 'paper', labelKey: 'themePaper', frame: '#e3dac3', body: '#f7f1e3' },
+    { id: 'rose', labelKey: 'themeRose', frame: '#f0dde2', body: '#fbf5f6' },
+    { id: 'ocean', labelKey: 'themeOcean', frame: '#d6e6ec', body: '#f2f8fa' },
+    { id: 'sunset', labelKey: 'themeSunset', frame: '#f0decb', body: '#fffaf5' },
+    { id: 'midnight', labelKey: 'themeMidnight', frame: '#0b111e', body: '#151e31' },
+    { id: 'forest', labelKey: 'themeForest', frame: '#0b140f', body: '#14211a' },
+    { id: 'nord', labelKey: 'themeNord', frame: '#242933', body: '#333a47' },
+    { id: 'amethyst', labelKey: 'themeAmethyst', frame: '#120f1a', body: '#211d30' },
+  ];
+  const PV_ACCENTS = ['#1a73e8', '#7c3aed', '#0d9488', '#e11d48', '#d97706', '#2563eb', '#16a34a', '#64748b'];
+  const PV_CHROME_STYLES = [
+    { id: 'classic', labelKey: 'ntChromeClassic' },
+    { id: 'floating', labelKey: 'ntChromeFloating' },
+    { id: 'compact', labelKey: 'ntChromeCompact' },
+  ];
+  let ntBgCachePath = '', ntBgCacheUrl = '', ntBgLoadGen = 0, ntClockTimer = 0;
+
+  function ntHostHue(host) {
+    let h = 0;
+    const s = String(host || 'x');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return h;
+  }
+  function pvSetKey(key, value) {
+    config[key] = value;
+    applyBrowserAppearance();
+    renderBrowserAppearanceControls();
+    send({ cmd: 'pv_set_config_key', key, value });
+  }
+  function pvReadImage(path) {
+    return new Promise((res) => {
+      const id = nextRead++;
+      reads.set('i' + id, res);
+      send({ cmd: 'pv_read_image', id, path });
+    });
+  }
+  function applyBrowserAppearance() {
+    const rawTheme = String(config.pvTheme || 'auto');
+    const appEff = config.theme === 'system' ? osTheme : (THEMES.includes(config.theme) ? config.theme : 'light');
+    const eff = rawTheme === 'auto' ? appEff : (THEMES.includes(rawTheme) ? rawTheme : appEff);
+    const isDark = DARK_THEMES.includes(eff);
+    if (browserWin()) {
+      document.body.dataset.theme = isDark ? 'dark' : 'light';
+      document.body.dataset.palette = eff;
+      document.body.removeAttribute('data-pv-palette');
+    } else if (rawTheme === 'auto') {
+      document.body.removeAttribute('data-pv-palette');
+      document.body.removeAttribute('data-pv-theme');
+    } else {
+      document.body.dataset.pvPalette = eff;
+      document.body.dataset.pvTheme = isDark ? 'dark' : 'light';
+    }
+
+    const acc = /^#[0-9a-fA-F]{6}$/.test(config.pvAccent || '') ? config.pvAccent : '';
+    if (acc) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(acc.slice(i, i + 2), 16));
+      const fg = 0.2126 * r + 0.7152 * g + 0.0722 * b > 145 ? '#141414' : '#ffffff';
+      document.body.style.setProperty('--pv-accent', acc);
+      document.body.style.setProperty('--pv-accent-fg', fg);
+    } else {
+      document.body.style.removeProperty('--pv-accent');
+      document.body.style.removeProperty('--pv-accent-fg');
+    }
+
+    const chrome = $('#pv-chrome');
+    if (chrome) {
+      const cs = ['classic', 'floating', 'compact'].includes(config.pvChromeStyle) ? config.pvChromeStyle : 'classic';
+      chrome.dataset.chromeStyle = cs;
+    }
+
+    const panel = $('#pv-bookmarks');
+    if (!panel) return;
+    const presetId = config.pvBgPreset == null ? 'damavand-dusk' : String(config.pvBgPreset);
+    const preset = PV_WALLPAPERS.find((w) => w.id === presetId);
+    const bgEl = $('#nt-bg');
+    const blur = Math.min(24, Math.max(0, Number(config.pvBgBlur) || 0));
+    const dim = config.pvBgDim == null
+      ? (preset ? preset.defaultDim : 16)
+      : Math.min(70, Math.max(0, Number(config.pvBgDim) || 0));
+    panel.style.setProperty('--nt-dim', String(dim / 100));
+    if (bgEl) {
+      bgEl.style.filter = blur > 0 ? `blur(${blur}px)` : '';
+      bgEl.style.transform = blur > 0 ? 'scale(1.05)' : '';
+    }
+    if (presetId === 'custom' && config.pvBgCustom) {
+      panel.dataset.hasBg = '1';
+      panel.dataset.ntTone = 'dark';
+      const path = String(config.pvBgCustom);
+      if (/^(data:|https?:)/i.test(path)) {
+        if (bgEl) bgEl.style.backgroundImage = `url("${path.replace(/["\\]/g, '\\$&')}")`;
+      } else if (path === ntBgCachePath && ntBgCacheUrl) {
+        if (bgEl) bgEl.style.backgroundImage = `url("${ntBgCacheUrl}")`;
+      } else {
+        const gen = ++ntBgLoadGen;
+        pvReadImage(path).then((img) => {
+          if (gen !== ntBgLoadGen) return;
+          if (img && img.data) {
+            ntBgCachePath = path;
+            ntBgCacheUrl = `data:${img.mime || 'image/png'};base64,${img.data}`;
+            if (bgEl) bgEl.style.backgroundImage = `url("${ntBgCacheUrl}")`;
+          }
+        });
+      }
+    } else if (preset) {
+      ntBgLoadGen++;
+      panel.dataset.hasBg = '1';
+      panel.dataset.ntTone = preset.tone;
+      if (bgEl) bgEl.style.backgroundImage = preset.css;
+    } else {
+      ntBgLoadGen++;
+      panel.removeAttribute('data-has-bg');
+      panel.dataset.ntTone = isDark ? 'dark' : 'light';
+      if (bgEl) bgEl.style.backgroundImage = '';
+    }
+
+    const showClock = config.pvNtShowClock !== false;
+    const showSearch = config.pvNtShowSearch !== false;
+    const showTop = config.pvNtShowTopSites !== false;
+    const showBm = config.pvNtShowBookmarks !== false;
+    const cardStyle = config.pvNtCardStyle === 'compact' ? 'compact' : 'cards';
+    const hero = $('#nt-hero'); if (hero) hero.hidden = !showClock;
+    const sw = $('#nt-search-wrap'); if (sw) sw.hidden = !showSearch;
+    const ts = $('#nt-topsites-sec');
+    if (ts) ts.hidden = !showTop || !(pvState.topSites && pvState.topSites.length);
+    const bm = $('#nt-bm-sec'); if (bm) bm.hidden = !showBm;
+    panel.dataset.cardStyle = cardStyle;
+  }
+
+  function updateNtClock() {
+    const clock = $('#nt-clock');
+    const date = $('#nt-date');
+    const greet = $('#nt-greeting');
+    if (!clock) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    clock.textContent = `${hh}:${mm}`;
+    if (date) {
+      try {
+        const isFa = (config.lang || 'en') === 'fa';
+        const fmt = new Intl.DateTimeFormat(isFa ? 'fa-IR-u-ca-persian' : 'en-US', {
+          weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        });
+        date.textContent = fmt.format(now);
+      } catch (_) {
+        date.textContent = now.toDateString();
+      }
+    }
+    if (greet) {
+      const h = now.getHours();
+      const key = h >= 5 && h < 12 ? 'ntGreetingMorning'
+        : h >= 12 && h < 17 ? 'ntGreetingAfternoon'
+          : h >= 17 && h < 22 ? 'ntGreetingEvening'
+            : 'ntGreetingNight';
+      greet.textContent = t(key);
+    }
+  }
+  function renderNtTopSites() {
+    const sec = $('#nt-topsites-sec');
+    const box = $('#nt-topsites');
+    if (!sec || !box) return;
+    const items = (pvState.topSites || []).slice(0, 8);
+    const show = config.pvNtShowTopSites !== false && items.length > 0;
+    sec.hidden = !show;
+    box.textContent = '';
+    if (!show) return;
+    for (const s of items) {
+      const url = s.url || '';
+      const host = s.host || url.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0];
+      const tile = el('button', 'nt-ts-tile');
+      tile.type = 'button';
+      tile.title = url;
+      const ico = el('div', 'nt-ts-icon');
+      const hue = ntHostHue(host);
+      const letter = (s.title || host.replace(/^(www|web|panel|app|m)\./i, '') || '?').trim().charAt(0).toUpperCase() || '?';
+      if (s.favicon) {
+        ico.classList.add('has-fav');
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = s.favicon;
+        img.onerror = () => {
+          ico.classList.remove('has-fav');
+          ico.style.background = `linear-gradient(135deg, hsl(${hue}, 58%, 50%), hsl(${(hue + 28) % 360}, 52%, 40%))`;
+          ico.textContent = letter;
+        };
+        ico.appendChild(img);
+      } else {
+        ico.style.background = `linear-gradient(135deg, hsl(${hue}, 58%, 50%), hsl(${(hue + 28) % 360}, 52%, 40%))`;
+        ico.textContent = letter;
+      }
+      const label = el('span', 'nt-ts-label', s.title || host);
+      tile.append(ico, label);
+      tile.onclick = () => send({ cmd: 'pv_navigate', url });
+      tile.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); send({ cmd: 'pv_navigate', url, new_tab: true }); } };
+      box.appendChild(tile);
+    }
+  }
+  function submitNtSearch() {
+    const inp = $('#nt-search');
+    if (!inp) return;
+    const raw = (inp.value || '').trim();
+    if (!raw) return;
+    const target = omniboxUrlLike(raw) ? raw : pvSearchUrl(raw);
+    inp.value = '';
+    send({ cmd: 'pv_navigate', url: target });
+  }
+  {
+    const inp = $('#nt-search');
+    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitNtSearch(); } });
+    const go = $('#nt-search-go');
+    if (go) go.onclick = submitNtSearch;
+    const engBtn = $('#nt-engine-btn');
+    if (engBtn) {
+      engBtn.onclick = (e) => {
+        e.stopPropagation();
+        const r = engBtn.getBoundingClientRect();
+        closePvCtx();
+        const m = $('#pv-ctx');
+        m.textContent = '';
+        for (const [k, label] of Object.entries(PV_ENGINE_NAMES)) {
+          const active = (config.searchEngine || 'google') === k;
+          const b = el('button', 'pv-ctx-item', (active ? '✓ ' : '') + label);
+          b.onclick = () => {
+            closePvCtx();
+            pvSetKey('searchEngine', k);
+            const en = $('#nt-engine-name');
+            if (en) en.textContent = label;
+          };
+          m.appendChild(b);
+        }
+        m.hidden = false;
+        pvCtxOpen = true;
+        const mr = m.getBoundingClientRect();
+        m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - mr.width - 4)) + 'px';
+        m.style.top = Math.max(4, Math.min(r.bottom + 4, window.innerHeight - mr.height - 4)) + 'px';
+        syncOverlay();
+      };
+    }
+  }
+
+  function renderThemeGridInto(containerId) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const cur = String(config.pvTheme || 'auto');
+    box.textContent = '';
+    for (const item of PV_THEME_META) {
+      const b = el('button', 'nt-theme-card' + (cur === item.id ? ' on' : ''));
+      b.type = 'button';
+      const sw = el('span', 'nt-theme-swatch');
+      const top = document.createElement('i'); top.style.background = item.frame;
+      const bot = document.createElement('i'); bot.style.background = item.body;
+      sw.append(top, bot);
+      b.append(sw, el('span', '', t(item.labelKey)));
+      b.onclick = () => pvSetKey('pvTheme', item.id);
+      box.appendChild(b);
+    }
+  }
+  function renderAccentRowInto(containerId) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const cur = String(config.pvAccent || '').toLowerCase();
+    box.textContent = '';
+    for (const hex of PV_ACCENTS) {
+      const d = el('button', 'nt-acc-dot' + (cur === hex ? ' on' : ''));
+      d.type = 'button';
+      d.style.background = hex;
+      d.title = hex;
+      d.onclick = () => pvSetKey('pvAccent', hex);
+      box.appendChild(d);
+    }
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.className = 'nt-acc-picker';
+    picker.value = /^#[0-9a-f]{6}$/.test(cur) ? cur : '#1a73e8';
+    picker.title = t('accentCustom');
+    picker.oninput = (e) => {
+      config.pvAccent = e.target.value;
+      applyBrowserAppearance();
+    };
+    picker.onchange = (e) => pvSetKey('pvAccent', e.target.value);
+    box.appendChild(picker);
+    const rst = el('button', 'pb-btn', t('accentReset'));
+    rst.type = 'button';
+    rst.onclick = () => pvSetKey('pvAccent', '');
+    box.appendChild(rst);
+  }
+  function renderChromeSegInto(containerId) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const cur = ['classic', 'floating', 'compact'].includes(config.pvChromeStyle) ? config.pvChromeStyle : 'classic';
+    box.textContent = '';
+    for (const item of PV_CHROME_STYLES) {
+      const b = el('button', cur === item.id ? 'on' : '', t(item.labelKey));
+      b.type = 'button';
+      b.onclick = () => pvSetKey('pvChromeStyle', item.id);
+      box.appendChild(b);
+    }
+  }
+  function renderWallGridInto(containerId) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const cur = config.pvBgPreset == null ? 'damavand-dusk' : String(config.pvBgPreset);
+    box.textContent = '';
+    for (const w of PV_WALLPAPERS) {
+      const b = el('button', 'nt-wall-item' + (cur === w.id ? ' on' : ''));
+      b.type = 'button';
+      b.style.backgroundImage = w.css;
+      b.title = t(w.labelKey);
+      b.appendChild(el('span', 'nt-wall-lbl', t(w.labelKey)));
+      b.onclick = () => {
+        config.pvBgPreset = w.id;
+        config.pvBgDim = w.defaultDim;
+        applyBrowserAppearance();
+        renderBrowserAppearanceControls();
+        send({ cmd: 'pv_set_config_key', key: 'pvBgPreset', value: w.id });
+        send({ cmd: 'pv_set_config_key', key: 'pvBgDim', value: w.defaultDim });
+      };
+      box.appendChild(b);
+    }
+  }
+  function renderBrowserAppearanceControls() {
+    renderThemeGridInto('nt-theme-grid');
+    renderThemeGridInto('pbs-theme-grid');
+    renderAccentRowInto('nt-accent-row');
+    renderAccentRowInto('pbs-accent-row');
+    renderChromeSegInto('nt-chrome-style');
+    renderChromeSegInto('pbs-chrome-style');
+    renderWallGridInto('nt-wall-grid');
+    renderWallGridInto('pbs-wall-grid');
+    const blur = Math.min(24, Math.max(0, Number(config.pvBgBlur) || 0));
+    const preset = PV_WALLPAPERS.find((w) => w.id === (config.pvBgPreset == null ? 'damavand-dusk' : String(config.pvBgPreset)));
+    const dim = config.pvBgDim == null ? (preset ? preset.defaultDim : 16) : Math.min(70, Math.max(0, Number(config.pvBgDim) || 0));
+    for (const id of ['nt-blur', 'pbs-blur']) { const s = document.getElementById(id); if (s) s.value = String(blur); }
+    for (const id of ['nt-blur-val', 'pbs-blur-val']) { const s = document.getElementById(id); if (s) s.textContent = blur + 'px'; }
+    for (const id of ['nt-dim', 'pbs-dim']) { const s = document.getElementById(id); if (s) s.value = String(dim); }
+    for (const id of ['nt-dim-val', 'pbs-dim-val']) { const s = document.getElementById(id); if (s) s.textContent = dim + '%'; }
+    const pairs = [
+      [['nt-tog-clock', 'pbs-tog-clock'], config.pvNtShowClock !== false],
+      [['nt-tog-search', 'pbs-tog-search'], config.pvNtShowSearch !== false],
+      [['nt-tog-topsites', 'pbs-tog-topsites'], config.pvNtShowTopSites !== false],
+      [['nt-tog-bookmarks', 'pbs-tog-bookmarks'], config.pvNtShowBookmarks !== false],
+    ];
+    for (const [ids, val] of pairs) {
+      for (const id of ids) { const c = document.getElementById(id); if (c) c.checked = val; }
+    }
+    const cs = config.pvNtCardStyle === 'compact' ? 'compact' : 'cards';
+    for (const id of ['nt-card-style', 'pbs-card-style']) { const s = document.getElementById(id); if (s) s.value = cs; }
+  }
+  function openNtDrawer() {
+    renderBrowserAppearanceControls();
+    const d = $('#nt-drawer'), sc = $('#nt-drawer-scrim');
+    if (d) d.hidden = false;
+    if (sc) sc.hidden = false;
+  }
+  function closeNtDrawer() {
+    const d = $('#nt-drawer'), sc = $('#nt-drawer-scrim');
+    if (d) d.hidden = true;
+    if (sc) sc.hidden = true;
+  }
+  {
+    const btn = $('#nt-customize-btn');
+    if (btn) btn.onclick = () => { const d = $('#nt-drawer'); if (d && !d.hidden) closeNtDrawer(); else openNtDrawer(); };
+    const cls = $('#nt-drawer-close'); if (cls) cls.onclick = closeNtDrawer;
+    const sc = $('#nt-drawer-scrim'); if (sc) sc.onclick = closeNtDrawer;
+    const obs = $('#nt-open-bsettings'); if (obs) obs.onclick = () => { closeNtDrawer(); openBrowserSettings('appearance'); };
+    const vt = $('#nt-view-toggle');
+    if (vt) vt.onclick = () => pvSetKey('pvNtCardStyle', config.pvNtCardStyle === 'compact' ? 'cards' : 'compact');
+    for (const id of ['nt-wall-pick', 'pbs-wall-pick']) {
+      const b = document.getElementById(id);
+      if (b) b.onclick = () => send({ cmd: 'pv_pick_bg' });
+    }
+    for (const id of ['nt-wall-clear', 'pbs-wall-clear']) {
+      const b = document.getElementById(id);
+      if (b) b.onclick = () => pvSetKey('pvBgPreset', 'none');
+    }
+    for (const id of ['nt-blur', 'pbs-blur']) {
+      const s = document.getElementById(id);
+      if (!s) continue;
+      s.oninput = (e) => {
+        config.pvBgBlur = Number(e.target.value);
+        for (const vid of ['nt-blur-val', 'pbs-blur-val']) { const elv = document.getElementById(vid); if (elv) elv.textContent = config.pvBgBlur + 'px'; }
+        applyBrowserAppearance();
+      };
+      s.onchange = (e) => pvSetKey('pvBgBlur', Number(e.target.value));
+    }
+    for (const id of ['nt-dim', 'pbs-dim']) {
+      const s = document.getElementById(id);
+      if (!s) continue;
+      s.oninput = (e) => {
+        config.pvBgDim = Number(e.target.value);
+        for (const vid of ['nt-dim-val', 'pbs-dim-val']) { const elv = document.getElementById(vid); if (elv) elv.textContent = config.pvBgDim + '%'; }
+        applyBrowserAppearance();
+      };
+      s.onchange = (e) => pvSetKey('pvBgDim', Number(e.target.value));
+    }
+    const toggleMap = [
+      ['nt-tog-clock', 'pvNtShowClock'], ['pbs-tog-clock', 'pvNtShowClock'],
+      ['nt-tog-search', 'pvNtShowSearch'], ['pbs-tog-search', 'pvNtShowSearch'],
+      ['nt-tog-topsites', 'pvNtShowTopSites'], ['pbs-tog-topsites', 'pvNtShowTopSites'],
+      ['nt-tog-bookmarks', 'pvNtShowBookmarks'], ['pbs-tog-bookmarks', 'pvNtShowBookmarks'],
+    ];
+    for (const [id, key] of toggleMap) {
+      const c = document.getElementById(id);
+      if (c) c.onchange = (e) => pvSetKey(key, e.target.checked);
+    }
+    for (const id of ['nt-card-style', 'pbs-card-style']) {
+      const s = document.getElementById(id);
+      if (s) s.onchange = (e) => pvSetKey('pvNtCardStyle', e.target.value);
+    }
+    const bmPanel = $('#pv-bookmarks');
+    if (bmPanel && window.ResizeObserver) {
+      new ResizeObserver(() => bmPanel.classList.toggle('narrow', bmPanel.clientWidth > 0 && bmPanel.clientWidth < 560)).observe(bmPanel);
+    }
+    ntClockTimer = setInterval(() => {
+      const p = $('#pv-bookmarks');
+      if (p && !p.hidden) updateNtClock();
+    }, 15000);
+  }
   if (!browserWin()) {
     window.__askHermesFromBrowser = (prompt) => {
       if (pvState.open && pvState.fill) send({ cmd: 'pv_fill' });
@@ -7370,7 +8232,7 @@
   window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
   window.__previewState = (state) => {
     pvState = state || pvState;
-    if (!browserWin() && 'overlay' in pvState) pvOverlaySent = !!pvState.overlay;
+    if ('overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
     renderPvChrome();
     syncOverlay();
@@ -7700,6 +8562,10 @@
   $('#pv-address').addEventListener('input', (e) => {
     const q = e.target.value.trim();
     if (!q) { closeSuggest(); return; }
+    pvSuggestQuery = q;
+    pvSuggestLocal = [];
+    pvSuggestRemote = [];
+    renderSuggest();
     requestSuggestions(q);
   });
   $('#pv-address').addEventListener('blur', () => {
@@ -7729,22 +8595,10 @@
       const ctrl = e.ctrlKey || e.metaKey;
       if (!ctrl && pvSuggestIdx >= 0 && pvSuggests[pvSuggestIdx]) { chooseSuggest(pvSuggestIdx); return; }
       let url = $('#pv-address').value.trim();
-      const lowUrl = url.toLowerCase();
-      if (lowUrl === 'hermes://settings') {
-        openBrowserSettings('general');
-        closeSuggest();
-        $('#pv-address').blur();
-        return;
-      }
-      if (lowUrl === 'hermes://about') {
-        openBrowserAbout();
-        closeSuggest();
-        $('#pv-address').blur();
-        return;
-      }
+      if (pvRunSpecial(url)) return;
       // Ctrl+Enter completes a bare name with .com (like browsers do).
       if (ctrl && url && !/\.com$/i.test(url)) url += '.com';
-      if (url) send({ cmd: 'pv_navigate', url });
+      if (url) send({ cmd: 'pv_navigate', url: omniboxUrlLike(url) ? url : pvSearchUrl(url) });
       closeSuggest();
       $('#pv-address').blur();
     }
@@ -7828,8 +8682,8 @@
     if (!text) return;
     const sep = input.value && !/\s$/.test(input.value) ? ' ' : '';
     insertAtCursor(sep + text);
-    autosize();
     updateComposer();
+    autosize();
     scheduleDraftSave();
     if (wantsSend) submit();
     else input.focus();
@@ -8157,8 +9011,8 @@
       setStatus(t('modelSwitchFailed') + (e.message || ''));
     }
     input.value = prompt;
-    autosize();
     updateComposer();
+    autosize();
     input.focus();
     await submit();
   }
@@ -8299,6 +9153,7 @@
       return;
     }
     if (e.key === 'Escape') {
+      if (imgViewerShown) { closeImageViewer(); }
       if (launcherBackdrop && !launcherBackdrop.hidden) closeLauncher();
       if (voiceState === 'recording') { voiceSend = false; send({ cmd: 'voice_cancel' }); }
       closeModelMenu();
@@ -8409,6 +9264,10 @@
   };
   $('#set-saved-tabs').onchange = (e) => {
     config.savedSession = e.target.checked;
+    saveConfig();
+  };
+  $('#set-pv-accel').onchange = (e) => {
+    config.pvAccel = e.target.checked;
     saveConfig();
   };
   $('#set-dotmode').onchange = (e) => {
@@ -8627,8 +9486,8 @@
 
   input.addEventListener('input', () => {
     snapshotComposer();
-    autosize();
     updateComposer();
+    autosize();
     scheduleDraftSave();
   });
   // Ctrl+V: an image on the clipboard becomes an attachment, text is pasted normally.
@@ -8639,8 +9498,8 @@
       if (img && img.path) addAttachment(img.path, img.name);
       else if (text) {
         insertAtCursor(text);
-        autosize();
         updateComposer();
+        autosize();
       }
     });
   });
@@ -8691,6 +9550,17 @@
       e.preventDefault();
       send({ cmd: 'open_url', url: a.href });
     }
+  });
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#img-viewer')) { closeImageViewer(); return; }
+    const im = t.closest('.msg-img, .md-img');
+    if (!im) return;
+    const src = im.currentSrc || im.src || '';
+    if (!/^(data:image\/|https?:)/i.test(src)) return;
+    e.preventDefault();
+    openImageViewer(src, im.alt || im.title || '');
   });
   resetComposerUndo();
   input.focus();

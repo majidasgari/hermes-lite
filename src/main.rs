@@ -27,6 +27,7 @@ mod launcher;
 mod platform;
 
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
+const BROWSER_ICON: &[u8] = include_bytes!("../assets/browser-icon.png");
 const HTML: &str = include_str!("../ui/index.html");
 const CSS: &str = include_str!("../ui/app.css");
 const APP_JS: &str = include_str!("../ui/app.js");
@@ -205,6 +206,14 @@ fn detached_chrome_bounds(ow: i32, oh: i32) -> gdk::Rectangle {
 fn detached_chrome_rect(ow: i32, oh: i32, extra: i32, full: bool) -> gdk::Rectangle {
     let h = if full { oh } else { (PV_WIDE_TOP + extra).min(oh) };
     gdk::Rectangle::new(0, 0, ow.max(1), h.max(1))
+}
+
+/// WebKitGTK's accelerated compositing (and threaded scrolling) is on for Hermes Browser
+/// pages by default; only an explicit opt-out — Settings → «شتاب سخت‌افزاری صفحه‌ها»
+/// (`pvAccel: false`) or HERMES_LITE_PV_NO_ACCEL set in the environment — forces the
+/// non-composited Cairo path.
+fn preview_no_accel(cfg: &Value, env_flag: bool) -> bool {
+    env_flag || cfg["pvAccel"].as_bool() == Some(false)
 }
 
 /// Opaque colour painted behind the detached browser's chrome/page layers. Matches the
@@ -1438,14 +1447,25 @@ fn gateway_up() -> bool {
 }
 
 /// Window icon: the embedded PNG, dropped under ~/.local/share/hermes-lite for GTK.
-fn icon_path() -> Option<PathBuf> {
+fn icon_file(data: &[u8], name: &str) -> Option<PathBuf> {
     let dir = home().join(".local/share/hermes-lite");
-    let path = dir.join("icon.png");
-    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != ICON.len() as u64 {
+    let path = dir.join(name);
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != data.len() as u64 {
         std::fs::create_dir_all(&dir).ok()?;
-        std::fs::write(&path, ICON).ok()?;
+        std::fs::write(&path, data).ok()?;
     }
     Some(path)
+}
+
+fn icon_path() -> Option<PathBuf> {
+    icon_file(ICON, "icon.png")
+}
+
+/// Icon of the detached Hermes Browser window: the same portrait plus a flat globe badge,
+/// so the taskbar/Alt-Tab entry differs from the chat window. Pairs with WM_CLASS
+/// `hermes-lite-browser` → ~/.local/share/applications/ac.najm.hermes-lite-browser.desktop.
+fn browser_icon_path() -> Option<PathBuf> {
+    icon_file(BROWSER_ICON, "browser-icon.png")
 }
 
 fn config_path() -> PathBuf {
@@ -1681,7 +1701,17 @@ fn portal_scheme_theme(gdbus_out: &str) -> &'static str {
 /// Config theme value -> concrete theme ("system" follows the desktop preference).
 fn resolved_theme(cfg: &Value) -> &'static str {
     match cfg["theme"].as_str().unwrap_or("light") {
-        "dark" | "midnight" | "forest" => "dark",
+        "dark" | "midnight" | "forest" | "nord" | "amethyst" => "dark",
+        "system" => os_theme(),
+        _ => "light",
+    }
+}
+
+/// Config browser theme value -> concrete light/dark ("auto" follows the app theme).
+fn resolved_browser_theme(cfg: &Value) -> &'static str {
+    match cfg["pvTheme"].as_str().unwrap_or("auto") {
+        "" | "auto" => resolved_theme(cfg),
+        "dark" | "midnight" | "forest" | "nord" | "amethyst" => "dark",
         "system" => os_theme(),
         _ => "light",
     }
@@ -2354,7 +2384,7 @@ fn browser_geometry_path() -> PathBuf {
     home().join(".config/hermes-lite/browser-window.json")
 }
 
-fn save_geometry_to(w: &gtk::ApplicationWindow, path: &Path) {
+fn save_geometry_to(w: &gtk::Window, path: &Path) {
     if w.is_maximized() {
         // Maximized: keep the last normal rect on disk and only record the flag.
         let mut v = std::fs::read_to_string(path).ok()
@@ -2378,7 +2408,7 @@ fn save_geometry_to(w: &gtk::ApplicationWindow, path: &Path) {
     let _ = std::fs::write(path, json!({"x": x, "y": y, "w": ww, "h": hh, "max": false}).to_string());
 }
 
-fn restore_geometry_from(w: &gtk::ApplicationWindow, path: &Path) -> bool {
+fn restore_geometry_from(w: &gtk::Window, path: &Path) -> bool {
     let mut start_maximized = false;
     if let Some(g) = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
         if let (Some(x), Some(y), Some(ww), Some(hh)) = (g["x"].as_i64(), g["y"].as_i64(), g["w"].as_i64(), g["h"].as_i64()) {
@@ -2393,7 +2423,7 @@ fn restore_geometry_from(w: &gtk::ApplicationWindow, path: &Path) -> bool {
     start_maximized
 }
 
-fn save_geometry(w: &gtk::ApplicationWindow) {
+fn save_geometry(w: &gtk::Window) {
     save_geometry_to(w, &geometry_path());
 }
 
@@ -4262,14 +4292,14 @@ fn pv_key_shortcut(ev: &gdk::EventKey) -> Option<PvShortcut> {
     None
 }
 
-fn is_fullscreen(w: &gtk::ApplicationWindow) -> bool {
+fn is_fullscreen(w: &gtk::Window) -> bool {
     w.window().map(|g| g.state().contains(gdk::WindowState::FULLSCREEN)).unwrap_or(false)
 }
 
 /// The detached browser window: a second wry webview loads the same app HTML in
 /// `data-window="browser"` mode (only the chrome bar) and the page host is reparented under it.
 struct UndockWin {
-    win: gtk::ApplicationWindow,
+    win: gtk::Window,
     overlay: gtk::Overlay,
     holder: gtk::Box,
     chrome: wry::WebView,
@@ -4310,7 +4340,7 @@ fn round_window_region(w: i32, h: i32, r: i32) -> cairo::Region {
 
 /// Frameless detached browser: same 12px rounded corners as the main Hermes window, square
 /// while maximized/fullscreen.
-fn apply_browser_shape(w: &gtk::ApplicationWindow) {
+fn apply_browser_shape(w: &gtk::Window) {
     if w.is_maximized() || is_fullscreen(w) {
         w.shape_combine_region(None);
         return;
@@ -4626,6 +4656,8 @@ struct PreviewCtl {
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
     /// The single floating Picture-in-Picture window (media player or page mirror).
     pip: Rc<RefCell<Option<PipWin>>>,
+    /// Shared GTK CSS provider for preview chrome/backdrop colors.
+    pv_css: gtk::CssProvider,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -4962,23 +4994,16 @@ fn cookie_storage_once(ctx: &webkit2gtk::WebContext) {
     let _ = point_cookie_storage(ctx, &cookie_jar_file_for(0));
 }
 
-/// Plain downloads land in ~/Downloads under a path-safe, de-duplicated name.
-fn download_dest(suggested: &str) -> PathBuf {
+/// Suggested filename for a download, reduced to a safe base name.
+fn download_suggested_name(suggested: &str) -> String {
     let base = suggested.rsplit('/').next().unwrap_or("").trim().trim_start_matches('.');
-    let name = if base.is_empty() { "download".to_string() } else { base.to_string() };
+    if base.is_empty() { "download".to_string() } else { base.to_string() }
+}
+
+fn downloads_default_dir() -> PathBuf {
     let dir = home().join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
-        _ => (name.clone(), String::new()),
-    };
-    let mut cand = dir.join(&name);
-    let mut n = 1;
-    while cand.exists() {
-        cand = dir.join(format!("{stem} ({n}){ext}"));
-        n += 1;
-    }
-    cand
+    dir
 }
 
 /// Desktop notification through notify-send (best effort, never blocks the UI).
@@ -5736,10 +5761,11 @@ impl PreviewCtl {
     /// open. Its widget/geometry always stays full window height so the HTML viewport (and
     /// therefore every panel's bottom edge) equals the window's client height.
     fn apply_detached_chrome_input(&self) {
-        let (wv, ow, oh, full) = {
+        let (wv, overlay_win, ow, oh, full) = {
             let Some(u) = &*self.undock.borrow() else { return };
             (
                 u.chrome.webview().clone(),
+                u.holder.parent_window(),
                 u.overlay.allocated_width(),
                 u.overlay.allocated_height(),
                 u.full.get(),
@@ -5753,6 +5779,18 @@ impl PreviewCtl {
             rect.x(), rect.y(), rect.width(), rect.height(),
         ));
         wv.input_shape_combine_region(Some(&reg));
+        // GtkOverlay wraps every overlay child in its own window above the main child; that
+        // window would still swallow clicks/wheel for the page unless its input region is
+        // trimmed too. The chrome webview sits at (0,0) in that window.
+        if let Some(pw) = overlay_win { pw.input_shape_combine_region(&reg, 0, 0); }
+    }
+    /// Repaint the opaque window backdrop after a light/dark switch; it is read from
+    /// GtkSettings at draw time, so a queued draw keeps transient gaps in the new card colour.
+    fn refresh_detached_backdrop(&self) {
+        if let Some(u) = &*self.undock.borrow() {
+            u.overlay.queue_draw();
+            u.win.queue_draw();
+        }
     }
     fn set_bmbar(&self, on: bool, persist_cfg: bool) {
         let changed = {
@@ -5913,11 +5951,11 @@ impl PreviewCtl {
             serde_json::to_string(&target).unwrap_or_else(|_| "\"\"".into())
         ));
     }
-    fn active_parent_window(&self) -> gtk::ApplicationWindow {
+    fn active_parent_window(&self) -> gtk::Window {
         if let Some(u) = &*self.undock.borrow() {
             u.win.clone()
         } else {
-            self.window.clone()
+            self.window.clone().upcast::<gtk::Window>()
         }
     }
     /// Unified IPC handler for all `pv_*` browser commands (shared between chat and detached window).
@@ -6086,6 +6124,18 @@ impl PreviewCtl {
                         | "showBookmarksBar"
                         | "webPersianFont"
                         | "webForceDark"
+                        | "pvTheme"
+                        | "pvAccent"
+                        | "pvChromeStyle"
+                        | "pvBgPreset"
+                        | "pvBgCustom"
+                        | "pvBgBlur"
+                        | "pvBgDim"
+                        | "pvNtShowClock"
+                        | "pvNtShowSearch"
+                        | "pvNtShowTopSites"
+                        | "pvNtShowBookmarks"
+                        | "pvNtCardStyle"
                 );
                 if allowed {
                     let mut cfg = load_config();
@@ -6106,6 +6156,14 @@ impl PreviewCtl {
                                 cfg["webForceDark"].as_bool().unwrap_or(false),
                             );
                         }
+                        "pvTheme" => {
+                            let bt = resolved_browser_theme(&cfg);
+                            let dark = bt == "dark";
+                            apply_preview_css(&self.pv_css, bt);
+                            apply_native_dark(dark);
+                            self.refresh_detached_backdrop();
+                            self.set_tabs_background(dark);
+                        }
                         _ => {}
                     }
                     let mut patch = serde_json::Map::new();
@@ -6116,6 +6174,61 @@ impl PreviewCtl {
                     ));
                     self.push_state();
                 }
+            }
+            "pv_pick_bg" => {
+                let parent = self.active_parent_window();
+                let dlg = gtk::FileChooserDialog::with_buttons(
+                    Some("Choose wallpaper image"),
+                    Some(&parent),
+                    gtk::FileChooserAction::Open,
+                    &[("Cancel", gtk::ResponseType::Cancel), ("Choose", gtk::ResponseType::Accept)],
+                );
+                dlg.set_modal(true);
+                let filter = gtk::FileFilter::new();
+                filter.set_name(Some("Images"));
+                filter.add_mime_type("image/*");
+                for pat in ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg"] {
+                    filter.add_pattern(pat);
+                }
+                dlg.add_filter(filter);
+                let pv = self.clone();
+                dlg.connect_response(move |d, resp| {
+                    if resp == gtk::ResponseType::Accept {
+                        if let Some(p) = d.filename() {
+                            let path = p.to_string_lossy().into_owned();
+                            let mut cfg = load_config();
+                            if let Some(obj) = cfg.as_object_mut() {
+                                obj.insert("pvBgCustom".into(), json!(path));
+                                obj.insert("pvBgPreset".into(), json!("custom"));
+                            }
+                            save_config(&cfg);
+                            pv.eval_chrome(&format!(
+                                "window.__pvConfigSync && window.__pvConfigSync({})",
+                                json!({ "pvBgCustom": path, "pvBgPreset": "custom" })
+                            ));
+                        }
+                    }
+                    d.close();
+                });
+                dlg.show_all();
+            }
+            "pv_read_image" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let path = msg["path"].as_str().unwrap_or("");
+                let data: Option<String> = match std::fs::metadata(path) {
+                    Ok(m) if m.len() <= MAX_IMAGE_READ => std::fs::read(path)
+                        .ok()
+                        .map(|b| base64::engine::general_purpose::STANDARD.encode(b)),
+                    _ => None,
+                };
+                let js = match data {
+                    Some(b64) => {
+                        let payload = json!({ "mime": mime_for(path), "data": b64 });
+                        format!("window.__readImage && window.__readImage({}, {})", id, payload)
+                    }
+                    None => format!("window.__readImage && window.__readImage({}, null)", id),
+                };
+                eval(&js);
             }
             "pv_about_info" => {
                 let (wk_maj, wk_min, wk_mic) = unsafe {
@@ -6410,11 +6523,35 @@ impl PreviewCtl {
                         .map(|t| (t.id, t.url.borrow().clone(), t.title.borrow().clone()))
                         .collect()
                 };
-                let items = browser_db::omnibox_suggest(query, &open_tabs, limit);
+                let mut items = browser_db::omnibox_suggest(query, &open_tabs, limit);
+                let favs = favicons_load();
+                for it in &mut items {
+                    let u = it["url"].as_str().unwrap_or("");
+                    it["favicon"] = json!(favs.get(&url_host(u)).cloned().unwrap_or_default());
+                }
                 eval(&format!(
                     "window.__pvHistory && window.__pvHistory({id}, {})",
                     serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
                 ));
+            }
+            "pv_suggest" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let query = msg["query"].as_str().unwrap_or("").to_string();
+                let engine = msg["engine"].as_str().unwrap_or("google").to_string();
+                let hl = msg["hl"].as_str().unwrap_or("en").to_string();
+                let proxy = if load_config()["proxyOn"].as_bool().unwrap_or(true) {
+                    Some(format!("http://127.0.0.1:{}", PROXY_PORT))
+                } else {
+                    None
+                };
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let list = browser_db::remote_suggest(&engine, &query, &hl, proxy.as_deref());
+                    let _ = tx.send(format!(
+                        "window.__pvSuggest && window.__pvSuggest({id}, {})",
+                        serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                    ));
+                });
             }
             "pv_history_page" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
@@ -6736,19 +6873,14 @@ impl PreviewCtl {
         webkit2gtk::WebContextExt::connect_download_started(ctx, move |_ctx, download| {
             let url = download.request().and_then(|r| r.uri()).map(|s| s.to_string()).unwrap_or_default();
             // Internal web PDF preview downloads skip the user's Downloads manager and open in viewer.html.
-            if let Some(pdf_tab_id) = pv.pending_pdf_tabs.borrow_mut().remove(&url) {
-                let dest_rc = Rc::new(RefCell::new(web_pdf_cache_path(&url)));
-                let dest_cb = dest_rc.clone();
-                download.connect_decide_destination(move |dl, _suggested| {
-                    let fpath = dest_cb.borrow().to_string_lossy().into_owned();
-                    dl.set_destination(&fpath);
-                    true
-                });
+            // The wry download-start handler (add_tab_kind_full_opt) claims the destination and
+            // removes pending_pdf_tabs inside decide-destination; here we only wire the viewer.
+            let pending_pdf = pv.pending_pdf_tabs.borrow().get(&url).copied();
+            if let Some(pdf_tab_id) = pending_pdf {
                 let pv_pdf = pv.clone();
                 let url_pdf = url.clone();
-                let dest_fin = dest_rc.clone();
                 download.connect_finished(move |_dl| {
-                    let path = dest_fin.borrow().clone();
+                    let path = web_pdf_cache_path(&url_pdf);
                     let ok = std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false);
                     if !ok { return; }
                     let cfg = load_config();
@@ -6790,24 +6922,6 @@ impl PreviewCtl {
             };
             pv.push_downloads();
             pv.push_state();
-
-            let pv_dest = pv.clone();
-            download.connect_decide_destination(move |dl, suggested| {
-                let dest = download_dest(suggested);
-                let fname = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "download".into());
-                let fpath = dest.to_string_lossy().into_owned();
-                dl.set_destination(&fpath);
-                {
-                    let mut d = pv_dest.downloads.borrow_mut();
-                    if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                        e["filename"] = json!(fname);
-                        e["path"] = json!(fpath);
-                    }
-                    downloads_save(&d.entries);
-                }
-                pv_dest.push_downloads();
-                true
-            });
 
             let pv_prog = pv.clone();
             let last_push = Rc::new(Cell::new(std::time::Instant::now()));
@@ -7018,11 +7132,10 @@ impl PreviewCtl {
                 self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&u.win);
                 u.holder.hide();
                 self.host.set_margin_top(0);
-                if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
                 u.win.fullscreen();
             }
         } else {
-            self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&self.window);
+            self.st.borrow_mut().was_win_fullscreen = is_fullscreen(self.window.upcast_ref::<gtk::Window>());
             self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(true)");
             self.host.set_size_request(-1, -1);
             self.host.set_halign(gtk::Align::Fill);
@@ -7191,14 +7304,49 @@ impl PreviewCtl {
         let payload = {
             let s = self.st.borrow();
             let bm_data = browser_db::bookmarks_list();
-            let bms = bm_data["items"].as_array().cloned().unwrap_or_default();
+            let favs = favicons_load();
+            let bms: Vec<Value> = bm_data["items"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut item| {
+                    if let Some(obj) = item.as_object_mut() {
+                        let url = obj.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        if !url.is_empty() && obj.get("favicon").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+                            let fav = favicon_for(&favs, &url);
+                            if !fav.is_empty() {
+                                obj.insert("favicon".into(), json!(fav));
+                            }
+                        }
+                    }
+                    item
+                })
+                .collect();
             let bm_folders = bm_data["folders"].clone();
             let bm_urls: std::collections::HashSet<&str> = bms
                 .iter()
                 .filter_map(|e| e["url"].as_str())
                 .collect();
+            let top_sites: Vec<Value> = browser_db::history_top_sites(8)
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut item| {
+                    if let Some(obj) = item.as_object_mut() {
+                        let url = obj.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        if !url.is_empty() {
+                            let fav = favicon_for(&favs, &url);
+                            if !fav.is_empty() {
+                                obj.insert("favicon".into(), json!(fav));
+                            }
+                        }
+                    }
+                    item
+                })
+                .collect();
             let creds = passwords_public(&passwords_load());
-            let favs = favicons_load();
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
             let containers: Vec<Value> = s.containers.iter()
                 .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
@@ -7282,6 +7430,7 @@ impl PreviewCtl {
                 "hibTabs": hib_tabs,
                 "bookmarks": bms,
                 "bookmarkFolders": bm_folders,
+                "topSites": top_sites,
                 "showBookmarksBar": s.show_bmbar,
                 "chromeExtra": extra_h,
                 "creds": creds,
@@ -7381,21 +7530,15 @@ impl PreviewCtl {
         };
         if html_fs {
             self.host.set_margin_top(0);
-            if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
             return;
         }
         if undocked {
-            // Detached window: the page host (the GtkOverlay main child) must stay full-window:
-            // GtkOverlay clips overlay children to the main child's height, so giving the host
-            // a top margin would clip the chrome webview 78px short of the bottom edge. The
-            // visible page is inset through the preview card instead.
-            self.host.set_margin_top(0);
-            if let Some(card) = self.stack.parent() { card.set_margin_top(PV_WIDE_TOP + extra); }
+            // Detached window: the page starts under the 78px chrome bar (+ extra rows), edge to edge.
+            self.host.set_margin_top(PV_WIDE_TOP + extra);
             if let Some(u) = &*self.undock.borrow() { u.win.queue_resize(); }
             self.apply_detached_chrome_input();
             return;
         }
-        if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
         // Fill mode is wide too (78px chrome) unless the vertical tab strip keeps two rows.
         let base = if fill {
             if vertical { 36 + PV_VERT_CHROME } else { 36 + PV_WIDE_TOP }
@@ -8110,7 +8253,12 @@ impl PreviewCtl {
             };
             let web = active.map(|t| {
                 let u = t.url.borrow();
-                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && (s.undocked || !s.overlay)
+                // An HTML overlay/panel is drawn in the chrome (or chat) webview above the page.
+                // An accelerated page webview renders into its own native GL surface, which sits
+                // above GTK-painted content, so the page must be unmapped while any overlay is
+                // open — in the detached browser window too. (`s.undocked ||` used to bypass this,
+                // which let accelerated pages paint over the detached window's chrome panels.)
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay
             }).unwrap_or(false);
             (
                 s.open,
@@ -8263,10 +8411,31 @@ impl PreviewCtl {
                 .or_else(|| s.tabs.iter().find(|t| is_page(t)).map(|t| t.id))
         };
         let Some(target) = target else { return };
-        let Some(app) = self.window.application() else { return };
         let title = if load_config()["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
-        let win = gtk::ApplicationWindow::builder()
-            .application(&app).title(title).default_width(1100).default_height(780).build();
+        // A plain GtkWindow, NOT a GtkApplicationWindow: GTK sets _GTK_APPLICATION_ID
+        // (ac.najm.hermes-lite) on every window of the GtkApplication, and KDE's task manager
+        // resolves that property first (XWindowTasksModel::windowUrl) -> both windows map to
+        // ac.najm.hermes-lite.desktop and get Icon=hermes-lite. Without the app-id KDE falls
+        // back to WM_CLASS and matches StartupWMClass=hermes-lite-browser
+        // (ac.najm.hermes-lite-browser.desktop, Icon=hermes-lite-browser).
+        let win = gtk::Window::builder()
+            .title(title).default_width(1100).default_height(780).build();
+        // Own WM_CLASS so the desktop treats the browser window as its own app: KDE maps it
+        // to ac.najm.hermes-lite-browser.desktop (Icon=hermes-lite-browser). Must run before
+        // the window is realized/shown. (gtk 0.19 dropped the wrapper for gtk_window_set_wmclass.)
+        {
+            use gtk::glib::translate::ToGlibPtr;
+            let name = std::ffi::CString::new("hermes-lite-browser").unwrap();
+            let class = std::ffi::CString::new("Hermes-browser").unwrap();
+            let window: &gtk::Window = win.upcast_ref();
+            unsafe {
+                gtk::ffi::gtk_window_set_wmclass(
+                    window.to_glib_none().0,
+                    name.as_ptr(),
+                    class.as_ptr(),
+                );
+            }
+        }
         let start_max = restore_geometry_from(&win, &browser_geometry_path());
         // Same frameless look as the main Hermes Lite window: the HTML tab strip doubles as
         // the titlebar (drag / double-click maximize / custom min-max-close buttons).
@@ -8275,7 +8444,7 @@ impl PreviewCtl {
         if let Some(visual) = WidgetExt::screen(&win).and_then(|s| s.rgba_visual()) {
             win.set_visual(Some(&visual));
         }
-        if let Some(icon) = icon_path() {
+        if let Some(icon) = browser_icon_path() {
             let _ = win.set_icon_from_file(icon);
         }
         let overlay = gtk::Overlay::new();
@@ -8326,24 +8495,20 @@ impl PreviewCtl {
                 Some(detached_chrome_bounds(ow, oh))
             });
         }
-        // The page host moves out of the chat overlay and stays the full-window main child of
-        // the detached GtkOverlay (GtkOverlay clips its overlay children to the main child's
-        // height; a top margin here would clip the chrome webview 78px short of the bottom).
-        // The visible page/card starts under the chrome bar via pv_card's top margin.
+        // The page host moves out of the chat overlay and fills the rest of the new window.
         self.overlay.remove(&self.host);
         self.host.set_no_show_all(false);
         self.host.set_size_request(-1, -1);
         self.host.set_halign(gtk::Align::Fill);
         self.host.set_valign(gtk::Align::Fill);
         self.host.set_margin_start(0); self.host.set_margin_end(0); self.host.set_margin_bottom(0);
-        self.host.set_margin_top(0);
+        self.host.set_margin_top(PV_WIDE_TOP);
         self.stack.set_margin_start(0); self.stack.set_margin_end(0);
         self.stack.set_margin_top(0); self.stack.set_margin_bottom(0);
         if let Some(card) = self.stack.parent() {
             let sc = card.style_context();
             sc.remove_class("plain");
             sc.add_class("browser");
-            card.set_margin_top(PV_WIDE_TOP + self.chrome_extra_h());
         }
         overlay.add(&self.host);
         add_browser_resize_handles(&overlay, self);
@@ -8452,7 +8617,6 @@ impl PreviewCtl {
         self.host.set_valign(gtk::Align::Fill);
         self.host.set_halign(gtk::Align::Fill);
         self.host.set_size_request(-1, -1);
-        if let Some(card) = self.stack.parent() { card.set_margin_top(0); }
         {
             let mut s = self.st.borrow_mut();
             s.undocked = false;
@@ -8730,6 +8894,7 @@ impl PreviewCtl {
                 // the HTML viewport stay untouched so open panels always reach the bottom.
                 self.apply_detached_chrome_input();
             }
+            "pv_overlay" => self.set_overlay(msg["over"].as_bool().unwrap_or(false)),
             "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
             "pv_close_pane" => self.hide(),
             _ => { self.handle_browser_ipc(&msg, &eval); }
@@ -8778,10 +8943,13 @@ impl PreviewCtl {
         if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, &url);
         }
+        // Do NOT clear `overlay` here: with accelerated page compositing the page must stay
+        // unmapped while an HTML overlay/panel is open. JS owns closing HTML overlays on tab
+        // change (ctx menu and panels close on `activeChanged`; the tab sheet stays open) and
+        // reports the result through `pv_overlay`.
         let (re_find, fq) = {
             let mut s = self.st.borrow_mut();
             s.active = id;
-            s.overlay = false;
             if s.find_open && kind != "web" {
                 s.find_open = false;
                 (false, String::new())
@@ -8938,6 +9106,7 @@ impl PreviewCtl {
         let build = |ctx: &mut wry::WebContext| {
             let popups = popups.clone();
             let ctl_load = ctl_load.clone();
+            let ctl_dl = ctl_load.clone();
             let url_load = url_load.clone();
             let title_load = title_load.clone();
             let ctl_ipc = ctl_ipc.clone();
@@ -9020,6 +9189,91 @@ impl PreviewCtl {
                 let t_now = title_load.borrow().clone();
                 if !private { history_record(&u, &t_now); }
                 ctl_load.push_state();
+            })
+            // wry runs this synchronously inside its own download decide-destination handler.
+            // Downloads gadgets (PDF preview, save dialog, destination) all live here; a separate
+            // connect_decide_destination would be dead because wry's older handler returns true.
+            .with_download_started_handler(move |url, dest| {
+                if ctl_dl.pending_pdf_tabs.borrow_mut().remove(&url).is_some() {
+                    *dest = web_pdf_cache_path(&url);
+                    return true;
+                }
+                let suggested_name = dest
+                    .file_name()
+                    .map(|s| download_suggested_name(&s.to_string_lossy()))
+                    .unwrap_or_else(|| "download".to_string());
+                let entry_id = {
+                    let mut d = ctl_dl.downloads.borrow_mut();
+                    let id = d.entries.iter()
+                        .find(|e| e["url"].as_str() == Some(url.as_str())
+                            && e["state"].as_str() == Some("active")
+                            && e["path"].as_str().unwrap_or("").is_empty())
+                        .and_then(|e| e["id"].as_u64());
+                    if let Some(id) = id {
+                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            e["filename"] = json!(suggested_name);
+                        }
+                        downloads_save(&d.entries);
+                    }
+                    id
+                };
+                ctl_dl.push_downloads();
+
+                let fa = load_config()["lang"].as_str().unwrap_or("en") == "fa";
+                let parent = ctl_dl.active_parent_window();
+                let dlg = gtk::FileChooserDialog::with_buttons(
+                    Some(if fa { "ذخیره فایل" } else { "Save file" }),
+                    Some(&parent),
+                    gtk::FileChooserAction::Save,
+                    &[
+                        (if fa { "انصراف" } else { "Cancel" }, gtk::ResponseType::Cancel),
+                        (if fa { "ذخیره" } else { "Save" }, gtk::ResponseType::Accept),
+                    ],
+                );
+                dlg.set_modal(true);
+                dlg.set_do_overwrite_confirmation(true);
+                dlg.set_current_folder(downloads_default_dir());
+                dlg.set_current_name(&suggested_name);
+                let resp = dlg.run();
+                let chosen = if resp == gtk::ResponseType::Accept { dlg.filename() } else { None };
+                dlg.close();
+                if let Some(path) = chosen {
+                    if let Some(dir) = path.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    let fname = path.file_name().map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| suggested_name.clone());
+                    let fpath = path.to_string_lossy().into_owned();
+                    if let Some(id) = entry_id {
+                        let mut d = ctl_dl.downloads.borrow_mut();
+                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            if e["state"].as_str() == Some("active") {
+                                e["filename"] = json!(fname);
+                                e["path"] = json!(fpath);
+                            }
+                        }
+                        downloads_save(&d.entries);
+                    }
+                    ctl_dl.push_downloads();
+                    *dest = PathBuf::from(&fpath);
+                    true
+                } else {
+                    if let Some(id) = entry_id {
+                        {
+                            let mut d = ctl_dl.downloads.borrow_mut();
+                            if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                                if e["state"].as_str() == Some("active") {
+                                    e["state"] = json!("cancelled");
+                                    e["error"] = json!("");
+                                }
+                            }
+                            downloads_save(&d.entries);
+                        }
+                        ctl_dl.push_downloads();
+                        ctl_dl.push_state();
+                    }
+                    false
+                }
             });
             builder.build_gtk(&wrap).expect("failed to create preview webview")
         };
@@ -9042,6 +9296,16 @@ impl PreviewCtl {
             build(&mut e.ctx)
         };
         let wv = pv.webview();
+        // Page tabs keep WebKitGTK's accelerated compositing + threaded scrolling by default;
+        // only the explicit opt-out (preview_no_accel) forces the non-composited path.
+        if preview_no_accel(&load_config(), std::env::var_os("HERMES_LITE_PV_NO_ACCEL").is_some()) {
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(&wv) {
+                webkit2gtk::SettingsExt::set_hardware_acceleration_policy(
+                    &settings,
+                    webkit2gtk::HardwareAccelerationPolicy::Never,
+                );
+            }
+        }
         apply_proxy_with_bypass(&wv);
         let wv_wctx = wv.context();
         let favicon_dir = home().join(".local/share/hermes-lite/webdata/favicons");
@@ -10194,8 +10458,10 @@ fn main() {
         overlay.add(&root);
 
         let pv_css = gtk::CssProvider::new();
-        apply_preview_css(&pv_css, resolved_theme(&load_config()));
-        apply_native_dark(resolved_theme(&load_config()) == "dark");
+        let init_cfg = load_config();
+        let init_bt = resolved_browser_theme(&init_cfg);
+        apply_preview_css(&pv_css, init_bt);
+        apply_native_dark(init_bt == "dark");
         if let Some(screen) = gdk::Screen::default() {
             gtk::StyleContext::add_provider_for_screen(&screen, &pv_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
@@ -10327,6 +10593,7 @@ fn main() {
             find_count,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
+            pv_css: pv_css.clone(),
         };
         {
             let pv = pvctl.clone();
@@ -10384,10 +10651,10 @@ fn main() {
         { let pv = pvctl.clone(); window.connect_key_press_event(move |_, ev| {
             match ev.keyval() {
                 gdk::keys::constants::F11 => {
-                    if is_fullscreen(&pv.window) { pv.window.unfullscreen(); } else { pv.window.fullscreen(); }
+                    if is_fullscreen(pv.window.upcast_ref::<gtk::Window>()) { pv.window.unfullscreen(); } else { pv.window.fullscreen(); }
                     return gtk::glib::Propagation::Stop;
                 }
-                gdk::keys::constants::Escape if is_fullscreen(&pv.window) && !pv.st.borrow().html_fullscreen => {
+                gdk::keys::constants::Escape if is_fullscreen(pv.window.upcast_ref::<gtk::Window>()) && !pv.st.borrow().html_fullscreen => {
                     pv.window.unfullscreen();
                     return gtk::glib::Propagation::Stop;
                 }
@@ -10491,10 +10758,24 @@ fn main() {
                         WAKE_ENABLED.store(msg["config"]["wakeWord"].as_bool().unwrap_or(true), Ordering::Relaxed);
                         apply_wake_config(&msg["config"]);
                         SAVE_SESSION_ENABLED.store(msg["config"]["savedSession"].as_bool().unwrap_or(true), Ordering::Relaxed);
-                        let theme_dark = resolved_theme(&msg["config"]) == "dark";
-                        apply_preview_css(&pv_css_ipc, resolved_theme(&msg["config"]));
-                        apply_native_dark(theme_dark);
-                        pv_ipc.set_tabs_background(theme_dark);
+                        let browser_theme = resolved_browser_theme(&msg["config"]);
+                        let browser_dark = browser_theme == "dark";
+                        apply_preview_css(&pv_css_ipc, browser_theme);
+                        apply_native_dark(browser_dark);
+                        pv_ipc.refresh_detached_backdrop();
+                        pv_ipc.set_tabs_background(browser_dark);
+                        let mut mirror = serde_json::Map::new();
+                        for k in ["theme", "accent", "lang", "font", "latinFont", "mono"] {
+                            if let Some(v) = msg["config"].get(k) {
+                                mirror.insert(k.to_string(), v.clone());
+                            }
+                        }
+                        if !mirror.is_empty() {
+                            pv_ipc.eval_detached(&format!(
+                                "window.__pvConfigSync && window.__pvConfigSync({})",
+                                Value::Object(mirror)
+                            ));
+                        }
                         pv_ipc.set_side(msg["config"]["lang"].as_str() == Some("fa"));
                         pv_ipc.set_vertical(msg["config"]["pvVertical"].as_bool().unwrap_or(false));
                         pv_ipc.set_adblock(msg["config"]["adBlock"].as_bool().unwrap_or(true), false);
@@ -10917,7 +11198,7 @@ fn main() {
                         }
                         "close" => win.close(),
                         "full" => {
-                            if is_fullscreen(&win) { win.unfullscreen(); } else { win.fullscreen(); }
+                            if is_fullscreen(win.upcast_ref::<gtk::Window>()) { win.unfullscreen(); } else { win.fullscreen(); }
                         }
                         _ => {}
                     },
@@ -11484,7 +11765,7 @@ fn main() {
                 gtk::glib::timeout_add_local_once(Duration::from_millis(700), move || {
                     pending.set(false);
                     if w.is_mapped() && w.window().map_or(false, |g| !g.state().contains(gdk::WindowState::ICONIFIED)) {
-                        save_geometry(&w);
+                        save_geometry(w.upcast_ref::<gtk::Window>());
                     }
                 });
             })
@@ -11514,7 +11795,7 @@ fn main() {
         let quitting = Rc::new(std::cell::Cell::new(false));
         let quitting_del = quitting.clone();
         window.connect_delete_event(move |w, _| {
-            save_geometry(w);
+            save_geometry(w.upcast_ref::<gtk::Window>());
             if quitting_del.get() {
                 return gtk::glib::Propagation::Proceed;
             }
@@ -11530,7 +11811,7 @@ fn main() {
             while let Ok(cmd) = tray_rx.borrow_mut().try_recv() {
                 match cmd {
                     TrayCmd::Toggle if tray_win.is_visible() => {
-                        save_geometry(&tray_win);
+                        save_geometry(tray_win.upcast_ref::<gtk::Window>());
                         tray_win.hide();
                     }
                     TrayCmd::Toggle | TrayCmd::Show => {
@@ -11597,6 +11878,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_suggested_name_is_safe() {
+        assert_eq!(download_suggested_name("dir/report.pdf"), "report.pdf");
+        assert_eq!(download_suggested_name(""), "download");
+        assert_eq!(download_suggested_name("..hidden"), "hidden");
+        assert_eq!(download_suggested_name("a/b/"), "download");
+    }
 
     #[test]
     fn font_catalog_parses_fc_list_and_picks_nearest_weight() {
@@ -12437,6 +12726,15 @@ mod tests {
         assert_eq!((r.x(), r.y(), r.width(), r.height()), (0, 0, 1920, 1154));
         let tiny = detached_chrome_bounds(0, 0);
         assert_eq!((tiny.width(), tiny.height()), (1, 1));
+    }
+
+    #[test]
+    fn preview_no_accel_defaults_to_accelerated() {
+        assert!(!preview_no_accel(&json!({}), false));
+        assert!(!preview_no_accel(&json!({"pvAccel": true}), false));
+        assert!(preview_no_accel(&json!({"pvAccel": false}), false));
+        assert!(preview_no_accel(&json!({"pvAccel": true}), true));
+        assert!(preview_no_accel(&json!({}), true));
     }
 
     #[test]

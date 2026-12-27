@@ -252,6 +252,65 @@ pub fn history_clear(since_ts: Option<i64>) {
     }
 }
 
+pub fn history_top_sites_in(conn: &Connection, limit: usize) -> Value {
+    let limit = limit.clamp(1, 24);
+    let fetch = (limit * 4) as i64;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<Value> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT url, title, host, visit_count, last_visit FROM history
+         WHERE url != '' AND url != 'about:blank'
+         ORDER BY visit_count DESC, last_visit DESC
+         LIMIT ?1",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![fetch], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        }) {
+            for row in rows.flatten() {
+                let (url, title, host, visits) = row;
+                let norm_host = if host.trim().is_empty() {
+                    crate::url_host(&url)
+                } else {
+                    host.trim().to_string()
+                }
+                .to_lowercase()
+                .trim_start_matches("www.")
+                .to_string();
+                let key = if norm_host.is_empty() {
+                    url.to_lowercase()
+                } else {
+                    norm_host.clone()
+                };
+                if !seen.insert(key) {
+                    continue;
+                }
+                out.push(json!({
+                    "url": url,
+                    "title": title,
+                    "host": norm_host,
+                    "visits": visits,
+                }));
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+    Value::Array(out)
+}
+
+pub fn history_top_sites(limit: usize) -> Value {
+    match open_db() {
+        Ok(conn) => history_top_sites_in(&conn, limit),
+        Err(_) => json!([]),
+    }
+}
+
 // ---------- Bookmarks ----------
 
 pub fn bookmarks_list_in(conn: &Connection) -> Value {
@@ -571,6 +630,86 @@ pub fn omnibox_suggest(query: &str, open_tabs: &[(u64, String, String)], limit: 
         Ok(conn) => omnibox_suggest_in(&conn, query, open_tabs, limit),
         Err(_) => Vec::new(),
     }
+}
+
+// ---------- Live Search Suggestions ----------
+
+/// URL پیشنهادگرِ موتور جستجو؛ برای موتورهای بدون نقطهٔ پایانی پایدار → None.
+pub fn suggest_url(engine: &str, query: &str, hl: &str) -> Option<String> {
+    let enc = crate::launcher::percent_encode(query.trim());
+    let hl_clean: String = hl
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase())
+        .collect();
+    let hl_clean = if hl_clean.is_empty() { "en".to_string() } else { hl_clean };
+    match engine {
+        "google" => Some(format!(
+            "https://suggestqueries.google.com/complete/search?client=firefox&hl={hl_clean}&q={enc}"
+        )),
+        "duckduckgo" => Some(format!("https://duckduckgo.com/ac/?type=list&q={enc}")),
+        "brave" => Some(format!("https://search.brave.com/api/suggest?source=web&q={enc}")),
+        _ => None,
+    }
+}
+
+/// بدنهٔ JSON پیشنهادگر (شکل `[query, ["a","b",...], ...]`) → رشته‌های پیشنهاد.
+pub fn parse_suggestions(body: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.get(1).and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for item in arr {
+        let Some(s) = item.as_str() else { continue };
+        let t = s.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if !seen.insert(t.to_lowercase()) {
+            continue;
+        }
+        out.push(t.to_string());
+        if out.len() >= 10 {
+            break;
+        }
+    }
+    out
+}
+
+/// واکشی زنده با ureq؛ هر خطایی (شبکه/تایم‌اوت/پارس) → vec![]؛ هرگز panic نمی‌کند و بیش از ~۳ ثانیه معطل نمی‌ماند.
+pub fn remote_suggest(engine: &str, query: &str, hl: &str, proxy: Option<&str>) -> Vec<String> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let Some(url) = suggest_url(engine, query, hl) else {
+        return Vec::new();
+    };
+    let mut cfg = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3)));
+    if let Some(p) = proxy {
+        let Ok(proxy) = ureq::Proxy::new(p) else {
+            return Vec::new();
+        };
+        cfg = cfg.proxy(Some(proxy));
+    }
+    let agent = cfg.build().new_agent();
+    let mut resp = match agent
+        .get(&url)
+        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
+        .call()
+    {
+        Ok(r) => r,
+        Err(_) => return Vec::new(),
+    };
+    let body = match resp.body_mut().read_to_string() {
+        Ok(b) => b,
+        Err(_) => return Vec::new(),
+    };
+    parse_suggestions(&body)
 }
 
 // ---------- Importers & Exporters ----------
@@ -1111,6 +1250,68 @@ mod tests {
     }
 
     #[test]
+    fn suggest_url_engines_and_encoding() {
+        assert_eq!(
+            suggest_url("google", "chat deep", "en"),
+            Some("https://suggestqueries.google.com/complete/search?client=firefox&hl=en&q=chat+deep".into())
+        );
+        assert_eq!(
+            suggest_url("google", "سلام دنیا", "fa"),
+            Some(format!(
+                "https://suggestqueries.google.com/complete/search?client=firefox&hl=fa&q={}",
+                crate::launcher::percent_encode("سلام دنیا")
+            ))
+        );
+        assert_eq!(
+            suggest_url("duckduckgo", "chat.deep", "en"),
+            Some("https://duckduckgo.com/ac/?type=list&q=chat.deep".into())
+        );
+        assert_eq!(
+            suggest_url("brave", "rust lang", "en"),
+            Some("https://search.brave.com/api/suggest?source=web&q=rust+lang".into())
+        );
+        assert_eq!(suggest_url("bing", "chat.deep", "en"), None);
+        assert_eq!(suggest_url("yandex", "chat.deep", "en"), None);
+        assert_eq!(suggest_url("unknown", "chat.deep", "en"), None);
+    }
+
+    #[test]
+    fn parse_suggestions_google_ddg_brave_and_edge_cases() {
+        let google = r#"["chat.deep",["chat.deepseek","chat.deepseek.com","chat.deepseek.com api"],{"google:suggestsubtypes":[[512],[512],[512]]}]"#;
+        assert_eq!(
+            parse_suggestions(google),
+            vec!["chat.deepseek", "chat.deepseek.com", "chat.deepseek.com api"]
+        );
+        let ddg = r#"["chat.deep",["chat.deepseek","chat deepseek","deepseek chat"]]"#;
+        assert_eq!(
+            parse_suggestions(ddg),
+            vec!["chat.deepseek", "chat deepseek", "deepseek chat"]
+        );
+        let brave = r#"["chat.deep",["chat.deepseek","chat.deepseek.com","DeepSeek"]]"#;
+        assert_eq!(
+            parse_suggestions(brave),
+            vec!["chat.deepseek", "chat.deepseek.com", "DeepSeek"]
+        );
+        assert!(parse_suggestions("not json").is_empty());
+        assert!(parse_suggestions(r#"{"foo":1}"#).is_empty());
+        assert!(parse_suggestions(r#"["q","not-an-array"]"#).is_empty());
+        // Trimmed, empty removed, case-insensitive duplicates keep first spelling.
+        let messy = r#"["q",[" Beta ","alpha","","beta","ALPHA","gamma"]]"#;
+        assert_eq!(parse_suggestions(messy), vec!["Beta", "alpha", "gamma"]);
+        // At most 10 suggestions.
+        let many = r#"["q",["1","2","3","4","5","6","7","8","9","10","11","12"]]"#;
+        assert_eq!(parse_suggestions(many).len(), 10);
+        assert_eq!(parse_suggestions(many)[9], "10");
+    }
+
+    #[test]
+    #[ignore]
+    fn remote_suggest_live_google_probe() {
+        let list = remote_suggest("google", "chat.deep", "en", None);
+        eprintln!("google remote_suggest returned {} items: {:?}", list.len(), list);
+    }
+
+    #[test]
     fn parse_chrome_bookmarks_json_preserves_folders_and_bar() {
         let raw = r#"{
           "roots": {
@@ -1174,5 +1375,30 @@ mod tests {
         assert_eq!(st["history"], 1);
         assert_eq!(st["bookmarks"], 2);
         assert_eq!(st["permissions"], 1);
+    }
+
+    #[test]
+    fn history_top_sites_dedups_host_and_orders_by_visits() {
+        let c = mem_db();
+        history_record_in(&c, "https://github.com/a", "GH A", "github.com", 10);
+        history_record_in(&c, "https://github.com/a", "GH A", "github.com", 20);
+        history_record_in(&c, "https://github.com/a", "GH A", "github.com", 30);
+        history_record_in(&c, "https://www.github.com/b", "GH B", "www.github.com", 40);
+        history_record_in(&c, "https://www.github.com/b", "GH B", "www.github.com", 50);
+        history_record_in(&c, "https://docs.rs/tokio", "Tokio", "docs.rs", 15);
+        history_record_in(&c, "https://docs.rs/tokio", "Tokio", "docs.rs", 25);
+        history_record_in(&c, "https://example.com/", "Example", "example.com", 100);
+        history_record_in(&c, "about:blank", "Blank", "", 200);
+
+        let top = history_top_sites_in(&c, 8);
+        let arr = top.as_array().unwrap();
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[0]["host"], json!("github.com"));
+        assert_eq!(arr[0]["url"], json!("https://github.com/a"));
+        assert_eq!(arr[0]["visits"], json!(3));
+        assert_eq!(arr[1]["host"], json!("docs.rs"));
+        assert_eq!(arr[1]["visits"], json!(2));
+        assert_eq!(arr[2]["host"], json!("example.com"));
+        assert_eq!(arr[2]["visits"], json!(1));
     }
 }

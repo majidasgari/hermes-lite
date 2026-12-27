@@ -90,9 +90,10 @@ written in Rust. Linux only.
   loaded before, stored by URL hash in `~/.local/share/hermes-lite/thumbs/`). A **saved
   session** option (Settings → General, `savedSession`, on by default) persists open tabs,
   the active tab and pane visibility in `~/.local/share/hermes-lite/session.json` and reloads
-  them at launch. The address bar suggests **browsing history** once you start typing: prefix
-  match against URL, host/path and page title (↑/↓ + Enter; history is in
-  `~/.local/share/hermes-lite/browser.db`, one entry per URL). It is also a side WebKitGTK view
+  them at launch. The address bar suggests like Chrome once you start typing: a first action row
+  (open the URL as typed, or search with the default engine), live suggestions from that search
+  engine, and one-line history / bookmark / open-tab rows with favicons and the typed part in
+  bold (↑/↓ + Enter; history is in `~/.local/share/hermes-lite/browser.db`, one entry per URL). It is also a side WebKitGTK view
   Hermes opens and drives with its preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
   (elements/click/hover/type/press/scroll/back/forward/reload, `screenshot` returning the
   pane image, `script` for arbitrary JS with DOM access and awaited promises). The tools
@@ -109,9 +110,10 @@ written in Rust. Linux only.
   management with **import from Firefox / Chrome / HTML / CSV and export HTML** (SQLite in
   `~/.local/share/hermes-lite/browser.db`: history, bookmarks + folders/bar, site
   permissions). **Ad blocker** uses WebKit's content-filter API with the bundled
-  `assets/adblock-rules.json` list; **downloads** land in `~/Downloads` (de-duplicated names)
-  and are listed with progress/open/show-folder/cancel in the downloads menu
-  (`downloads.json`). **Private tabs** (`Ctrl+Shift+N`) skip history, password saving and
+  `assets/adblock-rules.json` list; **downloads** ask for a save location in a native
+  save dialog (default `~/Downloads`) and are listed with progress, their folder path and
+  open / open-folder / cancel / remove actions in the downloads menu (`downloads.json`).
+  **Private tabs** (`Ctrl+Shift+N`) skip history, password saving and
   persisted state. **Find in page** (`Ctrl+F`). **PDF links** open in a built-in local PDF
   viewer (served by the app's file server, theme-aware, zoomable; cached under
   `~/.cache/hermes-lite/web-pdfs/`) instead of downloading. Tabs can be pinned, muted (audio

@@ -153,33 +153,134 @@
     <div id="pv-sheet-list"></div>
   </div>
   <div id="pv-bookmarks" hidden>
-    <div id="pb-head">
-      <span data-i18n="bookmarksTitle">Bookmarks</span>
-      <span id="pb-count"></span>
-      <div class="pb-head-acts">
-        <button id="pb-bar-toggle" class="pb-btn" data-i18n="bookmarksBar">Bar</button>
-        <button id="pb-add-btn" class="pb-btn" data-i18n="addBookmark">+ Add</button>
-        <button id="pb-import-btn" class="pb-btn" data-i18n="importBookmarks">Import</button>
-        <button id="pb-export-btn" class="pb-btn" data-i18n="exportBookmarks">Export</button>
+    <div id="nt-bg" aria-hidden="true"></div>
+    <div id="nt-scrim" aria-hidden="true"></div>
+    <div id="nt-scroll">
+      <div id="nt-stage">
+        <header id="nt-hero">
+          <div id="nt-clock"></div>
+          <div id="nt-date"></div>
+          <div id="nt-greeting"></div>
+        </header>
+        <div id="nt-search-wrap" role="search">
+          <button id="nt-engine-btn" type="button" title="Search engine" data-i18n-title="searchEngine">
+            <span id="nt-engine-name">Google</span>
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <span class="nt-search-sep" aria-hidden="true"></span>
+          <input id="nt-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search the web or enter URL…" data-i18n-ph="ntSearchPh">
+          <button id="nt-search-go" type="button" title="Search" data-i18n-title="search">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3.2 3.2"/></svg>
+          </button>
+        </div>
+        <section id="nt-topsites-sec" hidden>
+          <div class="nt-sec-head">
+            <span class="nt-sec-title" data-i18n="ntMostVisited">Most visited</span>
+          </div>
+          <div id="nt-topsites"></div>
+        </section>
+        <section id="nt-bm-sec">
+          <div id="pb-head">
+            <div class="pb-title-wrap">
+              <span data-i18n="bookmarksTitle">Bookmarks</span>
+              <span id="pb-count"></span>
+            </div>
+            <div class="pb-head-acts">
+              <button id="nt-view-toggle" class="pb-btn" type="button" title="Card style" data-i18n-title="ntCardStyle">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>
+              </button>
+              <button id="pb-bar-toggle" class="pb-btn" data-i18n="bookmarksBar">Bar</button>
+              <button id="pb-import-btn" class="pb-btn" data-i18n="importBookmarks">Import</button>
+              <button id="pb-export-btn" class="pb-btn" data-i18n="exportBookmarks">Export</button>
+              <button id="pb-add-btn" class="pb-btn pb-btn-primary" data-i18n="addBookmark">+ Add</button>
+            </div>
+          </div>
+          <div id="pb-toolbar">
+            <div class="pb-search-wrap">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3.1 3.1"/></svg>
+              <input id="pb-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search bookmarks…" data-i18n-ph="searchBookmarks">
+            </div>
+            <div id="pb-folders"></div>
+          </div>
+          <div id="pb-form" hidden>
+            <input id="pb-f-title" type="text" placeholder="Title" data-i18n-ph="bmTitlePh">
+            <input id="pb-f-url" type="text" dir="ltr" placeholder="https://…" data-i18n-ph="bmUrlPh">
+            <input id="pb-f-folder" type="text" list="pb-folder-list" placeholder="Folder (optional)" data-i18n-ph="bmFolderPh">
+            <datalist id="pb-folder-list"></datalist>
+            <label class="pb-check"><input id="pb-f-bar" type="checkbox" checked> <span data-i18n="bmShowOnBar">Show on bar</span></label>
+            <div class="pb-form-btns">
+              <button id="pb-f-save" data-i18n="save">Save</button>
+              <button id="pb-f-cancel" data-i18n="cancel">Cancel</button>
+            </div>
+          </div>
+          <div id="pb-import-status" hidden></div>
+          <div id="pb-list"></div>
+        </section>
       </div>
     </div>
-    <div id="pb-toolbar">
-      <input id="pb-search" type="text" autocomplete="off" spellcheck="false" placeholder="Search bookmarks…" data-i18n-ph="searchBookmarks">
-      <div id="pb-folders"></div>
-    </div>
-    <div id="pb-form" hidden>
-      <input id="pb-f-title" type="text" placeholder="Title" data-i18n-ph="bmTitlePh">
-      <input id="pb-f-url" type="text" dir="ltr" placeholder="https://…" data-i18n-ph="bmUrlPh">
-      <input id="pb-f-folder" type="text" list="pb-folder-list" placeholder="Folder (optional)" data-i18n-ph="bmFolderPh">
-      <datalist id="pb-folder-list"></datalist>
-      <label class="pb-check"><input id="pb-f-bar" type="checkbox" checked> <span data-i18n="bmShowOnBar">Show on bar</span></label>
-      <div class="pb-form-btns">
-        <button id="pb-f-save" data-i18n="save">Save</button>
-        <button id="pb-f-cancel" data-i18n="cancel">Cancel</button>
+    <button id="nt-customize-btn" type="button" title="Customize" data-i18n-title="ntCustomize">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+      <span data-i18n="ntCustomize">Customize</span>
+    </button>
+    <div id="nt-drawer-scrim" hidden></div>
+    <aside id="nt-drawer" hidden aria-label="Customize New Tab">
+      <div class="nt-drawer-head">
+        <span data-i18n="ntCustomizeTitle">Customize page</span>
+        <button id="nt-drawer-close" type="button" title="Close" data-i18n-title="close">×</button>
       </div>
-    </div>
-    <div id="pb-import-status" hidden></div>
-    <div id="pb-list"></div>
+      <div class="nt-drawer-body">
+        <div class="nt-dsec">
+          <div class="nt-dsec-title" data-i18n="theme">Theme</div>
+          <div class="nt-theme-grid" id="nt-theme-grid"></div>
+        </div>
+        <div class="nt-dsec">
+          <div class="nt-dsec-title" data-i18n="accentColor">Accent color</div>
+          <div class="nt-accent-row" id="nt-accent-row"></div>
+        </div>
+        <div class="nt-dsec">
+          <div class="nt-dsec-title" data-i18n="ntChromeStyle">Tab bar style</div>
+          <div class="nt-seg" id="nt-chrome-style"></div>
+        </div>
+        <div class="nt-dsec">
+          <div class="nt-dsec-head">
+            <span class="nt-dsec-title" data-i18n="ntWallpapers">Wallpaper</span>
+            <div class="nt-wall-acts">
+              <button id="nt-wall-pick" class="pb-btn" type="button" data-i18n="ntWallPick">Custom…</button>
+              <button id="nt-wall-clear" class="pb-btn" type="button" data-i18n="ntWallClear">None</button>
+            </div>
+          </div>
+          <div class="nt-wall-grid" id="nt-wall-grid"></div>
+          <div class="nt-slider-row">
+            <span data-i18n="ntWallBlur">Blur</span>
+            <input id="nt-blur" type="range" min="0" max="24" step="1">
+            <em id="nt-blur-val">0px</em>
+          </div>
+          <div class="nt-slider-row">
+            <span data-i18n="ntWallDim">Dim</span>
+            <input id="nt-dim" type="range" min="0" max="70" step="2">
+            <em id="nt-dim-val">20%</em>
+          </div>
+        </div>
+        <div class="nt-dsec">
+          <div class="nt-dsec-title" data-i18n="ntLayoutSection">Content</div>
+          <div class="nt-tog-list">
+            <label class="nt-tog"><span data-i18n="ntShowClock">Clock &amp; date</span><input id="nt-tog-clock" type="checkbox"></label>
+            <label class="nt-tog"><span data-i18n="ntShowSearch">Search bar</span><input id="nt-tog-search" type="checkbox"></label>
+            <label class="nt-tog"><span data-i18n="ntShowTopSites">Most visited</span><input id="nt-tog-topsites" type="checkbox"></label>
+            <label class="nt-tog"><span data-i18n="ntShowBookmarks">Bookmarks</span><input id="nt-tog-bookmarks" type="checkbox"></label>
+            <label class="nt-tog"><span data-i18n="ntCardStyle">Bookmark style</span>
+              <select id="nt-card-style">
+                <option value="cards" data-i18n="ntCardsPreview">Preview cards</option>
+                <option value="compact" data-i18n="ntCardsCompact">Compact tiles</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="nt-drawer-foot">
+        <button id="nt-open-bsettings" class="pb-btn" type="button" data-i18n="ntAllAppearance">All browser appearance settings</button>
+      </div>
+    </aside>
   </div>
   <div id="pv-history" hidden>
     <div id="ph-rail">
@@ -237,18 +338,14 @@
     </div>
   </div>
   <div id="pv-downloads" hidden>
-    <div id="pd-rail">
-      <div id="pd-rail-title" data-i18n="downloadsTitle">Downloads</div>
-      <button class="ph-nav on" data-i18n="downloadsTitle">Downloads</button>
-      <button class="ph-nav" id="pd-clear-nav" data-i18n="clearDownloads">Clear finished</button>
-    </div>
     <div id="pd-main">
       <div id="pd-head">
         <span id="pd-heading" data-i18n="downloadsTitle">Downloads</span>
-        <span id="pd-count"></span>
-        <button id="pd-clear-btn" title="Clear finished" data-i18n-title="clearDownloads">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4 4.2l.7 8.8h6.6l.7-8.8M6.7 6.7v3.6M9.3 6.7v3.6"/></svg>
-        </button>
+        <div id="pd-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L14 14"/></svg>
+          <input id="pd-search" type="text" dir="auto" autocomplete="off" spellcheck="false" data-i18n-ph="dlSearchPh" placeholder="Search download history">
+        </div>
+        <button id="pd-clear-btn" class="pd-textbtn" data-i18n="dlClearAll">Clear all</button>
         <button id="pd-close" title="Close" data-i18n-title="close">×</button>
       </div>
       <div id="pd-list"></div>
@@ -258,6 +355,7 @@
     <div id="pbs-rail">
       <div id="pbs-rail-title" data-i18n="browserSettings">Browser Settings</div>
       <button class="ph-nav on" data-pbs="general" data-i18n="bsGeneral">General</button>
+      <button class="ph-nav" data-pbs="appearance" data-i18n="bsAppearance">Appearance</button>
       <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
       <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
       <button class="ph-nav" data-pbs="containers" data-i18n="containers">Containers</button>
@@ -292,6 +390,65 @@
           <label class="pbs-row">
             <span data-i18n="verticalTabs">Vertical tabs</span>
             <input id="pbs-vertical" type="checkbox">
+          </label>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-appearance" hidden>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-app-head" data-i18n="theme">Theme</div>
+          <div class="nt-theme-grid nt-theme-grid-wide" id="pbs-theme-grid"></div>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-app-head" data-i18n="accentColor">Accent color</div>
+          <div class="nt-accent-row" id="pbs-accent-row"></div>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-app-head" data-i18n="ntChromeStyle">Tab bar style</div>
+          <div class="nt-seg" id="pbs-chrome-style"></div>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="nt-dsec-head">
+            <span class="pbs-app-head" data-i18n="ntWallpapers">Wallpaper</span>
+            <div class="nt-wall-acts">
+              <button id="pbs-wall-pick" class="pb-btn" type="button" data-i18n="ntWallPick">Custom…</button>
+              <button id="pbs-wall-clear" class="pb-btn" type="button" data-i18n="ntWallClear">None</button>
+            </div>
+          </div>
+          <div class="nt-wall-grid nt-wall-grid-wide" id="pbs-wall-grid"></div>
+          <div class="nt-slider-row">
+            <span data-i18n="ntWallBlur">Blur</span>
+            <input id="pbs-blur" type="range" min="0" max="24" step="1">
+            <em id="pbs-blur-val">0px</em>
+          </div>
+          <div class="nt-slider-row">
+            <span data-i18n="ntWallDim">Dim</span>
+            <input id="pbs-dim" type="range" min="0" max="70" step="2">
+            <em id="pbs-dim-val">20%</em>
+          </div>
+        </div>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="ntShowClock">Clock &amp; date</span>
+            <input id="pbs-tog-clock" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="ntShowSearch">Search bar</span>
+            <input id="pbs-tog-search" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="ntShowTopSites">Most visited</span>
+            <input id="pbs-tog-topsites" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="ntShowBookmarks">Bookmarks</span>
+            <input id="pbs-tog-bookmarks" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="ntCardStyle">Bookmark style</span>
+            <select id="pbs-card-style">
+              <option value="cards" data-i18n="ntCardsPreview">Preview cards</option>
+              <option value="compact" data-i18n="ntCardsCompact">Compact tiles</option>
+            </select>
           </label>
         </div>
       </div>
@@ -885,6 +1042,15 @@
                     </label>
                   </div>
                 </section>
+                <section class="set-group">
+                  <h3 class="set-group-title" data-i18n="grpHermesBrowser">Hermes Browser</h3>
+                  <div class="set-card">
+                    <label class="set-row">
+                      <span data-i18n="pvAccelSetting">Hardware acceleration for pages</span>
+                      <input id="set-pv-accel" type="checkbox">
+                    </label>
+                  </div>
+                </section>
               </div>
               <div class="set-pane" id="set-pane-behaviour" hidden>
                 <section class="set-group">
@@ -1052,6 +1218,13 @@
       <div id="launcher-list"></div>
       <div id="launcher-foot"></div>
     </div>
+  </div>
+
+  <div id="img-viewer" hidden>
+    <button id="img-viewer-close" type="button" title="Close" data-i18n-title="close" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+    <img id="img-viewer-img" alt="" draggable="false">
   </div>
 
   <script>/*__COLOR__*/</script>
