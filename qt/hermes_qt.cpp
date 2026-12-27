@@ -34,17 +34,24 @@
 #include <QPointer>
 #include <QPrintDialog>
 #include <QPrinter>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QStyleHints>
+#include <QStyleOptionMenuItem>
+#include <QTextOption>
 #include <QTimeZone>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWindow>
+
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
+#include <QtWaylandClient/private/qwaylandshellsurface_p.h>
 
 #include <QWebChannel>
 #include <QWebEngineContextMenuRequest>
@@ -272,6 +279,68 @@ static QString make_cosmetic_adblock_script() {
         ")[0];(document.head||document.documentElement).appendChild(s);}}catch(e){}})();");
 }
 
+class RtlMenuStyle final : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+
+    QSize sizeFromContents(
+        ContentsType type,
+        const QStyleOption *option,
+        const QSize &size,
+        const QWidget *widget
+    ) const override {
+        QSize res = QProxyStyle::sizeFromContents(type, option, size, widget);
+        if (type == CT_MenuItem) {
+            if (const auto *mi = qstyleoption_cast<const QStyleOptionMenuItem *>(option)) {
+                if (mi->direction == Qt::RightToLeft && mi->text.contains(QLatin1Char('\t'))) {
+                    res.setWidth(res.width() + 18);
+                }
+            }
+        }
+        return res;
+    }
+
+    void drawControl(
+        ControlElement element,
+        const QStyleOption *option,
+        QPainter *painter,
+        const QWidget *widget
+    ) const override {
+        if (element == CE_MenuItem) {
+            if (const auto *mi = qstyleoption_cast<const QStyleOptionMenuItem *>(option)) {
+                const int tab = mi->text.indexOf(QLatin1Char('\t'));
+                if (mi->direction == Qt::RightToLeft && tab >= 0) {
+                    QStyleOptionMenuItem copy(*mi);
+                    copy.text = mi->text.left(tab);
+                    QProxyStyle::drawControl(element, &copy, painter, widget);
+
+                    const QString kbd = mi->text.mid(tab + 1);
+                    if (!kbd.isEmpty()) {
+                        painter->save();
+                        const bool enabled = mi->state.testFlag(QStyle::State_Enabled);
+                        const bool selected = enabled && mi->state.testFlag(QStyle::State_Selected);
+                        const QPalette::ColorGroup cg = enabled ? QPalette::Normal : QPalette::Disabled;
+                        const QString baseName = baseStyle() ? baseStyle()->objectName() : QString();
+                        const bool useHl = selected && !baseName.contains(QLatin1String("breeze"), Qt::CaseInsensitive);
+                        const QPalette::ColorRole role = useHl ? QPalette::HighlightedText : QPalette::WindowText;
+                        QColor col = mi->palette.color(cg, role);
+                        col.setAlphaF(col.alphaF() * (selected ? 0.80 : 0.65));
+                        painter->setPen(col);
+                        painter->setFont(mi->font);
+                        const QRect r = mi->rect.adjusted(14, 0, -14, 0);
+                        QTextOption textOpt(Qt::AlignLeft | Qt::AlignVCenter);
+                        textOpt.setTextDirection(Qt::LeftToRight);
+                        painter->drawText(QRectF(r), kbd, textOpt);
+                        painter->restore();
+                    }
+                    return;
+                }
+            }
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
+};
+
 } // namespace
 
 /* ---- Opaque C struct definitions ---- */
@@ -350,11 +419,19 @@ static QString perm_type_key(QWebEnginePermission::PermissionType t) {
 }
 
 void HqQWebEngineView::contextMenuEvent(QContextMenuEvent *ev) {
-    if (!owner || !owner->is_web_tab || !owner->cbs.on_context_menu) {
+    if (!owner || !owner->cbs.on_context_menu) {
         QWebEngineView::contextMenuEvent(ev);
         return;
     }
     QWebEngineContextMenuRequest *req = lastContextMenuRequest();
+    if (!owner->is_web_tab) {
+        const QUrl lu = req ? req->linkUrl() : QUrl();
+        const QString sch = lu.scheme().toLower();
+        if (!lu.isValid() || (sch != QLatin1String("http") && sch != QLatin1String("https"))) {
+            QWebEngineView::contextMenuEvent(ev);
+            return;
+        }
+    }
     QByteArray linkUtf8 = req ? req->linkUrl().toString().toUtf8() : QByteArray();
     QByteArray mediaUtf8 = req ? req->mediaUrl().toString().toUtf8() : QByteArray();
     int mtype = 0;
@@ -368,14 +445,17 @@ void HqQWebEngineView::contextMenuEvent(QContextMenuEvent *ev) {
     }
     int is_edit = (req && req->isContentEditable()) ? 1 : 0;
     int has_sel = (req && !req->selectedText().isEmpty()) ? 1 : 0;
-    QPoint gp = ev->globalPos();
+    QPoint localPos = req ? req->position() : ev->pos();
+    QWidget *top = window();
+    QPoint wp = top ? mapTo(top, localPos) : localPos;
     owner->cbs.on_context_menu(
-        gp.x(), gp.y(),
+        wp.x(), wp.y(),
         linkUtf8.constData(),
         mediaUtf8.constData(),
         mtype, is_edit, has_sel,
         owner->cb_ud
     );
+    if (req) req->setAccepted(true);
     ev->accept();
 }
 
@@ -391,23 +471,56 @@ void HqQWebEngineView::wheelEvent(QWheelEvent *ev) {
     QWebEngineView::wheelEvent(ev);
 }
 
+class HqPopupCatcherPage final : public QWebEnginePage {
+public:
+    QPointer<HqWebPage> parent_page;
+    int bg = 0;
+    std::shared_ptr<bool> handled;
+
+    HqPopupCatcherPage(
+        QWebEngineProfile *profile,
+        HqWebPage *parent,
+        int background,
+        std::shared_ptr<bool> guard
+    )
+        : QWebEnginePage(profile, parent),
+          parent_page(parent),
+          bg(background),
+          handled(std::move(guard)) {}
+
+    bool dispatch(const QUrl &url) {
+        if (!handled || *handled || url.isEmpty() || url.scheme() == QLatin1String("about")) {
+            return false;
+        }
+        *handled = true;
+        if (parent_page && parent_page->owner && parent_page->owner->cbs.on_new_window) {
+            QByteArray u = url.toString().toUtf8();
+            parent_page->owner->cbs.on_new_window(u.constData(), bg, parent_page->owner->cb_ud);
+        }
+        deleteLater();
+        return true;
+    }
+
+protected:
+    bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool isMainFrame) override {
+        if (isMainFrame && dispatch(url)) {
+            return false;
+        }
+        return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
+    }
+};
+
 QWebEnginePage *HqWebPage::createWindow(WebWindowType type) {
     if (!owner || !owner->cbs.on_new_window) {
         return nullptr;
     }
     int bg = (type == QWebEnginePage::WebBrowserBackgroundTab) ? 1 : 0;
     // Catch the requested URL on a short-lived dummy page and immediately discard it.
-    auto *tmp = new QWebEnginePage(profile(), this);
-    HqWebViewImpl *o = owner;
-    QPointer<QWebEnginePage> tmpPtr(tmp);
-    connect(tmp, &QWebEnginePage::urlChanged, this, [o, bg, tmpPtr](const QUrl &url) {
-        if (!url.isEmpty() && url.scheme() != QLatin1String("about")) {
-            QByteArray u = url.toString().toUtf8();
-            if (o && o->cbs.on_new_window) {
-                o->cbs.on_new_window(u.constData(), bg, o->cb_ud);
-            }
-            if (tmpPtr) tmpPtr->deleteLater();
-        }
+    auto handled = std::make_shared<bool>(false);
+    auto *tmp = new HqPopupCatcherPage(profile(), this, bg, handled);
+    QPointer<HqPopupCatcherPage> tmpPtr(tmp);
+    connect(tmp, &QWebEnginePage::urlChanged, this, [tmpPtr](const QUrl &url) {
+        if (tmpPtr) tmpPtr->dispatch(url);
     });
     QTimer::singleShot(5000, tmp, [tmpPtr]() {
         if (tmpPtr) tmpPtr->deleteLater();
@@ -426,6 +539,26 @@ bool HqWebPage::acceptNavigationRequest(const QUrl &url, NavigationType type, bo
     return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
 }
 
+struct ScopedDesktopId {
+    QString prev;
+    bool changed = false;
+    explicit ScopedDesktopId(const QString &id) {
+        if (!id.isEmpty()) {
+            prev = QGuiApplication::desktopFileName();
+            if (prev != id) {
+                QGuiApplication::setDesktopFileName(id);
+                changed = true;
+            }
+        }
+    }
+    ~ScopedDesktopId() {
+        if (changed) QGuiApplication::setDesktopFileName(prev);
+    }
+};
+
+class HqWindowWidget;
+static void apply_wayland_app_id(HqWindowWidget *w);
+
 /* ---- Frameless window widget with backdrop & edge resize handles ---- */
 class HqWindowWidget : public QWidget {
     Q_OBJECT
@@ -439,6 +572,7 @@ public:
     HqKeyCb key_cb = nullptr;
     void *key_ud = nullptr;
 
+    QString desktop_id;
     QPointer<QWidget> base_wv;
     QList<QWidget *> resize_handles;
     bool backdrop_enabled = false;
@@ -536,6 +670,16 @@ protected:
         }
     }
 
+    void showEvent(QShowEvent *ev) override {
+        ScopedDesktopId guard(desktop_id);
+        QWidget::showEvent(ev);
+        apply_wayland_app_id(this);
+        QPointer<HqWindowWidget> self(this);
+        QTimer::singleShot(0, this, [self]() {
+            if (self) apply_wayland_app_id(self);
+        });
+    }
+
     void closeEvent(QCloseEvent *ev) override {
         if (close_cb) {
             if (!close_cb(close_ud)) {
@@ -578,23 +722,6 @@ struct HqWin {
     QString desktop_id;
 };
 
-struct ScopedDesktopId {
-    QString prev;
-    bool changed = false;
-    explicit ScopedDesktopId(const QString &id) {
-        if (!id.isEmpty()) {
-            prev = QGuiApplication::desktopFileName();
-            if (prev != id) {
-                QGuiApplication::setDesktopFileName(id);
-                changed = true;
-            }
-        }
-    }
-    ~ScopedDesktopId() {
-        if (changed) QGuiApplication::setDesktopFileName(prev);
-    }
-};
-
 struct HqHost {
     QWidget *wrap = nullptr;
     QStackedWidget *stack = nullptr;
@@ -613,6 +740,21 @@ struct HqFindBar {
     QPushButton *next = nullptr;
     QPushButton *close_btn = nullptr;
 };
+
+static void apply_wayland_app_id(HqWindowWidget *w) {
+    if (!w || w->desktop_id.isEmpty()) return;
+    if (!QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive)) return;
+    QWindow *qwin = w->windowHandle();
+    if (!qwin) return;
+    auto *ww = dynamic_cast<QtWaylandClient::QWaylandWindow *>(qwin->handle());
+    if (!ww) return;
+    if (auto *ss = ww->shellSurface()) {
+        ss->setAppId(w->desktop_id);
+        if (!w->windowIcon().isNull()) {
+            ss->setIcon(w->windowIcon());
+        }
+    }
+}
 
 /* ================================================================ */
 /*                          C API Implementation                    */
@@ -680,7 +822,7 @@ int hq_app_run(void) {
 
 void hq_app_quit(void) {
     if (g_app) {
-        QMetaObject::invokeMethod(g_app, []() { g_app->quit(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(g_app, []() { g_app->exit(0); }, Qt::QueuedConnection);
     }
 }
 
@@ -1032,7 +1174,9 @@ HqWin *hq_win_create(
     if (desktop_id && desktop_id[0] != '\0') {
         win->desktop_id = QString::fromUtf8(desktop_id);
     }
+    ScopedDesktopId guard(win->desktop_id);
     win->w = new HqWindowWidget(frameless != 0, transparent != 0, keep_above != 0);
+    win->w->desktop_id = win->desktop_id;
     if (title) win->w->setWindowTitle(QString::fromUtf8(title));
     win->w->resize(qMax(1, w), qMax(1, h));
     if (icon_path && icon_path[0] != '\0') {
@@ -1073,6 +1217,7 @@ void hq_win_show(HqWin *win) {
     if (!win || !win->w) return;
     ScopedDesktopId guard(win->desktop_id);
     win->w->show();
+    apply_wayland_app_id(win->w);
 }
 void hq_win_hide(HqWin *win) { if (win && win->w) win->w->hide(); }
 void hq_win_present(HqWin *win) {
@@ -1080,36 +1225,49 @@ void hq_win_present(HqWin *win) {
     ScopedDesktopId guard(win->desktop_id);
     if (win->w->isMinimized()) win->w->showNormal();
     win->w->show();
+    apply_wayland_app_id(win->w);
     win->w->raise();
     win->w->activateWindow();
 }
 void hq_win_close(HqWin *win) { if (win && win->w) win->w->close(); }
 void hq_win_destroy(HqWin *win) {
     if (!win) return;
-    if (g_app && win->w) g_app->removeEventFilter(win->w);
-    delete win->w;
+    if (win->w) {
+        win->w->close_cb = nullptr;
+        win->w->resize_cb = nullptr;
+        win->w->state_cb = nullptr;
+        win->w->key_cb = nullptr;
+        if (g_app) g_app->removeEventFilter(win->w);
+        win->w->hide();
+        win->w->deleteLater();
+        win->w = nullptr;
+    }
     delete win;
 }
 void hq_win_maximize(HqWin *win) {
     if (!win || !win->w) return;
     ScopedDesktopId guard(win->desktop_id);
     win->w->showMaximized();
+    apply_wayland_app_id(win->w);
 }
 void hq_win_unmaximize(HqWin *win) {
     if (!win || !win->w) return;
     ScopedDesktopId guard(win->desktop_id);
     win->w->showNormal();
+    apply_wayland_app_id(win->w);
 }
 void hq_win_minimize(HqWin *win) { if (win && win->w) win->w->showMinimized(); }
 void hq_win_fullscreen(HqWin *win) {
     if (!win || !win->w) return;
     ScopedDesktopId guard(win->desktop_id);
     win->w->showFullScreen();
+    apply_wayland_app_id(win->w);
 }
 void hq_win_unfullscreen(HqWin *win) {
     if (!win || !win->w) return;
     ScopedDesktopId guard(win->desktop_id);
     win->w->showNormal();
+    apply_wayland_app_id(win->w);
 }
 int hq_win_is_maximized(HqWin *win) { return (win && win->w && win->w->isMaximized()) ? 1 : 0; }
 int hq_win_is_fullscreen(HqWin *win) { return (win && win->w && win->w->isFullScreen()) ? 1 : 0; }
@@ -1176,6 +1334,7 @@ void hq_win_raise_overlays(HqWin *win) {
 
 void hq_win_set_base_webview(HqWin *win, HqWebView *wv) {
     if (!win || !win->w || !wv || !wv->impl.view) return;
+    ScopedDesktopId guard(win->desktop_id);
     wv->impl.view->setParent(win->w);
     wv->impl.view->setGeometry(0, 0, win->w->width(), win->w->height());
     wv->impl.view->lower();
@@ -1259,6 +1418,7 @@ void hq_wv_reparent_to_win(HqWebView *wv, HqWin *win) {
     if (!wv || !wv->impl.view || !win || !win->w) return;
     wv->impl.view->setParent(win->w);
     wv->impl.view->setGeometry(0, 0, win->w->width(), win->w->height());
+    wv->impl.view->lower();
     wv->impl.view->show();
     win->w->base_wv = wv->impl.view;
     hq_win_raise_overlays(win);
@@ -1266,10 +1426,14 @@ void hq_wv_reparent_to_win(HqWebView *wv, HqWin *win) {
 
 void hq_wv_return_to_host(HqWebView *wv, HqHost *h) {
     if (!wv || !wv->impl.view || !h || !h->stack) return;
+    if (auto *oldWin = qobject_cast<HqWindowWidget *>(wv->impl.view->parentWidget())) {
+        if (oldWin->base_wv == wv->impl.view) {
+            oldWin->base_wv = nullptr;
+        }
+    }
     if (h->stack->indexOf(wv->impl.view) < 0) {
         h->stack->addWidget(wv->impl.view);
     }
-    wv->impl.view->show();
 }
 
 HqStatusPill *hq_status_create(HqWin *parent) {
@@ -1900,11 +2064,22 @@ void hq_popup_menu(
     HqStrCb cb,
     void *ud
 ) {
-    if (!items_json) return;
+    if (!items_json) {
+        if (cb) cb("", ud);
+        return;
+    }
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray(items_json));
-    if (!doc.isArray()) return;
+    if (!doc.isArray()) {
+        if (cb) cb("", ud);
+        return;
+    }
     auto *menu = new QMenu(parent ? parent->w : nullptr);
     menu->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    if (rtl) {
+        auto *style = new RtlMenuStyle();
+        style->setParent(menu);
+        menu->setStyle(style);
+    }
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
     auto picked = std::make_shared<bool>(false);
@@ -1937,13 +2112,37 @@ void hq_popup_menu(
         });
     }
 
-    QPoint pos(x, y);
-    if (parent && parent->w) {
-        pos = parent->w->mapToGlobal(QPoint(x, y));
+    QObject::connect(menu, &QMenu::aboutToHide, menu, [cb, ud, picked]() {
+        // Qt emits QMenu::aboutToHide synchronously BEFORE QAction::triggered inside
+        // QMenuPrivate::activateAction(). Defer the cancel callback by one event-loop
+        // turn so a clicked action's triggered() signal always runs first.
+        QObject *ctx = g_app ? static_cast<QObject *>(g_app) : nullptr;
+        QTimer::singleShot(0, ctx, [cb, ud, picked]() {
+            if (*picked) return;
+            *picked = true;
+            if (cb) cb("", ud);
+        });
+    });
+
+    menu->adjustSize();
+    const QSize sz = menu->sizeHint();
+    int lx = x;
+    int ly = y;
+    if (align_end) {
+        lx -= sz.width();
+    } else if (rtl && lx >= sz.width() + 4) {
+        lx -= sz.width();
     }
-    if (align_end || rtl) {
-        menu->adjustSize();
-        pos.rx() -= menu->sizeHint().width();
+    QPoint pos(lx, ly);
+    if (parent && parent->w) {
+        const int pw = parent->w->width();
+        const int ph = parent->w->height();
+        if (ly + sz.height() > ph - 4 && ly >= sz.height() + 4) {
+            ly -= sz.height();
+        }
+        lx = qBound(4, lx, qMax(4, pw - sz.width() - 4));
+        ly = qBound(4, ly, qMax(4, ph - sz.height() - 4));
+        pos = parent->w->mapToGlobal(QPoint(lx, ly));
     }
     menu->popup(pos);
 }

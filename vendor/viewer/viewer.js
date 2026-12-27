@@ -6,18 +6,8 @@ const kind = q.get('k') || '';
 const url = q.get('u') || '';
 const dark = q.get('theme') === 'dark';
 if (dark) document.body.classList.add('dark');
-// The files pane lives inside #pv-files which carries a CSS zoom of 1/app-zoom; WebKit lays
-// the iframe out at 1/zoom of its visual box (leaving a 1-1/zoom blank strip on the right and
-// bottom at any zoom != 1). Scaling the body by the same factor makes the content fill the box.
-const appZoom = Number(q.get('z')) || 1;
-if (appZoom !== 1) {
-  document.body.style.transformOrigin = '0 0';
-  document.body.style.transform = `scale(${appZoom})`;
-  // Under the CSS-zoomed iframe WebKit reports dpr=1 while the transformed canvas is painted at
-  // appZoom device px per CSS px; canvas backing stores must scale by the same factor or every
-  // glyph is upscaled 1.2x and loses antialiasing.
-  try { Object.defineProperty(window, 'devicePixelRatio', { get: () => appZoom }); } catch {}
-}
+// QtWebEngine (Chromium) already lays out the iframe to fill #pv-files under CSS zoom,
+// so no body scale or devicePixelRatio override is needed (the old WebKitGTK hack clipped content).
 
 function fail(e) {
   const d = document.getElementById('err');

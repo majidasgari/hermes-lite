@@ -3035,6 +3035,50 @@ fn has_valid_host_port(authority: &str) -> bool {
     matches!(port_str.parse::<u32>(), Ok(1..=65535))
 }
 
+fn internal_default_url(kind: &str) -> Option<&'static str> {
+    match kind {
+        "settings" => Some("hermes://settings"),
+        "downloads" => Some("hermes://downloads"),
+        "bookmarks" => Some("hermes://bookmarks"),
+        "history" => Some("hermes://history"),
+        _ => None,
+    }
+}
+
+fn parse_internal_page_url(raw: &str) -> Option<(&'static str, String)> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.len() < 9 || !trimmed[..9].eq_ignore_ascii_case("hermes://") {
+        return None;
+    }
+    let rest = &trimmed[9..];
+    let (host_raw, sub_raw) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i + 1..]),
+        None => (rest, ""),
+    };
+    let host = host_raw.to_ascii_lowercase();
+    let sub = sub_raw.trim_end_matches('/').to_ascii_lowercase();
+    match host.as_str() {
+        "settings" => {
+            if matches!(
+                sub.as_str(),
+                "appearance" | "reading" | "privacy" | "containers" | "scripts" | "shortcuts"
+            ) {
+                Some(("settings", format!("hermes://settings/{sub}")))
+            } else {
+                Some(("settings", "hermes://settings".to_string()))
+            }
+        }
+        "downloads" => Some(("downloads", "hermes://downloads".to_string())),
+        "bookmarks" => Some(("bookmarks", "hermes://bookmarks".to_string())),
+        "history" => match sub.as_str() {
+            "clear" => Some(("history", "hermes://history/clear".to_string())),
+            "permissions" | "perms" => Some(("history", "hermes://history/permissions".to_string())),
+            _ => Some(("history", "hermes://history".to_string())),
+        },
+        _ => None,
+    }
+}
+
 /// Bare address typed by the user -> absolute URL (same rules as preview_mcp.py's normalize_target).
 /// Anything that is not a URL becomes a search for the configured default engine.
 fn normalize_url(raw: &str) -> String {
@@ -3043,7 +3087,7 @@ fn normalize_url(raw: &str) -> String {
         return String::new();
     }
     let low = v.to_lowercase();
-    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") {
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") || low.starts_with("hermes://") {
         return v.to_string();
     }
     if v.starts_with('/') || v.starts_with("~/") {
@@ -4414,6 +4458,7 @@ enum PvShortcut {
     ReloadHard,
     Print,
     Bookmark,
+    Bookmarks,
     BookmarksBar,
     History,
     Downloads,
@@ -4607,6 +4652,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
         }
         return match sc {
             28 => Some(PvShortcut::ReopenTab),
+            32 => Some(PvShortcut::Bookmarks),
             56 => Some(PvShortcut::BookmarksBar),
             57 => Some(PvShortcut::NewPrivateTab),
             27 => Some(PvShortcut::ReloadHard),
@@ -4616,6 +4662,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             35 => Some(PvShortcut::NextSession),
             _ => match key {
                 0x54 => Some(PvShortcut::ReopenTab),
+                0x4f | 0x6f => Some(PvShortcut::Bookmarks),
                 0x42 => Some(PvShortcut::BookmarksBar),
                 0x4e => Some(PvShortcut::NewPrivateTab),
                 0x52 => Some(PvShortcut::ReloadHard),
@@ -4842,7 +4889,7 @@ struct PreviewCtl {
     host: HqHost,
     window: HqWin,
     chat: Rc<RefCell<Option<HqWebView>>>,
-    popups: mpsc::Sender<(String, bool, u64)>,
+    popups: mpsc::Sender<(String, bool, u64, bool)>,
     /// JS channel to the chat UI; panel callbacks are mirrored to the detached chrome by the pump.
     js_tx: mpsc::Sender<String>,
     /// Shared QtWebEngine profile for normal tabs.
@@ -6494,7 +6541,49 @@ impl PreviewCtl {
                 let _ = self.open_kind_tab("files");
             }
             "pv_git_tab" => { let _ = self.open_kind_tab("git"); }
-            "pv_downloads_tab" => { let _ = self.open_kind_tab("downloads"); }
+            "pv_downloads_tab" => { let _ = self.open_internal_tab("downloads", "hermes://downloads"); }
+            "pv_bookmarks_tab" => { let _ = self.open_internal_tab("bookmarks", "hermes://bookmarks"); }
+            "pv_history_tab" => {
+                let view = msg["view"].as_str().unwrap_or("");
+                let url = match view {
+                    "clear" => "hermes://history/clear",
+                    "perms" | "permissions" => "hermes://history/permissions",
+                    _ => "hermes://history",
+                };
+                let _ = self.open_internal_tab("history", url);
+            }
+            "pv_settings_tab" => {
+                let section = msg["section"].as_str().unwrap_or("");
+                let url = if section.is_empty() || section == "general" {
+                    "hermes://settings".to_string()
+                } else {
+                    format!("hermes://settings/{section}")
+                };
+                let _ = self.open_internal_tab("settings", &url);
+            }
+            "pv_set_internal_url" => {
+                let raw = msg["url"].as_str().unwrap_or("").trim();
+                if let Some((kind, canonical)) = parse_internal_page_url(raw) {
+                    let updated = {
+                        let s = self.st.borrow();
+                        if let Some(t) = s.tabs.iter().find(|t| t.id == s.active && t.kind == kind) {
+                            let mut u = t.url.borrow_mut();
+                            if *u != canonical {
+                                *u = canonical;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    };
+                    if updated {
+                        self.push_state();
+                        self.schedule_save_session();
+                    }
+                }
+            }
             "pv_popup_menu" => self.show_popup_menu(msg),
             "pv_open_file" => {
                 let raw = msg["path"].as_str().unwrap_or("").trim();
@@ -6505,8 +6594,8 @@ impl PreviewCtl {
             }
             "pv_navigate" => {
                 let raw = msg["url"].as_str().unwrap_or("").trim();
-                if raw.eq_ignore_ascii_case("hermes://downloads") {
-                    let _ = self.open_kind_tab("downloads");
+                if let Some((kind, canonical)) = parse_internal_page_url(raw) {
+                    let _ = self.open_internal_tab(kind, &canonical);
                     return true;
                 }
                 if raw.eq_ignore_ascii_case("hermes://files") {
@@ -7598,7 +7687,10 @@ impl PreviewCtl {
         match kind.as_str() {
             "files" => { let _ = self.open_kind_tab("files"); }
             "git" => { let _ = self.open_kind_tab("git"); }
-            "downloads" => { let _ = self.open_kind_tab("downloads"); }
+            "downloads" => { let _ = self.open_internal_tab("downloads", if url.is_empty() { "hermes://downloads" } else { &url }); }
+            "settings" => { let _ = self.open_internal_tab("settings", if url.is_empty() { "hermes://settings" } else { &url }); }
+            "bookmarks" => { let _ = self.open_internal_tab("bookmarks", if url.is_empty() { "hermes://bookmarks" } else { &url }); }
+            "history" => { let _ = self.open_internal_tab("history", if url.is_empty() { "hermes://history" } else { &url }); }
             _ if !url.is_empty() => {
                 if let Some(local_path) = local_path_from_nav(&url) {
                     let _ = self.open_local_path(&local_path);
@@ -7617,6 +7709,11 @@ impl PreviewCtl {
         }
     }
     fn add_tab_background(&self, url: &str, private: bool, container: u64) -> u64 {
+        if let Some((kind, canonical)) = parse_internal_page_url(url) {
+            let id = self.add_tab_kind(&canonical, kind);
+            self.push_state();
+            return id;
+        }
         let id = if private { self.add_private_tab(url) } else { self.add_tab_in(url, container) };
         self.push_state();
         id
@@ -7697,17 +7794,21 @@ impl PreviewCtl {
             }
             PvShortcut::Print => { self.print_active_tab(); true }
             PvShortcut::Bookmark => { self.toggle_bookmark(); true }
+            PvShortcut::Bookmarks => {
+                self.open_internal_tab("bookmarks", "hermes://bookmarks");
+                true
+            }
             PvShortcut::BookmarksBar => {
                 let next = !self.st.borrow().show_bmbar;
                 self.set_bmbar(next, true);
                 true
             }
             PvShortcut::History => {
-                self.eval_chrome("window.__pvTogglePanel && window.__pvTogglePanel('history')");
+                self.open_internal_tab("history", "hermes://history");
                 true
             }
             PvShortcut::Downloads => {
-                self.open_kind_tab("downloads");
+                self.open_internal_tab("downloads", "hermes://downloads");
                 true
             }
             PvShortcut::Back => { let _ = self.nav_tab(None, "back"); true }
@@ -8695,6 +8796,20 @@ impl PreviewCtl {
                 self.add_tab_kind("", "files")
             } else if kind == "git" {
                 self.add_tab_kind("", "git")
+            } else if let Some(def_url) = internal_default_url(kind) {
+                let raw_u = t["url"].as_str().unwrap_or("");
+                let u = parse_internal_page_url(raw_u)
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, c)| c)
+                    .unwrap_or_else(|| def_url.to_string());
+                let static_kind: &'static str = match kind {
+                    "settings" => "settings",
+                    "downloads" => "downloads",
+                    "bookmarks" => "bookmarks",
+                    "history" => "history",
+                    _ => "downloads",
+                };
+                self.add_tab_kind(&u, static_kind)
             } else {
                 let url = t["url"].as_str().unwrap_or("");
                 let title = t["title"].as_str().unwrap_or("");
@@ -9109,13 +9224,48 @@ impl PreviewCtl {
                     nid
                 }
                 "downloads" => {
-                    let nid = self.add_tab_kind("hermes://downloads", "downloads");
+                    let u = parse_internal_page_url(url)
+                        .filter(|(k, _)| *k == "downloads")
+                        .map(|(_, c)| c)
+                        .unwrap_or_else(|| "hermes://downloads".to_string());
+                    let nid = self.add_tab_kind(&u, "downloads");
+                    self.set_tab_session(nid, ts);
+                    nid
+                }
+                "settings" => {
+                    let u = parse_internal_page_url(url)
+                        .filter(|(k, _)| *k == "settings")
+                        .map(|(_, c)| c)
+                        .unwrap_or_else(|| "hermes://settings".to_string());
+                    let nid = self.add_tab_kind(&u, "settings");
+                    self.set_tab_session(nid, ts);
+                    nid
+                }
+                "bookmarks" => {
+                    let u = parse_internal_page_url(url)
+                        .filter(|(k, _)| *k == "bookmarks")
+                        .map(|(_, c)| c)
+                        .unwrap_or_else(|| "hermes://bookmarks".to_string());
+                    let nid = self.add_tab_kind(&u, "bookmarks");
+                    self.set_tab_session(nid, ts);
+                    nid
+                }
+                "history" => {
+                    let u = parse_internal_page_url(url)
+                        .filter(|(k, _)| *k == "history")
+                        .map(|(_, c)| c)
+                        .unwrap_or_else(|| "hermes://history".to_string());
+                    let nid = self.add_tab_kind(&u, "history");
                     self.set_tab_session(nid, ts);
                     nid
                 }
                 _ => {
                     if url.is_empty() || url == "about:blank" { continue; }
-                    if let Some(local_path) = local_path_from_nav(url) {
+                    if let Some((ikind, canonical)) = parse_internal_page_url(url) {
+                        let nid = self.add_tab_kind(&canonical, ikind);
+                        self.set_tab_session(nid, ts);
+                        nid
+                    } else if let Some(local_path) = local_path_from_nav(url) {
                         let is_dir = local_path.is_dir() || !local_path.exists();
                         let p_str = local_path.to_string_lossy().into_owned();
                         {
@@ -9250,7 +9400,7 @@ impl PreviewCtl {
             )
         };
         let det_full = self.undock.borrow().as_ref().map(|u| u.full.get()).unwrap_or(false);
-        let host_on = (open || undocked) && web && !overlay && !(undocked && det_full);
+        let host_on = (open || undocked) && web && !overlay && !(undocked && det_full) && active_wv.is_some();
         if host_on {
             self.apply_geometry();
             if let Some(wv) = active_wv {
@@ -9407,6 +9557,48 @@ impl PreviewCtl {
         let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| pv_ipc.detached_ipc(body));
         let chrome = HqWebView::new(&self.default_profile, true, false, Some(on_ipc));
         chrome.set_bg(0, 0, 0, 0);
+        {
+            let mut ch = HqWebHandlers::default();
+            let popups_c = self.popups.clone();
+            ch.on_new_window = Some(Box::new(move |u, bg| {
+                let _ = popups_c.send((u.to_string(), false, 0, bg));
+            }));
+            let pv_cm = self.clone();
+            let win_cm = win.clone();
+            ch.on_context_menu = Some(Box::new(move |x, y, link, _media, _mt, _ed, _sel| {
+                if link.is_empty() || (!link.starts_with("http://") && !link.starts_with("https://")) {
+                    return;
+                }
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let items = json!([
+                    {"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }},
+                    {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
+                    {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
+                    {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
+                ]);
+                let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                let link_o = link.to_string();
+                let ctl_a = pv_cm.clone();
+                qt_ffi::popup_menu(&win_cm, &ij, x, y, fa, false, move |picked| {
+                    match picked {
+                        "open_new" => {
+                            let tid = ctl_a.add_tab_in(&link_o, 0);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "open_bg" => { ctl_a.add_tab_background(&link_o, false, 0); }
+                        "open_priv" => {
+                            let tid = ctl_a.add_private_tab(&link_o);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "copy_link" => qt_ffi::clipboard_set_text(&link_o),
+                        _ => {}
+                    }
+                });
+            }));
+            chrome.set_handlers(ch);
+        }
         chrome.load_url("hermes-ui://browser/");
         win.set_base_webview(&chrome);
         win.add_resize_handles();
@@ -9486,7 +9678,7 @@ impl PreviewCtl {
                 if pv.undock.borrow().is_some() {
                     pv.hide();
                 }
-                false
+                true
             });
         }
         self.det_meta_ver.set(0);
@@ -9560,7 +9752,7 @@ impl PreviewCtl {
             let ctl_del = self.clone();
             win.set_close_cb(move || {
                 ctl_del.pip_close(true, false);
-                true
+                false
             });
         }
 
@@ -9576,6 +9768,7 @@ impl PreviewCtl {
                     kind: PipKind::Reparent { wv: wv.clone() },
                     source,
                 });
+                self.sync_content();
                 win.show();
                 let fa = load_config()["lang"].as_str() == Some("fa");
                 let js = format!(
@@ -9678,6 +9871,8 @@ impl PreviewCtl {
                 let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
                 if exists { self.select(id); }
             }
+        } else {
+            self.sync_content();
         }
     }
     /// IPC from the detached window's own chrome webview: the preview commands, answered
@@ -9845,7 +10040,23 @@ impl PreviewCtl {
         self.sync_content();
         self.push_state();
     }
-    /// Select the existing tab of a built-in panel kind ("files" / "git" / "downloads"), or add one, and open the pane on it.
+    /// Always open an internal browser page ("settings" / "downloads" / "bookmarks" / "history")
+    /// in a brand-new tab with its canonical `hermes://` URL.
+    fn open_internal_tab(&self, kind: &'static str, url: &str) -> u64 {
+        let canonical = parse_internal_page_url(url)
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, u)| u)
+            .or_else(|| internal_default_url(kind).map(str::to_string))
+            .unwrap_or_else(|| url.to_string());
+        let id = self.add_tab_kind(&canonical, kind);
+        self.select(id);
+        self.show();
+        if kind == "downloads" {
+            self.push_downloads();
+        }
+        id
+    }
+    /// Select the existing tab of a built-in panel kind ("files" / "git"), or add one, and open the pane on it.
     fn open_kind_tab(&self, kind: &'static str) -> u64 {
         if matches!(kind, "files" | "git") {
             self.maybe_ensure_project_session(true);
@@ -9858,6 +10069,9 @@ impl PreviewCtl {
         let id = existing.unwrap_or_else(|| self.add_tab_kind(url, kind));
         self.select(id);
         self.show();
+        if kind == "downloads" {
+            self.push_downloads();
+        }
         id
     }
     /// Close the PiP window if it is currently hosting this tab's live wrapper, so the
@@ -9972,7 +10186,7 @@ impl PreviewCtl {
         };
         let id = { let mut s = self.st.borrow_mut(); let id = s.next_id; s.next_id += 1; id };
         let url_rc = Rc::new(RefCell::new(url.to_string()));
-        let title_rc = Rc::new(RefCell::new(if url.is_empty() || url == "about:blank" {
+        let title_rc = Rc::new(RefCell::new(if kind != "web" || url.is_empty() || url == "about:blank" {
             String::new()
         } else {
             tab_caption(url)
@@ -10016,8 +10230,7 @@ impl PreviewCtl {
         let ctl_ipc = self.clone();
         let url_ipc = url_rc.clone();
         let ctx_nonce_ipc = ctx_nonce.clone();
-        let on_ipc: Option<Rc<dyn Fn(&str)>> = if kind == "web" {
-            Some(Rc::new(move |body: &str| {
+        let on_ipc: Option<Rc<dyn Fn(&str)>> = Some(Rc::new(move |body: &str| {
                 let Ok(v) = serde_json::from_str::<Value>(body) else { return; };
                 if v["cmd"].as_str() == Some("ctx_action")
                     && v["nonce"].as_str() == Some(ctx_nonce_ipc.as_str())
@@ -10068,12 +10281,9 @@ impl PreviewCtl {
                     let href = v["href"].as_str().unwrap_or("");
                     if ipc_icon_ok(href) { ctl_ipc.tab_icon(claimed, href); }
                 }
-            }))
-        } else {
-            None
-        };
+            }));
 
-        let wv = HqWebView::new(&profile, false, kind == "web", on_ipc);
+        let wv = HqWebView::new(&profile, false, true, on_ipc);
         self.host.add_webview(&wv);
 
         let cfg = load_config();
@@ -10089,6 +10299,8 @@ impl PreviewCtl {
             };
             let font = cfg["font"].as_str().unwrap_or("Vazirmatn");
             apply_user_content_to_view(&wv, pf, fd, font, &userscripts_load());
+        }
+        {
             let fa = cfg["lang"].as_str() == Some("fa");
             let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
             let pip_src = format!(
@@ -10098,12 +10310,12 @@ impl PreviewCtl {
             wv.set_pip_script(&pip_src);
         }
 
-        // Build QtWebEngine callbacks.
+        // Build QtWebEngine callbacks (attach on every PvTab so converted panel tabs also have them).
         let mut h = HqWebHandlers::default();
-        if kind == "web" {
+        {
             let popups = self.popups.clone();
-            h.on_new_window = Some(Box::new(move |u, _bg| {
-                let _ = popups.send((u.to_string(), private, if private { 0 } else { container }));
+            h.on_new_window = Some(Box::new(move |u, bg| {
+                let _ = popups.send((u.to_string(), private, if private { 0 } else { container }, bg));
             }));
 
             let ctl_nav = self.clone();
@@ -10165,15 +10377,8 @@ impl PreviewCtl {
             h.on_context_menu = Some(Box::new(move |x, y, link, media, media_type, editable, has_sel| {
                 let fa = load_config()["lang"].as_str() == Some("fa");
                 let mut items: Vec<Value> = Vec::new();
-                if wv_cm.can_back() {
-                    items.push(json!({"id": "back", "label": if fa { "بازگشت" } else { "Back" }}));
-                }
-                if wv_cm.can_forward() {
-                    items.push(json!({"id": "forward", "label": if fa { "جلو" } else { "Forward" }}));
-                }
-                items.push(json!({"id": "reload", "label": if fa { "بارگذاری مجدد" } else { "Reload" }}));
-                items.push(json!({"sep": true}));
                 if !link.is_empty() && (link.starts_with("http://") || link.starts_with("https://")) {
+                    items.push(json!({"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }}));
                     items.push(json!({"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }}));
                     items.push(json!({"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }}));
                     for c in &ctl_cm.st.borrow().containers {
@@ -10187,10 +10392,18 @@ impl PreviewCtl {
                     items.push(json!({"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}));
                     items.push(json!({"sep": true}));
                 }
+                if wv_cm.can_back() {
+                    items.push(json!({"id": "back", "label": if fa { "بازگشت" } else { "Back" }}));
+                }
+                if wv_cm.can_forward() {
+                    items.push(json!({"id": "forward", "label": if fa { "جلو" } else { "Forward" }}));
+                }
+                items.push(json!({"id": "reload", "label": if fa { "بارگذاری مجدد" } else { "Reload" }}));
+                items.push(json!({"sep": true}));
                 if media_type == 1 && !media.is_empty() {
                     items.push(json!({"id": "copy_img", "label": if fa { "کپی نشانی تصویر" } else { "Copy image address" }}));
                 }
-                if (media_type == 2 || media_type == 3) && !media.is_empty() {
+                if media_type == 2 || (media_type == 3 && !media.is_empty()) {
                     let lbl = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
                     items.push(json!({"id": "pip", "label": lbl}));
                 }
@@ -10225,15 +10438,25 @@ impl PreviewCtl {
                         if let Ok(cid) = cid_s.parse::<u64>() {
                             let tid = ctl_a.add_tab_in(&link_o, cid);
                             ctl_a.select(tid);
+                            ctl_a.show();
                         }
                         return;
                     }
                     match picked {
+                        "open_new" => {
+                            let tid = if private { ctl_a.add_private_tab(&link_o) } else { ctl_a.add_tab_in(&link_o, container) };
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "open_bg" => { ctl_a.add_tab_background(&link_o, private, container); }
+                        "open_priv" => {
+                            let tid = ctl_a.add_private_tab(&link_o);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
                         "back" => wv_a.back(),
                         "forward" => wv_a.forward(),
                         "reload" => wv_a.reload(),
-                        "open_bg" => { ctl_a.add_tab_background(&link_o, private, container); }
-                        "open_priv" => { let tid = ctl_a.add_private_tab(&link_o); ctl_a.select(tid); }
                         "copy_link" => qt_ffi::clipboard_set_text(&link_o),
                         "copy_img" => qt_ffi::clipboard_set_text(&media_o),
                         "copy" => wv_a.std_action(1),
@@ -10326,10 +10549,14 @@ impl PreviewCtl {
                     let t_now = title_l.borrow().clone();
                     history_record(u, &t_now);
                     ctl_l.bump_meta();
-                    let wv_th = wv_l.clone();
+                    let ctl_th = ctl_l.clone();
                     let u_th = u.to_string();
                     qt_ffi::timeout_once(Duration::from_millis(900), move || {
-                        save_thumbnail(&wv_th, &u_th);
+                        let _ = ctl_th.with_tab(Some(id), |t| {
+                            if t.kind == "web" && t.url.borrow().as_str() == u_th {
+                                save_thumbnail(&t.wv, &u_th);
+                            }
+                        });
                     });
                 }
                 if !u.starts_with("http://127.0.0.1:") {
@@ -10379,12 +10606,16 @@ impl PreviewCtl {
                 session: sid,
             });
         }
-        if !lazy && !url.is_empty() && url != "about:blank" {
+        if kind == "web" && !lazy && !url.is_empty() && url != "about:blank" {
             self.load_tab(id, url);
         }
         id
     }
     fn load_tab(&self, id: u64, url: &str) {
+        if let Some((kind, canonical)) = parse_internal_page_url(url) {
+            let _ = self.open_internal_tab(kind, &canonical);
+            return;
+        }
         if let Some(local_path) = local_path_from_nav(url) {
             let _ = self.open_local_path(&local_path);
             return;
@@ -10485,6 +10716,9 @@ impl PreviewCtl {
         }
     }
     fn open_url(&self, url: &str, new_tab: bool) -> u64 {
+        if let Some((kind, canonical)) = parse_internal_page_url(url) {
+            return self.open_internal_tab(kind, &canonical);
+        }
         if let Some(local_path) = local_path_from_nav(url) {
             return self.open_local_path(&local_path);
         }
@@ -11136,7 +11370,7 @@ fn main() {
         find_bar.set_dark(init_bt == "dark");
 
         let init_w = init_cfg["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
-        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64)>();
+        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64, bool)>();
         let (container_next, containers) = containers_load();
         let (hib_next, hib_groups) = hibernated_groups_load();
         let pv_state = Rc::new(RefCell::new(PvState {
@@ -11957,6 +12191,48 @@ fn main() {
         });
         let view = HqWebView::new(&default_profile, true, false, Some(on_ipc));
         view.set_bg(0, 0, 0, 0);
+        {
+            let mut ch = HqWebHandlers::default();
+            let popups_chat = pvctl.popups.clone();
+            ch.on_new_window = Some(Box::new(move |u, bg| {
+                let _ = popups_chat.send((u.to_string(), false, 0, bg));
+            }));
+            let pv_cm = pvctl.clone();
+            let win_cm = window.clone();
+            ch.on_context_menu = Some(Box::new(move |x, y, link, _media, _mt, _ed, _sel| {
+                if link.is_empty() || (!link.starts_with("http://") && !link.starts_with("https://")) {
+                    return;
+                }
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let items = json!([
+                    {"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }},
+                    {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
+                    {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
+                    {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
+                ]);
+                let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                let link_o = link.to_string();
+                let ctl_a = pv_cm.clone();
+                qt_ffi::popup_menu(&win_cm, &ij, x, y, fa, false, move |picked| {
+                    match picked {
+                        "open_new" => {
+                            let tid = ctl_a.add_tab_in(&link_o, 0);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "open_bg" => { ctl_a.add_tab_background(&link_o, false, 0); }
+                        "open_priv" => {
+                            let tid = ctl_a.add_private_tab(&link_o);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "copy_link" => qt_ffi::clipboard_set_text(&link_o),
+                        _ => {}
+                    }
+                });
+            }));
+            view.set_handlers(ch);
+        }
         view.load_url("hermes-ui://chat/");
         view.set_zoom(load_config()["zoom"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
         window.set_base_webview(&view);
@@ -11993,18 +12269,20 @@ fn main() {
         let popup_rx = Rc::new(RefCell::new(popup_rx));
         let bridge_rx = bridge_rx.clone();
         qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
-            // Popup windows (window.open / target=_blank) open as new preview tabs.
-            let popup_urls: Vec<(String, bool, u64)> = popup_rx.borrow_mut().try_iter().collect();
-            for (u, private, container) in popup_urls {
+            // Popup windows (window.open / target=_blank / middle-click / Ctrl+Click) open as new preview tabs.
+            let popup_urls: Vec<(String, bool, u64, bool)> = popup_rx.borrow_mut().try_iter().collect();
+            for (u, private, container, bg) in popup_urls {
                 if let Some(local_path) = local_path_from_nav(&u) {
                     let _ = pv_br.open_local_path(&local_path);
                     continue;
                 }
-                // shortcut: a popup from a private tab is its own isolated private tab, so
-                // window.open logins don't share the opener's session (per-tab isolation).
-                let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab_in(&u, container) };
-                pv_br.select(id);
-                pv_br.show();
+                if bg {
+                    pv_br.add_tab_background(&u, private, container);
+                } else {
+                    let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab_in(&u, container) };
+                    pv_br.select(id);
+                    pv_br.show();
+                }
             }
             while let Ok((req, reply)) = bridge_rx.borrow().try_recv() {
                 let method = req["method"].as_str().unwrap_or("");
@@ -12481,19 +12759,18 @@ fn main() {
             save_geometry(&w_close);
             if quitting_del.get() {
                 pv_quit.save_session();
-                qt_ffi::app_quit();
-                return false;
+                return true;
             }
             // Closing keeps Hermes alive in the tray; real quit is the tray's «خروج».
             w_close.hide();
-            true
+            false
         });
 
         let tray_win = window.clone();
         let pv_tray_quit = pvctl.clone();
         let quitting_tray = quitting.clone();
         let tray_rx = tray_rx.clone();
-        qt_ffi::timeout_repeat(Duration::from_millis(120), move || {
+        qt_ffi::timeout_repeat(Duration::from_millis(50), move || {
             while let Ok(cmd) = tray_rx.borrow_mut().try_recv() {
                 match cmd {
                     TrayCmd::Toggle if tray_win.is_visible() => {
@@ -12507,8 +12784,18 @@ fn main() {
                     TrayCmd::Quit => {
                         quitting_tray.set(true);
                         save_geometry(&tray_win);
+                        if let Some(u) = &*pv_tray_quit.undock.borrow() {
+                            save_geometry_to(&u.win, &browser_geometry_path());
+                            u.win.hide();
+                        }
+                        if let Some(p) = &*pv_tray_quit.pip.borrow() {
+                            p.win.hide();
+                        }
+                        tray_win.hide();
                         pv_tray_quit.save_session();
+                        browser_db::close_db();
                         qt_ffi::app_quit();
+                        return false;
                     }
                 }
             }
@@ -12534,6 +12821,10 @@ fn main() {
     if let Some(c) = child.as_mut() {
         let _ = c.kill();
     }
+    browser_db::close_db();
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let _ = std::io::Write::flush(&mut std::io::stderr());
+    unsafe { libc::_exit(0) };
 }
 
 #[cfg(test)]
@@ -13963,5 +14254,72 @@ mod tests {
             ("app.example.com".to_string(), "hostonly".to_string(), 0, 0, 1),
         ]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn internal_page_urls_and_shortcuts() {
+        assert_eq!(
+            parse_internal_page_url("hermes://settings"),
+            Some(("settings", "hermes://settings".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("HERMES://SETTINGS/"),
+            Some(("settings", "hermes://settings".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/general"),
+            Some(("settings", "hermes://settings".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/appearance/"),
+            Some(("settings", "hermes://settings/appearance".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/containers"),
+            Some(("settings", "hermes://settings/containers".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/unknown"),
+            Some(("settings", "hermes://settings".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://downloads"),
+            Some(("downloads", "hermes://downloads".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://bookmarks/"),
+            Some(("bookmarks", "hermes://bookmarks".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://history"),
+            Some(("history", "hermes://history".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://history/clear"),
+            Some(("history", "hermes://history/clear".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://history/perms"),
+            Some(("history", "hermes://history/permissions".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://history/permissions/"),
+            Some(("history", "hermes://history/permissions".to_string()))
+        );
+        assert_eq!(parse_internal_page_url("hermes://files"), None);
+        assert_eq!(parse_internal_page_url("hermes://about"), None);
+        assert_eq!(parse_internal_page_url("https://example.com"), None);
+
+        assert_eq!(normalize_url("hermes://settings"), "hermes://settings");
+        assert_eq!(normalize_url("hermes://downloads"), "hermes://downloads");
+        assert_eq!(normalize_url("hermes://bookmarks"), "hermes://bookmarks");
+        assert_eq!(normalize_url("hermes://history"), "hermes://history");
+
+        assert_eq!(pv_key_shortcut(0x48, 43, HQ_MOD_CTRL), Some(PvShortcut::History));
+        assert_eq!(pv_key_shortcut(0x4a, 44, HQ_MOD_CTRL), Some(PvShortcut::Downloads));
+        assert_eq!(
+            pv_key_shortcut(0x4f, 32, HQ_MOD_CTRL | HQ_MOD_SHIFT),
+            Some(PvShortcut::Bookmarks)
+        );
     }
 }

@@ -1,6 +1,7 @@
 // Safe Rust wrappers over the Qt 6 + QtWebEngine (Chromium) C++ shim (qt/hermes_qt.cpp).
 #![allow(dead_code)]
 
+use std::cell::Cell;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_double, c_int, c_void};
 use std::path::Path;
@@ -460,10 +461,13 @@ impl HqProfile {
 
 #[derive(Clone)]
 pub struct HqWin {
-    raw: *mut HqWinRaw,
+    raw: Rc<Cell<*mut HqWinRaw>>,
 }
 
 impl HqWin {
+    fn ptr(&self) -> *mut HqWinRaw {
+        self.raw.get()
+    }
     pub fn new(
         title: &str,
         w: i32,
@@ -479,7 +483,7 @@ impl HqWin {
         let ic = icon_path.map(|p| cstr(&p.to_string_lossy()));
         let ic_ptr = ic.as_ref().map(|c| c.as_ptr()).unwrap_or(ptr::null());
         Self {
-            raw: unsafe {
+            raw: Rc::new(Cell::new(unsafe {
                 hq_win_create(
                     t.as_ptr(), w, h,
                     if frameless { 1 } else { 0 },
@@ -487,78 +491,104 @@ impl HqWin {
                     d.as_ptr(), ic_ptr,
                     if keep_above { 1 } else { 0 },
                 )
-            },
+            })),
         }
     }
     pub fn set_close_cb<F: Fn() -> bool + 'static>(&self, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn tramp(ud: *mut c_void) -> c_int {
             let f = unsafe { &*(ud as *const Box<dyn Fn() -> bool>) };
             if f() { 1 } else { 0 }
         }
         let b: Box<Box<dyn Fn() -> bool>> = Box::new(Box::new(f));
-        unsafe { hq_win_set_close_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
+        unsafe { hq_win_set_close_cb(p, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn set_resize_cb<F: Fn(i32, i32) + 'static>(&self, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn tramp(w: c_int, h: c_int, ud: *mut c_void) {
             let f = unsafe { &*(ud as *const Box<dyn Fn(i32, i32)>) };
             f(w, h);
         }
         let b: Box<Box<dyn Fn(i32, i32)>> = Box::new(Box::new(f));
-        unsafe { hq_win_set_resize_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
+        unsafe { hq_win_set_resize_cb(p, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn set_state_cb<F: Fn(bool, bool) + 'static>(&self, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn tramp(mx: c_int, fs: c_int, ud: *mut c_void) {
             let f = unsafe { &*(ud as *const Box<dyn Fn(bool, bool)>) };
             f(mx != 0, fs != 0);
         }
         let b: Box<Box<dyn Fn(bool, bool)>> = Box::new(Box::new(f));
-        unsafe { hq_win_set_state_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
+        unsafe { hq_win_set_state_cb(p, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn set_key_cb<F: Fn(u32, u32, u32) -> bool + 'static>(&self, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn tramp(key: u32, sc: u32, mods: u32, ud: *mut c_void) -> c_int {
             let f = unsafe { &*(ud as *const Box<dyn Fn(u32, u32, u32) -> bool>) };
             if f(key, sc, mods) { 1 } else { 0 }
         }
         let b: Box<Box<dyn Fn(u32, u32, u32) -> bool>> = Box::new(Box::new(f));
-        unsafe { hq_win_set_key_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
+        unsafe { hq_win_set_key_cb(p, tramp, Box::into_raw(b) as *mut c_void) };
     }
-    pub fn show(&self) { unsafe { hq_win_show(self.raw) }; }
-    pub fn hide(&self) { unsafe { hq_win_hide(self.raw) }; }
-    pub fn present(&self) { unsafe { hq_win_present(self.raw) }; }
-    pub fn close(&self) { unsafe { hq_win_close(self.raw) }; }
-    pub fn destroy(&self) { unsafe { hq_win_destroy(self.raw) }; }
-    pub fn maximize(&self) { unsafe { hq_win_maximize(self.raw) }; }
-    pub fn unmaximize(&self) { unsafe { hq_win_unmaximize(self.raw) }; }
-    pub fn minimize(&self) { unsafe { hq_win_minimize(self.raw) }; }
-    pub fn fullscreen(&self) { unsafe { hq_win_fullscreen(self.raw) }; }
-    pub fn unfullscreen(&self) { unsafe { hq_win_unfullscreen(self.raw) }; }
-    pub fn is_maximized(&self) -> bool { unsafe { hq_win_is_maximized(self.raw) != 0 } }
-    pub fn is_fullscreen(&self) -> bool { unsafe { hq_win_is_fullscreen(self.raw) != 0 } }
-    pub fn is_visible(&self) -> bool { unsafe { hq_win_is_visible(self.raw) != 0 } }
+    pub fn show(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_show(p) }; } }
+    pub fn hide(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_hide(p) }; } }
+    pub fn present(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_present(p) }; } }
+    pub fn close(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_close(p) }; } }
+    pub fn destroy(&self) {
+        let p = self.raw.replace(ptr::null_mut());
+        if !p.is_null() {
+            unsafe { hq_win_destroy(p) };
+        }
+    }
+    pub fn maximize(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_maximize(p) }; } }
+    pub fn unmaximize(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_unmaximize(p) }; } }
+    pub fn minimize(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_minimize(p) }; } }
+    pub fn fullscreen(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_fullscreen(p) }; } }
+    pub fn unfullscreen(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_unfullscreen(p) }; } }
+    pub fn is_maximized(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_win_is_maximized(p) != 0 } }
+    pub fn is_fullscreen(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_win_is_fullscreen(p) != 0 } }
+    pub fn is_visible(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_win_is_visible(p) != 0 } }
     pub fn size(&self) -> (i32, i32) {
+        let p = self.ptr();
+        if p.is_null() { return (0, 0); }
         let (mut w, mut h) = (0, 0);
-        unsafe { hq_win_size(self.raw, &mut w, &mut h) };
+        unsafe { hq_win_size(p, &mut w, &mut h) };
         (w, h)
     }
-    pub fn resize(&self, w: i32, h: i32) { unsafe { hq_win_resize(self.raw, w, h) }; }
+    pub fn resize(&self, w: i32, h: i32) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_resize(p, w, h) }; } }
     pub fn set_title(&self, title: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let t = cstr(title);
-        unsafe { hq_win_set_title(self.raw, t.as_ptr()) };
+        unsafe { hq_win_set_title(p, t.as_ptr()) };
     }
     pub fn set_backdrop(&self, enabled: bool, r: f64, g: f64, b: f64) {
-        unsafe { hq_win_set_backdrop(self.raw, if enabled { 1 } else { 0 }, r, g, b) };
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_win_set_backdrop(p, if enabled { 1 } else { 0 }, r, g, b) };
+        }
     }
-    pub fn start_move(&self) { unsafe { hq_win_start_move(self.raw) }; }
+    pub fn start_move(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_start_move(p) }; } }
     pub fn start_resize(&self, edge: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let e = cstr(edge);
-        unsafe { hq_win_start_resize(self.raw, e.as_ptr()) };
+        unsafe { hq_win_start_resize(p, e.as_ptr()) };
     }
-    pub fn add_resize_handles(&self) { unsafe { hq_win_add_resize_handles(self.raw) }; }
-    pub fn raise_overlays(&self) { unsafe { hq_win_raise_overlays(self.raw) }; }
+    pub fn add_resize_handles(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_add_resize_handles(p) }; } }
+    pub fn raise_overlays(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_raise_overlays(p) }; } }
     pub fn set_base_webview(&self, wv: &HqWebView) {
-        unsafe { hq_win_set_base_webview(self.raw, wv.raw) };
+        let p = self.ptr();
+        let wp = wv.ptr();
+        if !p.is_null() && !wp.is_null() {
+            unsafe { hq_win_set_base_webview(p, wp) };
+        }
     }
-    pub fn raw(&self) -> *mut HqWinRaw { self.raw }
+    pub fn raw(&self) -> *mut HqWinRaw { self.ptr() }
 }
 
 #[derive(Clone)]
@@ -568,10 +598,13 @@ pub struct HqHost {
 
 impl HqHost {
     pub fn new(parent: &HqWin) -> Self {
-        Self { raw: unsafe { hq_host_create(parent.raw) } }
+        Self { raw: unsafe { hq_host_create(parent.ptr()) } }
     }
     pub fn reparent(&self, new_parent: &HqWin) {
-        unsafe { hq_host_reparent(self.raw, new_parent.raw) };
+        let p = new_parent.ptr();
+        if !p.is_null() {
+            unsafe { hq_host_reparent(self.raw, p) };
+        }
     }
     pub fn set_rect(&self, r: HqRect) {
         unsafe { hq_host_set_rect(self.raw, r.x(), r.y(), r.width(), r.height()) };
@@ -583,13 +616,22 @@ impl HqHost {
         unsafe { hq_host_is_visible(self.raw) != 0 }
     }
     pub fn add_webview(&self, wv: &HqWebView) {
-        unsafe { hq_host_add_webview(self.raw, wv.raw) };
+        let wp = wv.ptr();
+        if !wp.is_null() {
+            unsafe { hq_host_add_webview(self.raw, wp) };
+        }
     }
     pub fn remove_webview(&self, wv: &HqWebView) {
-        unsafe { hq_host_remove_webview(self.raw, wv.raw) };
+        let wp = wv.ptr();
+        if !wp.is_null() {
+            unsafe { hq_host_remove_webview(self.raw, wp) };
+        }
     }
     pub fn set_active_webview(&self, wv: &HqWebView) {
-        unsafe { hq_host_set_active_webview(self.raw, wv.raw) };
+        let wp = wv.ptr();
+        if !wp.is_null() {
+            unsafe { hq_host_set_active_webview(self.raw, wp) };
+        }
     }
 }
 
@@ -600,10 +642,13 @@ pub struct HqStatusPill {
 
 impl HqStatusPill {
     pub fn new(parent: &HqWin) -> Self {
-        Self { raw: unsafe { hq_status_create(parent.raw) } }
+        Self { raw: unsafe { hq_status_create(parent.ptr()) } }
     }
     pub fn reparent(&self, new_parent: &HqWin) {
-        unsafe { hq_status_reparent(self.raw, new_parent.raw) };
+        let p = new_parent.ptr();
+        if !p.is_null() {
+            unsafe { hq_status_reparent(self.raw, p) };
+        }
     }
     pub fn update(&self, text: &str, rtl: bool, left: i32, bottom: i32, visible: bool, dark: bool) {
         let t = cstr(text);
@@ -654,9 +699,14 @@ impl HqFindBar {
             on_step: Box::new(on_step),
             on_close: Box::new(on_close),
         });
-        Self { raw: unsafe { hq_findbar_create(parent.raw, c_tramp, s_tramp, x_tramp, Box::into_raw(st) as *mut c_void) } }
+        Self { raw: unsafe { hq_findbar_create(parent.ptr(), c_tramp, s_tramp, x_tramp, Box::into_raw(st) as *mut c_void) } }
     }
-    pub fn reparent(&self, new_parent: &HqWin) { unsafe { hq_findbar_reparent(self.raw, new_parent.raw) }; }
+    pub fn reparent(&self, new_parent: &HqWin) {
+        let p = new_parent.ptr();
+        if !p.is_null() {
+            unsafe { hq_findbar_reparent(self.raw, p) };
+        }
+    }
     pub fn set_pos(&self, top: i32, right: i32) { unsafe { hq_findbar_set_pos(self.raw, top, right) }; }
     pub fn show(&self, placeholder: &str) {
         let p = cstr(placeholder);
@@ -694,10 +744,13 @@ pub struct HqWebHandlers {
 
 #[derive(Clone)]
 pub struct HqWebView {
-    raw: *mut HqWebViewRaw,
+    raw: Rc<Cell<*mut HqWebViewRaw>>,
 }
 
 impl HqWebView {
+    fn ptr(&self) -> *mut HqWebViewRaw {
+        self.raw.get()
+    }
     pub fn new(profile: &HqProfile, transparent: bool, is_web_tab: bool, on_ipc: Option<Rc<dyn Fn(&str)>>) -> Self {
         extern "C" fn ipc_tramp(body: *const c_char, ud: *mut c_void) {
             let f = unsafe { &*(ud as *const Rc<dyn Fn(&str)>) };
@@ -709,7 +762,7 @@ impl HqWebView {
             None => (None, ptr::null_mut()),
         };
         Self {
-            raw: unsafe {
+            raw: Rc::new(Cell::new(unsafe {
                 hq_wv_create(
                     profile.raw,
                     if transparent { 1 } else { 0 },
@@ -717,10 +770,12 @@ impl HqWebView {
                     cb,
                     ud,
                 )
-            },
+            })),
         }
     }
     pub fn set_handlers(&self, h: HqWebHandlers) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn load_t(p: c_int, u: *const c_char, ud: *mut c_void) {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             if let Some(f) = &h.on_load { f(p, unsafe { &from_cstr(u) }); }
@@ -806,25 +861,49 @@ impl HqWebView {
             on_destroy: Some(destroy_t),
         };
         let ud = Box::into_raw(Box::new(h)) as *mut c_void;
-        unsafe { hq_wv_set_callbacks(self.raw, &raw_cbs, ud) };
+        unsafe { hq_wv_set_callbacks(p, &raw_cbs, ud) };
     }
-    pub fn destroy(&self) { unsafe { hq_wv_destroy(self.raw) }; }
-    pub fn reparent_to_win(&self, win: &HqWin) { unsafe { hq_wv_reparent_to_win(self.raw, win.raw) }; }
-    pub fn return_to_host(&self, host: &HqHost) { unsafe { hq_wv_return_to_host(self.raw, host.raw) }; }
+    pub fn destroy(&self) {
+        let p = self.raw.replace(ptr::null_mut());
+        if !p.is_null() {
+            unsafe { hq_wv_destroy(p) };
+        }
+    }
+    pub fn reparent_to_win(&self, win: &HqWin) {
+        let p = self.ptr();
+        let wp = win.ptr();
+        if !p.is_null() && !wp.is_null() {
+            unsafe { hq_wv_reparent_to_win(p, wp) };
+        }
+    }
+    pub fn return_to_host(&self, host: &HqHost) {
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_wv_return_to_host(p, host.raw) };
+        }
+    }
     pub fn load_url(&self, url: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let u = cstr(url);
-        unsafe { hq_wv_load_url(self.raw, u.as_ptr()) };
+        unsafe { hq_wv_load_url(p, u.as_ptr()) };
     }
     pub fn load_html(&self, html: &str, base_url: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let h = cstr(html);
         let b = cstr(base_url);
-        unsafe { hq_wv_load_html(self.raw, h.as_ptr(), b.as_ptr()) };
+        unsafe { hq_wv_load_html(p, h.as_ptr(), b.as_ptr()) };
     }
     pub fn eval(&self, js: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let j = cstr(js);
-        unsafe { hq_wv_eval(self.raw, j.as_ptr()) };
+        unsafe { hq_wv_eval(p, j.as_ptr()) };
     }
     pub fn eval_cb<F: FnOnce(&str) + 'static>(&self, js: &str, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         extern "C" fn tramp(s: *const c_char, ud: *mut c_void) {
             let f = unsafe { Box::from_raw(ud as *mut Box<dyn FnOnce(&str)>) };
             let txt = unsafe { from_cstr(s) };
@@ -832,42 +911,59 @@ impl HqWebView {
         }
         let j = cstr(js);
         let b: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(f));
-        unsafe { hq_wv_eval_cb(self.raw, j.as_ptr(), tramp, Box::into_raw(b) as *mut c_void) };
+        unsafe { hq_wv_eval_cb(p, j.as_ptr(), tramp, Box::into_raw(b) as *mut c_void) };
     }
-    pub fn back(&self) { unsafe { hq_wv_back(self.raw) }; }
-    pub fn forward(&self) { unsafe { hq_wv_forward(self.raw) }; }
-    pub fn reload(&self) { unsafe { hq_wv_reload(self.raw) }; }
-    pub fn reload_hard(&self) { unsafe { hq_wv_reload_hard(self.raw) }; }
-    pub fn stop(&self) { unsafe { hq_wv_stop(self.raw) }; }
-    pub fn can_back(&self) -> bool { unsafe { hq_wv_can_back(self.raw) != 0 } }
-    pub fn can_forward(&self) -> bool { unsafe { hq_wv_can_forward(self.raw) != 0 } }
+    pub fn back(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_back(p) }; } }
+    pub fn forward(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_forward(p) }; } }
+    pub fn reload(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_reload(p) }; } }
+    pub fn reload_hard(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_reload_hard(p) }; } }
+    pub fn stop(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_stop(p) }; } }
+    pub fn can_back(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_can_back(p) != 0 } }
+    pub fn can_forward(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_can_forward(p) != 0 } }
     pub fn url(&self) -> String {
+        let p = self.ptr();
+        if p.is_null() { return String::new(); }
         let mut buf = vec![0u8; 4096];
-        unsafe { hq_wv_url(self.raw, buf.as_mut_ptr() as *mut c_char, buf.len()) };
+        unsafe { hq_wv_url(p, buf.as_mut_ptr() as *mut c_char, buf.len()) };
         unsafe { from_cstr(buf.as_ptr() as *const c_char) }
     }
     pub fn title(&self) -> String {
+        let p = self.ptr();
+        if p.is_null() { return String::new(); }
         let mut buf = vec![0u8; 1024];
-        unsafe { hq_wv_title(self.raw, buf.as_mut_ptr() as *mut c_char, buf.len()) };
+        unsafe { hq_wv_title(p, buf.as_mut_ptr() as *mut c_char, buf.len()) };
         unsafe { from_cstr(buf.as_ptr() as *const c_char) }
     }
-    pub fn zoom(&self) -> f64 { unsafe { hq_wv_zoom(self.raw) } }
-    pub fn set_zoom(&self, z: f64) { unsafe { hq_wv_set_zoom(self.raw, z) }; }
-    pub fn is_playing_audio(&self) -> bool { unsafe { hq_wv_is_playing_audio(self.raw) != 0 } }
-    pub fn is_muted(&self) -> bool { unsafe { hq_wv_is_muted(self.raw) != 0 } }
-    pub fn set_muted(&self, m: bool) { unsafe { hq_wv_set_muted(self.raw, if m { 1 } else { 0 }) }; }
+    pub fn zoom(&self) -> f64 { let p = self.ptr(); if p.is_null() { 1.0 } else { unsafe { hq_wv_zoom(p) } } }
+    pub fn set_zoom(&self, z: f64) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_zoom(p, z) }; } }
+    pub fn is_playing_audio(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_playing_audio(p) != 0 } }
+    pub fn is_muted(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_muted(p) != 0 } }
+    pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }
     pub fn set_bg(&self, r: u8, g: u8, b: u8, a: u8) {
-        unsafe { hq_wv_set_bg(self.raw, r as c_int, g as c_int, b as c_int, a as c_int) };
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_wv_set_bg(p, r as c_int, g as c_int, b as c_int, a as c_int) };
+        }
     }
-    pub fn focus(&self) { unsafe { hq_wv_focus(self.raw) }; }
+    pub fn focus(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_focus(p) }; } }
     pub fn find(&self, q: &str, forward: bool) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let qs = cstr(q);
-        unsafe { hq_wv_find(self.raw, qs.as_ptr(), if forward { 1 } else { 0 }) };
+        unsafe { hq_wv_find(p, qs.as_ptr(), if forward { 1 } else { 0 }) };
     }
-    pub fn find_stop(&self) { unsafe { hq_wv_find_stop(self.raw) }; }
-    pub fn print(&self, parent: &HqWin) { unsafe { hq_wv_print(self.raw, parent.raw) }; }
-    pub fn open_devtools(&self) { unsafe { hq_wv_open_devtools(self.raw) }; }
+    pub fn find_stop(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_find_stop(p) }; } }
+    pub fn print(&self, parent: &HqWin) {
+        let p = self.ptr();
+        let wp = parent.ptr();
+        if !p.is_null() && !wp.is_null() {
+            unsafe { hq_wv_print(p, wp) };
+        }
+    }
+    pub fn open_devtools(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_open_devtools(p) }; } }
     pub fn snapshot_png(&self, max_w: i32) -> Option<Vec<u8>> {
+        let p = self.ptr();
+        if p.is_null() { return None; }
         let mut out: Option<Vec<u8>> = None;
         extern "C" fn tramp(ptr: *const u8, len: usize, ud: *mut c_void) {
             if !ptr.is_null() && len > 0 {
@@ -875,10 +971,12 @@ impl HqWebView {
                 *slot = Some(unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec());
             }
         }
-        unsafe { hq_wv_snapshot_png(self.raw, max_w, tramp, &mut out as *mut _ as *mut c_void) };
+        unsafe { hq_wv_snapshot_png(p, max_w, tramp, &mut out as *mut _ as *mut c_void) };
         out
     }
     pub fn favicon_png(&self) -> Option<Vec<u8>> {
+        let p = self.ptr();
+        if p.is_null() { return None; }
         let mut out: Option<Vec<u8>> = None;
         extern "C" fn tramp(ptr: *const u8, len: usize, ud: *mut c_void) {
             if !ptr.is_null() && len > 0 {
@@ -886,19 +984,26 @@ impl HqWebView {
                 *slot = Some(unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec());
             }
         }
-        unsafe { hq_wv_favicon_png(self.raw, tramp, &mut out as *mut _ as *mut c_void) };
+        unsafe { hq_wv_favicon_png(p, tramp, &mut out as *mut _ as *mut c_void) };
         out
     }
     pub fn set_user_styles(&self, css: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
         let c = cstr(css);
-        unsafe { hq_wv_set_user_styles(self.raw, c.as_ptr()) };
+        unsafe { hq_wv_set_user_styles(p, c.as_ptr()) };
     }
     pub fn set_pip_script(&self, pip_js: &str) {
-        let p = cstr(pip_js);
-        unsafe { hq_wv_set_pip_script(self.raw, p.as_ptr()) };
+        let p = self.ptr();
+        if p.is_null() { return; }
+        let s = cstr(pip_js);
+        unsafe { hq_wv_set_pip_script(p, s.as_ptr()) };
     }
     pub fn std_action(&self, action: i32) {
-        unsafe { hq_wv_std_action(self.raw, action) };
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_wv_std_action(p, action) };
+        }
     }
 }
 
@@ -925,7 +1030,7 @@ pub fn file_dialog(
     }
     unsafe {
         hq_file_dialog(
-            parent.raw, mode, t.as_ptr(), d.as_ptr(), n.as_ptr(), f.as_ptr(),
+            parent.ptr(), mode, t.as_ptr(), d.as_ptr(), n.as_ptr(), f.as_ptr(),
             tramp, &mut out as *mut _ as *mut c_void,
         );
     }
@@ -949,7 +1054,7 @@ pub fn confirm_dialog<F: FnOnce(bool) + 'static>(
     let y = cstr(yes_lbl);
     let n = cstr(no_lbl);
     let b: Box<Box<dyn FnOnce(bool)>> = Box::new(Box::new(f));
-    unsafe { hq_confirm_dialog(parent.raw, t.as_ptr(), m.as_ptr(), y.as_ptr(), n.as_ptr(), tramp, Box::into_raw(b) as *mut c_void) };
+    unsafe { hq_confirm_dialog(parent.ptr(), t.as_ptr(), m.as_ptr(), y.as_ptr(), n.as_ptr(), tramp, Box::into_raw(b) as *mut c_void) };
 }
 
 pub fn popup_menu<F: FnOnce(&str) + 'static>(
@@ -970,7 +1075,7 @@ pub fn popup_menu<F: FnOnce(&str) + 'static>(
     let b: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(f));
     unsafe {
         hq_popup_menu(
-            parent.raw, ij.as_ptr(), x, y,
+            parent.ptr(), ij.as_ptr(), x, y,
             if rtl { 1 } else { 0 },
             if align_end { 1 } else { 0 },
             tramp, Box::into_raw(b) as *mut c_void,

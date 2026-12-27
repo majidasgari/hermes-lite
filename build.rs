@@ -51,6 +51,7 @@ fn build_qt() {
         "Qt6PrintSupport",
         "Qt6Widgets",
         "Qt6Gui",
+        "Qt6WaylandClient",
         "Qt6Network",
         "Qt6Core",
         "stdc++",

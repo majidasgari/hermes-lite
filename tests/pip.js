@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const http = require('http');
 const cp = require('child_process');
 const assert = require('assert');
 
@@ -311,5 +312,112 @@ assert.strictEqual(pa.hadStyleAfter, false, 'page-attach: video style attribute 
 assert.strictEqual(pa.ctAfterDetach, pa.ctAfterSeek, 'page-attach: detach does not seek');
 console.log('page-attach ok');
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log('pip ok');
+// 5) Trusted Types CSP + YouTube-like sibling overlay hover + stale blob src fallback.
+function trustedTypesPage() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>YouTube TT Test</title>' +
+    '<style>html,body{margin:0}#yt-wrap{position:relative;width:640px;height:360px;transform:translateZ(0);overflow:hidden}' +
+    '#v{width:640px;height:360px;display:block}#yt-overlay{position:absolute;inset:0;z-index:2}</style></head><body>' +
+    '<div id="yt-wrap"><video id="v" src="https://example.test/yt.mp4"></video><div id="yt-overlay"></div></div>' +
+    '<pre id="test-result"></pre>' +
+    '<script>window.ipc = { postMessage(s) { (window.__sent = window.__sent || []).push(JSON.parse(s)); } };</script>' +
+    '<script>' + pipJs + '</script>' +
+    '<script>' +
+    '(function(){' +
+    'const out = { name: "trusted-types" };' +
+    'try {' +
+    '  const v = document.getElementById("v");' +
+    '  const wrap = document.getElementById("yt-wrap");' +
+    '  const overlay = document.getElementById("yt-overlay");' +
+    '  Object.defineProperty(v, "videoWidth", { value: 640, configurable: true });' +
+    '  Object.defineProperty(v, "videoHeight", { value: 360, configurable: true });' +
+    '  Object.defineProperty(v, "readyState", { value: 4, configurable: true });' +
+    '  Object.defineProperty(v, "paused", { value: false, configurable: true });' +
+    '  Object.defineProperty(v, "ended", { value: false, configurable: true });' +
+    '  window.__hlPipInstall({ label: "تصویر در تصویر" });' +
+    '  const btn = document.getElementById("hl-pip-btn");' +
+    '  out.btnExists = !!btn;' +
+    '  out.btnHasSvg = !!(btn && btn.querySelector("svg"));' +
+    '  overlay.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 200, clientY: 120 }));' +
+    '  out.btnDisplayOverOverlay = btn ? btn.style.display : "";' +
+    '  if (btn) btn.click();' +
+    '  out.sent = window.__sent || [];' +
+    '  window.__hlPipPageAttach({ labels: { back: "B", close: "C", play: "P", pause: "Q" }, src: "blob:https://www.youtube.com/stale" });' +
+    '  out.attached = !!window.__hlPipAttached;' +
+    '  out.uiExists = !!document.getElementById("hl-pip-ui");' +
+    '  out.backExists = !!document.getElementById("pip-back");' +
+    '  out.closeExists = !!document.getElementById("pip-close");' +
+    '  const playBtn = document.getElementById("pip-play");' +
+    '  out.playSvgs = playBtn ? { play: !!playBtn.querySelector("svg.i-play"), pause: !!playBtn.querySelector("svg.i-pause") } : null;' +
+    '  out.activeAttr = v.getAttribute("data-hl-pip-active");' +
+    '  out.ancAttr = wrap.getAttribute("data-hl-pip-anc");' +
+    '  out.videoPosition = getComputedStyle(v).position;' +
+    '  window.__hlPipPageDetach();' +
+    '  out.uiAfter = !!document.getElementById("hl-pip-ui");' +
+    '  out.styleAfter = !!document.getElementById("hl-pip-style");' +
+    '  out.activeAttrAfter = v.getAttribute("data-hl-pip-active");' +
+    '  out.ancAttrAfter = wrap.getAttribute("data-hl-pip-anc");' +
+    '  out.ok = true;' +
+    '} catch (e) { out.ok = false; out.error = String(e && e.stack || e); }' +
+    'document.getElementById("test-result").textContent = JSON.stringify(out);' +
+    '})();' +
+    '</script></body></html>';
+}
+
+function runTrustedTypesTest() {
+  return new Promise((resolve, reject) => {
+    const html = trustedTypesPage();
+    const srv = http.createServer((req, res) => {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "require-trusted-types-for 'script'",
+      });
+      res.end(html);
+    });
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port;
+      cp.execFile(CHROME, [
+        '--headless=new', '--no-sandbox', '--disable-gpu', '--no-proxy-server',
+        '--virtual-time-budget=4000', '--dump-dom', `http://127.0.0.1:${port}/`,
+      ], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+        srv.close();
+        if (err) { reject(err); return; }
+        const m = stdout.match(/<pre id="test-result"[^>]*>([\s\S]*?)<\/pre>/);
+        if (!m) { reject(new Error('trusted-types: test-result missing from dumped DOM')); return; }
+        const text = m[1]
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, '&');
+        resolve(JSON.parse(text));
+      });
+    });
+  });
+}
+
+runTrustedTypesTest().then((tt) => {
+  assert.strictEqual(tt.ok, true, tt.error);
+  assert.strictEqual(tt.btnExists, true, 'tt: PiP button created');
+  assert.strictEqual(tt.btnHasSvg, true, 'tt: PiP button contains svg');
+  assert.strictEqual(tt.btnDisplayOverOverlay, 'flex', 'tt: PiP button shown when hovering sibling overlay');
+  assert(tt.sent.some((m) => m.cmd === 'pip_open'), 'tt: click posts pip_open');
+  assert.strictEqual(tt.attached, true, 'tt: attach falls back when stale blob src does not match');
+  assert.strictEqual(tt.uiExists, true, 'tt: toolbar created');
+  assert.strictEqual(tt.backExists, true, 'tt: back button exists');
+  assert.strictEqual(tt.closeExists, true, 'tt: close button exists');
+  assert(tt.playSvgs && tt.playSvgs.play && tt.playSvgs.pause, 'tt: play/pause svgs created');
+  assert.strictEqual(tt.activeAttr, '1', 'tt: data-hl-pip-active set');
+  assert.strictEqual(tt.ancAttr, '1', 'tt: data-hl-pip-anc set');
+  assert.strictEqual(tt.videoPosition, 'fixed', 'tt: video pinned');
+  assert.strictEqual(tt.uiAfter, false, 'tt: ui removed on detach');
+  assert.strictEqual(tt.styleAfter, false, 'tt: style removed on detach');
+  assert.strictEqual(tt.activeAttrAfter, null, 'tt: data-hl-pip-active removed on detach');
+  assert.strictEqual(tt.ancAttrAfter, null, 'tt: data-hl-pip-anc removed on detach');
+  console.log('trusted-types ok');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log('pip ok');
+}).catch((err) => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.error(err);
+  process.exit(1);
+});

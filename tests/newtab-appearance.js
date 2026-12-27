@@ -134,15 +134,34 @@ async function detachedFaTest() {
     document.querySelector('#nt-search-go').click();
     out.sentSearch = msgs().find((m) => m.cmd === 'pv_navigate' && m.url.includes('rust%20async'));
 
-    // Open Browser Settings -> Appearance
+    // Open Browser Settings -> Appearance (now opens in a dedicated new tab)
+    window.__sent = [];
     document.querySelector('#nt-open-bsettings').click();
     out.drawerHiddenAfterSettings = document.querySelector('#nt-drawer').hidden;
+    out.settingsTabMsg = msgs().find((m) => m.cmd === 'pv_settings_tab') || null;
+    window.__previewState({
+      open: true, undocked: true, width: 1200,
+      tabs: [
+        { id: 1, kind: 'web', url: 'about:blank', title: '', active: false },
+        { id: 2, kind: 'settings', url: 'hermes://settings/appearance', title: '', active: true },
+      ],
+      bookmarks: [], topSites: [],
+    });
+    out.settingsAddr = document.querySelector('#pv-address').value;
+    out.settingsPanelHidden = document.querySelector('#pv-bsettings').hidden;
     out.appPaneHidden = document.querySelector('#pbs-pane-appearance').hidden;
     out.pbsThemeCount = document.querySelectorAll('#pbs-theme-grid .nt-theme-card').length;
     out.pbsWallCount = document.querySelectorAll('#pbs-wall-grid .nt-wall-item').length;
 
-    // Close settings and test native 3-dot browser menu (must NOT send pv_overlay: true)
+    // Close settings tab and test native 3-dot browser menu (must NOT send pv_overlay: true)
+    window.__sent = [];
     document.querySelector('#pbs-close').click();
+    out.pbsCloseSent = msgs().find((m) => m.cmd === 'pv_close_tab') || null;
+    window.__previewState({
+      open: true, undocked: true, width: 1200,
+      tabs: [{ id: 1, kind: 'web', url: 'https://example.com/', title: 'Example', active: true }],
+      bookmarks: [], topSites: [],
+    });
     window.__sent = [];
     document.querySelector('#pv-menu-btn').click();
     const sentAfterMenu = msgs();
@@ -151,11 +170,22 @@ async function detachedFaTest() {
     if (out.menuMsg) {
       const appItem = out.menuMsg.items.find((it) => it.label === 'ظاهر و پوسته');
       out.menuHasApp = !!appItem;
+      out.menuHasBm = out.menuMsg.items.some((it) => it.label === 'بوکمارک‌ها');
       out.menuHasDl = out.menuMsg.items.some((it) => it.label === 'دانلودها');
       out.menuHasFiles = out.menuMsg.items.some((it) => it.label === 'فایل‌ها');
       out.menuHasFind = out.menuMsg.items.some((it) => it.label === 'جستجو در صفحه');
+      window.__sent = [];
       if (appItem) window.__pvPopupPick(out.menuMsg.id, appItem.id);
-      out.appOpenedViaMenu = !document.querySelector('#pbs-pane-appearance').hidden;
+      out.menuAppSent = msgs().find((m) => m.cmd === 'pv_settings_tab') || null;
+      window.__previewState({
+        open: true, undocked: true, width: 1200,
+        tabs: [
+          { id: 1, kind: 'web', url: 'https://example.com/', title: 'Example', active: false },
+          { id: 3, kind: 'settings', url: 'hermes://settings/appearance', title: '', active: true },
+        ],
+        bookmarks: [], topSites: [],
+      });
+      out.appOpenedViaMenu = !document.querySelector('#pv-bsettings').hidden && !document.querySelector('#pbs-pane-appearance').hidden;
     }
 
     // Test dedicated Downloads tab (hermes://downloads)
@@ -440,16 +470,22 @@ assert.strictEqual(r1.sentPickBg, true, 'custom wallpaper sends pv_pick_bg');
 assert.strictEqual(r1.cardStyle, 'compact', 'compact card style applied');
 assert(r1.sentSearch, 'search pill navigates to search URL');
 assert.strictEqual(r1.drawerHiddenAfterSettings, true, 'drawer closes when opening settings');
+assert.deepStrictEqual(r1.settingsTabMsg, { cmd: 'pv_settings_tab', section: 'appearance' }, '#nt-open-bsettings sends pv_settings_tab appearance');
+assert.strictEqual(r1.settingsAddr, 'hermes://settings/appearance', 'settings tab shows hermes://settings/appearance');
+assert.strictEqual(r1.settingsPanelHidden, false, 'settings panel visible in settings tab');
 assert.strictEqual(r1.appPaneHidden, false, 'appearance settings pane visible');
 assert.strictEqual(r1.pbsThemeCount, 21, '21 theme cards in settings');
 assert.strictEqual(r1.pbsWallCount, 12, '12 wallpapers in settings');
+assert.deepStrictEqual(r1.pbsCloseSent, { cmd: 'pv_close_tab', tab: 2 }, '#pbs-close closes the settings tab');
 assert(r1.menuMsg, '3-dot menu emits pv_popup_menu');
 assert.strictEqual(r1.menuSentOverlayTrue, false, '3-dot menu must NOT send pv_overlay: true');
 assert.strictEqual(r1.menuHasApp, true, 'native menu includes Appearance');
+assert.strictEqual(r1.menuHasBm, true, 'native menu includes Bookmarks');
 assert.strictEqual(r1.menuHasDl, true, 'native menu includes Downloads');
 assert.strictEqual(r1.menuHasFiles, true, 'native menu includes Files even in detached browser');
 assert.strictEqual(r1.menuHasFind, true, 'native menu includes Find in page');
-assert.strictEqual(r1.appOpenedViaMenu, true, '__pvPopupPick triggers menu action');
+assert.deepStrictEqual(r1.menuAppSent, { cmd: 'pv_settings_tab', section: 'appearance' }, 'menu Appearance sends pv_settings_tab appearance');
+assert.strictEqual(r1.appOpenedViaMenu, true, '__pvPopupPick opens appearance settings tab');
 assert.strictEqual(r1.dlBtnSentTab, true, 'downloads toolbar button sends pv_downloads_tab');
 assert.strictEqual(r1.dlTabHidden, false, 'downloads tab keeps #pv-downloads visible');
 assert.strictEqual(r1.dlAddr, 'hermes://downloads', 'downloads tab sets address bar');

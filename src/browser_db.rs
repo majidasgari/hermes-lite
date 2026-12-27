@@ -163,6 +163,17 @@ where
     Ok(f(guard.as_ref().unwrap()))
 }
 
+pub fn close_db() {
+    if let Some(slot) = DB_CONN.get() {
+        if let Ok(mut guard) = slot.lock() {
+            if let Some(conn) = guard.take() {
+                let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+                drop(conn);
+            }
+        }
+    }
+}
+
 // ---------- History ----------
 
 pub fn history_record_in(conn: &Connection, url: &str, title: &str, host: &str, ts: i64) {

@@ -150,8 +150,24 @@ async function omniboxTest() {
     window.__sent = [];
     key('Enter');
     out.settingsNav = msgs().filter((m) => m.cmd === 'pv_navigate').length;
-    out.settingsOpen = !document.querySelector('#pv-bsettings').hidden;
+    out.settingsTabMsg = msgs().filter((m) => m.cmd === 'pv_settings_tab').slice(-1)[0] || null;
     out.settingsBoxHidden = box.hidden;
+
+    const testSpecial = (input, cmd) => {
+      window.__sent = [];
+      setInput(input);
+      const row = rows()[0];
+      const kind = row && row.dataset.kind;
+      key('Enter');
+      const sent = msgs().filter((m) => m.cmd === cmd).slice(-1)[0] || null;
+      const navCount = msgs().filter((m) => m.cmd === 'pv_navigate').length;
+      return { kind, sent, navCount, hidden: box.hidden };
+    };
+    out.spSettingsApp = testSpecial('hermes://settings/appearance', 'pv_settings_tab');
+    out.spDownloads = testSpecial('hermes://downloads', 'pv_downloads_tab');
+    out.spBookmarks = testSpecial('hermes://bookmarks', 'pv_bookmarks_tab');
+    out.spHistory = testSpecial('hermes://history', 'pv_history_tab');
+    out.spHistoryClear = testSpecial('hermes://history/clear', 'pv_history_tab');
 
     setInput('hello world');
     const rs = rows()[0];
@@ -226,8 +242,16 @@ try {
   assert(r.urlText && r.urlText.includes('chat.deepseek.com') && r.urlText.includes('Open link'), 'url row text: ' + r.urlText);
   assert.strictEqual(r.settingsRowKind, 'url', 'hermes://settings is a url action row');
   assert.strictEqual(r.settingsNav, 0, 'hermes://settings sends no pv_navigate');
-  assert.strictEqual(r.settingsOpen, true, 'hermes://settings opens Browser Settings');
+  assert.deepStrictEqual(r.settingsTabMsg, { cmd: 'pv_settings_tab', section: 'general' }, 'hermes://settings opens Settings in a new tab');
   assert.strictEqual(r.settingsBoxHidden, true, 'suggest box closes after hermes://settings');
+  assert.strictEqual(r.spSettingsApp.kind, 'url', 'hermes://settings/appearance is a url row');
+  assert.strictEqual(r.spSettingsApp.navCount, 0, 'hermes://settings/appearance sends no pv_navigate');
+  assert.deepStrictEqual(r.spSettingsApp.sent, { cmd: 'pv_settings_tab', section: 'appearance' }, 'hermes://settings/appearance opens appearance settings tab');
+  assert.strictEqual(r.spSettingsApp.hidden, true, 'suggest closes after hermes://settings/appearance');
+  assert.deepStrictEqual(r.spDownloads.sent, { cmd: 'pv_downloads_tab' }, 'hermes://downloads opens downloads tab');
+  assert.deepStrictEqual(r.spBookmarks.sent, { cmd: 'pv_bookmarks_tab' }, 'hermes://bookmarks opens bookmarks tab');
+  assert.deepStrictEqual(r.spHistory.sent, { cmd: 'pv_history_tab', view: 'history' }, 'hermes://history opens history tab');
+  assert.deepStrictEqual(r.spHistoryClear.sent, { cmd: 'pv_history_tab', view: 'clear' }, 'hermes://history/clear opens history clear tab');
   assert.strictEqual(r.searchKind, 'search', 'plain phrase is a search action');
   assert(r.searchText && r.searchText.includes('Google Search'), 'search row text: ' + r.searchText);
   assert.strictEqual(r.gitNajm.kind, 'url', 'git.najm.ac is a url action');

@@ -22,16 +22,54 @@
     return out;
   }
 
-  function pipSvg() {
-    return '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">' +
-      '<rect x="1.2" y="2.4" width="11.6" height="9.2" rx="1.5"/>' +
-      '<rect x="7.2" y="7.4" width="4.2" height="3" rx="0.8" fill="currentColor" stroke="none"/>' +
-      '</svg>';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function mkSvg(attrs, children) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    for (const [k, v] of Object.entries(attrs || {})) svg.setAttribute(k, v);
+    for (const [tag, cattrs] of children || []) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(cattrs || {})) el.setAttribute(k, v);
+      svg.appendChild(el);
+    }
+    return svg;
+  }
+
+  function pipSvgEl() {
+    return mkSvg(
+      { width: '14', height: '14', viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      [
+        ['rect', { x: '1.2', y: '2.4', width: '11.6', height: '9.2', rx: '1.5' }],
+        ['rect', { x: '7.2', y: '7.4', width: '4.2', height: '3', rx: '0.8', fill: 'currentColor', stroke: 'none' }],
+      ]
+    );
+  }
+
+  function videoAtPoint(x, y) {
+    let best = null;
+    let bestPlaying = false;
+    let bestArea = -1;
+    for (const v of allVideos()) {
+      if (!(v.videoWidth >= 160 && v.videoHeight > 0)) continue;
+      const r = v.getBoundingClientRect();
+      if (r.width < 160 || r.height < 90) continue;
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const playing = !v.paused && !v.ended;
+      const area = r.width * r.height;
+      if ((playing && !bestPlaying) || (playing === bestPlaying && area > bestArea)) {
+        best = v;
+        bestPlaying = playing;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  function pointInRect(x, y, r) {
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
 
   window.__hlPipInstall = function (opts) {
     if (window.__hlPipInstalled) return;
-    window.__hlPipInstalled = true;
     opts = opts || {};
     const label = opts.label || 'Picture in picture';
 
@@ -40,12 +78,14 @@
     btn.type = 'button';
     btn.title = label;
     btn.setAttribute('aria-label', label);
-    btn.innerHTML = pipSvg();
+    btn.appendChild(pipSvgEl());
     btn.style.cssText =
       'position:fixed;z-index:2147483647;width:28px;height:28px;padding:0;border:0;border-radius:50%;' +
       'background:rgba(0,0,0,.6);color:#fff;display:none;align-items:center;justify-content:center;' +
       'cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4);';
+    if (!document.documentElement) return;
     document.documentElement.appendChild(btn);
+    window.__hlPipInstalled = true;
 
     let current = null;
 
@@ -60,13 +100,21 @@
         btn.style.display = 'none';
       }, 250);
     };
+    const placeFor = (r) => {
+      const left = Math.min(Math.max(4, window.innerWidth - 34), Math.max(4, r.right - 36));
+      const top = Math.max(4, r.top + 8);
+      btn.style.left = left + 'px';
+      btn.style.top = top + 'px';
+    };
     const showFor = (v) => {
       if (window.__hlPipAttached) { hideNow(); return; }
+      if (!btn.isConnected && document.documentElement) {
+        document.documentElement.appendChild(btn);
+      }
       const r = v.getBoundingClientRect();
       if (r.bottom < 0 || r.top > window.innerHeight) { hideNow(); return; }
       current = v;
-      btn.style.left = Math.max(4, r.right - 36) + 'px';
-      btn.style.top = (r.top + 8) + 'px';
+      placeFor(r);
       btn.style.display = 'flex';
     };
     const reposition = () => {
@@ -75,8 +123,7 @@
       if (!v || !v.videoWidth) { hideNow(); return; }
       const r = v.getBoundingClientRect();
       if (r.bottom < 0 || r.top > window.innerHeight) { hideNow(); return; }
-      btn.style.left = Math.max(4, r.right - 36) + 'px';
-      btn.style.top = (r.top + 8) + 'px';
+      placeFor(r);
     };
 
     document.addEventListener('mouseover', (e) => {
@@ -87,16 +134,54 @@
         }
       }
       if (!t && e.target && e.target.tagName === 'VIDEO') t = e.target;
-      if (!t) return;
-      if (!(t.videoWidth >= 160 && t.videoWidth > 0)) return;
-      if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
-      showFor(t);
+      if (t) {
+        if (!(t.videoWidth >= 160 && t.videoWidth > 0)) return;
+        if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
+        showFor(t);
+        return;
+      }
+      if (e.target === btn || (btn.contains && btn.contains(e.target))) {
+        if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
+        return;
+      }
+      const hit = videoAtPoint(e.clientX, e.clientY);
+      if (hit) {
+        if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
+        showFor(hit);
+      }
     }, true);
+
+    let lastMove = 0;
+    document.addEventListener('mousemove', (e) => {
+      if (window.__hlPipAttached) return;
+      const now = Date.now();
+      if (now - lastMove < 80) return;
+      lastMove = now;
+      if (e.target === btn || (btn.contains && btn.contains(e.target))) {
+        if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
+        return;
+      }
+      const hit = videoAtPoint(e.clientX, e.clientY);
+      if (hit) {
+        if (btn.__hideT) { clearTimeout(btn.__hideT); btn.__hideT = null; }
+        showFor(hit);
+      } else if (current) {
+        const br = btn.getBoundingClientRect();
+        const cr = current.getBoundingClientRect();
+        if (!pointInRect(e.clientX, e.clientY, br) && !pointInRect(e.clientX, e.clientY, cr)) {
+          scheduleHide();
+        }
+      }
+    }, { capture: true, passive: true });
 
     document.addEventListener('mouseout', (e) => {
       if (!current) return;
       const to = e.relatedTarget;
       if (to === btn || (to && btn.contains && btn.contains(to)) || to === current) return;
+      if (e.clientX || e.clientY) {
+        const cr = current.getBoundingClientRect();
+        if (pointInRect(e.clientX, e.clientY, cr)) return;
+      }
       scheduleHide();
     }, true);
 
@@ -223,7 +308,6 @@
         for (const v of allVideos()) {
           if (v.currentSrc === cfg.src || v.src === cfg.src) return v;
         }
-        return null;
       }
       return pick();
     };
@@ -234,6 +318,7 @@
         v: v,
         listeners: [],
         prevSiblings: [],
+        ancestors: [],
         idleT: null,
         pollT: null,
         hadVideoStyle: v.hasAttribute('style'),
@@ -249,9 +334,9 @@
       };
       window.__hlPipState = state;
 
-      // Isolate the player: dark backdrop, hide siblings along the parent chain, then pin
-      // the video over the whole window. Works for shadow-root videos (the walk stops at
-      // the shadow boundary). Every change is recorded so Detach can undo it exactly.
+      // Isolate the player: dark backdrop, hide siblings along the parent chain, neutralize
+      // ancestor containing-block properties (transform/contain/overflow) and pin the video
+      // over the whole window. Every change is recorded so Detach can undo it exactly.
       if (document.documentElement) document.documentElement.style.background = '#000';
       if (document.body) document.body.style.overflow = 'hidden';
       let cur = v;
@@ -262,7 +347,12 @@
           ch.style.visibility = 'hidden';
         }
         cur = cur.parentElement;
+        if (cur && cur !== document.documentElement) {
+          cur.setAttribute('data-hl-pip-anc', '1');
+          state.ancestors.push(cur);
+        }
       }
+      v.setAttribute('data-hl-pip-active', '1');
       // Write the attribute directly (instead of CSSOM `style.cssText`) so Detach can
       // restore/remove the original attribute without leaving a stale empty `style=""`.
       const prevStyle = state.prevVideoStyle.trim();
@@ -284,6 +374,15 @@
       const style = document.createElement('style');
       style.id = 'hl-pip-style';
       style.textContent =
+        '[data-hl-pip-anc="1"]{transform:none!important;filter:none!important;perspective:none!important;' +
+        'contain:none!important;clip-path:none!important;mask:none!important;overflow:visible!important;' +
+        'will-change:auto!important;visibility:visible!important;opacity:1!important}' +
+        'video[data-hl-pip-active="1"]{position:fixed!important;inset:0!important;top:0!important;' +
+        'left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;' +
+        'min-width:100vw!important;min-height:100vh!important;max-width:100vw!important;' +
+        'max-height:100vh!important;margin:0!important;padding:0!important;transform:none!important;' +
+        'object-fit:contain!important;z-index:2147483646!important;background:#000!important;' +
+        'visibility:visible!important;opacity:1!important;display:block!important}' +
         '#hl-pip-ui{position:fixed!important;inset:0!important;pointer-events:none;opacity:1;' +
         'z-index:2147483647!important;transition:opacity .15s}' +
         '#hl-pip-ui button{position:absolute;border:0;color:#fff;background:rgba(0,0,0,.55);' +
@@ -312,29 +411,40 @@
       const back = document.createElement('button');
       back.type = 'button';
       back.id = 'pip-back';
-      back.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" ' +
-        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<rect x="1" y="2" width="12" height="10" rx="1.6"/>' +
-        '<path d="M7.2 4.8 4.6 7l2.6 2.2M4.8 7h4.4"/></svg>';
+      back.appendChild(mkSvg(
+        { width: '14', height: '14', viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+        [
+          ['rect', { x: '1', y: '2', width: '12', height: '10', rx: '1.6' }],
+          ['path', { d: 'M7.2 4.8 4.6 7l2.6 2.2M4.8 7h4.4' }],
+        ]
+      ));
 
       const close = document.createElement('button');
       close.type = 'button';
       close.id = 'pip-close';
-      close.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" ' +
-        'stroke-linecap="round" aria-hidden="true">' +
-        '<path d="M3.2 3.2 10.8 10.8M10.8 3.2 3.2 10.8"/></svg>';
+      close.appendChild(mkSvg(
+        { width: '14', height: '14', viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'aria-hidden': 'true' },
+        [
+          ['path', { d: 'M3.2 3.2 10.8 10.8M10.8 3.2 3.2 10.8' }],
+        ]
+      ));
 
       const playBtn = document.createElement('button');
       playBtn.type = 'button';
       playBtn.id = 'pip-play';
-      playBtn.innerHTML =
-        '<svg class="i-play" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
-        '<path d="M6.5 4.2v11.6L16 10z"/></svg>' +
-        '<svg class="i-pause" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
-        '<rect x="5" y="4" width="3.6" height="12" rx="0.8"/>' +
-        '<rect x="11.4" y="4" width="3.6" height="12" rx="0.8"/></svg>';
+      playBtn.appendChild(mkSvg(
+        { class: 'i-play', width: '20', height: '20', viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': 'true' },
+        [
+          ['path', { d: 'M6.5 4.2v11.6L16 10z' }],
+        ]
+      ));
+      playBtn.appendChild(mkSvg(
+        { class: 'i-pause', width: '20', height: '20', viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': 'true' },
+        [
+          ['rect', { x: '5', y: '4', width: '3.6', height: '12', rx: '0.8' }],
+          ['rect', { x: '11.4', y: '4', width: '3.6', height: '12', rx: '0.8' }],
+        ]
+      ));
 
       const bar = document.createElement('div');
       bar.id = 'pip-bar';
@@ -510,6 +620,10 @@
         if (!rec.el.getAttribute('style')) rec.el.removeAttribute('style');
       } catch (e) {}
     }
+    for (const anc of state.ancestors || []) {
+      try { anc.removeAttribute('data-hl-pip-anc'); } catch (e) {}
+    }
+    try { state.v.removeAttribute('data-hl-pip-active'); } catch (e) {}
     try {
       if (state.hadVideoStyle) state.v.setAttribute('style', state.prevVideoStyle);
       else state.v.removeAttribute('style');
@@ -531,5 +645,6 @@
     }
     window.__hlPipAttached = false;
     window.__hlPipState = null;
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
   };
 })();

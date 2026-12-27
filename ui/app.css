@@ -2483,7 +2483,7 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-path[readonly] { cursor: default; }
 #pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-forward, #pv-reload, #pv-history-btn, #pv-dl-btn, #pv-tabcount, #pv-star, #pv-undock, #pv-hib-btn,
 #pv-creds-btn, #pv-adblock-btn, #pv-vertical-btn, #pv-fill, #pv-fs, #pv-menu-btn,
-#pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close, #pd-close {
+#pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close, #pd-close, #pb-close {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--pv-ico, var(--side-text)); font-size: 16px; cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -2492,7 +2492,7 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-dl-btn:hover, #pv-dl-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover, #pv-hib-btn:hover, #pv-hib-btn.on,
 #pv-creds-btn:hover, #pv-creds-btn.on, #pv-adblock-btn:hover, #pv-vertical-btn:hover, #pv-vertical-btn.on,
 #pv-fill:hover, #pv-fill.on, #pv-fs:hover, #pv-menu-btn:hover,
-#pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover, #ph-clear-btn:hover, #pc-close:hover, #pd-close:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
+#pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover, #ph-clear-btn:hover, #pc-close:hover, #pd-close:hover, #pb-close:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
 #pv-fill.on { background: var(--btn); color: var(--text); }
 #pv-dl-btn { position: relative; }
 #pv-dl-dot {
@@ -4726,6 +4726,33 @@ body:not([data-window="browser"])[data-pv-palette="everforest"] :is(#pv-chrome, 
 #pv-chrome[data-chrome-style="compact"] .pv-tab.pinned { height: 26px; width: 30px; min-width: 30px; max-width: 30px; }
 
 /* New Tab canvas (#pv-bookmarks) */
+#pv-bookmarks:not([data-page="bookmarks"]) #pb-close { display: none; }
+#pv-bookmarks[data-page="bookmarks"] {
+  background: var(--bg);
+  --nt-fg: var(--text);
+  --nt-muted: var(--muted);
+  --nt-glass: var(--card);
+  --nt-glass-strong: var(--card);
+  --nt-glass-hover: var(--hover);
+  --nt-glass-border: var(--border);
+  --nt-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+#pv-bookmarks[data-page="bookmarks"] #nt-bg,
+#pv-bookmarks[data-page="bookmarks"] #nt-scrim,
+#pv-bookmarks[data-page="bookmarks"] #nt-hero,
+#pv-bookmarks[data-page="bookmarks"] #nt-search-box,
+#pv-bookmarks[data-page="bookmarks"] #nt-topsites-sec,
+#pv-bookmarks[data-page="bookmarks"] #nt-customize-btn,
+#pv-bookmarks[data-page="bookmarks"] #nt-drawer,
+#pv-bookmarks[data-page="bookmarks"] #nt-drawer-scrim {
+  display: none !important;
+}
+#pv-bookmarks[data-page="bookmarks"] #nt-bm-sec {
+  display: block !important;
+}
+#pv-bookmarks[data-page="bookmarks"] #nt-scroll {
+  padding: 18px 20px 32px;
+}
 #pv-bookmarks {
   background: var(--bg, var(--card));
   isolation: isolate;

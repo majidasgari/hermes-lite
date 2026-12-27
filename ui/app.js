@@ -486,7 +486,9 @@
     renderQueue(activeId ? views.get(activeId) : null);
     updateComposer();
     renderPvChrome();
-    if (pvHistOpen) renderHistoryPanel();
+    if (pvHistOpen || pvHistoryMode) renderHistoryPanel();
+    if (pvDownloadsMode || pvDlOpen) renderDownloadsPanel();
+    if (pvBookmarksMode || pvNewTabMode) renderBookmarksPanel();
   }
   let config = { font: 'Inter', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
@@ -5617,7 +5619,7 @@
       const frame = el('iframe', 'pf-frame');
       frame.src = p.base + '/v/viewer.html?k=' + f.kind + '&u=' + encodeURIComponent(p.url)
         + '&theme=' + theme + '&lang=' + (config.lang === 'en' ? 'en' : 'fa')
-        + '&z=' + (Number(config.zoom) || 1);
+        + '&z=1';
       wrap.appendChild(frame);
     });
   }
@@ -6224,6 +6226,41 @@
     add('pv-url-host', main || host);
     add('pv-url-path', tail);
   }
+  // Internal browser pages with canonical hermes:// URLs (always opened in a new tab).
+  const PV_INTERNAL_URLS = {
+    settings: 'hermes://settings',
+    downloads: 'hermes://downloads',
+    bookmarks: 'hermes://bookmarks',
+    history: 'hermes://history',
+  };
+  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'reading', 'privacy', 'containers', 'scripts', 'shortcuts']);
+  function pvParseInternalUrl(raw) {
+    const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+    if (trimmed.length < 9 || trimmed.slice(0, 9).toLowerCase() !== 'hermes://') return null;
+    const rest = trimmed.slice(9);
+    const slash = rest.indexOf('/');
+    const host = (slash >= 0 ? rest.slice(0, slash) : rest).toLowerCase();
+    const sub = (slash >= 0 ? rest.slice(slash + 1) : '').replace(/\/+$/, '').toLowerCase();
+    if (host === 'settings') {
+      if (PV_SETTINGS_SECTIONS.has(sub)) return { kind: 'settings', url: 'hermes://settings/' + sub, sub };
+      return { kind: 'settings', url: 'hermes://settings', sub: 'general' };
+    }
+    if (host === 'downloads') return { kind: 'downloads', url: 'hermes://downloads', sub: '' };
+    if (host === 'bookmarks') return { kind: 'bookmarks', url: 'hermes://bookmarks', sub: '' };
+    if (host === 'history') {
+      if (sub === 'clear') return { kind: 'history', url: 'hermes://history/clear', sub: 'clear' };
+      if (sub === 'permissions' || sub === 'perms') return { kind: 'history', url: 'hermes://history/permissions', sub: 'perms' };
+      return { kind: 'history', url: 'hermes://history', sub: 'history' };
+    }
+    return null;
+  }
+  function pvInternalTabUrl(tab) {
+    if (!tab) return '';
+    const def = PV_INTERNAL_URLS[tab.kind];
+    if (!def) return '';
+    const parsed = pvParseInternalUrl(tab.url);
+    return parsed && parsed.kind === tab.kind ? parsed.url : def;
+  }
   // Favicon tile for a tab: the page icon, a glyph for the built-in panels, or a letter.
   function pvTabIcon(tab) {
     const box = el('span', 'pv-tab-fav');
@@ -6234,6 +6271,18 @@
     }
     if (tab.kind === 'downloads') {
       box.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4v7.2M5 7l3 3 3-3M2.8 12.6h10.4"/></svg>';
+      return box;
+    }
+    if (tab.kind === 'settings') {
+      box.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.1v1.4M8 12.5v1.4M2.1 8h1.4M12.5 8h1.4M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1"/></svg>';
+      return box;
+    }
+    if (tab.kind === 'bookmarks') {
+      box.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.9l1.85 3.75 4.15.6-3 2.93.7 4.12L8 11.35 4.3 13.3l.7-4.12-3-2.93 4.15-.6z"/></svg>';
+      return box;
+    }
+    if (tab.kind === 'history') {
+      box.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8v3.4l2.2 1.4"/></svg>';
       return box;
     }
     if (tab.kind === 'files' || tab.kind === 'git') {
@@ -6260,7 +6309,10 @@
     return box;
   }
   function pvTabLabel(tab) {
+    if (tab.kind === 'settings') return t('browserSettings');
     if (tab.kind === 'downloads') return t('downloadsTitle');
+    if (tab.kind === 'bookmarks') return t('bookmarksTitle');
+    if (tab.kind === 'history') return t('historyTitle');
     if (tab.kind === 'files') return t('filesTab');
     if (tab.kind === 'git') return t('changesTab');
     if (tab.kind === 'web' && (!tab.url || tab.url === 'about:blank')) return t(tab.private ? 'privateTab' : 'newTab');
@@ -6590,6 +6642,8 @@
   let pvLastBmBar = null;
   let pvLastContainersLen = -1;
   let pvWasNewTabMode = false;
+  let pvWasBookmarksMode = false;
+  let pvInternalUrlSeen = '';
   function renderPvChrome(metaChanged = true) {
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
@@ -6601,21 +6655,35 @@
     const kind = open && active ? active.kind || 'web' : '';
     const filesMode = kind === 'files';
     const gitMode = kind === 'git';
+    const settingsMode = kind === 'settings';
     const downloadsMode = kind === 'downloads';
+    const bookmarksMode = kind === 'bookmarks';
+    const historyMode = kind === 'history';
+    const internalPageMode = downloadsMode || settingsMode || bookmarksMode || historyMode;
     const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
     pvNewTabMode = newTabMode;
+    pvSettingsMode = settingsMode;
     pvDownloadsMode = downloadsMode;
-    pvPanelMode = filesMode || gitMode || downloadsMode;
+    pvBookmarksMode = bookmarksMode;
+    pvHistoryMode = historyMode;
+    pvPanelMode = filesMode || gitMode || internalPageMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
-    $('#pv-bookmarks').hidden = !newTabMode;
+    const bmPanel = $('#pv-bookmarks');
+    bmPanel.hidden = !(newTabMode || bookmarksMode);
+    if (bookmarksMode) bmPanel.dataset.page = 'bookmarks';
+    else bmPanel.removeAttribute('data-page');
+    const bmSec = $('#nt-bm-sec');
+    if (bmSec) bmSec.hidden = !bookmarksMode && config.pvNtShowBookmarks === false;
     $('#pv-downloads').hidden = !(downloadsMode || pvDlOpen);
+    $('#pv-bsettings').hidden = !(settingsMode || pvBsetOpen);
+    $('#pv-history').hidden = !(historyMode || pvHistOpen);
     $('#pv-dl-btn').classList.toggle('on', downloadsMode || pvDlOpen);
     const pvFb = $('#pv-files-btn');
     if (pvFb) pvFb.classList.toggle('on', filesMode);
     if (!newTabMode) closeNtDrawer();
-    if (filesMode || gitMode || downloadsMode) { closeTabSheet(); closeSuggest(); closeCredsPanel(); }
-    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode || downloadsMode);
+    if (filesMode || gitMode || internalPageMode) { closeTabSheet(); closeSuggest(); closeCredsPanel(); }
+    $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode || internalPageMode);
     $('#pv-urlwrap').hidden = filesMode || gitMode;
     $('#pv-urlwrap').classList.toggle('private', !!(active && active.private));
     $('#pv-path').hidden = !filesMode && !gitMode;
@@ -6626,11 +6694,11 @@
     $('#pf-up').hidden = !filesMode;
     $('#pg-back').hidden = !gitMode;
     $('#pg-mode').hidden = true;
-    $('#pv-back').hidden = filesMode || gitMode || newTabMode || downloadsMode;
-    $('#pv-forward').hidden = filesMode || gitMode || newTabMode || downloadsMode;
-    $('#pv-reload').hidden = filesMode || gitMode || newTabMode || downloadsMode;
+    $('#pv-back').hidden = filesMode || gitMode || newTabMode || internalPageMode;
+    $('#pv-forward').hidden = filesMode || gitMode || newTabMode || internalPageMode;
+    $('#pv-reload').hidden = filesMode || gitMode || newTabMode || internalPageMode;
     $('#pv-dl-btn').hidden = filesMode || gitMode;
-    $('#pv-star').hidden = filesMode || gitMode || newTabMode || downloadsMode;
+    $('#pv-star').hidden = filesMode || gitMode || newTabMode || internalPageMode;
     $('#pv-adblock-btn').hidden = filesMode || gitMode;
     $('#pv-fill').classList.toggle('on', !!pvState.fill);
     $('#pv-fill').title = t(pvState.fill ? 'restorePane' : 'fillWindow');
@@ -6744,10 +6812,11 @@
     const activeChanged = activeKey !== pvActiveSeen;
     pvActiveSeen = activeKey;
     if (activeChanged) { closePvCtx(); closeAllPvPanels(); }
+    const internalUrl = internalPageMode ? pvInternalTabUrl(active) : '';
     const addr = $('#pv-address');
     if (document.activeElement !== addr || activeChanged) {
-      addr.value = downloadsMode
-        ? 'hermes://downloads'
+      addr.value = internalPageMode
+        ? internalUrl
         : (active && active.url && active.url !== 'about:blank' ? active.url : '');
     }
     setAddressView(addr.value);
@@ -6769,10 +6838,33 @@
     } else if (downloadsMode) {
       if (activeChanged) send({ cmd: 'pv_downloads_list' });
       renderDownloadsPanel();
+    } else if (settingsMode) {
+      const sp = $('#pv-bsettings');
+      if (sp) sp.classList.toggle('wide', sp.clientWidth >= 620);
+      syncBrowserSettingsControls();
+      const sec = (pvParseInternalUrl(internalUrl) || {}).sub || 'general';
+      if (activeChanged || internalUrl !== pvInternalUrlSeen) setBrowserSettingsTab(sec, false);
+    } else if (historyMode) {
+      const hp = $('#pv-history');
+      if (hp) hp.classList.toggle('wide', hp.clientWidth >= 620);
+      const view = (pvParseInternalUrl(internalUrl) || {}).sub || 'history';
+      if (activeChanged || internalUrl !== pvInternalUrlSeen) {
+        pvHistQuery = ''; pvHistItems = []; pvHistSel.clear(); pvHistData = null; pvHistBar = '';
+        const q = $('#ph-search');
+        if (q) q.value = '';
+        setHistoryView(view, false);
+        updateHistoryBar();
+        $('#ph-list').textContent = '';
+        if (view === 'history') loadHistoryPage(0);
+      }
+    } else if (bookmarksMode) {
+      if (metaChanged || activeChanged || !pvWasBookmarksMode) renderBookmarksPanel();
     } else if (newTabMode) {
       if (metaChanged || !pvWasNewTabMode) renderBookmarksPanel();
     }
     pvWasNewTabMode = newTabMode;
+    pvWasBookmarksMode = bookmarksMode;
+    pvInternalUrlSeen = internalUrl;
     const cLen = (pvState.containers || []).length;
     if (metaChanged || pvLastContainersLen !== cLen) {
       pvLastContainersLen = cLen;
@@ -6909,21 +7001,25 @@
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
   function pvRunSpecial(url) {
-    const low = String(url || '').trim().toLowerCase();
-    if (low === 'hermes://settings') {
-      openBrowserSettings('general');
+    const raw = String(url || '').trim();
+    const internal = pvParseInternalUrl(raw);
+    if (internal) {
+      if (internal.kind === 'settings') {
+        send({ cmd: 'pv_settings_tab', section: internal.sub || 'general' });
+      } else if (internal.kind === 'downloads') {
+        send({ cmd: 'pv_downloads_tab' });
+      } else if (internal.kind === 'bookmarks') {
+        send({ cmd: 'pv_bookmarks_tab' });
+      } else if (internal.kind === 'history') {
+        send({ cmd: 'pv_history_tab', view: internal.sub || 'history' });
+      }
       closeSuggest();
       $('#pv-address').blur();
       return true;
     }
+    const low = raw.toLowerCase();
     if (low === 'hermes://about') {
       openBrowserAbout();
-      closeSuggest();
-      $('#pv-address').blur();
-      return true;
-    }
-    if (low === 'hermes://downloads') {
-      send({ cmd: 'pv_downloads_tab' });
       closeSuggest();
       $('#pv-address').blur();
       return true;
@@ -7235,8 +7331,10 @@
   function renderBookmarksPanel() {
     const panel = $('#pv-bookmarks');
     if (!panel || panel.hidden) return;
-    updateNtClock();
-    renderNtTopSites();
+    if (!pvBookmarksMode) {
+      updateNtClock();
+      renderNtTopSites();
+    }
     const engName = $('#nt-engine-name');
     if (engName) engName.textContent = pvEngineName();
     const barBtn = $('#pb-bar-toggle');
@@ -7320,6 +7418,7 @@
       rm.title = t('bookmarkRemove');
       card.append(thumb, meta, ed, rm);
       card.onclick = () => { closeTabSheet(); closeSuggest(); send({ cmd: 'pv_navigate', url }); };
+      card.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); send({ cmd: 'pv_navigate', url, new_tab: true }); } };
       rm.onclick = (e) => { e.stopPropagation(); send({ cmd: bm.id ? 'pv_bookmark_remove_id' : 'pv_bookmark_remove', id: bm.id, url }); };
       list.appendChild(card);
     }
@@ -7453,10 +7552,11 @@
       if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
       else send({ cmd: 'pv_thumb', url });
     }
-    const label = tab.kind === 'downloads' ? t('downloadsTitle') : tab.kind === 'files' ? t('filesTab') : tab.kind === 'git' ? t('changesTab') : (tab.title || tab.url || t('newTab'));
+    const label = pvTabLabel(tab);
     const title = el('div', 'pv-sheet-title', label);
     title.dir = 'auto';
-    const host = tab.kind === 'downloads' ? 'hermes://downloads' : (url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab')));
+    const internalUrl = pvInternalTabUrl(tab);
+    const host = internalUrl || (url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab')));
     const sub = el('div', 'pv-sheet-url');
     if (tab.private) { sub.textContent = host ? t('privateTab') + ' · ' + host : t('privateTab'); sub.dir = 'ltr'; }
     else if (tc) {
@@ -7551,7 +7651,7 @@
     }
   }
   // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
-  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvDownloadsMode = false, pvBsetOpen = false, pvAboutOpen = false, pvHistReq = 0, pvHistData = null;
+  let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvSettingsMode = false, pvDownloadsMode = false, pvBookmarksMode = false, pvHistoryMode = false, pvBsetOpen = false, pvAboutOpen = false, pvHistReq = 0, pvHistData = null;
   let pvPopupSeq = 0, pvPopupActions = null;
   function openPvNativeMenu(rect, items, opts) {
     closePvCtx();
@@ -7670,6 +7770,7 @@
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { sep: true },
       { label: bmLabel, kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
+      { label: t('bookmarksTitle'), kbd: 'Ctrl+Shift+O', onClick: () => send({ cmd: 'pv_bookmarks_tab' }) },
       { label: t('historyTitle'), kbd: 'Ctrl+H', onClick: () => openHistoryPanel() },
       { label: t('downloadsTitle'), kbd: 'Ctrl+J', onClick: () => send({ cmd: 'pv_downloads_tab' }) },
       { label: t('passwordsTitle'), onClick: () => openCredsPanel() },
@@ -7709,7 +7810,7 @@
     pvHistOpen = false;
     pvHistBar = '';
     clearTimeout(phSearchTimer);
-    $('#pv-history').hidden = true;
+    $('#pv-history').hidden = !pvHistoryMode;
     syncOverlay();
   }
   function loadHistoryPage(page) {
@@ -7717,41 +7818,45 @@
     pvHistLoading = true;
     send({ cmd: 'pv_history_page', id: ++pvHistReq, page: pvHistPage, limit: PV_HIST_PAGE, query: pvHistQuery });
   }
-  function setHistoryView(mode) {
-    $('#ph-hist-nav').classList.toggle('on', mode === 'history');
-    $('#ph-clear-nav').classList.toggle('on', mode === 'clear');
-    $('#ph-perms-nav').classList.toggle('on', mode === 'perms');
-    $('#ph-searchwrap').hidden = mode !== 'history';
-    $('#ph-bar').hidden = mode !== 'history' || !pvHistBar;
-    $('#ph-list').hidden = mode !== 'history';
-    $('#ph-clear-view').hidden = mode !== 'clear';
-    $('#ph-perms-view').hidden = mode !== 'perms';
-    if (mode === 'clear') {
+  function setHistoryView(mode, syncUrl = true) {
+    const view = mode === 'clear' || mode === 'perms' ? mode : 'history';
+    $('#ph-hist-nav').classList.toggle('on', view === 'history');
+    $('#ph-clear-nav').classList.toggle('on', view === 'clear');
+    $('#ph-perms-nav').classList.toggle('on', view === 'perms');
+    $('#ph-searchwrap').hidden = view !== 'history';
+    $('#ph-bar').hidden = view !== 'history' || !pvHistBar;
+    $('#ph-list').hidden = view !== 'history';
+    $('#ph-clear-view').hidden = view !== 'clear';
+    $('#ph-perms-view').hidden = view !== 'perms';
+    if (view === 'clear') {
       const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
       const host = active ? histHost(active.url) : '';
       const box = $('#ph-clr-site-box');
       if (box) box.hidden = !host;
       if (host) $('#ph-clr-site-lbl').textContent = t('clearSiteLabel').replace('{host}', host);
       $('#ph-clr-status').textContent = '';
-    } else if (mode === 'perms') {
+    } else if (view === 'perms') {
       send({ cmd: 'pv_perms_list' });
+    } else if (syncUrl && !pvHistItems.length && !pvHistLoading) {
+      loadHistoryPage(0);
+    }
+    if (syncUrl && pvHistoryMode) {
+      const u = view === 'clear' ? 'hermes://history/clear' : (view === 'perms' ? 'hermes://history/permissions' : 'hermes://history');
+      pvInternalUrlSeen = u;
+      const addr = $('#pv-address');
+      if (addr && document.activeElement !== addr) {
+        addr.value = u;
+        setAddressView(u);
+      }
+      send({ cmd: 'pv_set_internal_url', url: u });
     }
   }
   function openHistoryPanel(initialView) {
     closeAllPvPanels();
-    pvHistOpen = true;
-    pvHistQuery = ''; pvHistItems = []; pvHistSel.clear(); pvHistData = null; pvHistBar = '';
-    const q = $('#ph-search');
-    if (q) q.value = '';
-    $('#pv-history').hidden = false;
-    setHistoryView(initialView || 'history');
-    updateHistoryBar();
-    $('#ph-list').textContent = '';
-    if (!initialView || initialView === 'history') loadHistoryPage(0);
-    syncOverlay();
+    send({ cmd: 'pv_history_tab', view: initialView || 'history' });
   }
   window.__pvHistoryPage = (id, data) => {
-    if (id !== pvHistReq || !pvHistOpen) return;
+    if (id !== pvHistReq || !(pvHistOpen || pvHistoryMode)) return;
     pvHistLoading = false;
     data = data || { page: 0, total: 0, items: [] };
     pvHistItems = data.page > 0 ? pvHistItems.concat(data.items || []) : (data.items || []);
@@ -7882,12 +7987,18 @@
         closeHistoryPanel();
         send({ cmd: 'pv_navigate', url: e.url });
       };
+      row.onauxclick = (ev) => {
+        if (ev.button === 1 && ev.target !== cb) {
+          ev.preventDefault();
+          send({ cmd: 'pv_navigate', url: e.url, new_tab: true });
+        }
+      };
       card.appendChild(row);
     }
   }
   // Infinite scroll: append the next page when the list nears the bottom.
   $('#ph-list').addEventListener('scroll', () => {
-    if (!pvHistOpen || pvHistLoading || pvCtxOpen) return;
+    if (!(pvHistOpen || pvHistoryMode) || pvHistLoading || pvCtxOpen) return;
     const box = $('#ph-list');
     const total = (pvHistData && pvHistData.total) || 0;
     if (pvHistItems.length >= total) return;
@@ -7922,7 +8033,7 @@
   window.__pvDataCleared = () => {
     const st = $('#ph-clr-status');
     if (st) st.textContent = t('dataCleared');
-    if (pvHistOpen) { pvHistItems = []; pvHistSel.clear(); loadHistoryPage(0); }
+    if (pvHistOpen || pvHistoryMode) { pvHistItems = []; pvHistSel.clear(); loadHistoryPage(0); }
   };
   window.__pvSiteCleared = (host) => {
     const msg = t('siteCleared').replace('{host}', host || '');
@@ -8318,7 +8429,23 @@
       closeSessionsPopover();
     }
   });
-  $('#ph-close').onclick = () => closeHistoryPanel();
+  $('#ph-close').onclick = () => {
+    if (pvHistoryMode) {
+      const active = (pvState.tabs || []).find((t) => t.active && t.kind === 'history');
+      if (active) closePvTab(active);
+    } else {
+      closeHistoryPanel();
+    }
+  };
+  const pbCloseBtn = $('#pb-close');
+  if (pbCloseBtn) {
+    pbCloseBtn.onclick = () => {
+      if (pvBookmarksMode) {
+        const active = (pvState.tabs || []).find((t) => t.active && t.kind === 'bookmarks');
+        if (active) closePvTab(active);
+      }
+    };
+  }
   // Browser Settings & UserScripts page
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
@@ -8343,19 +8470,30 @@
     const ab = $('#pbs-adblock');
     if (ab) ab.checked = pvState.adblock !== false;
   }
-  function setBrowserSettingsTab(name) {
-    document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => b.classList.toggle('on', b.dataset.pbs === name));
-    document.querySelectorAll('.pbs-pane').forEach((p) => { p.hidden = p.id !== 'pbs-pane-' + name; });
+  function setBrowserSettingsTab(name, syncUrl = true) {
+    const sec = PV_SETTINGS_SECTIONS.has(name) ? name : 'general';
+    document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => b.classList.toggle('on', b.dataset.pbs === sec));
+    document.querySelectorAll('.pbs-pane').forEach((p) => { p.hidden = p.id !== 'pbs-pane-' + sec; });
     const h = $('#pbs-heading');
-    if (h) h.textContent = t(PBS_TITLES[name] || 'bsGeneral');
-    if (name === 'scripts') send({ cmd: 'pv_userscripts_list' });
-    if (name === 'containers') renderContainersPane();
-    if (name === 'appearance') renderBrowserAppearanceControls();
+    if (h) h.textContent = t(PBS_TITLES[sec] || 'bsGeneral');
+    if (sec === 'scripts') send({ cmd: 'pv_userscripts_list' });
+    if (sec === 'containers') renderContainersPane();
+    if (sec === 'appearance') renderBrowserAppearanceControls();
+    if (syncUrl && pvSettingsMode) {
+      const u = sec === 'general' ? 'hermes://settings' : 'hermes://settings/' + sec;
+      pvInternalUrlSeen = u;
+      const addr = $('#pv-address');
+      if (addr && document.activeElement !== addr) {
+        addr.value = u;
+        setAddressView(u);
+      }
+      send({ cmd: 'pv_set_internal_url', url: u });
+    }
   }
   function closeBrowserSettings() {
     if (!pvBsetOpen) return;
     pvBsetOpen = false;
-    $('#pv-bsettings').hidden = true;
+    $('#pv-bsettings').hidden = !pvSettingsMode;
     $('#us-form').hidden = true;
     const pcf = $('#pbc-form'), pce = $('#pbc-f-err');
     if (pcf) pcf.hidden = true;
@@ -8423,11 +8561,7 @@
   }
   function openBrowserSettings(tab) {
     closeAllPvPanels();
-    pvBsetOpen = true;
-    syncBrowserSettingsControls();
-    $('#pv-bsettings').hidden = false;
-    setBrowserSettingsTab(tab || 'general');
-    syncOverlay();
+    send({ cmd: 'pv_settings_tab', section: tab || 'general' });
   }
   function renderUserscripts() {
     const box = $('#us-list');
@@ -8471,7 +8605,14 @@
   document.querySelectorAll('#pbs-rail [data-pbs]').forEach((b) => {
     b.onclick = () => setBrowserSettingsTab(b.dataset.pbs);
   });
-  $('#pbs-close').onclick = () => closeBrowserSettings();
+  $('#pbs-close').onclick = () => {
+    if (pvSettingsMode) {
+      const active = (pvState.tabs || []).find((t) => t.active && t.kind === 'settings');
+      if (active) closePvTab(active);
+    } else {
+      closeBrowserSettings();
+    }
+  };
   {
     const colors = $('#pbc-f-colors');
     if (colors) {
@@ -8529,7 +8670,7 @@
   $('#pbs-open-clear').onclick = () => openHistoryPanel('clear');
   $('#pbs-open-perms').onclick = () => openHistoryPanel('perms');
   $('#pbs-open-creds').onclick = () => openCredsPanel();
-  $('#pbs-open-bm').onclick = () => { closeBrowserSettings(); send({ cmd: 'pv_new_tab' }); };
+  $('#pbs-open-bm').onclick = () => { closeBrowserSettings(); send({ cmd: 'pv_bookmarks_tab' }); };
   $('#us-add-btn').onclick = () => {
     usEditId = '';
     $('#us-f-name').value = '';
@@ -8657,8 +8798,8 @@
   function closeDownloadsPanel() {
     if (!pvDlOpen) return;
     pvDlOpen = false;
-    $('#pv-downloads').hidden = true;
-    $('#pv-dl-btn').classList.remove('on');
+    $('#pv-downloads').hidden = !pvDownloadsMode;
+    $('#pv-dl-btn').classList.toggle('on', pvDownloadsMode);
     syncOverlay();
   }
   function openDownloadsPanel() {
@@ -8772,12 +8913,7 @@
     if (pvDlOpen || pvDownloadsMode) renderDownloadsPanel();
   };
   $('#pv-dl-btn').onclick = () => {
-    if (pvDownloadsMode) {
-      const active = (pvState.tabs || []).find((t) => t.active && t.kind === 'downloads');
-      if (active) closePvTab(active);
-    } else {
-      send({ cmd: 'pv_downloads_tab' });
-    }
+    send({ cmd: 'pv_downloads_tab' });
   };
   const pvFilesBtn = $('#pv-files-btn');
   if (pvFilesBtn) {
@@ -8822,7 +8958,7 @@
       const engName = $('#nt-engine-name');
       if (engName) engName.textContent = pvEngineName();
     }
-    if (pvBsetOpen) syncBrowserSettingsControls();
+    if (pvBsetOpen || pvSettingsMode) syncBrowserSettingsControls();
     if ('pvVertical' in patch || 'pvVtabCollapsed' in patch || 'pvVtabWidth' in patch || 'pvVtabAutoExpand' in patch) {
       if ('pvVertical' in patch || 'pvVtabCollapsed' in patch) { clearVtabHoverTimers(); pvVtabsHover = false; }
       applyPvWidth();
@@ -9024,7 +9160,7 @@
     const sw = $('#nt-search-wrap'); if (sw) sw.hidden = !showSearch;
     const ts = $('#nt-topsites-sec');
     if (ts) ts.hidden = !showTop || !(pvState.topSites && pvState.topSites.length);
-    const bm = $('#nt-bm-sec'); if (bm) bm.hidden = !showBm;
+    const bm = $('#nt-bm-sec'); if (bm) bm.hidden = !showBm && !pvBookmarksMode;
     panel.dataset.cardStyle = cardStyle;
   }
 

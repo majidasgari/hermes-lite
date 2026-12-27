@@ -173,6 +173,7 @@ async function dockedAndFillTest(lang) {
       tabs: [{ id: 1, kind: 'web', url: 'https://example.com', title: 'Example', active: true }],
       groups: [],
     });
+    bset.hidden = false;
     out.fill = {
       chromeH: chrome.getBoundingClientRect().height,
       vtabsTop: vtabs.getBoundingClientRect().top,
