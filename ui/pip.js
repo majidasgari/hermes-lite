@@ -253,7 +253,48 @@
     return true;
   };
 
+  // Inline properties that make an ancestor the containing block of a position:fixed child
+  // (or can hide/transparent the whole subtree). Inline `!important` works inside shadow
+  // roots too, where a document-level <style> cannot reach.
+  const NEUTRAL_PROPS = [
+    ['transform', 'none'],
+    ['translate', 'none'],
+    ['rotate', 'none'],
+    ['scale', 'none'],
+    ['perspective', 'none'],
+    ['filter', 'none'],
+    ['backdrop-filter', 'none'],
+    ['-webkit-backdrop-filter', 'none'],
+    ['content-visibility', 'visible'],
+    ['contain', 'none'],
+    ['container-type', 'normal'],
+    ['clip-path', 'none'],
+    ['mask', 'none'],
+    ['will-change', 'auto'],
+    ['view-transition-name', 'none'],
+    ['opacity', '1'],
+    ['visibility', 'visible'],
+  ];
+
+  // A Detach happens while the webview can still have the PiP window's small size: the
+  // host resize arrives afterwards and can clamp the page's scroll position. Keep a
+  // temporary resize listener until that first resize (or one second) and drop it on the
+  // next attach so it can never act on a later PiP session.
+  let detachRestoreCleanup = null;
+  const clearDetachRestore = () => {
+    if (!detachRestoreCleanup) return;
+    try { window.removeEventListener('resize', detachRestoreCleanup.onResize); } catch (e) {}
+    if (detachRestoreCleanup.timer) clearTimeout(detachRestoreCleanup.timer);
+    detachRestoreCleanup = null;
+  };
+
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'PageUp', 'PageDown', 'Home', 'End', ' ',
+  ]);
+
   window.__hlPipPageAttach = function (cfg) {
+    clearDetachRestore();
     cfg = cfg || {};
     const labels = cfg.labels || {};
     const post = (o) => {
@@ -314,60 +355,149 @@
 
     const attach = (v) => {
       if (window.__hlPipAttached) return;
+      const html = document.documentElement;
+      const body = document.body;
+      const records = new Map();
       const state = {
         v: v,
         listeners: [],
-        prevSiblings: [],
+        records: records,
         ancestors: [],
         idleT: null,
         pollT: null,
-        hadVideoStyle: v.hasAttribute('style'),
-        prevVideoStyle: v.getAttribute('style') || '',
-        prevHtmlBg: document.documentElement ? document.documentElement.style.background : '',
-        hadBody: !!document.body,
-        prevBodyOverflow: document.body ? document.body.style.overflow : '',
         btn: null,
-        prevBtnDisplay: '',
         ui: null,
         style: null,
         lastTime: 0,
+        prevVideoStyle: v.getAttribute('style'),
+        prevControlsHad: v.hasAttribute('controls'),
+        prevControlsProp: !!v.controls,
+        scrollX: window.scrollX || 0,
+        scrollY: window.scrollY || 0,
       };
       window.__hlPipState = state;
 
-      // Isolate the player: dark backdrop, hide siblings along the parent chain, neutralize
-      // ancestor containing-block properties (transform/contain/overflow) and pin the video
-      // over the whole window. Every change is recorded so Detach can undo it exactly.
-      if (document.documentElement) document.documentElement.style.background = '#000';
-      if (document.body) document.body.style.overflow = 'hidden';
-      let cur = v;
-      while (cur && cur !== document.body && cur.parentElement) {
-        for (const ch of cur.parentElement.children) {
-          if (ch === cur) continue;
-          state.prevSiblings.push({ el: ch, visibility: ch.style.visibility });
-          ch.style.visibility = 'hidden';
+      // Record every inline property before changing it so Detach restores the exact
+      // previous value/priority without touching unrelated style changes the site made.
+      const recProps = (el) => {
+        let m = records.get(el);
+        if (!m) { m = new Map(); records.set(el, m); }
+        return m;
+      };
+      const setImp = (el, prop, value) => {
+        if (!el || !el.style) return;
+        const m = recProps(el);
+        if (!m.has(prop)) {
+          m.set(prop, [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
         }
-        cur = cur.parentElement;
-        if (cur && cur !== document.documentElement) {
-          cur.setAttribute('data-hl-pip-anc', '1');
-          state.ancestors.push(cur);
-        }
+        try { el.style.setProperty(prop, value, 'important'); } catch (e) {}
+      };
+      // Hidden siblings keep their layout (no page reflow / ResizeObserver storms) but
+      // nothing from the page may paint over the isolated player or intercept its input.
+      const hideEl = (el) => {
+        if (!el || !el.style) return;
+        setImp(el, 'visibility', 'hidden');
+        setImp(el, 'opacity', '0');
+        setImp(el, 'pointer-events', 'none');
+      };
+      const add = (target, type, fn, opts) => {
+        target.addEventListener(type, fn, opts);
+        state.listeners.push([target, type, fn, opts]);
+      };
+
+      // --- full-viewport isolation + scroll lock --------------------------------
+      // Save-then-zero the scroll offsets while the document is still scrollable; then lock
+      // the root as a fixed 100% box with `overflow: hidden !important` on html + body.
+      // Inline `!important` beats site CSS such as `html { overflow-y: scroll }` and the
+      // page's own inline styles; a fixed root has no scroll range, so even programmatic
+      // scrollTo/scrollTop changes leave scrollX/scrollY at zero.
+      try {
+        if (html) setImp(html, 'scroll-behavior', 'auto');
+        window.scrollTo(0, 0);
+        if (html) { html.scrollTop = 0; html.scrollLeft = 0; }
+        if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
+      } catch (e) {}
+      if (html) {
+        setImp(html, 'position', 'fixed');
+        setImp(html, 'inset', '0');
+        setImp(html, 'width', '100%');
+        setImp(html, 'height', '100%');
+        setImp(html, 'overflow-x', 'hidden');
+        setImp(html, 'overflow-y', 'hidden');
+        setImp(html, 'overscroll-behavior', 'none');
+        setImp(html, 'background-color', '#000');
+        for (const [p, val] of NEUTRAL_PROPS) setImp(html, p, val);
       }
-      v.setAttribute('data-hl-pip-active', '1');
-      // Write the attribute directly (instead of CSSOM `style.cssText`) so Detach can
-      // restore/remove the original attribute without leaving a stale empty `style=""`.
-      const prevStyle = state.prevVideoStyle.trim();
-      const baseStyle = prevStyle ? (prevStyle.endsWith(';') ? prevStyle : prevStyle + ';') : '';
-      v.setAttribute('style', baseStyle +
-        'position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;' +
-        'max-width:none!important;object-fit:contain!important;z-index:2147483646!important;' +
-        'background:#000!important;');
+      if (body) {
+        setImp(body, 'overflow-x', 'hidden');
+        setImp(body, 'overflow-y', 'hidden');
+        setImp(body, 'overscroll-behavior', 'none');
+        setImp(body, 'background-color', '#000');
+      }
+
+      // Hide every sibling along the composed ancestor chain, then neutralize the
+      // containing-block properties of the remaining ancestors (also inside shadow roots).
+      const markAncestor = (el) => {
+        if (!el || el === html) return;
+        if (el.getAttribute && el.getAttribute('data-hl-pip-anc') === '1') return;
+        for (const [p, val] of NEUTRAL_PROPS) setImp(el, p, val);
+        try { el.setAttribute('data-hl-pip-anc', '1'); } catch (e) {}
+        state.ancestors.push(el);
+      };
+      let node = v;
+      for (let depth = 0; node && depth < 256; depth++) {
+        const parent = node.parentNode;
+        if (!parent) break;
+        const kids = parent.children;
+        if (kids) {
+          for (const ch of kids) {
+            if (ch !== node) hideEl(ch);
+          }
+        }
+        let up = null;
+        if (parent.nodeType === 11) up = parent.host || null; // ShadowRoot
+        else if (parent.nodeType === 1) up = parent;          // Element
+        else break;
+        if (!up || up === html) break;
+        markAncestor(up);
+        if (up === body) break;
+        node = up;
+      }
+
+      try { v.setAttribute('data-hl-pip-active', '1'); } catch (e) {}
+      const videoProps = [
+        ['position', 'fixed'],
+        ['inset', '0'],
+        ['top', '0'], ['left', '0'], ['right', '0'], ['bottom', '0'],
+        ['width', '100vw'], ['height', '100vh'],
+        ['min-width', '100vw'], ['min-height', '100vh'],
+        ['max-width', '100vw'], ['max-height', '100vh'],
+        ['margin', '0'], ['padding', '0'], ['border', '0'],
+        ['box-sizing', 'border-box'],
+        ['object-fit', 'contain'],
+        ['z-index', '2147483646'],
+        ['background-color', '#000'],
+        ['visibility', 'visible'],
+        ['opacity', '1'],
+        ['display', 'block'],
+        ['transform', 'none'],
+        ['translate', 'none'],
+        ['rotate', 'none'],
+        ['scale', 'none'],
+        ['filter', 'none'],
+        ['clip-path', 'none'],
+        ['mask', 'none'],
+        ['pointer-events', 'auto'],
+      ];
+      for (const [p, val] of videoProps) setImp(v, p, val);
+      // The self-drawn toolbar replaces the page's native controls while the tab is in PiP.
+      try { if (v.controls) v.controls = false; } catch (e) {}
 
       // Keep the hover overlay button hidden while the tab lives in the PiP window.
       const hoverBtn = document.getElementById('hl-pip-btn');
       if (hoverBtn) {
         state.btn = hoverBtn;
-        state.prevBtnDisplay = hoverBtn.style.display;
-        hoverBtn.style.display = 'none';
+        setImp(hoverBtn, 'display', 'none');
       }
 
       // Same toolbar appearance/behaviour as ui/pip-player.html.
@@ -375,7 +505,7 @@
       style.id = 'hl-pip-style';
       style.textContent =
         '[data-hl-pip-anc="1"]{transform:none!important;filter:none!important;perspective:none!important;' +
-        'contain:none!important;clip-path:none!important;mask:none!important;overflow:visible!important;' +
+        'contain:none!important;clip-path:none!important;mask:none!important;' +
         'will-change:auto!important;visibility:visible!important;opacity:1!important}' +
         'video[data-hl-pip-active="1"]{position:fixed!important;inset:0!important;top:0!important;' +
         'left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;' +
@@ -486,11 +616,6 @@
       };
       updateFill();
 
-      const add = (target, type, fn, opts) => {
-        target.addEventListener(type, fn, opts);
-        state.listeners.push([target, type, fn, opts]);
-      };
-
       const onTime = () => {
         const now = Date.now();
         if (now - state.lastTime < 250) return;
@@ -506,6 +631,30 @@
       add(v, 'ended', onEnded);
       add(v, 'timeupdate', onTime);
       add(v, 'mousedown', onDrag);
+
+      // Scroll attempts must never move the page or the video: swallow wheel/touch motion,
+      // block scroll keys outside the toolbar and force the root scroller back to 0.
+      add(window, 'wheel', (e) => { e.preventDefault(); }, { capture: true, passive: false });
+      add(window, 'touchmove', (e) => { e.preventDefault(); }, { capture: true, passive: false });
+      add(window, 'keydown', (e) => {
+        if (e.defaultPrevented) return;
+        const t = e.target;
+        if (t && t.closest && t.closest('#hl-pip-ui')) return;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        if (SCROLL_KEYS.has(e.key)) e.preventDefault();
+      }, { capture: true });
+      const resetRootScroll = () => {
+        const se = document.scrollingElement || html;
+        if (!se || (!se.scrollTop && !se.scrollLeft && !window.scrollX && !window.scrollY)) return;
+        try {
+          se.scrollTop = 0; se.scrollLeft = 0;
+          if (html) { html.scrollTop = 0; html.scrollLeft = 0; }
+          if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
+          window.scrollTo(0, 0);
+        } catch (e) {}
+      };
+      add(window, 'scroll', resetRootScroll, { capture: true });
+      add(document, 'scroll', resetRootScroll, { capture: true });
 
       add(playBtn, 'click', (e) => {
         e.preventDefault();
@@ -583,6 +732,7 @@
   };
 
   window.__hlPipPageDetach = function () {
+    clearDetachRestore();
     const state = window.__hlPipState;
     if (state && state.pollT) {
       clearInterval(state.pollT);
@@ -597,6 +747,7 @@
       window.__hlPipState = null;
       return;
     }
+    const v = state.v;
     for (const l of state.listeners || []) {
       try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {}
     }
@@ -613,38 +764,66 @@
       const style = document.getElementById('hl-pip-style');
       if (style && style.parentNode) style.parentNode.removeChild(style);
     }
-    for (let i = state.prevSiblings.length - 1; i >= 0; i--) {
-      const rec = state.prevSiblings[i];
-      try {
-        rec.el.style.visibility = rec.visibility || '';
-        if (!rec.el.getAttribute('style')) rec.el.removeAttribute('style');
-      } catch (e) {}
+    // Restore every recorded inline property (value + priority) and drop the empty
+    // style attributes we created.
+    if (state.records) {
+      for (const [el, props] of state.records) {
+        for (const [prop, pair] of props) {
+          try {
+            if (!pair[0] && !pair[1]) el.style.removeProperty(prop);
+            else el.style.setProperty(prop, pair[0], pair[1]);
+          } catch (e) {}
+        }
+        try {
+          if (el.getAttribute && el.getAttribute('style') === '') el.removeAttribute('style');
+        } catch (e) {}
+      }
     }
+    // Exact restore of the video's original style attribute and controls state.
+    try {
+      if (state.prevVideoStyle === null || state.prevVideoStyle === undefined) {
+        v.removeAttribute('style');
+      } else {
+        v.setAttribute('style', state.prevVideoStyle);
+      }
+      v.controls = state.prevControlsProp;
+      if (state.prevControlsHad) v.setAttribute('controls', '');
+      else v.removeAttribute('controls');
+    } catch (e) {}
+    try { v.removeAttribute('data-hl-pip-active'); } catch (e) {}
     for (const anc of state.ancestors || []) {
       try { anc.removeAttribute('data-hl-pip-anc'); } catch (e) {}
     }
-    try { state.v.removeAttribute('data-hl-pip-active'); } catch (e) {}
-    try {
-      if (state.hadVideoStyle) state.v.setAttribute('style', state.prevVideoStyle);
-      else state.v.removeAttribute('style');
-    } catch (e) {}
-    try {
-      if (document.documentElement) {
-        document.documentElement.style.background = state.prevHtmlBg || '';
-        if (!document.documentElement.getAttribute('style')) {
-          document.documentElement.removeAttribute('style');
-        }
-      }
-      if (state.hadBody && document.body) {
-        document.body.style.overflow = state.prevBodyOverflow || '';
-        if (!document.body.getAttribute('style')) document.body.removeAttribute('style');
-      }
-    } catch (e) {}
     if (state.btn && state.btn.style) {
-      state.btn.style.display = state.prevBtnDisplay || '';
+      // The display property is part of state.records and was already restored above;
+      // this only covers pages that replaced the button node itself.
+      if (!state.records.has(state.btn)) state.btn.style.display = '';
     }
     window.__hlPipAttached = false;
     window.__hlPipState = null;
+    // Restore the page's previous scroll position after the styles are back. The webview
+    // may still be PiP-sized when Detach runs, so re-apply once the host resize arrives.
+    const seq = (window.__hlPipDetachSeq || 0) + 1;
+    window.__hlPipDetachSeq = seq;
+    const restoreScroll = () => {
+      if (window.__hlPipAttached || window.__hlPipDetachSeq !== seq) return;
+      try { window.scrollTo(state.scrollX || 0, state.scrollY || 0); } catch (e) {}
+    };
+    restoreScroll();
+    try { requestAnimationFrame(restoreScroll); } catch (e) {}
+    setTimeout(restoreScroll, 120);
     try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    // The host may only get the webview back at its old (PiP) size and resize it a bit
+    // later. Re-apply the saved scroll on that first resize, then remove the listener.
+    const onResize = () => {
+      restoreScroll();
+      clearDetachRestore();
+    };
+    try { window.addEventListener('resize', onResize); } catch (e) {}
+    const timer = setTimeout(() => {
+      restoreScroll();
+      clearDetachRestore();
+    }, 1000);
+    detachRestoreCleanup = { onResize, timer };
   };
 })();

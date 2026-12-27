@@ -4407,6 +4407,9 @@ struct PvState {
     /// `undock()`) open the requested path reliably without racing `evaluate_script`.
     files_open_seq: u64,
     files_open: Option<(u64, String, bool)>,
+    /// Last allocation rectangle handed to the native page host (device px). Mirrored to the
+    /// HTML chrome so the PiP placeholder card lands exactly where the moved page used to be.
+    host_rect: HqRect,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -4880,6 +4883,21 @@ struct PipWin {
     win: HqWin,
     kind: PipKind,
     source: PipSource,
+    /// The page-attach config for a live web tab; re-evaluated after every navigation of
+    /// the hosted tab because a new document loses the attached state and toolbar.
+    attach_cfg: Value,
+}
+
+impl PipWin {
+    fn reattach_script(&self, tab_id: u64) -> Option<String> {
+        match (&self.kind, self.source) {
+            (PipKind::Reparent { .. }, PipSource::Web(id)) if id == tab_id => Some(format!(
+                "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
+                self.attach_cfg
+            )),
+            _ => None,
+        }
+    }
 }
 
 /// Tabbed in-app browser built on Qt 6 + QtWebEngine (Chromium).
@@ -7740,14 +7758,14 @@ impl PreviewCtl {
             if let Some(u) = &*self.undock.borrow() {
                 self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&u.win);
                 let (ww, hh) = u.win.size();
-                self.host.set_rect(HqRect::new(0, 0, ww, hh));
+                self.set_host_rect(HqRect::new(0, 0, ww, hh));
                 u.win.fullscreen();
             }
         } else {
             self.st.borrow_mut().was_win_fullscreen = is_fullscreen(&self.window);
             self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(true)");
             let (ww, hh) = self.window.size();
-            self.host.set_rect(HqRect::new(0, 0, ww, hh));
+            self.set_host_rect(HqRect::new(0, 0, ww, hh));
             self.window.fullscreen();
         }
     }
@@ -8293,6 +8311,15 @@ impl PreviewCtl {
         };
         let payload = {
             let s = self.st.borrow();
+            let pip_tab = match self.pip.borrow().as_ref() {
+                Some(p) => match (&p.kind, p.source) {
+                    (PipKind::Reparent { .. }, PipSource::Web(id)) => Some(id),
+                    _ => None,
+                },
+                None => None,
+            };
+            let pip = pip_tab.map(|id| json!({ "web": true, "tab": id, "active": id == s.active }));
+            let host_rect = s.host_rect;
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
             let containers: Vec<Value> = s.containers.iter()
                 .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
@@ -8398,6 +8425,13 @@ impl PreviewCtl {
                 "webForceDark": s.web_force_dark,
                 "activeDownloads": active_dl,
                 "canReopen": !s.closed_tabs.is_empty(),
+                "hostRect": {
+                    "x": host_rect.x(),
+                    "y": host_rect.y(),
+                    "w": host_rect.width(),
+                    "h": host_rect.height(),
+                },
+                "pip": pip,
             })
         };
         self.sync_host_top();
@@ -9479,6 +9513,17 @@ impl PreviewCtl {
         self.apply_geometry();
         self.sync_chat();
     }
+    /// Position the native page host and mirror the same device-pixel rectangle to the HTML
+    /// chrome (the PiP placeholder card uses it while the active web page lives in PiP).
+    fn set_host_rect(&self, r: HqRect) {
+        self.host.set_rect(r);
+        self.st.borrow_mut().host_rect = r;
+        let js = format!(
+            "window.__previewHostRect && window.__previewHostRect({}, {}, {}, {})",
+            r.x(), r.y(), r.width(), r.height()
+        );
+        self.eval_chrome(&js);
+    }
     /// Pane geometry for the native QtWebEngine host.
     fn apply_geometry(&self) {
         let (w, undocked, rtl, fill, vertical, html_fs) = {
@@ -9491,7 +9536,7 @@ impl PreviewCtl {
             } else {
                 self.window.size()
             };
-            self.host.set_rect(HqRect::new(0, 0, ww, hh));
+            self.set_host_rect(HqRect::new(0, 0, ww, hh));
             return;
         }
         let extra = self.chrome_extra_h();
@@ -9499,7 +9544,7 @@ impl PreviewCtl {
         if undocked {
             let (ww, hh) = self.undock.borrow().as_ref().map(|u| u.win.size()).unwrap_or((1100, 780));
             let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
-            self.host.set_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
+            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
             self.sync_status();
             self.sync_find_pos();
             return;
@@ -9512,12 +9557,12 @@ impl PreviewCtl {
         };
         let top = base + extra;
         if fill {
-            self.host.set_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
+            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
         } else {
             let host_w = (w - 14 - strip).max(160);
             let x = if rtl { 10 + strip } else { (ww - 10 - host_w).max(0) };
             let h = (hh - top - 10).max(80);
-            self.host.set_rect(HqRect::new(x, top, host_w, h));
+            self.set_host_rect(HqRect::new(x, top, host_w, h));
         }
         self.sync_status();
         self.sync_find_pos();
@@ -9743,10 +9788,11 @@ impl PreviewCtl {
             cfg["vh"].as_f64().unwrap_or(0.0),
         );
         let work = qt_ffi::monitor_workarea();
-        let _ = pip_place(work, pw, ph, 16);
+        let (px, py) = pip_place(work, pw, ph, 16);
 
         let title = cfg["title"].as_str().filter(|s| !s.is_empty()).unwrap_or("Picture in picture");
         let win = HqWin::new(title, pw, ph, true, false, "ac.najm.hermes-lite-browser", None, true);
+        win.move_to(px, py);
         win.add_resize_handles();
         {
             let ctl_del = self.clone();
@@ -9763,20 +9809,23 @@ impl PreviewCtl {
                 self.host.remove_webview(&wv);
                 wv.reparent_to_win(&win);
                 win.raise_overlays();
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let attach_cfg = json!({
+                    "labels": pip_labels(fa),
+                    "src": cfg["src"].as_str().unwrap_or(""),
+                });
                 *self.pip.borrow_mut() = Some(PipWin {
                     win: win.clone(),
                     kind: PipKind::Reparent { wv: wv.clone() },
                     source,
+                    attach_cfg: attach_cfg.clone(),
                 });
                 self.sync_content();
                 win.show();
-                let fa = load_config()["lang"].as_str() == Some("fa");
+                self.push_state();
                 let js = format!(
                     "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
-                    json!({
-                        "labels": pip_labels(fa),
-                        "src": cfg["src"].as_str().unwrap_or(""),
-                    })
+                    attach_cfg
                 );
                 wv.eval(&js);
             }
@@ -9810,6 +9859,7 @@ impl PreviewCtl {
                         src: cfg["src"].as_str().unwrap_or("").to_string(),
                     },
                     source,
+                    attach_cfg: Value::Null,
                 });
                 win.show();
             }
@@ -9844,13 +9894,16 @@ impl PreviewCtl {
         let source = p.source;
         match p.kind {
             PipKind::Reparent { wv } => {
-                wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
+                // Move the webview back first so Detach runs with the host size when
+                // possible; the page-side resize listener covers the resize that lands
+                // just after it.
                 if let PipSource::Web(id) = source {
                     let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
                     if exists {
                         wv.return_to_host(&self.host);
                     }
                 }
+                wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
                 p.win.destroy();
             }
             PipKind::Player { time, paused, src, wv } => {
@@ -9874,6 +9927,7 @@ impl PreviewCtl {
         } else {
             self.sync_content();
         }
+        self.push_state();
     }
     /// IPC from the detached window's own chrome webview: the preview commands, answered
     /// back into that webview instead of the chat UI (everything else belongs to the chat).
@@ -10574,6 +10628,16 @@ impl PreviewCtl {
                     let creds = passwords_match_all(&passwords_load(), &url_host(u));
                     wv_l.eval(&cred_script(&creds));
                 }
+            }
+            if phase == 2 {
+                // A navigation in the tab hosted by PiP (link click, reload, omnibox, ...)
+                // replaces the document, including the attached state and toolbar. Re-run
+                // the page attach once the fresh document has finished loading.
+                let script = {
+                    let pip = ctl_l.pip.borrow();
+                    pip.as_ref().and_then(|p| p.reattach_script(id))
+                };
+                if let Some(js) = script { wv_l.eval(&js); }
             }
             {
                 let mut st = status_l.borrow_mut();
@@ -11407,6 +11471,7 @@ fn main() {
             panel_root: String::new(),
             files_open_seq: 0,
             files_open: None,
+            host_rect: HqRect::new(0, 0, 0, 0),
         }));
         let pvctl = PreviewCtl {
             st: pv_state,
@@ -14053,6 +14118,37 @@ mod tests {
         let (t, paused) = pip_time_msg(&json!({ "time": "oops", "paused": "no" }));
         assert_eq!(t, 0.0);
         assert!(paused);
+    }
+
+    #[test]
+    fn pip_reattach_script_only_for_hosted_web_tab() {
+        let cfg = json!({
+            "labels": pip_labels(false),
+            "src": "https://example.test/movie.mp4",
+        });
+        let hosted = PipWin {
+            win: HqWin::null_for_test(),
+            kind: PipKind::Reparent { wv: HqWebView::null_for_test() },
+            source: PipSource::Web(7),
+            attach_cfg: cfg.clone(),
+        };
+        let js = hosted.reattach_script(7).expect("hosted PiP tab re-attaches after load");
+        assert!(js.contains("window.__hlPipPageAttach"));
+        assert!(js.contains("https://example.test/movie.mp4"));
+        assert!(hosted.reattach_script(8).is_none(), "other tabs keep normal load handling");
+
+        let player = PipWin {
+            win: HqWin::null_for_test(),
+            kind: PipKind::Player {
+                wv: HqWebView::null_for_test(),
+                time: Rc::new(Cell::new(0.0)),
+                paused: Rc::new(Cell::new(true)),
+                src: "https://example.test/movie.mp4".into(),
+            },
+            source: PipSource::Files,
+            attach_cfg: Value::Null,
+        };
+        assert!(player.reattach_script(7).is_none(), "files player is not a live web tab");
     }
 
     #[test]

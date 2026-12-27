@@ -126,6 +126,15 @@ written in Rust. Linux only.
   Browser Settings; cookies and site storage use the same GPG + keyring protection.
   In-browser shortcuts: `Ctrl+T/W/Shift+T/L/R/Shift+R/D/Shift+B/H/J/P/F`, `Ctrl+Shift+N`,
   `Ctrl+Tab`/`Ctrl+1–9`, `Alt+←/→`, `F11`, `Ctrl+K`.
+- **Picture in picture (PiP)** in Hermes Browser: the video button / video context menu opens
+  a frameless always-on-top window with the video filling the window (`object-fit: contain`,
+  black bars) and a fading toolbar (back, close, play/pause, seek bar; drag to move, edge
+  handles to resize). The live web tab is moved into the PiP window without reload or seek, so
+  blob/MSE streams keep playing — works around Qt WebEngine lacking native video PiP. While the
+  tab plays in PiP, scrolling is locked and the browser pane shows a themed "Playing in picture
+  in picture" card with a Back-to-tab button; closing PiP from any path returns the same page
+  with its styles, controls and scroll position restored. Media tabs use the standalone
+  `ui/pip-player.html`.
 - **File browser tab in the preview pane**: the folder button next to `+` opens a
   read-only file browser (starting at the active project or session folder) in the same
   left pane — folders navigate in place (symlinked folders too; broken links are marked),

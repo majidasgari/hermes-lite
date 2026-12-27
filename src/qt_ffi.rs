@@ -124,6 +124,7 @@ extern "C" {
     fn hq_win_is_visible(win: *mut HqWinRaw) -> c_int;
     fn hq_win_size(win: *mut HqWinRaw, w: *mut c_int, h: *mut c_int);
     fn hq_win_resize(win: *mut HqWinRaw, w: c_int, h: c_int);
+    fn hq_win_move(win: *mut HqWinRaw, x: c_int, y: c_int);
     fn hq_win_set_title(win: *mut HqWinRaw, title: *const c_char);
     fn hq_win_set_backdrop(win: *mut HqWinRaw, enabled: c_int, r: c_double, g: c_double, b: c_double);
     fn hq_win_start_move(win: *mut HqWinRaw);
@@ -560,6 +561,7 @@ impl HqWin {
         (w, h)
     }
     pub fn resize(&self, w: i32, h: i32) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_resize(p, w, h) }; } }
+    pub fn move_to(&self, x: i32, y: i32) { let p = self.ptr(); if !p.is_null() { unsafe { hq_win_move(p, x, y) }; } }
     pub fn set_title(&self, title: &str) {
         let p = self.ptr();
         if p.is_null() { return; }
@@ -1133,4 +1135,20 @@ pub fn icon_data_url(icon_name: &str) -> Option<String> {
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&png)
     ))
+}
+
+#[cfg(test)]
+impl HqWin {
+    /// A handle with no native window, for logic-only tests that never call into Qt.
+    pub fn null_for_test() -> Self {
+        Self { raw: Rc::new(Cell::new(ptr::null_mut())) }
+    }
+}
+
+#[cfg(test)]
+impl HqWebView {
+    /// A handle with no native webview, for logic-only tests that never call into Qt.
+    pub fn null_for_test() -> Self {
+        Self { raw: Rc::new(Cell::new(ptr::null_mut())) }
+    }
 }

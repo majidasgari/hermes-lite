@@ -1280,6 +1280,9 @@ void hq_win_size(HqWin *win, int *w, int *h) {
 void hq_win_resize(HqWin *win, int w, int h) {
     if (win && win->w) win->w->resize(qMax(1, w), qMax(1, h));
 }
+void hq_win_move(HqWin *win, int x, int y) {
+    if (win && win->w) win->w->move(x, y);
+}
 void hq_win_set_title(HqWin *win, const char *title) {
     if (win && win->w && title) win->w->setWindowTitle(QString::fromUtf8(title));
 }

@@ -144,6 +144,8 @@
       filesNoPreview: 'No preview for this file type', filesAudioError: 'Could not play this audio',
       filesVideoError: 'Could not play this video in this browser', filesPreparingVideo: 'Preparing video…',
       pip: 'Picture in picture',
+      pipPlaying: 'Playing in picture in picture',
+      pipBackToTab: 'Back to tab',
       filesArchiveCount: '{n} entries in the archive', filesHtmlView: 'View', filesHtmlCode: 'Code',
       filesTruncated: 'Showing the first {n} entries', filesHidden: 'Show hidden files', filesBroken: 'Broken link',
       filesViewDetails: 'Details', filesViewThumbs: 'Thumbnails', filesViewColumns: 'Columns',
@@ -342,6 +344,8 @@
       filesNoPreview: 'پیش‌نمایشی برای این نوع فایل نیست', filesAudioError: 'این صدا پخش نشد',
       filesVideoError: 'این ویدیو در مرورگر پخش نشد', filesPreparingVideo: 'آماده‌سازی ویدیو…',
       pip: 'تصویر در تصویر',
+      pipPlaying: 'این زبانه در پنجرهٔ تصویر در تصویر پخش می‌شود',
+      pipBackToTab: 'بازگشت به زبانه',
       filesArchiveCount: '{n} مورد در آرشیو', filesHtmlView: 'نمایش', filesHtmlCode: 'کد',
       filesTruncated: 'فقط {n} مورد اول نمایش داده شد', filesHidden: 'نمایش فایل‌های مخفی', filesBroken: 'پیوند شکسته',
       filesViewDetails: 'جزئیات', filesViewThumbs: 'بندانگشتی', filesViewColumns: 'ستون‌ها',
@@ -9517,6 +9521,71 @@
     }
   };
   window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
+  // When the live web page is moved into the floating PiP window, the main browser pane is
+  // empty; draw a themed card (same rect as the hidden native page host) instead of a bare
+  // white rectangle. Coordinates come from Rust in device px and `zoom` compensates for the
+  // chat webview zoom, exactly like the HTML browser chrome/panels.
+  let pvHostRect = null;
+  let pvPipCard = null;
+  function ensurePipCard() {
+    if (pvPipCard) return pvPipCard;
+    const card = document.createElement('div');
+    card.id = 'pv-pip-card';
+    card.hidden = true;
+    const box = document.createElement('div');
+    box.className = 'pv-pip-card-box';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('width', '30');
+    icon.setAttribute('height', '30');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '1.4');
+    icon.setAttribute('stroke-linejoin', 'round');
+    icon.setAttribute('aria-hidden', 'true');
+    const r1 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    r1.setAttribute('x', '2'); r1.setAttribute('y', '4'); r1.setAttribute('width', '20'); r1.setAttribute('height', '14'); r1.setAttribute('rx', '2.5');
+    const r2 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    r2.setAttribute('x', '12'); r2.setAttribute('y', '11'); r2.setAttribute('width', '8'); r2.setAttribute('height', '5.5'); r2.setAttribute('rx', '1.3');
+    r2.setAttribute('fill', 'currentColor'); r2.setAttribute('stroke', 'none');
+    icon.append(r1, r2);
+    const title = document.createElement('div');
+    title.className = 'pv-pip-card-title';
+    title.dataset.i18n = 'pipPlaying';
+    title.textContent = t('pipPlaying');
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.id = 'pv-pip-card-back';
+    back.dataset.i18n = 'pipBackToTab';
+    back.textContent = t('pipBackToTab');
+    back.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const pip = pvState && pvState.pip;
+      if (pip && pip.tab != null) send({ cmd: 'pv_select_tab', tab: pip.tab });
+    });
+    box.append(icon, title, back);
+    card.appendChild(box);
+    document.body.appendChild(card);
+    pvPipCard = card;
+    return card;
+  }
+  function renderPipCard() {
+    const card = ensurePipCard();
+    const pip = pvState && pvState.pip;
+    const open = browserWin() || (pvState && pvState.open);
+    const show = !!(pip && pip.web && pip.active && open && pvHostRect);
+    card.hidden = !show;
+    if (!show) return;
+    card.style.left = pvHostRect.x + 'px';
+    card.style.top = pvHostRect.y + 'px';
+    card.style.width = pvHostRect.w + 'px';
+    card.style.height = pvHostRect.h + 'px';
+  }
+  window.__previewHostRect = (x, y, w, h) => {
+    pvHostRect = { x: x, y: y, w: w, h: h };
+    renderPipCard();
+  };
   window.__previewState = (state) => {
     const metaSkipped = !!(state && state.metaSkipped && pvMetaRendered);
     if (state && state.metaSkipped && pvState) {
@@ -9525,9 +9594,11 @@
       }
     }
     pvState = state || pvState;
+    if (state && state.hostRect) pvHostRect = state.hostRect;
     if ('overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
     renderPvChrome(!metaSkipped);
+    renderPipCard();
     if (!metaSkipped) pvMetaRendered = true;
     syncOverlay();
   };

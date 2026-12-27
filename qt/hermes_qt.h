@@ -125,6 +125,7 @@ int hq_win_is_fullscreen(HqWin *win);
 int hq_win_is_visible(HqWin *win);
 void hq_win_size(HqWin *win, int *w, int *h);
 void hq_win_resize(HqWin *win, int w, int h);
+void hq_win_move(HqWin *win, int x, int y);
 void hq_win_set_title(HqWin *win, const char *title);
 void hq_win_set_backdrop(HqWin *win, int enabled, double r, double g, double b);
 void hq_win_start_move(HqWin *win);
