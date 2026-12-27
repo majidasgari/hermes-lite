@@ -40,8 +40,10 @@ written in Rust. Linux only.
   (Persian/Arabic/Hebrew → RTL, otherwise LTR); code blocks, inline code and terminal commands
   always stay LTR. The interface itself is available in English and Persian (full RTL layout).
 - Adjustable UI font, code (monospace) font, font size, message width (Comfortable / Wide /
-  Full), light/dark + extra themes (book paper, rose, ocean, midnight, forest, or follow the
-  system theme), an accent colour, ambient background effects (snow, galaxy, rain, fireflies,
+  Full), light/dark + extra themes (book paper, rose, ocean, sunset, Solarized Light/Dark,
+  Gruvbox Light/Dark, Catppuccin Latte/Mocha, midnight, forest, Nord, amethyst, Dracula,
+  Tokyo Night, One Dark, Everforest, or follow the system theme), an accent colour, ambient
+  background effects (snow, galaxy, rain, fireflies,
   aquarium, music waves, tide, pouring water, full water) and sidebar materials (brushed metal,
   paper, fabric, marble, wood, leather, glass, velvet) — stored in
   `~/.config/hermes-lite/config.json`.

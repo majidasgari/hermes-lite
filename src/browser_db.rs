@@ -135,13 +135,32 @@ pub fn open_db() -> rusqlite::Result<Connection> {
     let _ = std::fs::create_dir_all(&dir);
     let conn = Connection::open(db_path())?;
     let _ = conn.busy_timeout(Duration::from_secs(3));
-    let _ = conn.execute_batch("PRAGMA journal_mode=WAL;");
+    let _ = conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA synchronous=NORMAL;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA cache_size=-8000;",
+    );
     INIT.get_or_init(|| {
         if init_schema(&conn).is_ok() {
             migrate_legacy_json(&conn, &dir);
         }
     });
     Ok(conn)
+}
+
+static DB_CONN: OnceLock<std::sync::Mutex<Option<Connection>>> = OnceLock::new();
+
+fn with_db<F, R>(f: F) -> rusqlite::Result<R>
+where
+    F: FnOnce(&Connection) -> R,
+{
+    let slot = DB_CONN.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(open_db()?);
+    }
+    Ok(f(guard.as_ref().unwrap()))
 }
 
 // ---------- History ----------
@@ -164,9 +183,7 @@ pub fn history_record_in(conn: &Connection, url: &str, title: &str, host: &str, 
 }
 
 pub fn history_record(url: &str, title: &str, host: &str) {
-    if let Ok(conn) = open_db() {
-        history_record_in(&conn, url, title, host, now_secs());
-    }
+    let _ = with_db(|conn| history_record_in(conn, url, title, host, now_secs()));
 }
 
 pub fn history_page_in(conn: &Connection, query: &str, page: usize, limit: usize) -> Value {
@@ -215,10 +232,8 @@ pub fn history_page_in(conn: &Connection, query: &str, page: usize, limit: usize
 }
 
 pub fn history_page(query: &str, page: usize, limit: usize) -> Value {
-    match open_db() {
-        Ok(conn) => history_page_in(&conn, query, page, limit),
-        Err(_) => json!({ "page": page, "limit": limit, "total": 0, "items": [] }),
-    }
+    with_db(|conn| history_page_in(conn, query, page, limit))
+        .unwrap_or_else(|_| json!({ "page": page, "limit": limit, "total": 0, "items": [] }))
 }
 
 pub fn history_remove_in(conn: &Connection, urls: &[String]) -> usize {
@@ -232,7 +247,7 @@ pub fn history_remove_in(conn: &Connection, urls: &[String]) -> usize {
 }
 
 pub fn history_remove(urls: &[String]) -> usize {
-    open_db().map(|c| history_remove_in(&c, urls)).unwrap_or(0)
+    with_db(|c| history_remove_in(c, urls)).unwrap_or(0)
 }
 
 pub fn history_clear_in(conn: &Connection, since_ts: Option<i64>) {
@@ -247,9 +262,7 @@ pub fn history_clear_in(conn: &Connection, since_ts: Option<i64>) {
 }
 
 pub fn history_clear(since_ts: Option<i64>) {
-    if let Ok(conn) = open_db() {
-        history_clear_in(&conn, since_ts);
-    }
+    let _ = with_db(|conn| history_clear_in(conn, since_ts));
 }
 
 pub fn history_top_sites_in(conn: &Connection, limit: usize) -> Value {
@@ -305,10 +318,7 @@ pub fn history_top_sites_in(conn: &Connection, limit: usize) -> Value {
 }
 
 pub fn history_top_sites(limit: usize) -> Value {
-    match open_db() {
-        Ok(conn) => history_top_sites_in(&conn, limit),
-        Err(_) => json!([]),
-    }
+    with_db(|conn| history_top_sites_in(conn, limit)).unwrap_or_else(|_| json!([]))
 }
 
 // ---------- Bookmarks ----------
@@ -347,10 +357,8 @@ pub fn bookmarks_list_in(conn: &Connection) -> Value {
 }
 
 pub fn bookmarks_list() -> Value {
-    match open_db() {
-        Ok(conn) => bookmarks_list_in(&conn),
-        Err(_) => json!({ "items": [], "folders": [] }),
-    }
+    with_db(|conn| bookmarks_list_in(conn))
+        .unwrap_or_else(|_| json!({ "items": [], "folders": [] }))
 }
 
 pub fn bookmarks_contains_in(conn: &Connection, url: &str) -> bool {
@@ -362,7 +370,7 @@ pub fn bookmarks_contains(url: &str) -> bool {
     if url.is_empty() || url == "about:blank" {
         return false;
     }
-    open_db().map(|c| bookmarks_contains_in(&c, url)).unwrap_or(false)
+    with_db(|c| bookmarks_contains_in(c, url)).unwrap_or(false)
 }
 
 pub fn bookmarks_toggle_in(conn: &Connection, url: &str, title: &str) -> bool {
@@ -384,7 +392,7 @@ pub fn bookmarks_toggle_in(conn: &Connection, url: &str, title: &str) -> bool {
 }
 
 pub fn bookmarks_toggle(url: &str, title: &str) -> bool {
-    open_db().map(|c| bookmarks_toggle_in(&c, url, title)).unwrap_or(false)
+    with_db(|c| bookmarks_toggle_in(c, url, title)).unwrap_or(false)
 }
 
 pub fn bookmarks_upsert_in(conn: &Connection, url: &str, title: &str, folder: &str, on_bar: bool) -> bool {
@@ -407,9 +415,7 @@ pub fn bookmarks_upsert_in(conn: &Connection, url: &str, title: &str, folder: &s
 }
 
 pub fn bookmarks_upsert(url: &str, title: &str, folder: &str, on_bar: bool) -> bool {
-    open_db()
-        .map(|c| bookmarks_upsert_in(&c, url, title, folder, on_bar))
-        .unwrap_or(false)
+    with_db(|c| bookmarks_upsert_in(c, url, title, folder, on_bar)).unwrap_or(false)
 }
 
 pub fn bookmarks_update_in(conn: &Connection, id: i64, title: &str, url: &str, folder: &str, on_bar: bool) -> bool {
@@ -428,23 +434,25 @@ pub fn bookmarks_update_in(conn: &Connection, id: i64, title: &str, url: &str, f
 }
 
 pub fn bookmarks_update(id: i64, title: &str, url: &str, folder: &str, on_bar: bool) -> bool {
-    open_db()
-        .map(|c| bookmarks_update_in(&c, id, title, url, folder, on_bar))
-        .unwrap_or(false)
+    with_db(|c| bookmarks_update_in(c, id, title, url, folder, on_bar)).unwrap_or(false)
 }
 
 pub fn bookmarks_remove_url(url: &str) -> bool {
-    open_db()
-        .and_then(|c| c.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]))
-        .map(|n| n > 0)
-        .unwrap_or(false)
+    with_db(|c| {
+        c.execute("DELETE FROM bookmarks WHERE url = ?1", params![url])
+            .map(|n| n > 0)
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 pub fn bookmarks_remove_id(id: i64) -> bool {
-    open_db()
-        .and_then(|c| c.execute("DELETE FROM bookmarks WHERE id = ?1", params![id]))
-        .map(|n| n > 0)
-        .unwrap_or(false)
+    with_db(|c| {
+        c.execute("DELETE FROM bookmarks WHERE id = ?1", params![id])
+            .map(|n| n > 0)
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 // ---------- Persistent Permissions ----------
@@ -459,7 +467,7 @@ pub fn perm_get_in(conn: &Connection, host: &str, kind: &str) -> Option<bool> {
 }
 
 pub fn perm_get(host: &str, kind: &str) -> Option<bool> {
-    open_db().ok().and_then(|c| perm_get_in(&c, host, kind))
+    with_db(|c| perm_get_in(c, host, kind)).ok().flatten()
 }
 
 pub fn perm_set_in(conn: &Connection, host: &str, kind: &str, allow: bool) {
@@ -475,9 +483,7 @@ pub fn perm_set_in(conn: &Connection, host: &str, kind: &str, allow: bool) {
 }
 
 pub fn perm_set(host: &str, kind: &str, allow: bool) {
-    if let Ok(conn) = open_db() {
-        perm_set_in(&conn, host, kind, allow);
-    }
+    let _ = with_db(|conn| perm_set_in(conn, host, kind, allow));
 }
 
 pub fn perm_list_in(conn: &Connection) -> Vec<Value> {
@@ -502,7 +508,7 @@ pub fn perm_list_in(conn: &Connection) -> Vec<Value> {
 }
 
 pub fn perm_list() -> Vec<Value> {
-    open_db().map(|c| perm_list_in(&c)).unwrap_or_default()
+    with_db(|c| perm_list_in(c)).unwrap_or_default()
 }
 
 pub fn perm_delete_in(conn: &Connection, host: &str, kind: &str) -> bool {
@@ -512,7 +518,7 @@ pub fn perm_delete_in(conn: &Connection, host: &str, kind: &str) -> bool {
 }
 
 pub fn perm_delete(host: &str, kind: &str) -> bool {
-    open_db().map(|c| perm_delete_in(&c, host, kind)).unwrap_or(false)
+    with_db(|c| perm_delete_in(c, host, kind)).unwrap_or(false)
 }
 
 // ---------- Rich Omnibox ----------
@@ -626,10 +632,7 @@ pub fn omnibox_suggest_in(
 }
 
 pub fn omnibox_suggest(query: &str, open_tabs: &[(u64, String, String)], limit: usize) -> Vec<Value> {
-    match open_db() {
-        Ok(conn) => omnibox_suggest_in(&conn, query, open_tabs, limit),
-        Err(_) => Vec::new(),
-    }
+    with_db(|conn| omnibox_suggest_in(conn, query, open_tabs, limit)).unwrap_or_default()
 }
 
 // ---------- Live Search Suggestions ----------
@@ -682,34 +685,38 @@ pub fn parse_suggestions(body: &str) -> Vec<String> {
 }
 
 /// واکشی زنده با ureq؛ هر خطایی (شبکه/تایم‌اوت/پارس) → vec![]؛ هرگز panic نمی‌کند و بیش از ~۳ ثانیه معطل نمی‌ماند.
+fn fetch_suggest_once(url: &str, proxy: Option<&str>) -> Option<Vec<String>> {
+    let mut cfg = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3)));
+    if let Some(p) = proxy {
+        let proxy = ureq::Proxy::new(p).ok()?;
+        cfg = cfg.proxy(Some(proxy));
+    }
+    let agent = cfg.build().new_agent();
+    let mut resp = agent
+        .get(url)
+        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
+        .call()
+        .ok()?;
+    let body = resp.body_mut().read_to_string().ok()?;
+    Some(parse_suggestions(&body))
+}
+
 pub fn remote_suggest(engine: &str, query: &str, hl: &str, proxy: Option<&str>) -> Vec<String> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let Some(url) = suggest_url(engine, query, hl) else {
+    let Some(url) = suggest_url(engine, query, hl).or_else(|| suggest_url("google", query, hl)) else {
         return Vec::new();
     };
-    let mut cfg = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3)));
-    if let Some(p) = proxy {
-        let Ok(proxy) = ureq::Proxy::new(p) else {
-            return Vec::new();
-        };
-        cfg = cfg.proxy(Some(proxy));
+    if let Some(list) = fetch_suggest_once(&url, proxy) {
+        return list;
     }
-    let agent = cfg.build().new_agent();
-    let mut resp = match agent
-        .get(&url)
-        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
-        .call()
-    {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
-    };
-    let body = match resp.body_mut().read_to_string() {
-        Ok(b) => b,
-        Err(_) => return Vec::new(),
-    };
-    parse_suggestions(&body)
+    if proxy.is_some() {
+        if let Some(list) = fetch_suggest_once(&url, None) {
+            return list;
+        }
+    }
+    Vec::new()
 }
 
 // ---------- Importers & Exporters ----------
@@ -1105,25 +1112,29 @@ pub fn import_bookmarks_from_source(source_id: &str) -> Result<usize, String> {
     } else {
         return Err("unknown import source".into());
     };
-    let conn = open_db().map_err(|e| e.to_string())?;
-    let mut count = 0usize;
-    for (url, title, folder, on_bar) in items {
-        if bookmarks_upsert_in(&conn, &url, &title, &folder, on_bar) {
-            count += 1;
+    with_db(|conn| {
+        let mut count = 0usize;
+        for (url, title, folder, on_bar) in items {
+            if bookmarks_upsert_in(conn, &url, &title, &folder, on_bar) {
+                count += 1;
+            }
         }
-    }
-    Ok(count)
+        count
+    })
+    .map_err(|e| e.to_string())
 }
 
 pub fn import_bookmarks_from_items(items: Vec<(String, String, String, bool)>) -> usize {
-    let Ok(conn) = open_db() else { return 0; };
-    let mut count = 0usize;
-    for (url, title, folder, on_bar) in items {
-        if bookmarks_upsert_in(&conn, &url, &title, &folder, on_bar) {
-            count += 1;
+    with_db(|conn| {
+        let mut count = 0usize;
+        for (url, title, folder, on_bar) in items {
+            if bookmarks_upsert_in(conn, &url, &title, &folder, on_bar) {
+                count += 1;
+            }
         }
-    }
-    count
+        count
+    })
+    .unwrap_or(0)
 }
 
 fn db_stats_in(conn: &Connection) -> Value {
@@ -1140,9 +1151,8 @@ fn db_stats_in(conn: &Connection) -> Value {
 }
 
 pub fn db_stats() -> Value {
-    open_db().map(|c| db_stats_in(&c)).unwrap_or_else(|_| {
-        json!({ "bookmarks": 0, "history": 0, "permissions": 0 })
-    })
+    with_db(|c| db_stats_in(c))
+        .unwrap_or_else(|_| json!({ "bookmarks": 0, "history": 0, "permissions": 0 }))
 }
 
 #[cfg(test)]

@@ -140,7 +140,7 @@
             if (/^(https?:\/\/|data:image\/)/i.test(src)) return `<img class="md-img" src="${src}" alt="${a}">`;
             return `<img class="md-img" data-local="${src.replace(/^file:\/\//, '')}" alt="${a}">`;
           })
-          .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+          .replace(/\[([^\]]+)\]\(((?:https?|file):\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
       })
       .join('');
   }

@@ -57,30 +57,59 @@ def normalize_target(raw):
 PREVIEW_TOOL = {
     "name": "desktop_preview",
     "description": (
-        "Hermes Browser (هرمس براوزر) — control hermes-lite's tabbed in-app browser beside the chat. "
-        "Tabs keep their own page/state; one is active at a time. "
+        "Hermes Browser (هرمس براوزر) — control hermes-lite's tabbed, multi-session in-app browser beside the chat. "
+        "Sessions (سشن‌ها) are named, color-coded workspaces — each session holds its own set of tabs and tab groups "
+        "(like 'Social Media', 'AI Research', 'Camera Shopping', or one session per project). "
+        "PROACTIVELY use sessions to keep the user's browsing tidy: when starting work on a distinct project, "
+        "research topic, shopping comparison, or site workflow, check action='sessions', then create/switch to a "
+        "dedicated named color-coded session (via new_session or by passing session='...' and color='...' directly "
+        "to open/new_tab — which auto-creates and switches to that session in one call). "
+        "Tabs keep their own page/state; one tab is active per session. "
         "open: show a URL in the active tab (or a new tab with new_tab=true); bare domains, "
-        "localhost dev servers and file paths are fine. "
-        "new_tab: open a fresh tab (optional url; blank tab otherwise). "
+        "localhost dev servers and file paths are fine. Pass session='<name>' (and optional color) to open it in that session. "
+        "new_tab: open a fresh tab (optional url, session, color, container, private). "
+        "sessions: list all open sessions with id, name, color, tab_count, project_id, and active flag. "
+        "new_session: create (or reuse) a named color-coded session (name, optional color, optional url, switch=true). "
+        "switch_session: switch the browser to an existing session (session: name or id). "
+        "rename_session: rename or recolor a session (optional session, default active; name, color). "
+        "delete_session: delete a session and close its tabs (session: name or id; cannot delete the last session). "
+        "move_tab: move a tab (default active) into another session (session: name or id). "
         "containers keep separate cookies/logins; use action='containers' to list them; tabs report their container. "
         "private=true (open/new_tab): open a private tab — ephemeral, its own isolated session, nothing saved to disk. "
-        "tabs: list every tab with its id, url, title and which one is active. "
-        "switch_tab: make tab <tab> active. close_tab: close tab <tab>. "
-        "close: hide the pane (tabs stay alive and reopen with the same content). "
+        "tabs: list tabs (active session by default; pass all_sessions=true or session='<name|id>' to inspect other sessions). "
+        "switch_tab: make tab <tab> active (auto-switches to its session). close_tab: close tab <tab>. "
+        "close: hide the pane (tabs and sessions stay alive and reopen with the same content). "
         "read: what a tab (default: active) currently shows — {kind,url,title,text,start,end,total_chars}; "
         "text is the rendered page's visible text, paged with start/count (char offsets). "
-        "Use drive_preview to click/type/scroll/take screenshots/run JS; pass tab to target any tab."
+        "Use drive_preview to click/type/scroll/take screenshots; pass tab to target any tab."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["open", "close", "read", "tabs", "containers", "new_tab", "switch_tab", "close_tab"]},
-            "url": {"type": "string", "description": "open/new_tab: the target URL or file path."},
+            "action": {
+                "type": "string",
+                "enum": [
+                    "open", "close", "read", "tabs", "containers",
+                    "new_tab", "switch_tab", "close_tab",
+                    "sessions", "new_session", "switch_session", "rename_session", "delete_session", "move_tab",
+                ],
+            },
+            "url": {"type": "string", "description": "open/new_tab/new_session: the target URL or file path."},
             "label": {"type": "string", "description": "open: optional tab label."},
             "new_tab": {"type": "boolean", "description": "open: open the url in a new tab instead of the active one."},
             "private": {"type": "boolean", "description": "open/new_tab: open as a private tab (ephemeral, isolated per tab, nothing saved to disk)."},
             "container": {"type": "string", "description": "open/new_tab: container name or id (see action='containers'); with open, a container opens the url in a new tab inside it. Omitted = no container."},
-            "tab": {"type": "integer", "description": "read/switch_tab/close_tab: tab id from action='tabs' (default: active tab)."},
+            "session": {"type": "string", "description": "Session name or numeric id (e.g. 'خرید دوربین', 'AI Research', 'default', or '2'). On open/new_tab, auto-creates the named session if it does not exist and switches to it."},
+            "name": {"type": "string", "description": "new_session/rename_session: session display name (max 40 chars)."},
+            "color": {
+                "type": "string",
+                "enum": ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal"],
+                "description": "new_session/rename_session/open/new_tab: session accent color (auto-picked if omitted).",
+            },
+            "switch": {"type": "boolean", "description": "new_session: switch to the new session immediately (default true)."},
+            "reuse": {"type": "boolean", "description": "new_session: if a session with this name already exists, reuse and switch to it instead of failing (default true)."},
+            "all_sessions": {"type": "boolean", "description": "tabs: list tabs across all open sessions instead of only the active session."},
+            "tab": {"type": "integer", "description": "read/switch_tab/close_tab/move_tab: tab id from action='tabs' (default: active tab)."},
             "start": {"type": "integer", "description": "read: 0-indexed char offset."},
             "count": {"type": "integer", "description": "read: chars to return."},
         },
@@ -145,18 +174,77 @@ def call_tool(name, args):
                       "new_tab": bool(args.get("new_tab")), "private": bool(args.get("private"))}
             if args.get("container"):
                 params["container"] = str(args["container"])
+            if args.get("session") is not None and str(args.get("session")).strip():
+                params["session"] = str(args["session"]).strip()
+            if args.get("color"):
+                params["color"] = str(args["color"]).strip()
             r = bridge("open", params)
         elif action == "new_tab":
             params = {"url": normalize_target(args.get("url") or ""), "private": bool(args.get("private"))}
             if args.get("container"):
                 params["container"] = str(args["container"])
+            if args.get("session") is not None and str(args.get("session")).strip():
+                params["session"] = str(args["session"]).strip()
+            if args.get("color"):
+                params["color"] = str(args["color"]).strip()
             r = bridge("new_tab", params)
+        elif action == "sessions":
+            r = bridge("sessions", {})
+        elif action == "new_session":
+            name = (args.get("name") or args.get("session") or "").strip()
+            if not name:
+                return text_content({"success": False, "error": "new_session needs name"}), True
+            params = {
+                "name": name,
+                "switch": True if args.get("switch") is None else bool(args.get("switch")),
+                "reuse": True if args.get("reuse") is None else bool(args.get("reuse")),
+            }
+            if args.get("color"):
+                params["color"] = str(args["color"]).strip()
+            if args.get("url"):
+                params["url"] = normalize_target(args.get("url") or "")
+            r = bridge("new_session", params)
+        elif action == "switch_session":
+            sess = str(args.get("session") or args.get("name") or "").strip()
+            if not sess:
+                return text_content({"success": False, "error": "switch_session needs session (name or id from action='sessions')"}), True
+            r = bridge("switch_session", {"session": sess})
+        elif action == "rename_session":
+            params = {}
+            sess = str(args.get("session") or "").strip()
+            if sess:
+                params["session"] = sess
+            if args.get("name") is not None and str(args.get("name")).strip():
+                params["name"] = str(args.get("name")).strip()
+            if args.get("color"):
+                params["color"] = str(args["color"]).strip()
+            if not params.get("name") and not params.get("color"):
+                return text_content({"success": False, "error": "rename_session needs name and/or color"}), True
+            r = bridge("rename_session", params)
+        elif action == "delete_session":
+            sess = str(args.get("session") or args.get("name") or "").strip()
+            if not sess:
+                return text_content({"success": False, "error": "delete_session needs session (name or id from action='sessions')"}), True
+            r = bridge("delete_session", {"session": sess})
+        elif action == "move_tab":
+            sess = str(args.get("session") or args.get("name") or "").strip()
+            if not sess:
+                return text_content({"success": False, "error": "move_tab needs session (name or id from action='sessions')"}), True
+            params = {"session": sess}
+            if tab is not None:
+                params["tab"] = tab
+            r = bridge("move_tab", params)
         elif action == "containers":
             r = bridge("containers", {})
         elif action == "close":
             r = bridge("close", {})
         elif action == "tabs":
-            r = bridge("tabs", {})
+            params = {}
+            if args.get("all_sessions"):
+                params["all_sessions"] = True
+            if args.get("session") is not None and str(args.get("session")).strip():
+                params["session"] = str(args["session"]).strip()
+            r = bridge("tabs", params)
         elif action == "switch_tab":
             if tab is None:
                 return text_content({"success": False, "error": "switch_tab needs tab (id from action='tabs')"}), True
@@ -168,7 +256,7 @@ def call_tool(name, args):
         elif action == "read":
             r = bridge("read", {"start": args.get("start"), "count": args.get("count"), "tab": tab})
         else:
-            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, containers, new_tab, switch_tab, close_tab"}), True
+            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, containers, new_tab, switch_tab, close_tab, sessions, new_session, switch_session, rename_session, delete_session, move_tab"}), True
     elif name == "drive_preview":
         action = (args.get("action") or "").strip().lower()
         tab = args.get("tab")

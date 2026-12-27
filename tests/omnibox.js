@@ -158,6 +158,24 @@ async function omniboxTest() {
     out.searchKind = rs && rs.dataset.kind;
     out.searchText = rs ? rs.textContent : null;
 
+    const testNav = (input) => {
+      window.__sent = [];
+      setInput(input);
+      const row = rows()[0];
+      const kind = row && row.dataset.kind;
+      key('Enter');
+      const nav = msgs().filter((m) => m.cmd === 'pv_navigate').slice(-1)[0] || null;
+      return { kind, nav, addrVal: addr.value };
+    };
+    out.gitNajm = testNav('git.najm.ac');
+    out.gitNajmPath = testNav('git.najm.ac/maxv/hermes-lite');
+    out.httpGitNajm = testNav('http://git.najm.ac');
+    out.localhostPort = testNav('localhost:3000');
+    out.lanIpPort = testNav('192.168.1.1:8080');
+    out.reportPdf = testNav('report.pdf');
+    out.siteQuery = testNav('site:github.com');
+    out.timeQuery = testNav('12:30');
+
     setInput('');
     out.emptyHidden = box.hidden;
     out.ok = true;
@@ -212,6 +230,20 @@ try {
   assert.strictEqual(r.settingsBoxHidden, true, 'suggest box closes after hermes://settings');
   assert.strictEqual(r.searchKind, 'search', 'plain phrase is a search action');
   assert(r.searchText && r.searchText.includes('Google Search'), 'search row text: ' + r.searchText);
+  assert.strictEqual(r.gitNajm.kind, 'url', 'git.najm.ac is a url action');
+  assert.deepStrictEqual(r.gitNajm.nav, { cmd: 'pv_navigate', url: 'https://git.najm.ac' }, 'git.najm.ac prepends https://');
+  assert.strictEqual(r.gitNajm.addrVal, 'https://git.najm.ac', 'address value updated to https://git.najm.ac');
+  assert.strictEqual(r.gitNajmPath.kind, 'url', 'git.najm.ac/path is a url action');
+  assert.deepStrictEqual(r.gitNajmPath.nav, { cmd: 'pv_navigate', url: 'https://git.najm.ac/maxv/hermes-lite' }, 'git.najm.ac/path prepends https://');
+  assert.strictEqual(r.httpGitNajm.kind, 'url', 'http://git.najm.ac is a url action');
+  assert.deepStrictEqual(r.httpGitNajm.nav, { cmd: 'pv_navigate', url: 'http://git.najm.ac' }, 'http://git.najm.ac stays http://');
+  assert.strictEqual(r.localhostPort.kind, 'url', 'localhost:3000 is a url action');
+  assert.deepStrictEqual(r.localhostPort.nav, { cmd: 'pv_navigate', url: 'http://localhost:3000' }, 'localhost:3000 prepends http://');
+  assert.strictEqual(r.lanIpPort.kind, 'url', '192.168.1.1:8080 is a url action');
+  assert.deepStrictEqual(r.lanIpPort.nav, { cmd: 'pv_navigate', url: 'http://192.168.1.1:8080' }, '192.168.1.1:8080 prepends http://');
+  assert.strictEqual(r.reportPdf.kind, 'search', 'report.pdf stays search');
+  assert.strictEqual(r.siteQuery.kind, 'search', 'site:github.com stays search');
+  assert.strictEqual(r.timeQuery.kind, 'search', '12:30 stays search');
   assert.strictEqual(r.emptyHidden, true, 'empty input hides box');
   console.log('omnibox ok');
 } finally {
