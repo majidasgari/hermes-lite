@@ -2168,6 +2168,32 @@ body[data-theme="dark"] .set-row input[type="checkbox"]:checked::after {
   background: #181818;
 }
 
+.ssh-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: 100%; text-align: start; background: transparent; border: 0;
+  border-top: 1px solid var(--border2); margin: 0; padding: 10px 16px;
+  min-height: 44px; font: inherit; font-size: 13.5px; color: var(--text);
+  cursor: pointer; transition: background 0.1s ease;
+}
+.set-card > .ssh-row:first-child { border-top: 0; }
+.ssh-row:hover { background: color-mix(in srgb, var(--hover) 45%, transparent); }
+.ssh-row .ssh-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ssh-row .ssh-name { font-weight: 500; }
+.ssh-row .ssh-meta { color: var(--muted); opacity: 0.72; font-size: 11.5px; font-family: var(--mono); direction: ltr; }
+.ssh-row .ssh-check {
+  flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%;
+  border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
+}
+.ssh-row.selected { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ssh-row.selected .ssh-check { border-color: var(--accent); background: var(--accent); }
+.ssh-row.selected .ssh-check::after {
+  content: ''; width: 8px; height: 4px; border-left: 1.6px solid var(--card);
+  border-bottom: 1.6px solid var(--card); transform: rotate(-45deg) translateY(-1px);
+}
+body[data-theme="dark"] .ssh-row.selected .ssh-check::after { border-color: #181818; }
+.ssh-status { color: var(--muted); opacity: 0.72; font-size: 12px; margin: 8px 4px 0; }
+.ssh-status b { font-weight: 500; color: var(--text); direction: ltr; unicode-bidi: embed; }
+
 /* queued follow-up messages above the composer */
 #queue {
   margin: 0 2px 8px;

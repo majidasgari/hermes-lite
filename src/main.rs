@@ -3,7 +3,7 @@
 // serve config, fonts, images, file snapshots and the sidebar's session list.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{hash_map::DefaultHasher, BTreeSet, HashMap};
+use std::collections::{hash_map::DefaultHasher, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -1692,6 +1692,147 @@ fn apply_proxy(cfg: &Value) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- SSH SOCKS tunnel ----------
+// A separate systemd user unit brings up `ssh -D 127.0.0.1:10800` for the host picked in
+// Settings → Proxy; the routing proxy above then uses it as its upstream.
+const SSH_PROXY_PORT: u16 = 10800;
+
+fn ssh_unit_file() -> PathBuf {
+    home().join(".config/systemd/user/hermes-ssh-proxy.service")
+}
+
+/// Parse the Host blocks of an OpenSSH client config into UI rows.
+/// Blocks without HostName, with ProxyCommand, or with wildcard aliases are skipped;
+/// duplicates by (host, port, user) keep the first.
+fn ssh_hosts_from(text: &str) -> Vec<Value> {
+    #[derive(Default)]
+    struct Block {
+        name: String,
+        host: String,
+        user: String,
+        port: u16,
+        proxy_command: bool,
+        wildcard: bool,
+    }
+    fn flush(out: &mut Vec<Value>, seen: &mut HashSet<(String, u16, String)>, block: Option<Block>) {
+        let Some(b) = block else { return };
+        if b.name.is_empty() || b.wildcard || b.host.is_empty() || b.proxy_command {
+            return;
+        }
+        if !seen.insert((b.host.clone(), b.port, b.user.clone())) {
+            return;
+        }
+        out.push(json!({"name": b.name, "host": b.host, "user": b.user, "port": b.port}));
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut cur: Option<Block> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, rest) = match line.split_once(char::is_whitespace) {
+            Some((k, r)) => (k.to_ascii_lowercase(), r.trim()),
+            None => (line.to_ascii_lowercase(), ""),
+        };
+        match key.as_str() {
+            "host" => {
+                flush(&mut out, &mut seen, cur.take());
+                let aliases: Vec<&str> = rest.split_whitespace().collect();
+                let name = aliases.first().copied().unwrap_or("").to_string();
+                let wildcard = aliases.is_empty()
+                    || aliases.iter().any(|a| a.chars().any(|c| matches!(c, '*' | '?' | '!' | '[')));
+                cur = Some(Block { name, port: 22, wildcard, ..Default::default() });
+            }
+            "match" => {
+                flush(&mut out, &mut seen, cur.take());
+            }
+            "hostname" => {
+                if let Some(b) = cur.as_mut() {
+                    b.host = rest.to_string();
+                }
+            }
+            "user" => {
+                if let Some(b) = cur.as_mut() {
+                    b.user = rest.to_string();
+                }
+            }
+            "port" => {
+                if let Some(b) = cur.as_mut() {
+                    b.port = rest.parse::<u16>().unwrap_or(22);
+                }
+            }
+            "proxycommand" => {
+                if let Some(b) = cur.as_mut() {
+                    b.proxy_command = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    flush(&mut out, &mut seen, cur);
+    out
+}
+
+fn ssh_hosts() -> Vec<Value> {
+    let text = std::fs::read_to_string(home().join(".ssh/config")).unwrap_or_default();
+    ssh_hosts_from(&text)
+}
+
+fn ssh_unit_text(host: &str) -> String {
+    format!(
+        "[Unit]\nDescription=Hermes SSH SOCKS proxy (hermes-lite)\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/bin/ssh -N -D 127.0.0.1:{} -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 {}\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+        SSH_PROXY_PORT, host
+    )
+}
+
+fn ssh_systemctl(args: &[&str]) -> Result<(), String> {
+    let out = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "systemctl --user {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+fn apply_ssh_proxy(cfg: &Value) -> Result<(), String> {
+    let host = cfg["sshProxyHost"].as_str().unwrap_or("").trim();
+    let unit = ssh_unit_file();
+    if host.is_empty() {
+        if unit.exists() {
+            let _ = Command::new("systemctl")
+                .args(["--user", "disable", "--now", "hermes-ssh-proxy"])
+                .output();
+            let _ = std::fs::remove_file(&unit);
+            let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
+        }
+        return Ok(());
+    }
+    if !ssh_hosts().iter().any(|h| h["name"].as_str() == Some(host)) {
+        return Err(format!("ssh host not found: {host}"));
+    }
+    let text = ssh_unit_text(host);
+    let old = std::fs::read_to_string(&unit).ok();
+    let changed = old.as_deref() != Some(text.as_str());
+    if changed {
+        std::fs::create_dir_all(unit.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&unit, &text).map_err(|e| e.to_string())?;
+        ssh_systemctl(&["daemon-reload"])?;
+    }
+    ssh_systemctl(&["enable", "hermes-ssh-proxy"])?;
+    let action = if changed { "restart" } else { "start" };
+    ssh_systemctl(&[action, "hermes-ssh-proxy"])?;
+    Ok(())
+}
+
 /// Hosts the preview WebViews reach WITHOUT the routing proxy: a WebSocket upgrade sent
 /// through an HTTP proxy (xray's inbound) is answered 404, so loopback pages (dsh web on
 /// 127.0.0.1:3080, a dev server on localhost) only work when WebKit dials them directly.
@@ -1707,7 +1848,7 @@ fn apply_proxy_with_bypass(_wv: &HqWebView) {
 
 /// Only the proxy keys; everything else in config.json re-saves on unrelated actions.
 fn proxy_sig(cfg: &Value) -> String {
-    json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"], cfg["proxyOn"]]).to_string()
+    json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"], cfg["proxyOn"], cfg["sshProxyHost"]]).to_string()
 }
 
 /// Desktop light/dark preference from the XDG settings portal (org.freedesktop.appearance
@@ -12222,7 +12363,10 @@ fn main() {
         let last_proxy = Rc::new(RefCell::new(proxy_sig(&load_config())));
         {
             let cfg0 = load_config();
-            std::thread::spawn(move || { let _ = apply_proxy(&cfg0); });
+            std::thread::spawn(move || {
+                let _ = apply_proxy(&cfg0);
+                let _ = apply_ssh_proxy(&cfg0);
+            });
         }
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
@@ -12364,6 +12508,13 @@ fn main() {
                                         "window.__proxyError && window.__proxyError({})",
                                         serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
                                     ));
+                                    return;
+                                }
+                                if let Err(e) = apply_ssh_proxy(&cfg) {
+                                    let _ = tx.send(format!(
+                                        "window.__proxyError && window.__proxyError({})",
+                                        serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                                    ));
                                 }
                             });
                         }
@@ -12499,6 +12650,16 @@ fn main() {
                                 "window.__branches && window.__branches({}, {})",
                                 serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()),
                                 payload
+                            ));
+                        });
+                    }
+                    "ssh_hosts" => {
+                        let tx = js_tx_ui.clone();
+                        std::thread::spawn(move || {
+                            let payload = ssh_hosts();
+                            let _ = tx.send(format!(
+                                "window.__sshHosts && window.__sshHosts({})",
+                                serde_json::to_string(&payload).unwrap_or_else(|_| "[]".into())
                             ));
                         });
                     }
@@ -14275,6 +14436,59 @@ mod tests {
         assert_eq!(obs[0]["tag"], json!("direct"));
         assert!(off["routing"]["rules"].as_array().unwrap().iter()
             .all(|r| r["outboundTag"] != json!("vpn")));
+    }
+
+    #[test]
+    fn ssh_hosts_parses_config() {
+        let config = r#"
+# comment
+Host alpha beta
+  HostName 10.0.0.5
+  User root
+  Port 2222
+
+Host gitlab-ssh
+  HostName git.example.com
+  ProxyCommand ssh -W %h:%p jump
+
+Host nohost
+  User ubuntu
+
+Host wild*
+  HostName 1.2.3.4
+
+Host services
+  HostName 37.32.24.206
+  User ubuntu
+  IdentityFile ~/.ssh/laptop
+
+Host dup
+  HostName 37.32.24.206
+  User ubuntu
+
+Match host foo
+  HostName 9.9.9.9
+"#;
+        let hosts = ssh_hosts_from(config);
+        assert_eq!(hosts.len(), 2, "{hosts:?}");
+        assert_eq!(hosts[0]["name"], json!("alpha"));
+        assert_eq!(hosts[0]["host"], json!("10.0.0.5"));
+        assert_eq!(hosts[0]["user"], json!("root"));
+        assert_eq!(hosts[0]["port"], json!(2222));
+        assert_eq!(hosts[1]["name"], json!("services"));
+        assert_eq!(hosts[1]["host"], json!("37.32.24.206"));
+        assert_eq!(hosts[1]["user"], json!("ubuntu"));
+        assert_eq!(hosts[1]["port"], json!(22));
+    }
+
+    #[test]
+    fn ssh_unit_names_the_alias() {
+        let text = ssh_unit_text("h100");
+        assert!(text.contains("ExecStart=/usr/bin/ssh -N -D 127.0.0.1:10800"));
+        assert!(text.contains("BatchMode=yes"));
+        assert!(text.contains("ExitOnForwardFailure=yes"));
+        assert!(text.contains("Restart=always"));
+        assert!(text.lines().any(|l| l.ends_with(" h100")), "{text}");
     }
 
     #[test]

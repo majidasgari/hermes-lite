@@ -272,6 +272,7 @@
       colorsHint: 'Words that give a chat a colour, separated by commas. A leading topic emoji also colours it; anything else gets a stable fallback colour.',
       secProxy: 'Proxy', proxyOn: 'Proxy on', proxyUpstream: 'Upstream proxy', proxyIran: 'Iranian sites direct', proxyDirect: 'Direct sites (one per line)',
       proxyHint: 'What is neither Iranian nor in your direct list leaves through the upstream proxy; empty upstream = everything direct. One rule per line: a domain (example.com), a full:/domain:/geosite: rule, or an IP range (1.2.3.0/24). Covers the in-app browser and the model (LLM) traffic.',
+      grpSsh: 'SSH servers', sshNone: 'No server (direct)', sshHint: 'Pick a server to bring up an SSH tunnel automatically and point the upstream proxy at it; Iranian sites stay direct.', sshActive: 'Active tunnel:', sshNoHosts: 'No SSH hosts found in ~/.ssh/config',
       grpHermesBrowser: 'Hermes Browser', pvAccelSetting: 'Hardware acceleration for pages',
       colorTopic: 'Topic words',
       reviewTitle: 'Self-improvement review', note: 'Note', loadingModels: 'Loading models…', queued: 'Queued · {n}',
@@ -544,6 +545,7 @@
       colorsHint: 'کلمه‌های هر رنگ را با ویرگول جدا کن. ایموجی موضوعی اول عنوان هم رنگ می‌دهد؛ بقیه رنگ ثابت می‌گیرند.',
       secProxy: 'پروکسی', proxyOn: 'پروکسی روشن', proxyUpstream: 'پروکسی بالادستی', proxyIran: 'سایت‌های ایران مستقیم', proxyDirect: 'سایت‌های مستقیم (هر خط یکی)',
       proxyHint: 'هر ترافیکی که نه ایرانی باشد نه در لیست مستقیم، از پروکسی بالادستی رد می‌شود؛ بالادستی خالی = همه مستقیم. هر خط یکی: دامنه (example.com)، قاعدهٔ full:/domain:/geosite:، یا رنج IP (1.2.3.0/24). هم روی مرورگر هرمس و هم روی ترافیک مدل (LLM) اعمال می‌شود.',
+      grpSsh: 'سرورهای SSH', sshNone: 'بدون سرور (مستقیم)', sshHint: 'با انتخاب سرور، تونل SSH و پروکسی خودکار بالا می‌آید و پروکسی بالادستی روی آن تنظیم می‌شود؛ سایت‌های ایرانی مستقیم می‌مانند.', sshActive: 'تونل فعال:', sshNoHosts: 'در ~/.ssh/config سرور SSH پیدا نشد',
       grpHermesBrowser: 'مرورگر هرمس', pvAccelSetting: 'شتاب سخت‌افزاری صفحه‌ها',
       colorTopic: 'کلمات موضوعی',
       reviewTitle: 'مرور خودبهبودی', note: 'یادداشت', loadingModels: 'در حال بارگذاری مدل‌ها…', queued: 'در صف · {n}',
@@ -4391,6 +4393,8 @@
     $('#set-proxy-iran').checked = config.proxyIran !== false;
     $('#set-proxy-direct').value = config.proxyDirect || '';
     $('#proxy-error').hidden = true;
+    loadSshHosts();
+    $('#ssh-status').hidden = !config.sshProxyHost;
     $('#set-accent').value = accentInputValue();
     syncWaterDots();
     showSetTab('appearance');
@@ -4883,7 +4887,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6 }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6 }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     send({ cmd: 'pv_dash_status' });
     if (data.browserWindow) {
@@ -11910,6 +11914,60 @@
       box.appendChild(row);
     });
   }
+  let sshHostsCache = null;
+  function loadSshHosts() {
+    send({ cmd: 'ssh_hosts' });
+  }
+  function renderSshHosts() {
+    const box = $('#ssh-list');
+    if (!box) return;
+    box.textContent = '';
+    const hosts = Array.isArray(sshHostsCache) ? sshHostsCache : [];
+    if (!hosts.length) {
+      box.appendChild(el('p', 'set-row-note top', t('sshNoHosts')));
+    }
+    const none = el('button', 'ssh-row' + (!config.sshProxyHost ? ' selected' : ''));
+    none.type = 'button';
+    const noneId = el('span', 'ssh-id');
+    noneId.appendChild(el('span', 'ssh-name', t('sshNone')));
+    none.append(noneId, el('span', 'ssh-check'));
+    none.onclick = () => pickSshHost('');
+    box.appendChild(none);
+    for (const h of hosts) {
+      const name = h && h.name != null ? String(h.name) : '';
+      const host = h && h.host != null ? String(h.host) : '';
+      const port = h && h.port != null ? String(h.port) : '';
+      const user = h && h.user != null ? String(h.user) : '';
+      const row = el('button', 'ssh-row' + (config.sshProxyHost === name ? ' selected' : ''));
+      row.type = 'button';
+      row.dataset.host = name;
+      const id = el('span', 'ssh-id');
+      id.appendChild(el('span', 'ssh-name', name));
+      id.appendChild(el('span', 'ssh-meta', user ? user + '@' + host + ':' + port : host + ':' + port));
+      row.append(id, el('span', 'ssh-check'));
+      row.onclick = () => pickSshHost(name);
+      box.appendChild(row);
+    }
+    $('#ssh-status').hidden = !config.sshProxyHost;
+  }
+  window.__sshHosts = (hosts) => {
+    sshHostsCache = Array.isArray(hosts) ? hosts : [];
+    renderSshHosts();
+  };
+  function pickSshHost(name) {
+    if (!name) {
+      config.sshProxyHost = '';
+      config.proxyUpstream = '';
+    } else {
+      config.sshProxyHost = name;
+      config.proxyUpstream = 'socks5://127.0.0.1:10800';
+      config.proxyOn = true;
+    }
+    $('#set-proxy-upstream').value = config.proxyUpstream;
+    $('#set-proxy-on').checked = config.proxyOn !== false;
+    renderSshHosts();
+    saveConfig();
+  }
   window.__proxyError = (msg) => {
     const box = $('#proxy-error');
     if (!box) return;
@@ -12267,6 +12325,10 @@
   };
   $('#set-proxy-upstream').onchange = (e) => {
     config.proxyUpstream = e.target.value.trim();
+    if (config.proxyUpstream !== 'socks5://127.0.0.1:10800' && config.sshProxyHost) {
+      config.sshProxyHost = '';
+      renderSshHosts();
+    }
     saveConfig();
   };
   $('#set-proxy-iran').onchange = (e) => {
