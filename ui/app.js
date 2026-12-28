@@ -5524,6 +5524,67 @@
     const want = (config.pvVtabCollapsed && !pvVtabsHover) ? PV_VTAB_COLLAPSED : rawVtabW();
     return avail > 0 ? Math.min(want, Math.max(PV_VTAB_COLLAPSED, Math.round(avail - 180))) : want;
   }
+  const PV_TAB_MOBILE_ENTER_W = 110;
+  const PV_TAB_MOBILE_EXIT_W = 120;
+  const PV_TAB_PINNED_SLOT_W = 36;
+  const PV_TAB_GRP_SLOT_W = 70;
+  const PV_TAB_GAP_W = 2;
+  function computeTabsAvailWidth(paneW, wide) {
+    const row = document.getElementById('pv-tabs-row');
+    const rowW = (row && row.clientWidth > 0) ? row.clientWidth : Math.max(0, paneW - (wide ? 0 : 14));
+    let controlsW = 0;
+    let visibleSiblings = 0;
+    if (row) {
+      for (const ch of row.children) {
+        if (ch.id === 'pv-tabs' || ch.id === 'pv-tab-active' || ch.id === 'pv-tabcount') continue;
+        if (ch.hidden) continue;
+        const st = getComputedStyle(ch);
+        if (st.display === 'none') continue;
+        let w = ch.offsetWidth || 0;
+        if (ch.id === 'pv-session-btn') w = Math.min(148, w > 0 ? w : 86);
+        else if (w === 0) {
+          if (ch.id === 'pv-winctl') w = browserWin() ? 132 : 0;
+          else if (ch.id === 'pv-fill') w = browserWin() ? 0 : 26;
+          else if (ch.id === 'pv-hib-btn') w = 42;
+          else w = 26;
+        }
+        controlsW += w;
+        visibleSiblings += 1;
+      }
+    } else {
+      controlsW = browserWin() ? 290 : 190;
+      visibleSiblings = 5;
+    }
+    const gapsW = 4 * (visibleSiblings + 1);
+    return Math.max(0, rowW - 18 - controlsW - gapsW);
+  }
+  function shouldUseMobileTabs(paneW, tabsAvailW, tabs, groups, vertical, wasNarrow) {
+    if (vertical) return false;
+    if (paneW < 420) return true;
+    const list = Array.isArray(tabs) ? tabs : [];
+    const gList = Array.isArray(groups) ? groups : [];
+    let pinnedCount = 0;
+    const collapsedIds = new Set();
+    const validGroupIds = new Set();
+    for (const g of gList) {
+      if (!g) continue;
+      validGroupIds.add(g.id);
+      if (g.collapsed) collapsedIds.add(g.id);
+    }
+    const usedGroupIds = new Set();
+    let normalCount = 0;
+    for (const tab of list) {
+      if (tab.pinned) { pinnedCount += 1; continue; }
+      const gid = tab.group && validGroupIds.has(tab.group) ? tab.group : 0;
+      if (gid) usedGroupIds.add(gid);
+      if (gid && collapsedIds.has(gid)) continue;
+      normalCount += 1;
+    }
+    const remaining = tabsAvailW - pinnedCount * PV_TAB_PINNED_SLOT_W - usedGroupIds.size * PV_TAB_GRP_SLOT_W;
+    if (normalCount === 0) return remaining < 0;
+    const avgTabW = (remaining - Math.max(0, normalCount - 1) * PV_TAB_GAP_W) / normalCount;
+    return avgTabW < (wasNarrow ? PV_TAB_MOBILE_EXIT_W : PV_TAB_MOBILE_ENTER_W);
+  }
   function applyPvWidth() {
     // The detached browser window's chrome webview is NOT zoomed like the chat webview, so
     // its HTML must stay at 1x (a 1/zoom inverse would shrink the chrome and leave a
@@ -5547,12 +5608,14 @@
     }
     const fill = !!pvState.open && !!pvState.fill;
     document.body.classList.toggle('pv-fill', fill);
-    // Narrow panes collapse the pill strip into one tabs button (Chrome-mobile style): tapping it
-    // opens the tab-card sheet (#pv-tabsheet). pvW is device px, so compare in CSS px; a filled
-    // pane spans the window, so its width is the viewport's.
+    // Collapse the pill strip into mobile-type tab holding (active tab pill + count button
+    // opening #pv-tabsheet) whenever the pane is narrow OR average tab width gets too small.
     const wide = fill || browserWin();
-    const narrow = (wide ? window.innerWidth : pvW / z) < 420;
+    const paneW = wide ? window.innerWidth : pvW / z;
     const chrome = document.getElementById('pv-chrome');
+    const wasNarrow = !!(chrome && chrome.classList.contains('narrow'));
+    const tabsAvailW = computeTabsAvailWidth(paneW, wide);
+    const narrow = shouldUseMobileTabs(paneW, tabsAvailW, pvState.tabs, pvState.groups, !!config.pvVertical, wasNarrow);
     if (chrome) chrome.classList.toggle('narrow', narrow);
     if (!narrow || !pvState.open) closeTabSheet();
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
@@ -7049,6 +7112,7 @@
     if (pend) $('#pv-credsave-text').textContent = t('savePasswordPrompt').replace('{host}', pend.host || '');
     if (metaChanged) renderCredsPanel();
     $('#pv-tabcount-n').textContent = String((pvState.tabs || []).length);
+    renderPvActiveTabPill(active);
     if (pvSheetOpen) renderTabSheet();
     if (pvHibOpen) renderHibPopover();
     const activeKey = active ? active.id : 0;
@@ -8139,6 +8203,37 @@
     }
     syncDetachedHeight();
   }
+  function renderPvActiveTabPill(active) {
+    const pill = $('#pv-tab-active');
+    const favBox = $('#pv-tab-active-fav');
+    const lbl = $('#pv-tab-active-label');
+    if (!pill || !favBox || !lbl) return;
+    pill.classList.toggle('on', !!pvSheetOpen);
+    if (!active) {
+      favBox.textContent = '';
+      lbl.textContent = '';
+      pill.title = t('tabsSheet');
+      pill.classList.remove('has-ctx');
+      pill.style.removeProperty('--ctx-color');
+      return;
+    }
+    const label = pvTabLabel(active);
+    lbl.textContent = label;
+    favBox.textContent = '';
+    const icon = pvTabIcon(active);
+    while (icon.firstChild) favBox.appendChild(icon.firstChild);
+    favBox.className = icon.className;
+    const tc = !active.private && active.kind === 'web' && active.container > 0 ? pvContainer(active.container) : null;
+    if (tc) {
+      pill.classList.add('has-ctx');
+      pill.style.setProperty('--ctx-color', pvCtxColor(tc));
+      pill.title = tc.name + ' — ' + label;
+    } else {
+      pill.classList.remove('has-ctx');
+      pill.style.removeProperty('--ctx-color');
+      pill.title = label;
+    }
+  }
   function closeTabSheet() {
     if (!pvSheetOpen) return;
     pvSheetOpen = false;
@@ -8146,6 +8241,8 @@
     if (sh) sh.hidden = true;
     const tc = $('#pv-tabcount');
     if (tc) tc.classList.remove('on');
+    const pa = $('#pv-tab-active');
+    if (pa) pa.classList.remove('on');
     syncOverlay();
   }
   function pvSheetCard(tab) {
@@ -8158,16 +8255,30 @@
     }
     card.title = url;
     card.dataset.bmUrl = url;
-    const thumb = el('div', 'pv-bm-thumb');
-    if (url) {
-      if (pvThumbs[url]) thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
-      else send({ cmd: 'pv_thumb', url });
-    }
     const label = pvTabLabel(tab);
+    const head = el('div', 'pv-sc-head');
+    head.appendChild(pvTabIcon(tab));
     const title = el('div', 'pv-sheet-title', label);
     title.dir = 'auto';
+    head.appendChild(title);
+    const ab = makeTabAudioBtn(tab);
+    if (ab) head.appendChild(ab);
+    const close = el('button', 'pv-sheet-close', '×');
+    close.type = 'button';
+    close.title = t('closeTab');
+    head.appendChild(close);
+    const thumb = el('div', 'pv-bm-thumb');
+    if (url && pvThumbs[url]) {
+      thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+      thumb.classList.add('has-img');
+    } else if (url) {
+      send({ cmd: 'pv_thumb', url });
+    }
     const internalUrl = pvInternalTabUrl(tab);
     const host = internalUrl || (url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : (tab.kind === 'web' ? '' : t('newTab')));
+    const fbChar = ((host || label || '?').replace(/^www\./, '').trim()[0] || '?').toUpperCase();
+    thumb.appendChild(el('div', 'pv-sc-fallback', fbChar));
+    const foot = el('div', 'pv-sc-foot');
     const sub = el('div', 'pv-sheet-url');
     if (tab.private) { sub.textContent = host ? t('privateTab') + ' · ' + host : t('privateTab'); sub.dir = 'ltr'; }
     else if (tc) {
@@ -8175,33 +8286,42 @@
       if (host) sub.append(document.createTextNode(' · ' + host));
       sub.dir = 'auto';
     } else { sub.textContent = host; sub.dir = 'ltr'; }
-    const meta = el('div', 'pv-bm-meta');
-    meta.append(title, sub);
-    const close = el('button', 'pv-sheet-close', '×');
-    close.title = t('closeTab');
-    card.append(thumb, meta, close);
+    foot.appendChild(sub);
+    card.append(head, thumb, foot);
     card.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+    card.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closePvTab(tab); } };
+    card.oncontextmenu = (e) => pvTabMenu(e, tab);
     close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
     return card;
   }
   function renderTabSheet() {
+    const sessBar = $('#pv-sheet-sessions');
     const list = $('#pv-sheet-list');
+    const footBar = $('#pv-sheet-foot');
     if (!list) return;
     list.textContent = '';
     const allSessions = pvSessions();
-    if (allSessions.length > 1) {
-      const srow = el('div', 'pv-sheet-sessions');
-      for (const s of allSessions) {
-        const chip = el('button', 'pv-sheet-schip' + (s.active ? ' active' : ''));
-        chip.type = 'button';
-        chip.style.setProperty('--sc', pvSessionHex(s));
-        chip.append(el('i'), document.createTextNode(pvSessionLabel(s) + ' (' + (s.tabCount || 0) + ')'));
-        chip.onclick = () => {
-          if (!s.active) send({ cmd: 'pv_session_switch', session: s.id });
-        };
-        srow.appendChild(chip);
+    if (sessBar) {
+      sessBar.textContent = '';
+      if (allSessions.length > 1) {
+        sessBar.hidden = false;
+        for (const s of allSessions) {
+          const chip = el('button', 'pv-sheet-schip' + (s.active ? ' active' : ''));
+          chip.type = 'button';
+          chip.style.setProperty('--sc', pvSessionHex(s));
+          chip.append(
+            el('i'),
+            el('span', '', pvSessionLabel(s)),
+            el('span', 'pv-sheet-scount', String(s.tabCount || 0)),
+          );
+          chip.onclick = () => {
+            if (!s.active) send({ cmd: 'pv_session_switch', session: s.id });
+          };
+          sessBar.appendChild(chip);
+        }
+      } else {
+        sessBar.hidden = true;
       }
-      list.appendChild(srow);
     }
     const tabs = pvState.tabs || [];
     $('#pv-sheet-count').textContent = String(tabs.length);
@@ -8226,39 +8346,28 @@
       list.appendChild(sec);
       for (const h of hibernated) list.appendChild(pvHibRow(h, { sheet: true, closeSheet: true }));
     }
-    if (pvContainers().length) {
-      const row = el('div', 'pv-sheet-ctxrow');
-      const addChip = (c, none) => {
-        const chip = el('button', 'pv-sheet-chip' + (none ? ' none' : ''));
-        const dot = el('i');
-        if (!none) dot.style.background = pvCtxColor(c);
-        chip.append(dot, document.createTextNode(none ? t('containerNone') : c.name));
-        chip.onclick = () => {
-          closeTabSheet();
-          send({ cmd: 'pv_new_tab_in', container: none ? 0 : c.id });
-          setTimeout(() => $('#pv-address').focus(), 60);
+    if (footBar) {
+      footBar.textContent = '';
+      if (pvContainers().length) {
+        footBar.hidden = false;
+        const addChip = (c, none) => {
+          const chip = el('button', 'pv-sheet-chip' + (none ? ' none' : ''));
+          chip.type = 'button';
+          const dot = el('i');
+          if (!none) dot.style.background = pvCtxColor(c);
+          chip.append(dot, document.createTextNode(none ? t('containerNone') : c.name));
+          chip.onclick = () => {
+            closeTabSheet();
+            send({ cmd: 'pv_new_tab_in', container: none ? 0 : c.id });
+            setTimeout(() => $('#pv-address').focus(), 60);
+          };
+          footBar.appendChild(chip);
         };
-        row.appendChild(chip);
-      };
-      addChip(null, true);
-      for (const c of pvContainers()) addChip(c, false);
-      list.appendChild(row);
-    }
-    for (const [key, cmd, priv] of [['newTab', 'pv_new_tab', false], ['newPrivateTab', 'pv_new_private_tab', true]]) {
-      const add = el('button', 'pv-sheet-tab pv-sheet-new');
-      const plus = el('span', 'pv-sheet-plus');
-      plus.innerHTML = priv ? PRIVATE_SVG : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>';
-      add.appendChild(plus);
-      add.appendChild(el('span', 'pv-sheet-newlabel', t(key)));
-      add.onclick = () => {
-        closeTabSheet();
-        const addr = $('#pv-address');
-        addr.value = '';
-        setAddressView('');
-        send({ cmd });
-        setTimeout(() => addr.focus(), 60);
-      };
-      list.appendChild(add);
+        addChip(null, true);
+        for (const c of pvContainers()) addChip(c, false);
+      } else {
+        footBar.hidden = true;
+      }
     }
   }
   // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
@@ -10991,14 +11100,45 @@
     else if (e && e.shiftKey) send({ cmd: 'pv_reload_hard' });
     else send({ cmd: 'pv_reload' });
   };
-  $('#pv-tabcount').onclick = () => {
+  function toggleTabSheet() {
     if (pvSheetOpen) { closeTabSheet(); return; }
     pvSheetOpen = true;
     $('#pv-tabsheet').hidden = false;
     $('#pv-tabcount').classList.add('on');
+    const pa = $('#pv-tab-active');
+    if (pa) pa.classList.add('on');
     renderTabSheet();
     syncOverlay();
+  }
+  $('#pv-tabcount').onclick = toggleTabSheet;
+  const pvTabActiveBtn = $('#pv-tab-active');
+  if (pvTabActiveBtn) {
+    pvTabActiveBtn.onclick = toggleTabSheet;
+    pvTabActiveBtn.oncontextmenu = (e) => {
+      const active = (pvState.tabs || []).find((t) => t.active);
+      if (active) pvTabMenu(e, active);
+    };
+  }
+  const pvSheetNewBtn = $('#pv-sheet-new-btn');
+  if (pvSheetNewBtn) pvSheetNewBtn.onclick = () => {
+    closeTabSheet();
+    const addr = $('#pv-address');
+    addr.value = '';
+    setAddressView('');
+    send({ cmd: 'pv_new_tab' });
+    setTimeout(() => addr.focus(), 60);
   };
+  const pvSheetPrivBtn = $('#pv-sheet-priv-btn');
+  if (pvSheetPrivBtn) pvSheetPrivBtn.onclick = () => {
+    closeTabSheet();
+    const addr = $('#pv-address');
+    addr.value = '';
+    setAddressView('');
+    send({ cmd: 'pv_new_private_tab' });
+    setTimeout(() => addr.focus(), 60);
+  };
+  const pvSheetCloseBtn = $('#pv-sheet-close-btn');
+  if (pvSheetCloseBtn) pvSheetCloseBtn.onclick = closeTabSheet;
   // ---------- tab strip drag & drop (pointer events: horizontal & vertical) ----------
   function pvDragClear() {
     const d = pvTabDrag;

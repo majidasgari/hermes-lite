@@ -71,6 +71,10 @@
         <svg class="pv-sess-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.6 5 6.4 7.8 3.6"/></svg>
       </button>
       <div id="pv-tabs"></div>
+      <button id="pv-tab-active" type="button" title="Tabs" data-i18n-title="tabsSheet">
+        <span id="pv-tab-active-fav" class="pv-tab-fav" aria-hidden="true"></span>
+        <span id="pv-tab-active-label" class="pv-tab-label" dir="auto"></span>
+      </button>
       <button id="pv-newtab" title="New tab" data-i18n-title="newTab">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
       </button>
@@ -225,10 +229,24 @@
   </div>
   <div id="pv-tabsheet" hidden>
     <div id="pv-sheet-head">
-      <span data-i18n="webPreview">Hermes Browser</span>
-      <span id="pv-sheet-count"></span>
+      <div class="pv-sheet-title-wrap">
+        <span data-i18n="webPreview">Hermes Browser</span>
+        <span id="pv-sheet-count"></span>
+      </div>
+      <div class="pv-sheet-head-actions">
+        <button type="button" id="pv-sheet-new-btn" class="pv-sheet-hbtn primary" title="New tab" data-i18n-title="newTab">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
+          <span data-i18n="newTab">New tab</span>
+        </button>
+        <button type="button" id="pv-sheet-priv-btn" class="pv-sheet-hbtn icon" title="New private tab" data-i18n-title="newPrivateTab">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.3 3.6 3.7h8.8l1.4 3.6"/><circle cx="5.2" cy="10.3" r="2"/><circle cx="10.8" cy="10.3" r="2"/><path d="M7.2 10.3h1.6"/></svg>
+        </button>
+        <button type="button" id="pv-sheet-close-btn" class="pv-sheet-hbtn icon" title="Close" data-i18n-title="close">×</button>
+      </div>
     </div>
+    <div id="pv-sheet-sessions" hidden></div>
     <div id="pv-sheet-list"></div>
+    <div id="pv-sheet-foot" hidden></div>
   </div>
   <div id="pv-bookmarks" hidden>
     <div id="nt-bg" aria-hidden="true"></div>
