@@ -19,6 +19,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 mod browser_db;
+mod dashboard;
 mod launcher;
 mod platform;
 mod qt_ffi;
@@ -1978,6 +1979,7 @@ fn recent_models_in(conn: &rusqlite::Connection) -> Vec<Value> {
         "SELECT model, COALESCE(billing_provider, ''), COALESCE(model_config, '')
          FROM sessions
          WHERE message_count > 0 AND hidden = 0 AND source NOT LIKE 'cron%'
+           AND source NOT IN ('oneshot', 'tool')
            AND COALESCE(model, '') != ''
          ORDER BY COALESCE(last_activity_at, started_at) DESC",
     ) else {
@@ -2432,26 +2434,101 @@ fn browser_geometry_path() -> PathBuf {
     home().join(".config/hermes-lite/browser-window.json")
 }
 
-fn save_geometry_to(w: &HqWin, path: &Path) {
-    if w.is_maximized() {
-        let mut v = std::fs::read_to_string(path).ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .unwrap_or_else(|| json!({}));
-        v["max"] = json!(true);
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(path, v.to_string());
-        return;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct BrowserDockState {
+    open: bool,
+    undocked: bool,
+    fill: bool,
+}
+
+impl BrowserDockState {
+    fn normalized(self) -> Self {
+        let open = self.open || self.undocked;
+        let fill = open && self.fill;
+        Self { open, undocked: self.undocked, fill }
     }
-    let (ww, hh) = w.size();
-    if ww < 400 || hh < 300 {
-        return;
-    }
+}
+
+fn read_json_object(path: &Path) -> Option<Value> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+}
+
+fn write_json_atomic(path: &Path, v: &Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, json!({"w": ww, "h": hh, "max": false}).to_string());
+    if let Ok(text) = serde_json::to_string(v) {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(tmp, path);
+        }
+    }
+}
+
+fn merge_geometry_json(existing: Option<Value>, w: i32, h: i32, maximized: bool) -> Option<Value> {
+    let mut v = existing.filter(|x| x.is_object()).unwrap_or_else(|| json!({}));
+    if maximized {
+        v["max"] = json!(true);
+        return Some(v);
+    }
+    if w < 400 || h < 300 {
+        return None;
+    }
+    v["w"] = json!(w);
+    v["h"] = json!(h);
+    v["max"] = json!(false);
+    Some(v)
+}
+
+fn merge_browser_dock_state_json(existing: Option<Value>, state: BrowserDockState) -> Value {
+    let st = state.normalized();
+    let mut v = existing.filter(|x| x.is_object()).unwrap_or_else(|| json!({}));
+    v["open"] = json!(st.open);
+    v["undocked"] = json!(st.undocked);
+    v["fill"] = json!(st.fill);
+    v
+}
+
+fn save_browser_dock_state_to(path: &Path, state: BrowserDockState) {
+    let v = merge_browser_dock_state_json(read_json_object(path), state);
+    write_json_atomic(path, &v);
+}
+
+fn resolve_browser_dock_state(
+    browser_win_json: Option<&Value>,
+    session_json: Option<&Value>,
+    restore_session_enabled: bool,
+) -> BrowserDockState {
+    if let Some(bw) = browser_win_json {
+        if bw["open"].is_boolean() || bw["undocked"].is_boolean() {
+            let undocked = bw["undocked"].as_bool().unwrap_or(false);
+            let open = bw["open"].as_bool().unwrap_or(undocked);
+            let fill = bw["fill"].as_bool().unwrap_or(false);
+            return BrowserDockState { open, undocked, fill }.normalized();
+        }
+    }
+    if restore_session_enabled {
+        if let Some(sess) = session_json {
+            let undocked = sess["undocked"].as_bool().unwrap_or(false);
+            let open = sess["open"].as_bool().unwrap_or(undocked);
+            let fill = sess["fill"].as_bool().unwrap_or(false);
+            return BrowserDockState { open, undocked, fill }.normalized();
+        }
+    }
+    BrowserDockState::default()
+}
+
+fn save_geometry_to(w: &HqWin, path: &Path) {
+    if w.is_fullscreen() {
+        return;
+    }
+    let (ww, hh) = w.size();
+    if let Some(v) = merge_geometry_json(read_json_object(path), ww, hh, w.is_maximized()) {
+        write_json_atomic(path, &v);
+    }
 }
 
 fn restore_geometry_from(w: &HqWin, path: &Path) -> bool {
@@ -2646,6 +2723,7 @@ fn search_messages(q: &str, limit: i64) -> Value {
            AND m.content LIKE ?1 ESCAPE '\\'
            AND COALESCE(s.message_count, 0) > 0 AND COALESCE(s.hidden, 0) = 0
            AND s.source NOT LIKE 'cron%'
+           AND s.source NOT IN ('oneshot', 'tool')
          ORDER BY m.timestamp DESC, m.id DESC LIMIT ?2",
     ) else {
         return json!([]);
@@ -2697,6 +2775,7 @@ fn sessions() -> Value {
                 COALESCE(project_id, '')
          FROM sessions
          WHERE message_count > 0 AND hidden = 0 AND source NOT LIKE 'cron%'
+           AND source NOT IN ('oneshot', 'tool')
          ORDER BY COALESCE(archived, 0) ASC, COALESCE(last_activity_at, started_at) DESC LIMIT 300",
     ) {
         Ok(s) => s,
@@ -3061,7 +3140,7 @@ fn parse_internal_page_url(raw: &str) -> Option<(&'static str, String)> {
         "settings" => {
             if matches!(
                 sub.as_str(),
-                "appearance" | "reading" | "privacy" | "containers" | "scripts" | "shortcuts"
+                "appearance" | "dashboard" | "reading" | "privacy" | "sessions" | "containers" | "scripts" | "shortcuts"
             ) {
                 Some(("settings", format!("hermes://settings/{sub}")))
             } else {
@@ -4032,6 +4111,41 @@ fn handle_http(mut stream: std::net::TcpStream, token: &str) {
         let _ = stream.write_all(hdr.as_bytes());
         if !head_only {
             let _ = stream.write_all(body);
+        }
+        return;
+    }
+    if path_part == "/dashboard/theme.css" {
+        if q.get("t").copied().unwrap_or("") != token {
+            return http_404(&mut stream);
+        }
+        let snap = dashboard::resolve_theme_snapshot(&load_config(), os_theme(), token);
+        let body = dashboard::render_theme_css(&snap);
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        if !head_only {
+            let _ = stream.write_all(body.as_bytes());
+        }
+        return;
+    }
+    if path_part == "/dashboard" {
+        if q.get("t").copied().unwrap_or("") != token {
+            return http_404(&mut stream);
+        }
+        let Some(raw_html) = dashboard::read_saved_html() else {
+            return http_404(&mut stream);
+        };
+        let snap = dashboard::resolve_theme_snapshot(&load_config(), os_theme(), token);
+        let body = dashboard::prepare_served_html(&raw_html, &snap, token, dashboard::theme_version());
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        if !head_only {
+            let _ = stream.write_all(body.as_bytes());
         }
         return;
     }
@@ -5846,6 +5960,19 @@ fn default_session() -> PvSession {
     }
 }
 
+fn is_default_session_id(sid: u64, list: &[PvSession]) -> bool {
+    if list.iter().any(|s| s.id == 1) {
+        sid == 1
+    } else {
+        list.first().map(|s| s.id == sid).unwrap_or(false)
+    }
+}
+
+fn is_blank_new_tab_info(kind: &str, url: &str) -> bool {
+    let u = url.trim();
+    kind == "web" && (u.is_empty() || u.eq_ignore_ascii_case("about:blank"))
+}
+
 fn session_color(color: &str) -> String {
     if SESSION_COLORS.contains(&color) { color.to_string() } else { "blue".to_string() }
 }
@@ -6862,6 +6989,9 @@ impl PreviewCtl {
                         | "pvNtShowBookmarks"
                         | "pvNtCardStyle"
                         | "pvAutoProjectSession"
+                        | "pvDashEnabled"
+                        | "pvDashPrompt"
+                        | "pvDashIntervalHours"
                 );
                 if allowed {
                     let mut cfg = load_config();
@@ -6906,6 +7036,17 @@ impl PreviewCtl {
                             apply_native_dark(dark);
                             self.refresh_detached_backdrop();
                             self.set_tabs_background(dark);
+                            dashboard::bump_theme_version();
+                        }
+                        "pvAccent" | "pvBgPreset" | "pvBgCustom" | "pvBgBlur" | "pvBgDim" => {
+                            dashboard::bump_theme_version();
+                        }
+                        "pvDashEnabled" | "pvDashPrompt" | "pvDashIntervalHours" => {
+                            dashboard::notify_config_changed();
+                            let st_json = dashboard::status_json(&cfg, file_server());
+                            self.eval_chrome(&format!(
+                                "window.__pvDashboardState && window.__pvDashboardState({st_json})"
+                            ));
                         }
                         _ => {}
                     }
@@ -6931,11 +7072,77 @@ impl PreviewCtl {
                         obj.insert("pvBgPreset".into(), json!("custom"));
                     }
                     save_config(&cfg);
+                    dashboard::bump_theme_version();
                     self.eval_chrome(&format!(
                         "window.__pvConfigSync && window.__pvConfigSync({})",
                         json!({ "pvBgCustom": path, "pvBgPreset": "custom" })
                     ));
                 }
+            }
+            "pv_dash_status" => {
+                let st_json = dashboard::status_json(&load_config(), file_server());
+                eval(&format!("window.__pvDashboardState && window.__pvDashboardState({st_json})"));
+            }
+            "pv_dash_save" => {
+                let mut cfg = load_config();
+                let mut patch = serde_json::Map::new();
+                if let Some(obj) = cfg.as_object_mut() {
+                    if let Some(v) = msg.get("enabled") {
+                        let b = v.as_bool().unwrap_or(false);
+                        obj.insert("pvDashEnabled".into(), json!(b));
+                        patch.insert("pvDashEnabled".into(), json!(b));
+                    }
+                    if let Some(v) = msg.get("prompt") {
+                        let s = v.as_str().unwrap_or("").to_string();
+                        obj.insert("pvDashPrompt".into(), json!(s));
+                        patch.insert("pvDashPrompt".into(), json!(s));
+                    }
+                    if let Some(v) = msg.get("intervalHours") {
+                        let h = v.as_f64().unwrap_or(6.0).clamp(0.25, 168.0);
+                        obj.insert("pvDashIntervalHours".into(), json!(h));
+                        patch.insert("pvDashIntervalHours".into(), json!(h));
+                    }
+                }
+                save_config(&cfg);
+                dashboard::notify_config_changed();
+                if msg["refresh"].as_bool() == Some(true) {
+                    dashboard::trigger_now();
+                }
+                if !patch.is_empty() {
+                    self.eval_chrome(&format!(
+                        "window.__pvConfigSync && window.__pvConfigSync({})",
+                        Value::Object(patch)
+                    ));
+                }
+                let st_json = dashboard::status_json(&cfg, file_server());
+                self.eval_chrome(&format!(
+                    "window.__pvDashboardState && window.__pvDashboardState({st_json})"
+                ));
+            }
+            "pv_dash_refresh" => {
+                dashboard::trigger_now();
+                let st_json = dashboard::status_json(&load_config(), file_server());
+                self.eval_chrome(&format!(
+                    "window.__pvDashboardState && window.__pvDashboardState({st_json})"
+                ));
+            }
+            "pv_dash_cancel" => {
+                dashboard::cancel_running();
+                let st_json = dashboard::status_json(&load_config(), file_server());
+                self.eval_chrome(&format!(
+                    "window.__pvDashboardState && window.__pvDashboardState({st_json})"
+                ));
+            }
+            "pv_dash_preview_prompt" => {
+                let text = dashboard::preview_prompt(
+                    &load_config(),
+                    os_theme(),
+                    &file_server().1,
+                    msg["prompt"].as_str(),
+                    msg["intervalHours"].as_f64(),
+                );
+                let encoded = serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into());
+                eval(&format!("window.__pvDashboardPromptPreview && window.__pvDashboardPromptPreview({encoded})"));
             }
             "pv_read_image" => {
                 let id = msg["id"].as_u64().unwrap_or(0);
@@ -7061,7 +7268,8 @@ impl PreviewCtl {
             }
             "pv_session_delete" => {
                 let sid = msg["session"].as_u64().unwrap_or(0);
-                let payload = match self.session_delete(sid) {
+                let move_to = msg["moveTo"].as_u64().filter(|&x| x > 0);
+                let payload = match self.session_delete(sid, move_to) {
                     Ok(()) => json!({ "ok": true, "op": "delete", "id": sid }),
                     Err(e) => json!({ "ok": false, "op": "delete", "id": sid, "error": e }),
                 };
@@ -8060,11 +8268,30 @@ impl PreviewCtl {
                     .map(|x| x.project_id.clone())
                     .unwrap_or_default();
                 if !project.is_empty() {
-                    if let Some(found) = s.sessions.iter().find(|x| x.project_id == project) {
-                        if found.id != s.active_session {
-                            switch_to = Some(found.id);
+                    let pname_trim = project_name.trim();
+                    let found_id = s.sessions.iter().find(|x| x.project_id == project).map(|x| x.id)
+                        .or_else(|| {
+                            if pname_trim.is_empty() {
+                                None
+                            } else {
+                                let pos = s.sessions.iter().position(|x| {
+                                    x.project_id.is_empty()
+                                        && !x.name.is_empty()
+                                        && x.name.eq_ignore_ascii_case(pname_trim)
+                                });
+                                if let Some(p) = pos {
+                                    s.sessions[p].project_id = project.to_string();
+                                    Some(s.sessions[p].id)
+                                } else {
+                                    None
+                                }
+                            }
+                        });
+                    if let Some(fid) = found_id {
+                        if fid != s.active_session {
+                            switch_to = Some(fid);
                         }
-                    } else if (s.open || s.undocked) && !cur_proj.is_empty() && cur_proj != project && !project_name.trim().is_empty() {
+                    } else if (s.open || s.undocked) && !cur_proj.is_empty() && cur_proj != project && !pname_trim.is_empty() {
                         auto_create = true;
                     }
                 } else if !cur_proj.is_empty() {
@@ -8215,25 +8442,101 @@ impl PreviewCtl {
         self.push_state();
         Ok(())
     }
-    fn session_delete(&self, sid: u64) -> Result<(), &'static str> {
-        let (ids, was_active, next_sid) = {
+    fn session_delete(&self, sid: u64, move_to: Option<u64>) -> Result<(), &'static str> {
+        let (close_ids, was_active, prev_active, next_sid) = {
             let s = self.st.borrow();
+            if is_default_session_id(sid, &s.sessions) {
+                return Err("default_session");
+            }
             if s.sessions.len() <= 1 {
                 return Err("last_session");
             }
             let Some(pos) = s.sessions.iter().position(|x| x.id == sid) else {
                 return Err("missing");
             };
-            let ids: Vec<u64> = s.tabs.iter().filter(|t| t.session == sid).map(|t| t.id).collect();
-            let was_active = s.active_session == sid;
-            let remaining: Vec<u64> = s.sessions.iter().filter(|x| x.id != sid).map(|x| x.id).collect();
-            let next_sid = remaining[pos.min(remaining.len() - 1)];
-            (ids, was_active, next_sid)
+            if let Some(dst) = move_to {
+                if dst == sid || !s.sessions.iter().any(|x| x.id == dst) {
+                    return Err("invalid_target");
+                }
+                let blank_ids: Vec<u64> = s.tabs.iter()
+                    .filter(|t| t.session == sid && is_blank_new_tab_info(t.kind, &t.url.borrow()))
+                    .map(|t| t.id)
+                    .collect();
+                (blank_ids, s.active_session == sid, s.active, dst)
+            } else {
+                let ids: Vec<u64> = s.tabs.iter().filter(|t| t.session == sid).map(|t| t.id).collect();
+                let was_active = s.active_session == sid;
+                let remaining: Vec<u64> = s.sessions.iter().filter(|x| x.id != sid).map(|x| x.id).collect();
+                let next_sid = remaining[pos.min(remaining.len() - 1)];
+                (ids, was_active, s.active, next_sid)
+            }
         };
-        for id in &ids {
+        for id in &close_ids {
             self.pip_release_tab(*id);
         }
-        let removed: Vec<PvTab> = {
+        let (removed, select_after) = if let Some(dst) = move_to {
+            let mut s = self.st.borrow_mut();
+            let mut rem = Vec::new();
+            let mut kept = Vec::new();
+            let mut first_moved: Option<u64> = None;
+            let mut prev_active_moved = false;
+            for mut t in s.tabs.drain(..) {
+                if t.session == sid {
+                    if is_blank_new_tab_info(t.kind, &t.url.borrow()) {
+                        rem.push(t);
+                    } else {
+                        if first_moved.is_none() {
+                            first_moved = Some(t.id);
+                        }
+                        if t.id == prev_active {
+                            prev_active_moved = true;
+                        }
+                        t.session = dst;
+                        kept.push(t);
+                    }
+                } else {
+                    kept.push(t);
+                }
+            }
+            s.tabs = kept;
+            for g in &mut s.groups {
+                if g.session == sid {
+                    g.session = dst;
+                }
+            }
+            s.sessions.retain(|x| x.id != sid);
+            prune_groups_in(&mut s);
+            let sel = if was_active {
+                s.active_session = dst;
+                if prev_active_moved {
+                    if let Some(d) = s.sessions.iter_mut().find(|x| x.id == dst) {
+                        d.active_tab = prev_active;
+                    }
+                    Some(prev_active)
+                } else if let Some(fid) = first_moved {
+                    if let Some(d) = s.sessions.iter_mut().find(|x| x.id == dst) {
+                        d.active_tab = fid;
+                    }
+                    Some(fid)
+                } else {
+                    None
+                }
+            } else {
+                let dst_valid = s.sessions.iter()
+                    .find(|x| x.id == dst)
+                    .map(|x| x.active_tab != 0 && s.tabs.iter().any(|t| t.id == x.active_tab && t.session == dst))
+                    .unwrap_or(false);
+                if !dst_valid {
+                    if let Some(fid) = first_moved {
+                        if let Some(d) = s.sessions.iter_mut().find(|x| x.id == dst) {
+                            d.active_tab = fid;
+                        }
+                    }
+                }
+                None
+            };
+            (rem, sel)
+        } else {
             let mut s = self.st.borrow_mut();
             let (rem, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| t.session == sid);
             s.tabs = kept;
@@ -8243,14 +8546,18 @@ impl PreviewCtl {
                 s.active_session = next_sid;
             }
             prune_groups_in(&mut s);
-            rem
+            (rem, None)
         };
         for tab in removed {
             self.host.remove_webview(&tab.wv);
             tab.wv.destroy();
         }
         if was_active {
-            self.session_switch(next_sid);
+            if let Some(tid) = select_after {
+                self.select(tid);
+            } else {
+                self.session_switch(next_sid);
+            }
         } else {
             self.push_state();
         }
@@ -8416,6 +8723,9 @@ impl PreviewCtl {
                 .collect();
             let sessions: Vec<Value> = s.sessions.iter().map(|sess| {
                 let tab_count = s.tabs.iter().filter(|t| t.session == sess.id).count();
+                let content_tab_count = s.tabs.iter()
+                    .filter(|t| t.session == sess.id && !is_blank_new_tab_info(t.kind, &t.url.borrow()))
+                    .count();
                 let pinned_count = s.tabs.iter().filter(|t| t.session == sess.id && t.pinned).count();
                 let playing_audio = s.tabs.iter().any(|t| t.session == sess.id && t.kind == "web" && t.wv.is_playing_audio());
                 json!({
@@ -8423,7 +8733,9 @@ impl PreviewCtl {
                     "name": sess.name,
                     "color": sess.color,
                     "active": sess.id == s.active_session,
+                    "isDefault": is_default_session_id(sess.id, &s.sessions),
                     "tabCount": tab_count,
+                    "contentTabCount": content_tab_count,
                     "pinnedCount": pinned_count,
                     "playingAudio": playing_audio,
                     "projectId": sess.project_id,
@@ -9255,6 +9567,13 @@ impl PreviewCtl {
         }
         self.push_state();
     }
+    fn dock_state(&self) -> BrowserDockState {
+        let s = self.st.borrow();
+        BrowserDockState { open: s.open, undocked: s.undocked, fill: s.fill }.normalized()
+    }
+    fn save_dock_state(&self) {
+        save_browser_dock_state_to(&browser_geometry_path(), self.dock_state());
+    }
     fn save_session(&self) {
         if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
         let s = self.st.borrow();
@@ -9308,6 +9627,8 @@ impl PreviewCtl {
         session_save(&json!({
             "version": 2,
             "open": s.open,
+            "undocked": s.undocked,
+            "fill": s.fill,
             "activeSession": s.active_session,
             "sessionNext": s.session_next,
             "sessions": sessions,
@@ -9317,15 +9638,20 @@ impl PreviewCtl {
         }));
     }
     /// "saved session" option: reload the previous session's tabs at launch (config
-    /// `savedSession: false` disables it).
-    fn restore_session(&self) {
+    /// `savedSession: false` disables it). Returns the browser dock state to apply once
+    /// the main window is shown.
+    fn restore_session(&self) -> BrowserDockState {
         let cfg = load_config();
         let enabled = cfg["savedSession"].as_bool().unwrap_or(true);
         SAVE_SESSION_ENABLED.store(enabled, Ordering::Relaxed);
-        if !enabled { return; }
-        let Some(saved) = session_load() else { return };
+        let saved = if enabled { session_load() } else { None };
+        let dock_state = resolve_browser_dock_state(
+            read_json_object(&browser_geometry_path()).as_ref(),
+            saved.as_ref(),
+            enabled,
+        );
+        let Some(saved) = saved else { return dock_state };
         let tabs = saved["tabs"].as_array().cloned().unwrap_or_default();
-        let saved_open = saved["open"].as_bool().unwrap_or(false);
         let want_active_legacy = saved["active"].as_u64().unwrap_or(0) as usize;
         // Restore sessions list first (even if there are 0 saved URL tabs).
         let mut sess_want_active: HashMap<u64, usize> = HashMap::new();
@@ -9476,8 +9802,7 @@ impl PreviewCtl {
             }
         }
         if !any_id {
-            if saved_open { self.show(); } else { self.push_state(); }
-            return;
+            return dock_state;
         }
         {
             let mut used: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -9519,14 +9844,23 @@ impl PreviewCtl {
             }
             self.select(active);
         }
-        if saved_open {
-            if active_opt.is_none() {
-                let id = self.add_tab("about:blank");
-                self.select(id);
-            }
-            self.show();
-        } else {
+        dock_state
+    }
+    fn apply_restored_dock_state(&self, dock: BrowserDockState) {
+        let dock = dock.normalized();
+        if !dock.open {
             self.push_state();
+            return;
+        }
+        if self.active_id().is_none() {
+            let id = self.add_tab("about:blank");
+            self.select(id);
+        }
+        self.st.borrow_mut().fill = dock.fill;
+        if dock.undocked {
+            self.undock();
+        } else {
+            self.show();
         }
     }
     fn sync_chat(&self) {
@@ -9602,6 +9936,7 @@ impl PreviewCtl {
     }
     fn show(&self) {
         self.st.borrow_mut().open = true;
+        self.save_dock_state();
         self.apply_geometry();
         self.sync_host_top();
         self.sync_content();
@@ -9617,6 +9952,7 @@ impl PreviewCtl {
             s.overlay = false;
             s.fill = false;
         }
+        self.save_dock_state();
         self.apply_geometry();
         self.sync_chat();
         self.push_state();
@@ -9711,6 +10047,7 @@ impl PreviewCtl {
         if self.st.borrow().undocked { return; }
         let fill = !self.st.borrow().fill;
         self.st.borrow_mut().fill = fill;
+        self.save_dock_state();
         self.apply_geometry();
         self.sync_host_top();
         self.sync_chat();
@@ -9824,7 +10161,7 @@ impl PreviewCtl {
                 pending.set(true);
                 let w = w.clone();
                 let pending = pending.clone();
-                qt_ffi::timeout_once(Duration::from_millis(700), move || {
+                qt_ffi::timeout_once(Duration::from_millis(250), move || {
                     pending.set(false);
                     if w.is_visible() {
                         save_geometry_to(&w, &browser_geometry_path());
@@ -9868,6 +10205,7 @@ impl PreviewCtl {
         self.det_meta_ver.set(0);
         *self.undock.borrow_mut() = Some(UndockWin { win: win.clone(), chrome, full });
         { let mut s = self.st.borrow_mut(); s.undocked = true; s.open = true; }
+        self.save_dock_state();
         win.show();
         if start_max { win.maximize(); }
         self.apply_geometry();
@@ -9879,6 +10217,7 @@ impl PreviewCtl {
     /// Bring the detached browser back into the chat window's preview pane.
     fn dock(&self) {
         if !self.close_undock() { return; }
+        self.save_dock_state();
         self.sync_content();
         self.sync_chat();
         self.push_state();
@@ -11645,7 +11984,7 @@ fn main() {
         }
         pvctl.set_side(init_cfg["lang"].as_str() == Some("fa"));
         pvctl.init_adblock();
-        pvctl.restore_session();
+        let restored_dock = pvctl.restore_session();
 
         {
             let pv = pvctl.clone();
@@ -11770,6 +12109,7 @@ fn main() {
                             }
                         }
                         if !mirror.is_empty() {
+                            dashboard::bump_theme_version();
                             pv_ipc.eval_detached(&format!(
                                 "window.__pvConfigSync && window.__pvConfigSync({})",
                                 Value::Object(mirror)
@@ -12469,6 +12809,7 @@ fn main() {
         }
         start_wake_listener(js_tx_shortcut);
         watch_os_theme(js_tx.clone());
+        dashboard::start_scheduler(js_tx.clone(), load_config, os_theme, file_server);
 
         // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
         let pv_br = pvctl.clone();
@@ -12767,15 +13108,26 @@ fn main() {
                     }
                     "delete_session" => {
                         let sref = params["session"].as_str().unwrap_or("").trim();
-                        let sid = {
+                        let move_ref = params["move_to"].as_str().unwrap_or("").trim();
+                        let (sid, move_to) = {
                             let s = pv_br.st.borrow();
-                            resolve_session_ref(sref, &s.sessions)
+                            let src = resolve_session_ref(sref, &s.sessions);
+                            let dst = if move_ref.is_empty() {
+                                None
+                            } else {
+                                resolve_session_ref(move_ref, &s.sessions)
+                            };
+                            (src, dst)
                         };
                         let Some(id) = sid else {
                             let _ = reply.send(err(&format!("no session matching '{sref}'")));
                             continue;
                         };
-                        match pv_br.session_delete(id) {
+                        if !move_ref.is_empty() && move_to.is_none() {
+                            let _ = reply.send(err(&format!("no target session matching '{move_ref}'")));
+                            continue;
+                        }
+                        match pv_br.session_delete(id, move_to) {
                             Ok(()) => {
                                 let active_s = pv_br.st.borrow().active_session;
                                 let _ = reply.send(ok(json!({ "success": true, "deleted": id, "active_session": active_s })));
@@ -12886,10 +13238,11 @@ fn main() {
             true
         });
         // Channel -> main loop -> JS.
-        const PANEL_CB: [&str; 8] = [
+        const PANEL_CB: [&str; 10] = [
             "window.__filesList", "window.__gitChanges", "window.__gitDiff",
             "window.__readText", "window.__fileUrl", "window.__fileArchive",
             "window.__videoPrepare", "window.__pvSuggest",
+            "window.__pvDashboardState", "window.__pvDashboardPromptPreview",
         ];
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
@@ -12964,6 +13317,10 @@ fn main() {
         window.set_close_cb(move || {
             save_geometry(&w_close);
             if quitting_del.get() {
+                if let Some(u) = &*pv_quit.undock.borrow() {
+                    save_geometry_to(&u.win, &browser_geometry_path());
+                }
+                pv_quit.save_dock_state();
                 pv_quit.save_session();
                 return true;
             }
@@ -12998,6 +13355,7 @@ fn main() {
                             p.win.hide();
                         }
                         tray_win.hide();
+                        pv_tray_quit.save_dock_state();
                         pv_tray_quit.save_session();
                         browser_db::close_db();
                         qt_ffi::app_quit();
@@ -13020,6 +13378,7 @@ fn main() {
             if start_maximized {
                 window.maximize();
             }
+            pvctl.apply_restored_dock_state(restored_dock);
         }
     }
 
@@ -13216,7 +13575,8 @@ mod tests {
                 ('s7', 'hidden-m', 'p', '', 3, 1, 'cli', 120.0, 10.0),
                 ('s8', 'empty-msg', 'p', '', 0, 0, 'cli', 130.0, 10.0),
                 ('s9', 'cron-m', 'p', '', 3, 0, 'cron:daily', 140.0, 10.0),
-                ('s10', '', 'p', '', 3, 0, 'cli', 150.0, 10.0);",
+                ('s10', '', 'p', '', 3, 0, 'cli', 150.0, 10.0),
+                ('s11', 'oneshot-m', 'p', '', 3, 0, 'oneshot', 160.0, 10.0);",
         )
         .unwrap();
         let got = recent_models_in(&conn);
@@ -14450,6 +14810,32 @@ mod tests {
     }
 
     #[test]
+    fn session_default_and_blank_tab_helpers() {
+        let list = vec![
+            default_session(),
+            PvSession { id: 2, name: "Work".into(), color: "purple".into(), active_tab: 0, project_id: String::new() },
+        ];
+        assert!(is_default_session_id(1, &list));
+        assert!(!is_default_session_id(2, &list));
+
+        let no_id1 = vec![
+            PvSession { id: 5, name: "First".into(), color: "blue".into(), active_tab: 0, project_id: String::new() },
+            PvSession { id: 6, name: "Second".into(), color: "green".into(), active_tab: 0, project_id: String::new() },
+        ];
+        assert!(is_default_session_id(5, &no_id1));
+        assert!(!is_default_session_id(6, &no_id1));
+
+        assert!(is_blank_new_tab_info("web", ""));
+        assert!(is_blank_new_tab_info("web", "about:blank"));
+        assert!(is_blank_new_tab_info("web", " ABOUT:BLANK "));
+        assert!(!is_blank_new_tab_info("web", "https://example.com"));
+        assert!(!is_blank_new_tab_info("settings", "hermes://settings"));
+        assert!(!is_blank_new_tab_info("downloads", "hermes://downloads"));
+        assert!(!is_blank_new_tab_info("bookmarks", "hermes://bookmarks"));
+        assert!(!is_blank_new_tab_info("history", "hermes://history"));
+    }
+
+    #[test]
     fn qt_profile_data_dir_paths() {
         let p0 = qt_profile_data_dir(0);
         assert!(p0.ends_with(".local/share/hermes-lite/qt-webdata"));
@@ -14527,6 +14913,14 @@ mod tests {
             Some(("settings", "hermes://settings/appearance".to_string()))
         );
         assert_eq!(
+            parse_internal_page_url("hermes://settings/dashboard"),
+            Some(("settings", "hermes://settings/dashboard".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/sessions"),
+            Some(("settings", "hermes://settings/sessions".to_string()))
+        );
+        assert_eq!(
             parse_internal_page_url("hermes://settings/containers"),
             Some(("settings", "hermes://settings/containers".to_string()))
         );
@@ -14573,5 +14967,150 @@ mod tests {
             pv_key_shortcut(0x4f, 32, HQ_MOD_CTRL | HQ_MOD_SHIFT),
             Some(PvShortcut::Bookmarks)
         );
+    }
+
+    #[test]
+    fn merge_geometry_preserves_dock_state_and_skips_tiny_sizes() {
+        let base = json!({ "w": 1273, "h": 902, "max": false, "open": true, "undocked": true, "fill": false });
+        // Non-maximized resize keeps dock keys.
+        let resized = merge_geometry_json(Some(base.clone()), 1024, 720, false).unwrap();
+        assert_eq!(resized["w"], 1024);
+        assert_eq!(resized["h"], 720);
+        assert_eq!(resized["max"], false);
+        assert_eq!(resized["open"], true);
+        assert_eq!(resized["undocked"], true);
+        assert_eq!(resized["fill"], false);
+
+        // Maximizing preserves previous unmaximized w/h and dock keys.
+        let maxed = merge_geometry_json(Some(resized.clone()), 1920, 1080, true).unwrap();
+        assert_eq!(maxed["w"], 1024);
+        assert_eq!(maxed["h"], 720);
+        assert_eq!(maxed["max"], true);
+        assert_eq!(maxed["open"], true);
+        assert_eq!(maxed["undocked"], true);
+        assert_eq!(maxed["fill"], false);
+
+        // Undersized non-maximized geometry is ignored.
+        assert_eq!(merge_geometry_json(Some(base), 320, 240, false), None);
+    }
+
+    #[test]
+    fn merge_browser_dock_state_preserves_geometry_and_normalizes() {
+        let initial = json!({ "w": 1273, "h": 902, "max": true });
+        let undocked = merge_browser_dock_state_json(
+            Some(initial),
+            BrowserDockState { open: false, undocked: true, fill: false },
+        );
+        assert_eq!(undocked["w"], 1273);
+        assert_eq!(undocked["h"], 902);
+        assert_eq!(undocked["max"], true);
+        assert_eq!(undocked["open"], true);
+        assert_eq!(undocked["undocked"], true);
+        assert_eq!(undocked["fill"], false);
+
+        let docked_fill = merge_browser_dock_state_json(
+            Some(undocked),
+            BrowserDockState { open: true, undocked: false, fill: true },
+        );
+        assert_eq!(docked_fill["w"], 1273);
+        assert_eq!(docked_fill["h"], 902);
+        assert_eq!(docked_fill["max"], true);
+        assert_eq!(docked_fill["open"], true);
+        assert_eq!(docked_fill["undocked"], false);
+        assert_eq!(docked_fill["fill"], true);
+
+        let closed = merge_browser_dock_state_json(
+            Some(docked_fill),
+            BrowserDockState { open: false, undocked: false, fill: true },
+        );
+        assert_eq!(closed["w"], 1273);
+        assert_eq!(closed["h"], 902);
+        assert_eq!(closed["max"], true);
+        assert_eq!(closed["open"], false);
+        assert_eq!(closed["undocked"], false);
+        assert_eq!(closed["fill"], false);
+    }
+
+    #[test]
+    fn resolve_browser_dock_state_precedence_and_legacy_fallback() {
+        let bw_undocked = json!({ "w": 1100, "h": 780, "max": false, "open": true, "undocked": true, "fill": false });
+        let bw_geo_only = json!({ "w": 1100, "h": 780, "max": false });
+        let sess_open = json!({ "open": true });
+        let sess_undocked = json!({ "open": true, "undocked": true, "fill": false });
+
+        // Explicit browser-window.json wins even when savedSession is false.
+        assert_eq!(
+            resolve_browser_dock_state(Some(&bw_undocked), Some(&sess_open), false),
+            BrowserDockState { open: true, undocked: true, fill: false }
+        );
+
+        // Falls back to legacy session.json when browser-window.json has no dock keys.
+        assert_eq!(
+            resolve_browser_dock_state(Some(&bw_geo_only), Some(&sess_open), true),
+            BrowserDockState { open: true, undocked: false, fill: false }
+        );
+        assert_eq!(
+            resolve_browser_dock_state(Some(&bw_geo_only), Some(&sess_undocked), true),
+            BrowserDockState { open: true, undocked: true, fill: false }
+        );
+
+        // When savedSession is disabled and browser-window.json has no dock keys, stay closed.
+        assert_eq!(
+            resolve_browser_dock_state(Some(&bw_geo_only), Some(&sess_undocked), false),
+            BrowserDockState::default()
+        );
+        assert_eq!(
+            resolve_browser_dock_state(None, None, true),
+            BrowserDockState::default()
+        );
+    }
+
+    #[test]
+    fn browser_dock_state_roundtrip_on_disk() {
+        let dir = std::env::temp_dir().join(format!("hl-dock-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("browser-window.json");
+
+        // Save initial geometry, then undock, resize, maximize, dock, and close.
+        let g = merge_geometry_json(None, 1200, 820, false).unwrap();
+        write_json_atomic(&path, &g);
+
+        save_browser_dock_state_to(&path, BrowserDockState { open: true, undocked: true, fill: false });
+        let v1 = read_json_object(&path).unwrap();
+        assert_eq!(v1["w"], 1200);
+        assert_eq!(v1["h"], 820);
+        assert_eq!(v1["open"], true);
+        assert_eq!(v1["undocked"], true);
+
+        let g2 = merge_geometry_json(read_json_object(&path), 1300, 860, false).unwrap();
+        write_json_atomic(&path, &g2);
+        let g3 = merge_geometry_json(read_json_object(&path), 1920, 1080, true).unwrap();
+        write_json_atomic(&path, &g3);
+        let v2 = read_json_object(&path).unwrap();
+        assert_eq!(v2["w"], 1300);
+        assert_eq!(v2["h"], 860);
+        assert_eq!(v2["max"], true);
+        assert_eq!(v2["open"], true);
+        assert_eq!(v2["undocked"], true);
+
+        save_browser_dock_state_to(&path, BrowserDockState { open: true, undocked: false, fill: true });
+        let v3 = read_json_object(&path).unwrap();
+        assert_eq!(v3["w"], 1300);
+        assert_eq!(v3["h"], 860);
+        assert_eq!(v3["max"], true);
+        assert_eq!(v3["open"], true);
+        assert_eq!(v3["undocked"], false);
+        assert_eq!(v3["fill"], true);
+
+        save_browser_dock_state_to(&path, BrowserDockState { open: false, undocked: false, fill: false });
+        let v4 = read_json_object(&path).unwrap();
+        assert_eq!(v4["w"], 1300);
+        assert_eq!(v4["h"], 860);
+        assert_eq!(v4["max"], true);
+        assert_eq!(v4["open"], false);
+        assert_eq!(v4["undocked"], false);
+        assert_eq!(v4["fill"], false);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

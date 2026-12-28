@@ -184,6 +184,96 @@ async function verticalSessionsTest(lang) {
   document.getElementById('test-result').textContent = JSON.stringify(out);
 }
 
+function settingsSessionsTest() {
+  const out = {};
+  try {
+    window.__boot({ config: { lang: 'fa', theme: 'light' }, browserWindow: true, osTheme: 'light' });
+    const msgs = () => (window.__sent || []).map((r) => { try { return JSON.parse(r); } catch (_) { return null; } }).filter(Boolean);
+    const last = (cmd) => {
+      const hits = msgs().filter((m) => m.cmd === cmd);
+      return hits.length ? hits[hits.length - 1] : null;
+    };
+    window.__previewState({
+      open: true, undocked: true, width: 1400,
+      activeSession: 1,
+      sessions: [
+        { id: 1, name: '', color: 'blue', active: true, isDefault: true, tabCount: 2, contentTabCount: 2, pinnedCount: 0, playingAudio: false, projectId: '' },
+        { id: 2, name: 'کار', color: 'purple', active: false, isDefault: false, tabCount: 1, contentTabCount: 0, pinnedCount: 0, playingAudio: false, projectId: '' },
+        { id: 3, name: 'تحقیق', color: 'teal', active: false, isDefault: false, tabCount: 3, contentTabCount: 2, pinnedCount: 0, playingAudio: false, projectId: 'p1' },
+      ],
+      tabs: [
+        { id: 10, kind: 'settings', url: 'hermes://settings/sessions', title: '', active: true },
+      ],
+      groups: [],
+    });
+    const pane = document.getElementById('pbs-pane-sessions');
+    out.addr = document.getElementById('pv-address').value;
+    out.paneHidden = pane.hidden;
+    const autoToggle = document.getElementById('pbs-auto-proj-session');
+    out.autoDefaultChecked = !!(autoToggle && autoToggle.checked);
+    window.__sent = [];
+    autoToggle.checked = false;
+    autoToggle.dispatchEvent(new Event('change'));
+    out.autoToggleMsg = last('pv_set_config_key');
+
+    const rows = Array.from(document.querySelectorAll('#pbs-sess-list .pbc-row'));
+    out.rowCount = rows.length;
+    out.defaultHasDelete = !!rows[0].querySelector('[data-act="delete"]');
+    out.emptyHasDelete = !!rows[1].querySelector('[data-act="delete"]');
+    out.busyHasDelete = !!rows[2].querySelector('[data-act="delete"]');
+
+    // Also verify default session has no delete button in popover
+    document.getElementById('pv-session-btn').click();
+    out.popoverDefaultHasDelete = !!document.querySelector('#pv-sessions-pop .pv-sess-row[data-session-id="1"] .pv-sess-act.del');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    // Create session from settings stays on page (switch: false)
+    document.getElementById('pbs-sess-new').click();
+    document.getElementById('pbs-sess-f-name').value = 'پروژه جدید';
+    window.__sent = [];
+    document.getElementById('pbs-sess-f-save').click();
+    out.createMsg = last('pv_session_create');
+    window.__pvSessionResult({ ok: true, op: 'create', id: 4 });
+
+    // Edit session from settings
+    rows[1].querySelector('[data-act="edit"]').click();
+    document.getElementById('pbs-sess-f-name').value = 'کار مهم';
+    window.__sent = [];
+    document.getElementById('pbs-sess-f-save').click();
+    out.updateMsg = last('pv_session_update');
+    window.__pvSessionResult({ ok: true, op: 'update', id: 2 });
+
+    // Delete empty session (only new tab) -> deletes immediately with no warning box
+    window.__sent = [];
+    document.querySelectorAll('#pbs-sess-list .pbc-row')[1].querySelector('[data-act="delete"]').click();
+    out.emptyDelBox = !!document.querySelector('#pbs-sess-list .pbs-sess-delbox');
+    out.emptyDelMsg = last('pv_session_delete');
+
+    // Delete non-empty session -> shows warning + move select excluding itself, default 1 selected
+    window.__sent = [];
+    document.querySelectorAll('#pbs-sess-list .pbc-row')[2].querySelector('[data-act="delete"]').click();
+    const delBox = document.querySelector('#pbs-sess-list .pbs-sess-delbox');
+    out.busyDelBox = !!delBox;
+    const sel = delBox ? delBox.querySelector('.pbs-sess-move-sel') : null;
+    out.moveOptions = sel ? Array.from(sel.options).map((o) => Number(o.value)) : [];
+    out.moveSelected = sel ? Number(sel.value) : 0;
+    delBox.querySelector('[data-act="move-delete"]').click();
+    out.moveDelMsg = last('pv_session_delete');
+
+    // Re-open delete dialog and force delete (close tabs)
+    window.__sent = [];
+    document.querySelectorAll('#pbs-sess-list .pbc-row')[2].querySelector('[data-act="delete"]').click();
+    document.querySelector('#pbs-sess-list .pbs-sess-delbox [data-act="force-delete"]').click();
+    out.forceDelMsg = last('pv_session_delete');
+
+    out.ok = true;
+  } catch (e) {
+    out.ok = false;
+    out.error = String(e && e.stack || e);
+  }
+  document.getElementById('test-result').textContent = JSON.stringify(out);
+}
+
 try {
   for (const lang of ['en', 'fa']) {
     const hFn = new Function('return (' + horizontalSessionsTest.toString() + ')(' + JSON.stringify(lang) + ')');
@@ -218,6 +308,26 @@ try {
     assert.strictEqual(vr.popHiddenFromMini, false, lang + ' v: clicking mini badge opens popover');
     assert.notStrictEqual(vr.popDisplayFromMini, 'none', lang + ' v: popover visible from mini badge');
   }
+  const sr = runDom(buildPage(settingsSessionsTest, true), 'settings-sessions');
+  assert(sr.ok, 'settings-sessions: ' + sr.error);
+  assert.strictEqual(sr.addr, 'hermes://settings/sessions', 'settings sessions url');
+  assert.strictEqual(sr.paneHidden, false, 'settings sessions pane visible');
+  assert.strictEqual(sr.autoDefaultChecked, true, 'auto project session toggle defaults ON');
+  assert.deepStrictEqual(sr.autoToggleMsg, { cmd: 'pv_set_config_key', key: 'pvAutoProjectSession', value: false }, 'auto project session toggle persists');
+  assert.strictEqual(sr.rowCount, 3, 'three sessions rendered in settings');
+  assert.strictEqual(sr.defaultHasDelete, false, 'default session cannot be deleted in settings');
+  assert.strictEqual(sr.popoverDefaultHasDelete, false, 'default session cannot be deleted in popover');
+  assert.strictEqual(sr.emptyHasDelete, true, 'non-default empty session can be deleted');
+  assert.strictEqual(sr.busyHasDelete, true, 'non-default busy session can be deleted');
+  assert(sr.createMsg && sr.createMsg.name === 'پروژه جدید' && sr.createMsg.switch === false, 'create in settings keeps switch false');
+  assert(sr.updateMsg && sr.updateMsg.session === 2 && sr.updateMsg.name === 'کار مهم', 'edit in settings sends pv_session_update');
+  assert.strictEqual(sr.emptyDelBox, false, 'deleting session with only new tab skips warning');
+  assert.deepStrictEqual(sr.emptyDelMsg, { cmd: 'pv_session_delete', session: 2 }, 'empty session deleted directly');
+  assert.strictEqual(sr.busyDelBox, true, 'deleting session with open tabs shows warning box');
+  assert.deepStrictEqual(sr.moveOptions, [1, 2], 'move target excludes self and puts default first');
+  assert.strictEqual(sr.moveSelected, 1, 'default session pre-selected as move target');
+  assert.deepStrictEqual(sr.moveDelMsg, { cmd: 'pv_session_delete', session: 3, moveTo: 1 }, 'move-delete sends moveTo');
+  assert.deepStrictEqual(sr.forceDelMsg, { cmd: 'pv_session_delete', session: 3 }, 'force-delete omits moveTo');
   console.log('sessions ok');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

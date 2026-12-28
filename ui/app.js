@@ -86,12 +86,20 @@
       sessionNamePh: 'e.g. Social Media, AI, Shopping…', sessionCreate: 'Create',
       sessionEdit: 'Edit session', sessionDelete: 'Delete session',
       sessionDeleteConfirm: 'Delete “{name}” ({n} tabs)?',
+      sessionDeleteWarn: '“{name}” has {n} open tab(s) besides New Tab. Move them to another session or close them?',
+      sessionMoveToLabel: 'Move tabs to:', sessionMoveAndDelete: 'Move tabs & delete',
+      sessionDeleteCloseTabs: 'Delete & close tabs',
+      sessionSettingsNote: 'Organize open tabs into separate workspaces. The default session cannot be deleted.',
+      sessionAddBtn: '+ New session', sessionActiveBadge: 'Active', sessionDefaultBadge: 'Default', sessionSwitchBtn: 'Switch',
       sessionMoveTo: 'Move to session', sessionSummary: '{s} sessions · {t} tabs',
       sessionProjectLink: 'Project', sessionCreateForProject: 'New session for “{name}”',
-      autoProjectSession: 'Auto-switch browser session per project',
+      autoProjectSession: 'Auto-switch browser session when changing project',
+      autoProjectSessionNote: 'Automatically switches to the matching project session in Hermes Browser when you switch projects in Hermes.',
       scSessions: 'Sessions switcher', scSwitchSession: 'Previous / Next session',
       sessionErr_empty: 'Enter a session name.', sessionErr_duplicate: 'That session name is already used.',
       sessionErr_too_long: 'Name is too long (max 40 characters).', sessionErr_too_many: 'Too many sessions.',
+      sessionErr_default_session: 'The default session cannot be deleted.',
+      sessionErr_invalid_target: 'Choose a valid destination session.',
       sessionErr_last_session: 'Cannot delete the last session.', sessionErr_default: 'Could not save the session.',
       bsGeneral: 'General', bsReading: 'Reading & Display', bsPrivacy: 'Privacy & Security', bsScripts: 'UserScripts & Styles', bsShortcuts: 'Shortcuts',
       webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
@@ -179,6 +187,25 @@
       ntWallDamavand: 'Damavand dusk', ntWallAurora: 'Polar aurora', ntWallDunes: 'Golden dunes', ntWallHorizon: 'Ocean horizon',
       ntWallGirih: 'Azure girih', ntWallMist: 'Morning mist', ntWallCosmos: 'Deep cosmos', ntWallArches: 'Minimal arches',
       ntWallIndigo: 'Indigo silk', ntWallEmerald: 'Emerald glass', ntWallPeach: 'Peach dusk', ntWallFrost: 'Nordic frost',
+      bsDashboard: 'Dashboard', dashboardTabTitle: 'Dashboard',
+      dashEnableTitle: 'Replace New Tab with Dashboard',
+      dashEnableNote: 'When enabled, opening a new tab shows your AI-generated HTML dashboard instead of the default New Tab page.',
+      dashPromptTitle: 'Dashboard prompt',
+      dashPromptNote: 'Write whatever you want on your New Tab. Hermes automatically adds the active browser theme, wallpaper, responsive viewport rules, refresh cadence, and live CSS variable contract so you never have to repeat them.',
+      dashPromptPh: 'e.g. Fetch top AI & tech news, Tehran weather, USD/EUR/gold rates, and my latest unread messages. Show a clean card layout with clickable links.',
+      dashExamplesLabel: 'Examples:', dashExampleNews: 'News & Weather', dashExampleWork: 'Daily Work Hub',
+      dashScheduleTitle: 'Refresh schedule', dashIntervalLabel: 'Update every', dashHoursUnit: 'hours',
+      dashSaveBtn: 'Save', dashSaveGenBtn: 'Save & Generate Now', dashSaved: 'Saved',
+      dashStatusTitle: 'Status', dashRefreshNow: 'Refresh now', dashCancel: 'Cancel', dashOpenNewTab: 'Open New Tab',
+      dashStatusIdle: 'Idle', dashStatusReady: 'Ready', dashStatusRunning: 'Updating…', dashStatusError: 'Error',
+      dashLastUpdated: 'Last updated:', dashNextUpdate: 'Next update:', dashDuration: 'Duration:', dashNever: 'Never',
+      dashAutoContextTitle: 'Preview auto-injected context (theme, wallpaper, CSS rules)',
+      dashEmptyTitle: 'Hermes Dashboard',
+      dashEmptyNoPrompt: 'Write a dashboard prompt in settings to generate your personalized New Tab page.',
+      dashEmptyReady: 'Your prompt is ready. Click Refresh now to let Hermes build your dashboard.',
+      dashEmptyRunning: 'Hermes is gathering data and building your dashboard HTML…',
+      dashConfigureBtn: 'Configure Dashboard', dashDrawerTitle: 'Dashboard', dashDrawerBtn: 'Configure Dashboard…',
+      dashUpdatedAgo: 'Updated', dashJustNow: 'just now', dashMinAgo: 'm ago', dashHrAgo: 'h ago', dashDayAgo: 'd ago',
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
       dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch', savedSessionSetting: 'Restore Hermes Browser tabs from the last session',
@@ -291,12 +318,20 @@
       sessionNamePh: 'مثلاً: شبکه‌ی اجتماعی، هوش مصنوعی، خرید دوربین…', sessionCreate: 'ساختن',
       sessionEdit: 'ویرایش سشن', sessionDelete: 'حذف سشن',
       sessionDeleteConfirm: 'سشن «{name}» ({n} زبانه) حذف شود؟',
+      sessionDeleteWarn: 'در سشن «{name}» تعداد {n} زبانهٔ باز (به‌جز تب جدید) وجود دارد. می‌خواهید آن‌ها را به سشن دیگری منتقل کنید؟',
+      sessionMoveToLabel: 'انتقال زبانه‌ها به:', sessionMoveAndDelete: 'انتقال زبانه‌ها و حذف',
+      sessionDeleteCloseTabs: 'حذف همراه با زبانه‌ها',
+      sessionSettingsNote: 'زبانه‌های باز را در فضاهای کاری جداگانه دسته‌بندی کنید. سشن پیش‌فرض قابل حذف نیست.',
+      sessionAddBtn: '+ سشن جدید', sessionActiveBadge: 'فعال', sessionDefaultBadge: 'پیش‌فرض', sessionSwitchBtn: 'انتخاب',
       sessionMoveTo: 'انتقال به سشن', sessionSummary: '{s} سشن · {t} زبانه',
       sessionProjectLink: 'پروژه', sessionCreateForProject: 'ساخت سشن برای پروژهٔ «{name}»',
-      autoProjectSession: 'سشن خودکار مرورگر برای هر پروژه',
+      autoProjectSession: 'تغییر خودکار سشن مرورگر با تغییر پروژه در هرمس',
+      autoProjectSessionNote: 'با تغییر پروژه در هرمس، سشن مرتبط با آن پروژه به‌طور خودکار در مرورگر فعال می‌شود.',
       scSessions: 'فهرست سشن‌ها', scSwitchSession: 'سشن قبلی / بعدی',
       sessionErr_empty: 'نام سشن را بنویسید.', sessionErr_duplicate: 'این نام سشن قبلاً استفاده شده.',
       sessionErr_too_long: 'نام کوتاه‌تر بنویس (حداکثر ۴۰ نویسه).', sessionErr_too_many: 'تعداد سشن‌ها به سقف رسیده.',
+      sessionErr_default_session: 'سشن پیش‌فرض قابل حذف نیست.',
+      sessionErr_invalid_target: 'سشن مقصد معتبر نیست.',
       sessionErr_last_session: 'آخرین سشن قابل حذف نیست.', sessionErr_default: 'سشن ذخیره نشد.',
       bsGeneral: 'عمومی', bsReading: 'خواندن و نمایش', bsPrivacy: 'حریم خصوصی و امنیت', bsScripts: 'اسکریپت و استایل', bsShortcuts: 'میان‌برها',
       webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
@@ -384,6 +419,25 @@
       ntWallDamavand: 'غروب دماوند', ntWallAurora: 'شفق قطبی', ntWallDunes: 'تپه‌های طلایی', ntWallHorizon: 'افق اقیانوس',
       ntWallGirih: 'گره‌چینی لاجوردی', ntWallMist: 'مه صبحگاهی', ntWallCosmos: 'کیهان عمیق', ntWallArches: 'طاق‌های مینیمال',
       ntWallIndigo: 'ابریشم نیلی', ntWallEmerald: 'شیشهٔ زمردی', ntWallPeach: 'غروب هلویی', ntWallFrost: 'یخ‌زدگی نوردیک',
+      bsDashboard: 'داشبورد', dashboardTabTitle: 'داشبورد',
+      dashEnableTitle: 'جایگزینی تب جدید با داشبورد',
+      dashEnableNote: 'وقتی فعال باشد، با باز کردن تب جدید به‌جای صفحهٔ پیش‌فرض، داشبورد HTML ساخته‌شده توسط هرمس نمایش داده می‌شود.',
+      dashPromptTitle: 'پرامپت داشبورد',
+      dashPromptNote: 'هر چیزی دوست داری بنویس. هرمس به‌صورت خودکار تم فعال، تصویر پس‌زمینه، قوانین واکنش‌گرا (Responsive)، بازهٔ به‌روزرسانی و متغیرهای زندهٔ CSS را به پرامپت اضافه می‌کند تا همیشه با تم مرورگر هماهنگ باشد.',
+      dashPromptPh: 'مثلاً: آخرین اخبار تکنولوژی و هوش مصنوعی، آب‌وهوای تهران، نرخ دلار/یورو/طلا و پیام‌های خوانده‌نشده‌ام را بگیر و در کارت‌های تمیز با لینک‌های قابل کلیک نمایش بده.',
+      dashExamplesLabel: 'نمونه‌ها:', dashExampleNews: 'اخبار و هواشناسی', dashExampleWork: 'میز کار روزانه',
+      dashScheduleTitle: 'زمان‌بندی به‌روزرسانی', dashIntervalLabel: 'هر', dashHoursUnit: 'ساعت یک بار',
+      dashSaveBtn: 'ذخیره', dashSaveGenBtn: 'ذخیره و ساخت فوری', dashSaved: 'ذخیره شد',
+      dashStatusTitle: 'وضعیت', dashRefreshNow: 'به‌روزرسانی الان', dashCancel: 'لغو', dashOpenNewTab: 'باز کردن تب جدید',
+      dashStatusIdle: 'آماده به کار', dashStatusReady: 'آماده', dashStatusRunning: 'در حال ساخت…', dashStatusError: 'خطا',
+      dashLastUpdated: 'آخرین به‌روزرسانی:', dashNextUpdate: 'به‌روزرسانی بعدی:', dashDuration: 'مدت اجرا:', dashNever: 'هنوز ساخته نشده',
+      dashAutoContextTitle: 'پیش‌نمایش اطلاعات خودکار اضافه‌شده (تم، پس‌زمینه، قوانین CSS)',
+      dashEmptyTitle: 'داشبورد هرمس',
+      dashEmptyNoPrompt: 'برای ساخت صفحهٔ اختصاصی تب جدید، یک پرامپت در تنظیمات داشبورد بنویس.',
+      dashEmptyReady: 'پرامپت آماده است. روی «به‌روزرسانی الان» بزن تا هرمس داشبورد را بسازد.',
+      dashEmptyRunning: 'هرمس در حال جمع‌آوری اطلاعات و ساخت داشبورد HTML است…',
+      dashConfigureBtn: 'تنظیمات داشبورد', dashDrawerTitle: 'داشبورد', dashDrawerBtn: 'تنظیمات داشبورد…',
+      dashUpdatedAgo: 'به‌روزرسانی', dashJustNow: 'همین الان', dashMinAgo: ' دقیقه پیش', dashHrAgo: ' ساعت پیش', dashDayAgo: ' روز پیش',
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
       dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره', savedSessionSetting: 'بازگردانی تب‌های مرورگر هرمس از سشن قبل',
@@ -4745,8 +4799,9 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6 }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
+    send({ cmd: 'pv_dash_status' });
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
       applyConfig();
@@ -4875,6 +4930,23 @@
     return list.find((s) => s.active) || list.find((s) => s.id === pvState.activeSession) || list[0];
   }
   function pvSessionLabel(s) { return s && s.name ? s.name : t('sessionDefault'); }
+  function pvSessionIsDefault(s, list) {
+    if (!s) return false;
+    if ('isDefault' in s) return !!s.isDefault;
+    const arr = list || pvSessions();
+    if (arr.some((x) => x.id === 1)) return s.id === 1;
+    return arr.length > 0 && arr[0].id === s.id;
+  }
+  function pvSessionContentCount(s) {
+    if (!s) return 0;
+    if (s.contentTabCount != null) return Math.max(0, Number(s.contentTabCount) || 0);
+    return Math.max(0, Number(s.tabCount) || 0);
+  }
+  function pvSessionMoveTargets(excludeId, list) {
+    const arr = (list || pvSessions()).filter((x) => x.id !== excludeId);
+    arr.sort((a, b) => (pvSessionIsDefault(b, list) ? 1 : 0) - (pvSessionIsDefault(a, list) ? 1 : 0));
+    return arr;
+  }
   function pvSessionHex(s) { return PV_CONTAINER_COLORS[s && s.color] || PV_CONTAINER_COLORS.blue; }
   function pvSessionNextColor() {
     const used = new Set(pvSessions().map((s) => s.color));
@@ -4942,17 +5014,42 @@
       for (const s of list) {
         const hex = pvSessionHex(s);
         const sLabel = pvSessionLabel(s);
-        if (pvSessionConfirmId === s.id) {
+        if (pvSessionConfirmId === s.id && !pvSessionIsDefault(s, list)) {
+          const contentCount = pvSessionContentCount(s);
+          const targets = pvSessionMoveTargets(s.id, list);
           const box = el('div', 'pv-sess-confirm');
-          box.appendChild(el('div', '', t('sessionDeleteConfirm').replace('{name}', sLabel).replace('{n}', String(s.tabCount || 0))));
+          box.appendChild(el('div', '', t('sessionDeleteWarn').replace('{name}', () => sLabel).replace('{n}', String(contentCount))));
+          let sel = null;
+          if (targets.length) {
+            sel = el('select', 'pbs-sess-move-sel');
+            for (const tg of targets) {
+              const opt = document.createElement('option');
+              opt.value = String(tg.id);
+              opt.textContent = pvSessionLabel(tg);
+              sel.appendChild(opt);
+            }
+            sel.onclick = (ev) => ev.stopPropagation();
+            box.appendChild(sel);
+          }
           const btns = el('div', 'pv-sp-form-btns');
-          const yes = el('button', 'pv-sp-danger', t('containerDelete'));
-          yes.type = 'button';
-          yes.onclick = (ev) => { ev.stopPropagation(); pvSessionConfirmId = 0; send({ cmd: 'pv_session_delete', session: s.id }); };
           const no = el('button', '', t('cancel'));
           no.type = 'button';
           no.onclick = (ev) => { ev.stopPropagation(); pvSessionConfirmId = 0; renderSessionsPopover(); };
+          const yes = el('button', 'pv-sp-danger', t('sessionDeleteCloseTabs'));
+          yes.type = 'button';
+          yes.onclick = (ev) => { ev.stopPropagation(); pvSessionConfirmId = 0; send({ cmd: 'pv_session_delete', session: s.id }); };
           btns.append(no, yes);
+          if (sel) {
+            const mv = el('button', 'pv-sp-primary', t('sessionMoveAndDelete'));
+            mv.type = 'button';
+            mv.onclick = (ev) => {
+              ev.stopPropagation();
+              const moveTo = Number(sel.value) || 0;
+              pvSessionConfirmId = 0;
+              send({ cmd: 'pv_session_delete', session: s.id, moveTo });
+            };
+            btns.appendChild(mv);
+          }
           box.appendChild(btns);
           listBox.appendChild(box);
           continue;
@@ -5021,13 +5118,18 @@
           renderSessionsPopover();
         };
         acts.appendChild(edit);
-        if (list.length > 1) {
+        if (list.length > 1 && !pvSessionIsDefault(s, list)) {
           const del = el('button', 'pv-sess-act del');
           del.type = 'button';
           del.title = t('sessionDelete');
           del.innerHTML = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.5h10M6.5 2.5h3M4.5 4.5l.7 9h5.6l.7-9"/></svg>';
           del.onclick = (ev) => {
             ev.stopPropagation();
+            if (pvSessionContentCount(s) === 0) {
+              pvSessionConfirmId = 0;
+              send({ cmd: 'pv_session_delete', session: s.id });
+              return;
+            }
             pvSessionEditId = 0;
             pvSessionNewOpen = false;
             pvSessionError = '';
@@ -5131,23 +5233,34 @@
     if (!res) return;
     if (res.ok) {
       pvSessionError = '';
+      pbsSessEditId = 0;
+      pbsSessConfirmId = 0;
+      const sf = $('#pbs-sess-form'), se = $('#pbs-sess-f-err');
+      if (sf) sf.hidden = true;
+      if (se) se.hidden = true;
       if (res.op === 'create') {
         pvSessionNewOpen = false;
         const inp = $('#pv-sp-input');
         if (inp) inp.value = '';
-        closeSessionsPopover();
+        if (pvSessionsOpen) closeSessionsPopover();
       } else if (res.op === 'update') {
         pvSessionEditId = 0;
-        renderSessionsPopover();
+        if (pvSessionsOpen) renderSessionsPopover();
       } else if (res.op === 'delete') {
         pvSessionConfirmId = 0;
-        renderSessionsPopover();
+        if (pvSessionsOpen) renderSessionsPopover();
       }
+      renderSessionsSettingsPane();
       return;
     }
-    const known = ['empty', 'duplicate', 'too_long', 'too_many', 'last_session'];
+    const known = ['empty', 'duplicate', 'too_long', 'too_many', 'last_session', 'default_session', 'invalid_target'];
     pvSessionError = known.includes(res.error) ? t('sessionErr_' + res.error) : t('sessionErr_default');
-    renderSessionsPopover();
+    const sf = $('#pbs-sess-form'), se = $('#pbs-sess-f-err');
+    if (sf && !sf.hidden && se) {
+      se.textContent = pvSessionError;
+      se.hidden = false;
+    }
+    if (pvSessionsOpen) renderSessionsPopover();
   };
   function renderPvSessionUI() {
     const list = pvSessions();
@@ -5208,6 +5321,7 @@
       dock.appendChild(add);
     }
     syncSessionExpandedState();
+    renderSessionsSettingsPane();
     if (pvSessionsOpen) renderSessionsPopover();
   }
   const PV_GROUP_COLORS = [['grey','#5f6368'],['blue','#1a73e8'],['red','#d93025'],['yellow','#f0a800'],
@@ -6250,7 +6364,7 @@
     bookmarks: 'hermes://bookmarks',
     history: 'hermes://history',
   };
-  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'reading', 'privacy', 'containers', 'scripts', 'shortcuts']);
+  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'sessions', 'containers', 'scripts', 'shortcuts']);
   function pvParseInternalUrl(raw) {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (trimmed.length < 9 || trimmed.slice(0, 9).toLowerCase() !== 'hermes://') return null;
@@ -6332,7 +6446,10 @@
     if (tab.kind === 'history') return t('historyTitle');
     if (tab.kind === 'files') return t('filesTab');
     if (tab.kind === 'git') return t('changesTab');
-    if (tab.kind === 'web' && (!tab.url || tab.url === 'about:blank')) return t(tab.private ? 'privateTab' : 'newTab');
+    if (tab.kind === 'web' && (!tab.url || tab.url === 'about:blank')) {
+      if (tab.private) return t('privateTab');
+      return t(config.pvDashEnabled ? 'dashboardTabTitle' : 'newTab');
+    }
     return tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab');
   }
   const SPEAKER_ON_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2"/></svg>';
@@ -6690,6 +6807,15 @@
     bmPanel.hidden = !(newTabMode || bookmarksMode);
     if (bookmarksMode) bmPanel.dataset.page = 'bookmarks';
     else bmPanel.removeAttribute('data-page');
+    const dashMode = newTabMode && !bookmarksMode && !!config.pvDashEnabled;
+    if (dashMode) bmPanel.dataset.dash = '1';
+    else bmPanel.removeAttribute('data-dash');
+    const ntScroll = $('#nt-scroll');
+    if (ntScroll) ntScroll.hidden = dashMode;
+    const ntDash = $('#nt-dashboard');
+    if (ntDash) ntDash.hidden = !dashMode;
+    const ntDashBar = $('#nt-dash-bar');
+    if (ntDashBar) ntDashBar.hidden = !dashMode;
     const bmSec = $('#nt-bm-sec');
     if (bmSec) bmSec.hidden = !bookmarksMode && config.pvNtShowBookmarks === false;
     $('#pv-downloads').hidden = !(downloadsMode || pvDlOpen);
@@ -6878,7 +7004,12 @@
     } else if (bookmarksMode) {
       if (metaChanged || activeChanged || !pvWasBookmarksMode) renderBookmarksPanel();
     } else if (newTabMode) {
-      if (metaChanged || !pvWasNewTabMode) renderBookmarksPanel();
+      if (dashMode) {
+        renderDashboardView();
+        if (!pvDashFetched) send({ cmd: 'pv_dash_status' });
+      } else if (metaChanged || !pvWasNewTabMode) {
+        renderBookmarksPanel();
+      }
     }
     pvWasNewTabMode = newTabMode;
     pvWasBookmarksMode = bookmarksMode;
@@ -8010,6 +8141,7 @@
     items.push(
       { sep: true },
       { label: t('bsAppearance'), onClick: () => openBrowserSettings('appearance') },
+      { label: t('sessionsTitle'), onClick: () => openBrowserSettings('sessions') },
       { label: t('containers'), onClick: () => openBrowserSettings('containers') },
       { label: t('browserSettings'), onClick: () => openBrowserSettings() },
       { label: t('aboutBrowser'), onClick: () => openBrowserAbout() },
@@ -8674,7 +8806,8 @@
   // Browser Settings & UserScripts page
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
-  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', reading: 'bsReading', privacy: 'bsPrivacy', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  let pbsSessEditId = 0, pbsSessConfirmId = 0, pbsSessColor = 'blue', pbsSessMoveTarget = 0;
+  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
@@ -8704,8 +8837,13 @@
     const h = $('#pbs-heading');
     if (h) h.textContent = t(PBS_TITLES[sec] || 'bsGeneral');
     if (sec === 'scripts') send({ cmd: 'pv_userscripts_list' });
+    if (sec === 'sessions') renderSessionsSettingsPane();
     if (sec === 'containers') renderContainersPane();
     if (sec === 'appearance') renderBrowserAppearanceControls();
+    if (sec === 'dashboard') {
+      syncDashboardSettingsPane();
+      send({ cmd: 'pv_dash_status' });
+    }
     if (syncUrl && pvSettingsMode) {
       const u = sec === 'general' ? 'hermes://settings' : 'hermes://settings/' + sec;
       pvInternalUrlSeen = u;
@@ -8727,7 +8865,136 @@
     if (pce) pce.hidden = true;
     pbcEditId = 0;
     pbcConfirmId = 0;
+    const sf = $('#pbs-sess-form'), se = $('#pbs-sess-f-err');
+    if (sf) sf.hidden = true;
+    if (se) se.hidden = true;
+    pbsSessEditId = 0;
+    pbsSessConfirmId = 0;
     syncOverlay();
+  }
+  function syncPbsSessSwatches() {
+    document.querySelectorAll('#pbs-sess-f-colors .pbc-sw').forEach((sw) => {
+      sw.classList.toggle('on', sw.dataset.color === pbsSessColor);
+    });
+  }
+  function renderSessionsSettingsPane() {
+    const listBox = $('#pbs-sess-list');
+    if (!listBox) return;
+    listBox.textContent = '';
+    const list = pvSessions();
+    for (const s of list) {
+      const isDef = pvSessionIsDefault(s, list);
+      const sLabel = pvSessionLabel(s);
+      const contentCount = pvSessionContentCount(s);
+      const row = el('div', 'pbc-row');
+      const dot = el('div', 'pbc-dot');
+      dot.style.background = pvSessionHex(s);
+      if (pbsSessConfirmId === s.id && !isDef) {
+        const targets = pvSessionMoveTargets(s.id, list);
+        const delBox = el('div', 'pbc-confirm pbs-sess-delbox');
+        delBox.appendChild(el('div', 'pbs-sess-warn', t('sessionDeleteWarn').replace('{name}', () => sLabel).replace('{n}', String(contentCount))));
+        let sel = null;
+        if (targets.length) {
+          const mvRow = el('div', 'pbs-sess-move-row');
+          mvRow.appendChild(el('span', '', t('sessionMoveToLabel')));
+          sel = el('select', 'pbs-sess-move-sel');
+          const pickedTarget = targets.some((tg) => tg.id === pbsSessMoveTarget) ? pbsSessMoveTarget : targets[0].id;
+          for (const tg of targets) {
+            const opt = document.createElement('option');
+            opt.value = String(tg.id);
+            opt.textContent = pvSessionLabel(tg);
+            if (tg.id === pickedTarget) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.onchange = () => { pbsSessMoveTarget = Number(sel.value) || 0; };
+          mvRow.appendChild(sel);
+          delBox.appendChild(mvRow);
+        }
+        const acts = el('div', 'pbs-sess-del-acts');
+        if (sel) {
+          const mvBtn = el('button', 'pb-btn pb-btn-accent', t('sessionMoveAndDelete'));
+          mvBtn.type = 'button';
+          mvBtn.dataset.act = 'move-delete';
+          mvBtn.onclick = () => {
+            const moveTo = Number(sel.value) || 0;
+            pbsSessConfirmId = 0;
+            send({ cmd: 'pv_session_delete', session: s.id, moveTo });
+            renderSessionsSettingsPane();
+          };
+          acts.appendChild(mvBtn);
+        }
+        const forceBtn = el('button', 'pb-btn pbc-del', t('sessionDeleteCloseTabs'));
+        forceBtn.type = 'button';
+        forceBtn.dataset.act = 'force-delete';
+        forceBtn.onclick = () => {
+          pbsSessConfirmId = 0;
+          send({ cmd: 'pv_session_delete', session: s.id });
+          renderSessionsSettingsPane();
+        };
+        const cancelBtn = el('button', 'pb-btn', t('cancel'));
+        cancelBtn.type = 'button';
+        cancelBtn.onclick = () => { pbsSessConfirmId = 0; renderSessionsSettingsPane(); };
+        acts.append(forceBtn, cancelBtn);
+        delBox.appendChild(acts);
+        row.append(dot, delBox);
+        listBox.appendChild(row);
+        continue;
+      }
+      const meta = el('div', 'pbc-meta');
+      const titleRow = el('div', 'pbs-sess-title');
+      titleRow.appendChild(el('span', 'pbc-name', sLabel));
+      if (isDef) titleRow.appendChild(el('span', 'pbs-sess-badge', t('sessionDefaultBadge')));
+      if (s.active) titleRow.appendChild(el('span', 'pbs-sess-badge active', t('sessionActiveBadge')));
+      if (s.projectId) titleRow.appendChild(el('span', 'pbs-sess-badge', t('sessionProjectLink')));
+      meta.appendChild(titleRow);
+      meta.appendChild(el('div', 'pbc-sub', t('grpTabsCount').replace('{n}', String(s.tabCount || 0))));
+      row.append(dot, meta);
+      if (!s.active) {
+        const sw = el('button', 'pb-btn', t('sessionSwitchBtn'));
+        sw.type = 'button';
+        sw.onclick = () => send({ cmd: 'pv_session_switch', session: s.id });
+        row.appendChild(sw);
+      }
+      const editBtn = el('button', 'pb-btn', t('containerEdit'));
+      editBtn.type = 'button';
+      editBtn.dataset.act = 'edit';
+      editBtn.onclick = () => {
+        pbsSessEditId = s.id;
+        pbsSessColor = s.color || 'blue';
+        pbsSessConfirmId = 0;
+        renderSessionsSettingsPane();
+        const input = $('#pbs-sess-f-name');
+        if (input) input.value = s.name || '';
+        const title = $('#pbs-sess-form-title');
+        if (title) title.textContent = t('sessionEdit');
+        const err = $('#pbs-sess-f-err');
+        if (err) err.hidden = true;
+        const form = $('#pbs-sess-form');
+        if (form) form.hidden = false;
+        syncPbsSessSwatches();
+        if (input) input.focus();
+      };
+      row.appendChild(editBtn);
+      if (!isDef) {
+        const delBtn = el('button', 'pb-btn pbc-del', t('containerDelete'));
+        delBtn.type = 'button';
+        delBtn.dataset.act = 'delete';
+        delBtn.onclick = () => {
+          if (contentCount === 0) {
+            pbsSessConfirmId = 0;
+            send({ cmd: 'pv_session_delete', session: s.id });
+            return;
+          }
+          const targets = pvSessionMoveTargets(s.id, list);
+          pbsSessConfirmId = s.id;
+          pbsSessMoveTarget = (targets[0] && targets[0].id) || 0;
+          renderSessionsSettingsPane();
+        };
+        row.appendChild(delBtn);
+      }
+      listBox.appendChild(row);
+    }
+    syncPbsSessSwatches();
   }
   function syncPbcSwatches() {
     document.querySelectorAll('#pbc-f-colors .pbc-sw').forEach((sw) => {
@@ -8853,6 +9120,64 @@
     }
     syncPbcSwatches();
   }
+  {
+    const colors = $('#pbs-sess-f-colors');
+    if (colors) {
+      for (const name of PV_SESSION_COLORS) {
+        const sw = el('span', 'pbc-sw');
+        sw.style.setProperty('--sw', PV_CONTAINER_COLORS[name]);
+        sw.dataset.color = name;
+        sw.onclick = () => { pbsSessColor = name; syncPbsSessSwatches(); };
+        colors.appendChild(sw);
+      }
+    }
+    syncPbsSessSwatches();
+  }
+  const pbsSessNew = $('#pbs-sess-new');
+  if (pbsSessNew) pbsSessNew.onclick = () => {
+    pbsSessEditId = 0;
+    pbsSessColor = pvSessionNextColor();
+    const inp = $('#pbs-sess-f-name');
+    if (inp) inp.value = '';
+    const title = $('#pbs-sess-form-title');
+    if (title) title.textContent = t('sessionAdd');
+    const err = $('#pbs-sess-f-err');
+    if (err) err.hidden = true;
+    const form = $('#pbs-sess-form');
+    if (form) form.hidden = false;
+    syncPbsSessSwatches();
+    if (inp) inp.focus();
+  };
+  const pbsSessSave = () => {
+    const inp = $('#pbs-sess-f-name');
+    const name = inp ? inp.value.trim() : '';
+    if (pbsSessEditId > 0) {
+      send({ cmd: 'pv_session_update', session: pbsSessEditId, name, color: pbsSessColor });
+    } else {
+      send({ cmd: 'pv_session_create', name, color: pbsSessColor, switch: false, focus: false });
+    }
+  };
+  const pbsSessSaveBtn = $('#pbs-sess-f-save');
+  if (pbsSessSaveBtn) pbsSessSaveBtn.onclick = pbsSessSave;
+  const pbsSessCancelBtn = $('#pbs-sess-f-cancel');
+  if (pbsSessCancelBtn) pbsSessCancelBtn.onclick = () => {
+    const form = $('#pbs-sess-form'), err = $('#pbs-sess-f-err');
+    if (form) form.hidden = true;
+    if (err) err.hidden = true;
+    pbsSessEditId = 0;
+  };
+  const pbsSessNameInp = $('#pbs-sess-f-name');
+  if (pbsSessNameInp) pbsSessNameInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); pbsSessSave(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      const form = $('#pbs-sess-form'), err = $('#pbs-sess-f-err');
+      if (form) form.hidden = true;
+      if (err) err.hidden = true;
+      pbsSessEditId = 0;
+    }
+  });
   $('#pbc-new').onclick = () => {
     pbcEditId = 0;
     pbcColor = 'blue';
@@ -9284,6 +9609,11 @@
       applyBrowserAppearance();
       renderBrowserAppearanceControls();
     }
+    if ('pvDashEnabled' in patch || 'pvDashPrompt' in patch || 'pvDashIntervalHours' in patch) {
+      const td = $('#nt-tog-dash'); if (td) td.checked = !!config.pvDashEnabled;
+      syncDashboardSettingsPane();
+      renderPvChrome(false);
+    }
     if ('searchEngine' in patch) {
       const engName = $('#nt-engine-name');
       if (engName) engName.textContent = pvEngineName();
@@ -9492,6 +9822,7 @@
     if (ts) ts.hidden = !showTop || !(pvState.topSites && pvState.topSites.length);
     const bm = $('#nt-bm-sec'); if (bm) bm.hidden = !showBm && !pvBookmarksMode;
     panel.dataset.cardStyle = cardStyle;
+    syncDashboardTheme();
   }
 
   function updateNtClock() {
@@ -9761,6 +10092,7 @@
     }
     const cs = config.pvNtCardStyle === 'compact' ? 'compact' : 'cards';
     for (const id of ['nt-card-style', 'pbs-card-style']) { const s = document.getElementById(id); if (s) s.value = cs; }
+    const td = $('#nt-tog-dash'); if (td) td.checked = !!config.pvDashEnabled;
   }
   function openNtDrawer() {
     renderBrowserAppearanceControls();
@@ -9829,8 +10161,375 @@
     }
     ntClockTimer = setInterval(() => {
       const p = $('#pv-bookmarks');
-      if (p && !p.hidden) updateNtClock();
+      if (p && !p.hidden) {
+        updateNtClock();
+        if (config.pvDashEnabled) renderDashboardStatusTexts();
+      }
     }, 15000);
+  }
+
+  // ============================================================================
+  // Hermes Browser Dashboard (scheduled AI HTML New Tab with live theme CSS sync)
+  // ============================================================================
+  let pvDashState = {
+    hasHtml: false, url: '', running: false, startedAt: 0,
+    lastGeneratedAt: 0, nextRefreshAt: 0, lastDurationMs: 0, lastError: '', version: 0,
+  };
+  let pvDashFetched = false;
+  let pvDashLoadedUrl = '';
+  let pvDashDirtyPrompt = false;
+
+  const DASH_EXAMPLES = {
+    news: {
+      en: 'Fetch the top 6 AI & technology stories, Tehran weather, and USD/EUR/Gold rates. Display them in clean, scannable frosted glass cards with clickable source links.',
+      fa: '۶ خبر مهم هوش مصنوعی و تکنولوژی روز، وضعیت آب‌وهوای تهران و نرخ دلار/یورو/طلا را بگیر و در کارت‌های شیشه‌ای مرتب با لینک‌های قابل کلیک نمایش بده.',
+    },
+    work: {
+      en: 'Build a daily work hub with a clean greeting, key today focus notes, quick links to GitHub, Hacker News, and Calendar, plus latest top dev headlines.',
+      fa: 'یک میز کار روزانه شامل خوش‌آمدگویی، مهم‌ترین تیترهای دنیای برنامه‌نویسی، لینک‌های سریع به گیت‌هاب و تقویم و بخش یادداشت سریع بساز.',
+    },
+  };
+
+  function dashFmtRelTime(unixSec) {
+    const s = Number(unixSec) || 0;
+    if (!s) return t('dashNever');
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - s);
+    if (diff < 60) return t('dashJustNow');
+    if (diff < 3600) return Math.floor(diff / 60) + t('dashMinAgo');
+    if (diff < 86400) return Math.floor(diff / 3600) + t('dashHrAgo');
+    return Math.floor(diff / 86400) + t('dashDayAgo');
+  }
+  function dashFmtAbsTime(unixSec) {
+    const s = Number(unixSec) || 0;
+    if (!s) return t('dashNever');
+    try {
+      const dt = new Date(s * 1000);
+      const loc = (config.lang || 'en') === 'fa' ? 'fa-IR-u-ca-persian' : 'en-US';
+      return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(dt);
+    } catch (_) {
+      return new Date(s * 1000).toLocaleString();
+    }
+  }
+  function dashEffectiveThemePayload() {
+    const rawTheme = String(config.pvTheme || 'auto');
+    const appEff = config.theme === 'system' ? osTheme : (THEMES.includes(config.theme) ? config.theme : 'light');
+    const eff = rawTheme === 'auto' ? appEff : (THEMES.includes(rawTheme) ? rawTheme : appEff);
+    const isDark = DARK_THEMES.includes(eff);
+    const panel = $('#pv-bookmarks');
+    const cs = panel ? getComputedStyle(panel) : getComputedStyle(document.body);
+    const rootCs = getComputedStyle(document.documentElement);
+    const g = (name, fb = '') => (cs.getPropertyValue(name) || '').trim() || fb;
+    const presetId = config.pvBgPreset == null ? 'damavand-dusk' : String(config.pvBgPreset);
+    const preset = PV_WALLPAPERS.find((w) => w.id === presetId);
+    const bgEl = $('#nt-bg');
+    const hasBg = !!(panel && panel.dataset.hasBg === '1');
+    const bgTone = (panel && panel.dataset.ntTone) || (isDark ? 'dark' : 'light');
+    const blur = Math.min(24, Math.max(0, Number(config.pvBgBlur) || 0));
+    const dim = config.pvBgDim == null ? (preset ? preset.defaultDim : 16) : Math.min(70, Math.max(0, Number(config.pvBgDim) || 0));
+    let wpImg = 'none';
+    if (hasBg) {
+      if (bgEl && bgEl.style.backgroundImage) wpImg = bgEl.style.backgroundImage;
+      else if (preset) wpImg = preset.css;
+    }
+    const accentRaw = /^#[0-9a-fA-F]{6}$/.test(config.pvAccent || '') ? config.pvAccent : '';
+    const accent = accentRaw || g('--accent', isDark ? '#8ab4f8' : '#1a73e8');
+    let accentFg = '#ffffff';
+    if (/^#[0-9a-fA-F]{6}$/.test(accent)) {
+      const [r, gr, b] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
+      accentFg = 0.2126 * r + 0.7152 * gr + 0.0722 * b > 145 ? '#141414' : '#ffffff';
+    }
+    const isFa = (config.lang || 'en') === 'fa';
+    const font = (rootCs.getPropertyValue('--font') || '').trim();
+    const mono = (rootCs.getPropertyValue('--mono') || '').trim();
+    const ok = (isDark || (hasBg && bgTone === 'dark')) ? '#4ade80' : '#16a34a';
+    const warn = (isDark || (hasBg && bgTone === 'dark')) ? '#fbbf24' : '#d97706';
+    const err = (isDark || (hasBg && bgTone === 'dark')) ? '#f87171' : '#dc2626';
+    const info = (isDark || (hasBg && bgTone === 'dark')) ? '#60a5fa' : '#2563eb';
+    const bg = g('--bg', isDark ? '#181818' : '#f0f0f0');
+    const side = g('--side', bg);
+    const card = g('--card', isDark ? '#1e1e1e' : '#f5f5f5');
+    const border = g('--border', isDark ? '#2e2e2e' : '#e0e0e0');
+    const border2 = g('--border2', border);
+    const text = g('--text', isDark ? '#f0f0f0' : '#111111');
+    const muted = g('--muted', isDark ? '#a6a6a6' : '#5f6368');
+    const hover = g('--hover', isDark ? '#292929' : '#e7e7e7');
+    const active = g('--active', hover);
+    const inputBg = g('--input-bg', card);
+    const rim = g('--rim', border);
+    const hbFg = g('--nt-fg', text);
+    const hbMuted = g('--nt-muted', muted);
+    const hbGlass = g('--nt-glass', card);
+    const hbGlassStrong = g('--nt-glass-strong', inputBg);
+    const hbGlassHover = g('--nt-glass-hover', hover);
+    const hbLine = g('--nt-line', border);
+    const hbShadow = g('--nt-shadow', '0 8px 28px rgba(0, 0, 0, 0.08)');
+    return {
+      type: 'hermes-dash-theme',
+      attrs: {
+        'data-theme': isDark ? 'dark' : 'light',
+        'data-palette': eff,
+        'data-has-bg': hasBg ? '1' : '0',
+        'data-bg-tone': bgTone,
+        lang: isFa ? 'fa' : 'en',
+        dir: isFa ? 'rtl' : 'ltr',
+      },
+      vars: {
+        'color-scheme': isDark ? 'dark' : 'light',
+        '--hb-bg': bg, '--hb-side': side, '--hb-surface': card, '--hb-card': card,
+        '--hb-surface-alt': side, '--hb-input-bg': inputBg, '--hb-hover': hover, '--hb-active': active,
+        '--hb-border': border, '--hb-border-subtle': border2, '--hb-rim': rim,
+        '--hb-text': text, '--hb-muted': muted,
+        '--hb-accent': accent, '--hb-accent-fg': accentFg,
+        '--hb-accent-soft': `color-mix(in srgb, ${accent} 18%, transparent)`,
+        '--hb-fg': hbFg, '--hb-fg-muted': hbMuted,
+        '--hb-glass': hbGlass, '--hb-glass-strong': hbGlassStrong, '--hb-glass-hover': hbGlassHover,
+        '--hb-line': hbLine, '--hb-shadow': hbShadow,
+        '--hb-wallpaper-image': wpImg,
+        '--hb-wallpaper-blur': blur + 'px',
+        '--hb-wallpaper-scale': blur > 0 ? '1.05' : '1',
+        '--hb-wallpaper-dim': String(dim / 100),
+        '--hb-font': font, '--hb-mono': mono,
+        '--hb-ok': ok, '--hb-warn': warn, '--hb-err': err, '--hb-info': info,
+        '--bg': bg, '--side': side, '--card': card, '--border': border, '--border2': border2,
+        '--text': text, '--muted': muted, '--hover': hover, '--active': active,
+        '--input-bg': inputBg, '--rim': rim, '--accent': accent,
+        '--nt-fg': hbFg, '--nt-muted': hbMuted, '--nt-glass': hbGlass,
+        '--nt-glass-strong': hbGlassStrong, '--nt-glass-hover': hbGlassHover,
+        '--nt-line': hbLine, '--nt-shadow': hbShadow,
+        '--font': font, '--mono': mono,
+      },
+    };
+  }
+  function syncDashboardTheme() {
+    const frame = $('#nt-dash-frame');
+    if (!frame || !frame.contentWindow) return;
+    try { frame.contentWindow.postMessage(dashEffectiveThemePayload(), '*'); } catch (_) {}
+  }
+  function renderDashboardStatusTexts() {
+    const dot = $('#nt-dash-status-dot');
+    const txt = $('#nt-dash-status-text');
+    const rbtn = $('#nt-dash-refresh-btn');
+    const st = pvDashState || {};
+    if (dot) {
+      dot.classList.toggle('busy', !!st.running);
+      dot.classList.toggle('err', !st.running && !!st.lastError);
+      dot.classList.toggle('ok', !st.running && !st.lastError && !!st.hasHtml);
+    }
+    if (rbtn) {
+      rbtn.classList.toggle('spinning', !!st.running);
+      rbtn.title = t(st.running ? 'dashCancel' : 'dashRefreshNow');
+    }
+    if (txt) {
+      if (st.running) txt.textContent = t('dashStatusRunning');
+      else if (st.lastError) txt.textContent = t('dashStatusError');
+      else if (st.lastGeneratedAt) txt.textContent = t('dashUpdatedAgo') + ' ' + dashFmtRelTime(st.lastGeneratedAt);
+      else txt.textContent = t('dashStatusIdle');
+    }
+  }
+  function renderDashboardView() {
+    const frame = $('#nt-dash-frame');
+    const empty = $('#nt-dash-empty');
+    if (!frame || !empty) return;
+    const st = pvDashState || {};
+    const hasPrompt = !!(config.pvDashPrompt && String(config.pvDashPrompt).trim());
+    if (st.hasHtml && st.url) {
+      empty.hidden = true;
+      frame.hidden = false;
+      if (st.url !== pvDashLoadedUrl) {
+        pvDashLoadedUrl = st.url;
+        frame.src = st.url;
+      }
+    } else {
+      frame.hidden = true;
+      empty.hidden = false;
+      const desc = $('#nt-dash-empty-desc');
+      const spin = $('#nt-dash-spinner');
+      const errBox = $('#nt-dash-empty-err');
+      const genBtn = $('#nt-dash-empty-gen');
+      const cancelBtn = $('#nt-dash-empty-cancel');
+      if (spin) spin.hidden = !st.running;
+      if (errBox) {
+        errBox.hidden = !st.lastError;
+        errBox.textContent = st.lastError || '';
+      }
+      if (desc) {
+        desc.textContent = st.running
+          ? t('dashEmptyRunning')
+          : (hasPrompt ? t('dashEmptyReady') : t('dashEmptyNoPrompt'));
+      }
+      if (genBtn) { genBtn.hidden = !!st.running || !hasPrompt; }
+      if (cancelBtn) { cancelBtn.hidden = !st.running; }
+    }
+    renderDashboardStatusTexts();
+  }
+  function syncDashboardSettingsPane() {
+    const en = $('#pbs-dash-enabled');
+    if (en) en.checked = !!config.pvDashEnabled;
+    const pr = $('#pbs-dash-prompt');
+    if (pr && !pvDashDirtyPrompt && document.activeElement !== pr) {
+      pr.value = config.pvDashPrompt || '';
+    }
+    const hrs = Number(config.pvDashIntervalHours) || 6;
+    const inv = $('#pbs-dash-interval');
+    if (inv && document.activeElement !== inv) inv.value = String(hrs);
+    document.querySelectorAll('.pbs-dash-hr').forEach((b) => {
+      b.classList.toggle('on', Number(b.dataset.hours) === hrs);
+    });
+    const st = pvDashState || {};
+    const badge = $('#pbs-dash-badge');
+    if (badge) {
+      badge.classList.remove('ok', 'busy', 'err');
+      if (st.running) { badge.classList.add('busy'); badge.textContent = t('dashStatusRunning'); }
+      else if (st.lastError) { badge.classList.add('err'); badge.textContent = t('dashStatusError'); }
+      else if (st.hasHtml) { badge.classList.add('ok'); badge.textContent = t('dashStatusReady'); }
+      else { badge.textContent = t('dashStatusIdle'); }
+    }
+    const last = $('#pbs-dash-last');
+    if (last) last.textContent = st.lastGeneratedAt ? `${dashFmtAbsTime(st.lastGeneratedAt)} (${dashFmtRelTime(st.lastGeneratedAt)})` : t('dashNever');
+    const durWrap = $('#pbs-dash-dur-wrap');
+    const dur = $('#pbs-dash-dur');
+    if (durWrap && dur) {
+      const ms = Number(st.lastDurationMs) || 0;
+      durWrap.hidden = ms <= 0;
+      dur.textContent = ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+    }
+    const next = $('#pbs-dash-next');
+    if (next) {
+      if (config.pvDashEnabled && (config.pvDashPrompt || '').trim() && st.nextRefreshAt) {
+        next.textContent = `${t('dashNextUpdate')} ${dashFmtAbsTime(st.nextRefreshAt)}`;
+      } else {
+        next.textContent = '';
+      }
+    }
+    const err = $('#pbs-dash-err');
+    if (err) { err.hidden = !st.lastError; err.textContent = st.lastError || ''; }
+    const rb = $('#pbs-dash-refresh'); if (rb) rb.disabled = !!st.running || !(config.pvDashPrompt || '').trim();
+    const cb = $('#pbs-dash-cancel'); if (cb) cb.hidden = !st.running;
+  }
+  window.__pvDashboardState = (st) => {
+    if (!st || typeof st !== 'object') return;
+    pvDashFetched = true;
+    pvDashState = st;
+    if (typeof st.hasPrompt === 'boolean' && !st.hasPrompt && !(config.pvDashPrompt || '').trim()) {
+      // keep config as-is
+    }
+    const bmPanel = $('#pv-bookmarks');
+    if (bmPanel && !bmPanel.hidden && bmPanel.dataset.dash === '1') {
+      renderDashboardView();
+    } else {
+      renderDashboardStatusTexts();
+    }
+    const pane = $('#pbs-pane-dashboard');
+    if (pane && !pane.hidden) syncDashboardSettingsPane();
+  };
+  window.__pvDashboardPromptPreview = (text) => {
+    const pre = $('#pbs-dash-ctx-pre');
+    if (pre) pre.textContent = String(text || '');
+  };
+  window.addEventListener('message', (e) => {
+    const frame = $('#nt-dash-frame');
+    if (!frame || e.source !== frame.contentWindow) return;
+    const d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'hermes-dash-ready') {
+      syncDashboardTheme();
+    } else if (d.type === 'hermes-dash-nav') {
+      const url = String(d.url || '').trim();
+      if (/^(https?|hermes):/i.test(url)) {
+        send({ cmd: 'pv_navigate', url, new_tab: !!d.newTab });
+      }
+    } else if (d.type === 'hermes-dash-refresh') {
+      send({ cmd: 'pv_dash_refresh' });
+    } else if (d.type === 'hermes-dash-settings') {
+      openBrowserSettings('dashboard');
+    }
+  });
+  {
+    const frame = $('#nt-dash-frame');
+    if (frame) frame.addEventListener('load', () => syncDashboardTheme());
+    const togDrawer = $('#nt-tog-dash');
+    if (togDrawer) togDrawer.onchange = (e) => pvSetKey('pvDashEnabled', e.target.checked);
+    const cfgDrawer = $('#nt-dash-drawer-cfg');
+    if (cfgDrawer) cfgDrawer.onclick = () => { closeNtDrawer(); openBrowserSettings('dashboard'); };
+    const barRef = $('#nt-dash-refresh-btn');
+    if (barRef) barRef.onclick = () => send({ cmd: pvDashState.running ? 'pv_dash_cancel' : 'pv_dash_refresh' });
+    const barSet = $('#nt-dash-settings-btn');
+    if (barSet) barSet.onclick = () => openBrowserSettings('dashboard');
+    const empGen = $('#nt-dash-empty-gen');
+    if (empGen) empGen.onclick = () => send({ cmd: 'pv_dash_refresh' });
+    const empCancel = $('#nt-dash-empty-cancel');
+    if (empCancel) empCancel.onclick = () => send({ cmd: 'pv_dash_cancel' });
+    const empCfg = $('#nt-dash-empty-cfg');
+    if (empCfg) empCfg.onclick = () => openBrowserSettings('dashboard');
+
+    const pbsEn = $('#pbs-dash-enabled');
+    if (pbsEn) pbsEn.onchange = (e) => pvSetKey('pvDashEnabled', e.target.checked);
+    const pbsPr = $('#pbs-dash-prompt');
+    if (pbsPr) pbsPr.addEventListener('input', () => { pvDashDirtyPrompt = true; });
+    const pbsInv = $('#pbs-dash-interval');
+    if (pbsInv) {
+      pbsInv.addEventListener('change', () => {
+        const hrs = Math.min(168, Math.max(1, Number(pbsInv.value) || 6));
+        pbsInv.value = String(hrs);
+        document.querySelectorAll('.pbs-dash-hr').forEach((b) => b.classList.toggle('on', Number(b.dataset.hours) === hrs));
+        pvSetKey('pvDashIntervalHours', hrs);
+      });
+    }
+    document.querySelectorAll('.pbs-dash-hr').forEach((b) => {
+      b.onclick = () => {
+        const hrs = Number(b.dataset.hours) || 6;
+        if (pbsInv) pbsInv.value = String(hrs);
+        document.querySelectorAll('.pbs-dash-hr').forEach((x) => x.classList.toggle('on', x === b));
+        pvSetKey('pvDashIntervalHours', hrs);
+      };
+    });
+    document.querySelectorAll('[data-dash-example]').forEach((b) => {
+      b.onclick = () => {
+        const key = b.dataset.dashExample;
+        const ex = DASH_EXAMPLES[key];
+        if (!ex || !pbsPr) return;
+        pbsPr.value = (config.lang || 'en') === 'fa' ? ex.fa : ex.en;
+        pvDashDirtyPrompt = true;
+        pbsPr.focus();
+      };
+    });
+    const flashSaved = () => {
+      const sv = $('#pbs-dash-saved');
+      if (!sv) return;
+      sv.hidden = false;
+      setTimeout(() => { sv.hidden = true; }, 1800);
+    };
+    const saveDash = (refresh) => {
+      const prompt = pbsPr ? pbsPr.value : (config.pvDashPrompt || '');
+      const intervalHours = Math.min(168, Math.max(1, Number(pbsInv && pbsInv.value) || Number(config.pvDashIntervalHours) || 6));
+      const enabled = pbsEn ? pbsEn.checked : !!config.pvDashEnabled;
+      pvDashDirtyPrompt = false;
+      config.pvDashEnabled = enabled;
+      config.pvDashPrompt = prompt;
+      config.pvDashIntervalHours = intervalHours;
+      send({ cmd: 'pv_dash_save', enabled, prompt, intervalHours, refresh: !!refresh });
+      syncDashboardSettingsPane();
+      flashSaved();
+    };
+    const pbsSave = $('#pbs-dash-save');
+    if (pbsSave) pbsSave.onclick = () => saveDash(false);
+    const pbsSaveGen = $('#pbs-dash-save-gen');
+    if (pbsSaveGen) pbsSaveGen.onclick = () => saveDash(true);
+    const pbsRef = $('#pbs-dash-refresh');
+    if (pbsRef) pbsRef.onclick = () => send({ cmd: 'pv_dash_refresh' });
+    const pbsCancel = $('#pbs-dash-cancel');
+    if (pbsCancel) pbsCancel.onclick = () => send({ cmd: 'pv_dash_cancel' });
+    const pbsOpenNt = $('#pbs-dash-open-nt');
+    if (pbsOpenNt) pbsOpenNt.onclick = () => send({ cmd: 'pv_new_tab' });
+    const details = $('#pbs-dash-ctx-details');
+    if (details) {
+      details.addEventListener('toggle', () => {
+        if (!details.open) return;
+        const prompt = pbsPr ? pbsPr.value : (config.pvDashPrompt || '');
+        const intervalHours = Math.min(168, Math.max(1, Number(pbsInv && pbsInv.value) || Number(config.pvDashIntervalHours) || 6));
+        send({ cmd: 'pv_dash_preview_prompt', prompt, intervalHours });
+      });
+    }
   }
   if (!browserWin()) {
     window.__askHermesFromBrowser = (prompt) => {

@@ -300,10 +300,41 @@
         </section>
       </div>
     </div>
-    <button id="nt-customize-btn" type="button" title="Customize" data-i18n-title="ntCustomize">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-      <span data-i18n="ntCustomize">Customize</span>
-    </button>
+    <div id="nt-dashboard" hidden>
+      <iframe id="nt-dash-frame" hidden title="Hermes Dashboard"></iframe>
+      <div id="nt-dash-empty" hidden>
+        <div class="nt-dash-empty-card">
+          <div class="nt-dash-empty-ico" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+          </div>
+          <div id="nt-dash-empty-title" class="nt-dash-empty-title" data-i18n="dashEmptyTitle">Hermes Dashboard</div>
+          <div id="nt-dash-empty-desc" class="nt-dash-empty-desc"></div>
+          <div id="nt-dash-spinner" class="nt-dash-spinner" hidden></div>
+          <div id="nt-dash-empty-err" class="nt-dash-err" hidden></div>
+          <div class="nt-dash-empty-acts">
+            <button id="nt-dash-empty-gen" class="pb-btn pb-btn-primary" type="button" data-i18n="dashRefreshNow">Refresh now</button>
+            <button id="nt-dash-empty-cancel" class="pb-btn" type="button" hidden data-i18n="dashCancel">Cancel</button>
+            <button id="nt-dash-empty-cfg" class="pb-btn" type="button" data-i18n="dashConfigureBtn">Configure Dashboard</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="nt-fab-bar">
+      <div id="nt-dash-bar" hidden>
+        <span id="nt-dash-status-dot" class="nt-dash-dot" aria-hidden="true"></span>
+        <span id="nt-dash-status-text"></span>
+        <button id="nt-dash-refresh-btn" class="nt-dash-icon-btn" type="button" title="Refresh now" data-i18n-title="dashRefreshNow">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+        </button>
+        <button id="nt-dash-settings-btn" class="nt-dash-icon-btn" type="button" title="Dashboard settings" data-i18n-title="dashConfigureBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+      <button id="nt-customize-btn" type="button" title="Customize" data-i18n-title="ntCustomize">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        <span data-i18n="ntCustomize">Customize</span>
+      </button>
+    </div>
     <div id="nt-drawer-scrim" hidden></div>
     <aside id="nt-drawer" hidden aria-label="Customize New Tab">
       <div class="nt-drawer-head">
@@ -311,6 +342,11 @@
         <button id="nt-drawer-close" type="button" title="Close" data-i18n-title="close">×</button>
       </div>
       <div class="nt-drawer-body">
+        <div class="nt-dsec">
+          <div class="nt-dsec-title" data-i18n="dashDrawerTitle">Dashboard</div>
+          <label class="nt-tog"><span data-i18n="dashEnableTitle">Replace New Tab with Dashboard</span><input id="nt-tog-dash" type="checkbox"></label>
+          <button id="nt-dash-drawer-cfg" class="pb-btn" type="button" style="width:100%;justify-content:center;height:30px" data-i18n="dashDrawerBtn">Configure Dashboard…</button>
+        </div>
         <div class="nt-dsec">
           <div class="nt-dsec-title" data-i18n="theme">Theme</div>
           <div class="nt-theme-grid" id="nt-theme-grid"></div>
@@ -438,8 +474,10 @@
       <div id="pbs-rail-title" data-i18n="browserSettings">Browser Settings</div>
       <button class="ph-nav on" data-pbs="general" data-i18n="bsGeneral">General</button>
       <button class="ph-nav" data-pbs="appearance" data-i18n="bsAppearance">Appearance</button>
+      <button class="ph-nav" data-pbs="dashboard" data-i18n="bsDashboard">Dashboard</button>
       <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
       <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="sessions" data-i18n="sessionsTitle">Sessions</button>
       <button class="ph-nav" data-pbs="containers" data-i18n="containers">Containers</button>
       <button class="ph-nav" data-pbs="scripts" data-i18n="bsScripts">UserScripts &amp; Styles</button>
       <button class="ph-nav" data-pbs="shortcuts" data-i18n="bsShortcuts">Shortcuts</button>
@@ -480,10 +518,6 @@
           <label class="pbs-row" id="pbs-vtab-auto-row">
             <span data-i18n="vtabAutoExpand">Auto-expand collapsed vertical tabs on hover</span>
             <input id="pbs-vtab-autoexpand" type="checkbox">
-          </label>
-          <label class="pbs-row">
-            <span data-i18n="autoProjectSession">Auto-switch browser session per project</span>
-            <input id="pbs-auto-proj-session" type="checkbox">
           </label>
         </div>
       </div>
@@ -546,6 +580,68 @@
           </label>
         </div>
       </div>
+      <div class="pbs-pane" id="pbs-pane-dashboard" hidden>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="dashEnableTitle">Replace New Tab with Dashboard</div>
+              <div class="pbs-note" data-i18n="dashEnableNote">When enabled, opening a new tab shows your AI-generated HTML dashboard instead of the default New Tab page.</div>
+            </div>
+            <input id="pbs-dash-enabled" type="checkbox">
+          </label>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-app-head" data-i18n="dashPromptTitle">Dashboard prompt</div>
+          <div class="pbs-note" data-i18n="dashPromptNote">Write whatever you want on your New Tab. Hermes automatically adds the active browser theme, wallpaper, responsive viewport rules, refresh cadence, and live CSS variable contract so you never have to repeat them.</div>
+          <textarea id="pbs-dash-prompt" class="pbs-dash-textarea" rows="7" dir="auto" data-i18n-ph="dashPromptPh" placeholder="e.g. Fetch top AI &amp; tech news, Tehran weather, USD/EUR/gold rates, and my latest unread messages. Show a clean card layout with clickable links."></textarea>
+          <div class="pbs-dash-chips">
+            <span class="pbs-note" data-i18n="dashExamplesLabel">Examples:</span>
+            <button type="button" class="pbs-dash-chip" data-dash-example="news" data-i18n="dashExampleNews">News &amp; Weather</button>
+            <button type="button" class="pbs-dash-chip" data-dash-example="work" data-i18n="dashExampleWork">Daily Work Hub</button>
+          </div>
+          <div class="pbs-dash-acts">
+            <button id="pbs-dash-save" class="pb-btn" type="button" data-i18n="dashSaveBtn">Save</button>
+            <button id="pbs-dash-save-gen" class="pb-btn pb-btn-primary" type="button" data-i18n="dashSaveGenBtn">Save &amp; Generate Now</button>
+            <span id="pbs-dash-saved" class="pbs-note" hidden data-i18n="dashSaved">Saved</span>
+          </div>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-app-head" data-i18n="dashScheduleTitle">Refresh schedule</div>
+          <div class="pbs-dash-sched-row">
+            <span data-i18n="dashIntervalLabel">Update every</span>
+            <input id="pbs-dash-interval" type="number" min="1" max="168" step="1" value="6">
+            <span data-i18n="dashHoursUnit">hours</span>
+          </div>
+          <div class="pbs-dash-chips">
+            <button type="button" class="pbs-dash-chip pbs-dash-hr" data-hours="1">1h</button>
+            <button type="button" class="pbs-dash-chip pbs-dash-hr" data-hours="3">3h</button>
+            <button type="button" class="pbs-dash-chip pbs-dash-hr" data-hours="6">6h</button>
+            <button type="button" class="pbs-dash-chip pbs-dash-hr" data-hours="12">12h</button>
+            <button type="button" class="pbs-dash-chip pbs-dash-hr" data-hours="24">24h</button>
+          </div>
+          <div id="pbs-dash-next" class="pbs-note"></div>
+        </div>
+        <div class="pbs-card pbs-app-card">
+          <div class="pbs-dash-status-head">
+            <span class="pbs-app-head" data-i18n="dashStatusTitle">Status</span>
+            <span id="pbs-dash-badge" class="pbs-dash-badge">Idle</span>
+          </div>
+          <div class="pbs-dash-meta">
+            <div><span class="pbs-note" data-i18n="dashLastUpdated">Last updated:</span> <span id="pbs-dash-last">—</span></div>
+            <div id="pbs-dash-dur-wrap" hidden><span class="pbs-note" data-i18n="dashDuration">Duration:</span> <span id="pbs-dash-dur">—</span></div>
+          </div>
+          <div id="pbs-dash-err" class="nt-dash-err" hidden></div>
+          <div class="pbs-dash-acts">
+            <button id="pbs-dash-refresh" class="pb-btn" type="button" data-i18n="dashRefreshNow">Refresh now</button>
+            <button id="pbs-dash-cancel" class="pb-btn" type="button" hidden data-i18n="dashCancel">Cancel</button>
+            <button id="pbs-dash-open-nt" class="pb-btn" type="button" data-i18n="dashOpenNewTab">Open New Tab</button>
+          </div>
+          <details id="pbs-dash-ctx-details" class="pbs-dash-details">
+            <summary data-i18n="dashAutoContextTitle">Preview auto-injected context (theme, wallpaper, CSS rules)</summary>
+            <pre id="pbs-dash-ctx-pre" dir="auto"></pre>
+          </details>
+        </div>
+      </div>
       <div class="pbs-pane" id="pbs-pane-reading" hidden>
         <div class="pbs-card">
           <label class="pbs-row">
@@ -586,6 +682,27 @@
             <span data-i18n="bookmarksTitle">Bookmarks</span>
             <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>
           </div>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-sessions" hidden>
+        <div class="pbs-note" data-i18n="sessionSettingsNote">Organize open tabs into separate workspaces. The default session cannot be deleted.</div>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="autoProjectSession">Auto-switch browser session when changing project</div>
+              <div class="pbs-note" data-i18n="autoProjectSessionNote">Automatically switches to the matching project session in Hermes Browser when you switch projects in Hermes.</div>
+            </div>
+            <input id="pbs-auto-proj-session" type="checkbox">
+          </label>
+        </div>
+        <div class="pbs-card" id="pbs-sess-list"></div>
+        <div><button class="pb-btn" id="pbs-sess-new" data-i18n="sessionAddBtn">+ New session</button></div>
+        <div class="pbc-form" id="pbs-sess-form" hidden>
+          <div class="pbc-lbl" id="pbs-sess-form-title" data-i18n="sessionAdd">New session</div>
+          <input id="pbs-sess-f-name" type="text" maxlength="40" autocomplete="off" placeholder="Session name…" data-i18n-ph="sessionNamePh">
+          <div class="pbc-swatches"><span class="pbc-lbl" style="margin-inline-end:4px" data-i18n="containerColor">Color</span><span id="pbs-sess-f-colors" style="display:contents"></span></div>
+          <div class="pbc-err" id="pbs-sess-f-err" hidden></div>
+          <div class="pb-form-btns"><button id="pbs-sess-f-save" data-i18n="save">Save</button><button id="pbs-sess-f-cancel" data-i18n="cancel">Cancel</button></div>
         </div>
       </div>
       <div class="pbs-pane" id="pbs-pane-containers" hidden>
