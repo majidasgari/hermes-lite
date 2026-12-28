@@ -38,6 +38,7 @@ typedef void (*HqFindStepCb)(int forward, void *ud);
 
 typedef struct HqWebCallbacks {
     void (*on_load)(int phase, const char *url, void *ud); /* 0=started, 1=committed, 2=finished, 3=failed */
+    void (*on_load_error)(const char *url, int domain, int code, const char *error_string, void *ud);
     void (*on_title)(const char *title, void *ud);
     void (*on_icon)(const uint8_t *png, size_t len, void *ud);
     void (*on_hover)(const char *url, void *ud);

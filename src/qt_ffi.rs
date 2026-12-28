@@ -49,6 +49,7 @@ pub type HqFindStepCb = extern "C" fn(c_int, *mut c_void);
 #[derive(Clone, Copy)]
 pub struct HqWebCallbacksRaw {
     pub on_load: Option<extern "C" fn(c_int, *const c_char, *mut c_void)>,
+    pub on_load_error: Option<extern "C" fn(*const c_char, c_int, c_int, *const c_char, *mut c_void)>,
     pub on_title: Option<extern "C" fn(*const c_char, *mut c_void)>,
     pub on_icon: Option<extern "C" fn(*const u8, usize, *mut c_void)>,
     pub on_hover: Option<extern "C" fn(*const c_char, *mut c_void)>,
@@ -735,6 +736,7 @@ impl HqFindBar {
 #[derive(Default)]
 pub struct HqWebHandlers {
     pub on_load: Option<Box<dyn Fn(i32, &str)>>,
+    pub on_load_error: Option<Box<dyn Fn(&str, i32, i32, &str)>>,
     pub on_title: Option<Box<dyn Fn(&str)>>,
     pub on_icon: Option<Box<dyn Fn(&[u8])>>,
     pub on_hover: Option<Box<dyn Fn(&str)>>,
@@ -786,6 +788,12 @@ impl HqWebView {
         extern "C" fn load_t(p: c_int, u: *const c_char, ud: *mut c_void) {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             if let Some(f) = &h.on_load { f(p, unsafe { &from_cstr(u) }); }
+        }
+        extern "C" fn load_err_t(u: *const c_char, domain: c_int, code: c_int, err: *const c_char, ud: *mut c_void) {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            if let Some(f) = &h.on_load_error {
+                f(unsafe { &from_cstr(u) }, domain, code, unsafe { &from_cstr(err) });
+            }
         }
         extern "C" fn title_t(t: *const c_char, ud: *mut c_void) {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
@@ -853,6 +861,7 @@ impl HqWebView {
         }
         let raw_cbs = HqWebCallbacksRaw {
             on_load: h.on_load.as_ref().map(|_| load_t as _),
+            on_load_error: h.on_load_error.as_ref().map(|_| load_err_t as _),
             on_title: h.on_title.as_ref().map(|_| title_t as _),
             on_icon: h.on_icon.as_ref().map(|_| icon_t as _),
             on_hover: h.on_hover.as_ref().map(|_| hover_t as _),

@@ -788,6 +788,31 @@
       </div>
     </div>
   </div>
+  <div id="pv-error" hidden>
+    <div class="pve-scroll">
+      <div class="pve-card" role="alert" aria-live="polite">
+        <div class="pve-icon" id="pve-icon" aria-hidden="true"></div>
+        <h2 class="pve-title" id="pve-title"></h2>
+        <p class="pve-desc" id="pve-desc"></p>
+        <div class="pve-host-row" id="pve-host-row" hidden>
+          <code class="pve-url" id="pve-url" dir="ltr"></code>
+          <button type="button" class="pve-copy" id="pve-copy" data-i18n-title="pveCopyUrl" title="Copy URL"></button>
+        </div>
+        <ul class="pve-tips" id="pve-tips" hidden></ul>
+        <div class="pve-actions">
+          <button type="button" class="pb-btn pb-btn-accent" id="pve-retry"></button>
+          <button type="button" class="pb-btn" id="pve-proxy" hidden></button>
+          <button type="button" class="pb-btn" id="pve-search" hidden></button>
+          <button type="button" class="pb-btn" id="pve-adblock" hidden></button>
+          <button type="button" class="pb-btn" id="pve-back" hidden></button>
+        </div>
+        <details class="pve-details" id="pve-details">
+          <summary id="pve-details-sum"></summary>
+          <pre class="pve-tech" id="pve-tech" dir="ltr"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
   <div id="pv-ctx" hidden></div>
   <div id="pv-hib" hidden>
     <div class="pv-hib-head"><span id="pv-hib-title" data-i18n="hibGroups">گروه‌های خوابیده</span><span id="pv-hib-sum"></span></div>

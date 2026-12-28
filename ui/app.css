@@ -2666,7 +2666,7 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
 #pv-pip-card-back:hover { background: var(--hover); border-color: var(--muted); }
 
 /* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
-#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about {
+#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error {
   position: fixed;
   inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
   top: calc(156px + var(--pv-extra, 0px));
@@ -2678,6 +2678,189 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   background: var(--card);
   border-radius: 0 0 12px 12px;
   overflow: hidden;
+}
+#pv-error[hidden] { display: none; }
+#pv-error {
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  container-type: inline-size;
+}
+.pve-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px 32px;
+}
+.pve-card {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 26px 26px 22px;
+  box-shadow: 0 10px 30px color-mix(in srgb, #000 10%, transparent);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.pve-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--pv-accent-use, var(--accent, #1a73e8)) 14%, transparent);
+  color: var(--pv-accent-use, var(--accent, #1a73e8));
+  border: 1px solid color-mix(in srgb, var(--pv-accent-use, var(--accent, #1a73e8)) 24%, transparent);
+}
+.pve-card[data-cat="ssl"] .pve-icon,
+.pve-card[data-cat="crashed"] .pve-icon {
+  background: color-mix(in srgb, #d9534f 14%, transparent);
+  color: #e05d59;
+  border-color: color-mix(in srgb, #d9534f 28%, transparent);
+}
+.pve-card[data-cat="offline"] .pve-icon,
+.pve-card[data-cat="timeout"] .pve-icon,
+.pve-card[data-cat="proxy"] .pve-icon {
+  background: color-mix(in srgb, #d98a2b 15%, transparent);
+  color: #d98a2b;
+  border-color: color-mix(in srgb, #d98a2b 28%, transparent);
+}
+.pve-title {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+.pve-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.pve-host-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--side);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 8px 6px 12px;
+  min-width: 0;
+}
+.pve-host-row[hidden] { display: none; }
+.pve-url {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.pve-copy {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.pve-copy:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+.pve-tips {
+  margin: 2px 0 0;
+  padding: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.pve-tips[hidden] { display: none; }
+.pve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pve-actions .pb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.pve-actions .pb-btn[hidden] { display: none; }
+.pve-actions .pb-btn-accent {
+  background: var(--pv-accent-use, var(--accent, #1a73e8));
+  color: var(--pv-accent-fg-use, #fff);
+  border-color: transparent;
+}
+.pve-actions .pb-btn-accent:hover {
+  filter: brightness(1.06);
+}
+.pve-actions .pb-btn.is-emphasized:not(.pb-btn-accent) {
+  border-color: var(--pv-accent-use, var(--accent, #1a73e8));
+  color: var(--pv-accent-use, var(--accent, #1a73e8));
+}
+.pve-details {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.pve-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
+  list-style-position: inside;
+}
+.pve-details summary:hover { color: var(--text); }
+.pve-tech {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--side);
+  border: 1px solid var(--border);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+@container (max-width: 420px) {
+  .pve-scroll { padding: 14px 12px 24px; align-items: flex-start; }
+  .pve-card { padding: 18px 16px 16px; border-radius: 13px; gap: 10px; }
+  .pve-title { font-size: 17px; }
+  .pve-actions { flex-direction: column; }
+  .pve-actions .pb-btn { justify-content: center; width: 100%; }
 }
 #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about {
   z-index: 46;
@@ -3779,7 +3962,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 }
 #pc-gen-btn:hover { background: var(--hover); }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
-#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-vtabs, #pv-statusbar, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
+#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-vtabs, #pv-statusbar, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
 /* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.
    The vertical tab strip keeps its column on the outer edge; the chat is hidden behind it. */
 body.pv-fill #app { visibility: hidden; }
@@ -3787,7 +3970,7 @@ body.pv-fill #pv-chrome { left: 0; right: 0; top: 36px; width: auto; border-radi
 body.pv-fill #pv-tabs-row { border-radius: 0; }
 body.pv-fill #pv-files, body.pv-fill #pv-git, body.pv-fill #pv-bookmarks,
 body.pv-fill #pv-history, body.pv-fill #pv-creds, body.pv-fill #pv-downloads,
-body.pv-fill #pv-bsettings, body.pv-fill #pv-about { inset-inline-start: 0; inset-inline-end: 0; width: auto; bottom: var(--pv-sb, 0px); border-radius: 0; }
+body.pv-fill #pv-bsettings, body.pv-fill #pv-about, body.pv-fill #pv-error { inset-inline-start: 0; inset-inline-end: 0; width: auto; bottom: var(--pv-sb, 0px); border-radius: 0; }
 body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(114px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0; }
 body.pv-fill #pv-suggest { inset-inline-start: 12px; inset-inline-end: 12px; width: auto; top: calc(108px + var(--pv-extra, 0px)); }
 body.pv-fill #preview-resizer { display: none; }
@@ -3811,10 +3994,10 @@ body[data-window="browser"] #pv-head-row > #pv-forward,
 body[data-window="browser"] #pv-head-row > #pv-reload { order: 2; }
 body.pv-fill:not(.pv-vertical) #pv-files, body.pv-fill:not(.pv-vertical) #pv-git, body.pv-fill:not(.pv-vertical) #pv-bookmarks,
 body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-creds, body.pv-fill:not(.pv-vertical) #pv-downloads,
-body.pv-fill:not(.pv-vertical) #pv-bsettings, body.pv-fill:not(.pv-vertical) #pv-about { top: calc(114px + var(--pv-extra, 0px)); }
+body.pv-fill:not(.pv-vertical) #pv-bsettings, body.pv-fill:not(.pv-vertical) #pv-about, body.pv-fill:not(.pv-vertical) #pv-error { top: calc(114px + var(--pv-extra, 0px)); }
 /* Detached browser window: its own webview paints only the browser chrome over the page. */
 body[data-window="browser"] { background: transparent; }
-body[data-window="browser"] > :not(#pv-chrome):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
+body[data-window="browser"] > :not(#pv-chrome):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-error):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
 body[data-window="browser"] #pv-chrome {
   left: 0; right: 0; top: 0; width: auto;
   border-radius: 12px 12px 0 0; border-inline: 0; border-top: 0;
@@ -3829,7 +4012,7 @@ body[data-window="browser"] #pv-pane-close { display: none; }
 /* Detached window HTML overlays fill the window below the 78px chrome (same geometry as fill). */
 body[data-window="browser"] #pv-files, body[data-window="browser"] #pv-git, body[data-window="browser"] #pv-bookmarks,
 body[data-window="browser"] #pv-history, body[data-window="browser"] #pv-creds, body[data-window="browser"] #pv-downloads,
-body[data-window="browser"] #pv-bsettings, body[data-window="browser"] #pv-about {
+body[data-window="browser"] #pv-bsettings, body[data-window="browser"] #pv-about, body[data-window="browser"] #pv-error {
   inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
 body[data-window="browser"] #pv-tabsheet {
@@ -3901,7 +4084,7 @@ body[data-window="browser"].pv-vertical #pv-vtabs {
   width: var(--pv-vstrip, 240px); border-radius: 0;
   border-width: 0 1px 0 0;
 }
-body[data-window="browser"].pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
+body[data-window="browser"].pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; left: var(--pv-vstrip, 0px); right: 0;
   width: auto; top: calc(46px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
@@ -3917,7 +4100,7 @@ body.pv-fill.pv-vertical #pv-vtabs {
   width: var(--pv-vstrip, 240px); border-radius: 0;
   border-width: 0 1px 0 0;
 }
-body.pv-fill.pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
+body.pv-fill.pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; left: var(--pv-vstrip, 0px); right: 0;
   width: auto; top: calc(82px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
@@ -3949,12 +4132,12 @@ html[dir="rtl"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) #pv-
 html[dir="ltr"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) #pv-vtabs {
   right: calc(10px + var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px)); left: auto;
 }
-html[dir="rtl"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
+html[dir="rtl"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; left: calc(10px + var(--pv-vstrip, 0px)); right: auto;
   width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   top: calc(120px + var(--pv-extra, 0px)); border-radius: 0 0 12px 0;
 }
-html[dir="ltr"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
+html[dir="ltr"] body.pv-vertical:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; right: 10px; left: auto;
   width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   top: calc(120px + var(--pv-extra, 0px)); border-radius: 0 0 12px 0;
@@ -4587,64 +4770,64 @@ body #pv-urlwrap.has-ctx:focus-within { border-color: var(--ctx-color); backgrou
    ============================================================================ */
 
 /* Docked browser palette scoping (leaves Hermes Chat pane untouched when pvTheme !== 'auto') */
-body:not([data-window="browser"])[data-pv-palette="light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #f0f0f0; --side: #f0f0f0; --card: #f5f5f5; --border: #e0e0e0; --border2: #e6e6e6; --text: #111; --side-text: #222; --muted: #5f6368; --hover: #e7e7e7; --active: #e4e4e4; --btn: #e4e4e4; --input-bg: #fff; --rim: #c2c4c8; --accent: #1a73e8;
 }
-body:not([data-window="browser"])[data-pv-palette="dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #181818; --side: #161616; --card: #1e1e1e; --border: #2e2e2e; --border2: #2a2a2a; --text: #f0f0f0; --side-text: #e0e0e0; --muted: #a6a6a6; --hover: #292929; --active: #2c2c2c; --btn: #262626; --input-bg: #222; --rim: #3c3f44; --accent: #8ab4f8;
 }
-body:not([data-window="browser"])[data-pv-palette="paper"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="paper"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #e9e2d0; --side: #e9e2d0; --card: #f7f1e3; --border: #d8cdb4; --border2: #ded4bd; --text: #3b3226; --side-text: #5b5040; --muted: #8a7d68; --hover: #ece3d0; --active: #e5dbc5; --btn: #e5dbc5; --input-bg: #fdf9ef; --rim: #bfb49a; --accent: #6b4f2a;
 }
-body:not([data-window="browser"])[data-pv-palette="rose"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="rose"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #f7eef0; --side: #f7eef0; --card: #fbf5f6; --border: #e8d5da; --border2: #eddde1; --text: #4a3038; --side-text: #6b4a54; --muted: #987a84; --hover: #f1e2e6; --active: #ebd8dd; --btn: #ebd8dd; --input-bg: #fffafa; --rim: #cbb4bb; --accent: #8a3a55;
 }
-body:not([data-window="browser"])[data-pv-palette="ocean"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="ocean"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #e6f0f3; --side: #e6f0f3; --card: #f2f8fa; --border: #d0e0e6; --border2: #d7e5ea; --text: #1f3540; --side-text: #42596a; --muted: #6c8797; --hover: #dceaf0; --active: #d5e5ec; --btn: #d5e5ec; --input-bg: #fbfeff; --rim: #b3cad3; --accent: #1d5d78;
 }
-body:not([data-window="browser"])[data-pv-palette="midnight"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="midnight"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #0f1626; --side: #0c1220; --card: #151e31; --border: #24304a; --border2: #1f2a41; --text: #e6ecf7; --side-text: #b3c0d9; --muted: #8493b0; --hover: #1d2940; --active: #22304a; --btn: #1c2740; --input-bg: #1a2438; --rim: #32445e; --accent: #7aa2f7;
 }
-body:not([data-window="browser"])[data-pv-palette="forest"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="forest"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #0f1a14; --side: #0c1510; --card: #14211a; --border: #22362a; --border2: #1d2e24; --text: #e3efe4; --side-text: #b0c9b5; --muted: #7f9b85; --hover: #1a2c21; --active: #1e3226; --btn: #192a20; --input-bg: #18271e; --rim: #2f4a39; --accent: #7bc491;
 }
-body:not([data-window="browser"])[data-pv-palette="nord"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="nord"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #2e3440; --side: #292e39; --card: #333a47; --border: #434c5e; --border2: #3b4252; --text: #eceff4; --side-text: #d8dee9; --muted: #9aa5b8; --hover: #3b4252; --active: #434c5e; --btn: #3b4252; --input-bg: #2e3440; --rim: #4c566a; --accent: #88c0d0;
 }
-body:not([data-window="browser"])[data-pv-palette="amethyst"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="amethyst"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #191624; --side: #14111d; --card: #211d30; --border: #352f4d; --border2: #2d2742; --text: #f0ecf9; --side-text: #c9c0dc; --muted: #948aa8; --hover: #2c2640; --active: #342d4c; --btn: #2a243e; --input-bg: #1e1a2c; --rim: #443b61; --accent: #c4a7e7;
 }
-body:not([data-window="browser"])[data-pv-palette="sunset"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="sunset"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #faf1e8; --side: #f4e6d8; --card: #fffaf5; --border: #e8d4c2; --border2: #eedccc; --text: #3a261e; --side-text: #664538; --muted: #987566; --hover: #f3e2d3; --active: #ebd6c3; --btn: #eedac8; --input-bg: #fffdfb; --rim: #d6bca6; --accent: #c45d3a;
 }
-body:not([data-window="browser"])[data-pv-palette="solarized-light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="solarized-light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #eee8d5; --side: #e9e2ce; --card: #fdf6e3; --border: #d9d1bc; --border2: #e2dac6; --text: #073642; --side-text: #586e75; --muted: #657b83; --hover: #e5dec9; --active: #ddd5be; --btn: #e4ddc7; --input-bg: #fffdf5; --rim: #c9c0a8; --accent: #268bd2;
 }
-body:not([data-window="browser"])[data-pv-palette="solarized-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="solarized-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #002b36; --side: #00232c; --card: #073642; --border: #134755; --border2: #0e3e4b; --text: #d6e2e4; --side-text: #93a1a1; --muted: #839496; --hover: #0d404e; --active: #134a59; --btn: #0c3d4a; --input-bg: #06313c; --rim: #1d5564; --accent: #2aa198;
 }
-body:not([data-window="browser"])[data-pv-palette="gruvbox-light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="gruvbox-light"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #ebdbb2; --side: #e5d4a8; --card: #fbf1c7; --border: #d5c4a1; --border2: #dfd0ae; --text: #282828; --side-text: #504945; --muted: #7c6f64; --hover: #e5d5ad; --active: #d9c89e; --btn: #e2d2aa; --input-bg: #fdf6d8; --rim: #c2b18c; --accent: #af3a03;
 }
-body:not([data-window="browser"])[data-pv-palette="gruvbox-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="gruvbox-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #282828; --side: #1d2021; --card: #32302f; --border: #504945; --border2: #3c3836; --text: #ebdbb2; --side-text: #d5c4a1; --muted: #a89984; --hover: #3c3836; --active: #47413e; --btn: #3c3836; --input-bg: #282828; --rim: #665c54; --accent: #fabd2f;
 }
-body:not([data-window="browser"])[data-pv-palette="catppuccin-latte"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="catppuccin-latte"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: light; --bg: #e6e9ef; --side: #dce0e8; --card: #eff1f5; --border: #ccd0da; --border2: #d4d8e2; --text: #4c4f69; --side-text: #5c5f77; --muted: #6c6f85; --hover: #dce0e8; --active: #d1d6e0; --btn: #dce0e8; --input-bg: #f8f9fc; --rim: #bcc0cc; --accent: #8839ef;
 }
-body:not([data-window="browser"])[data-pv-palette="catppuccin-mocha"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="catppuccin-mocha"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #1e1e2e; --side: #181825; --card: #242437; --border: #313244; --border2: #2a2b3d; --text: #cdd6f4; --side-text: #bac2de; --muted: #a6adc8; --hover: #313244; --active: #3b3d52; --btn: #313244; --input-bg: #232336; --rim: #45475a; --accent: #cba6f7;
 }
-body:not([data-window="browser"])[data-pv-palette="dracula"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="dracula"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #282a36; --side: #21222c; --card: #303342; --border: #44475a; --border2: #3a3d4f; --text: #f8f8f2; --side-text: #d6d7e4; --muted: #9ea4c7; --hover: #3b3e50; --active: #44475a; --btn: #3b3e50; --input-bg: #282a36; --rim: #565a72; --accent: #bd93f9;
 }
-body:not([data-window="browser"])[data-pv-palette="tokyo-night"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="tokyo-night"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #1a1b26; --side: #16161e; --card: #24283b; --border: #333952; --border2: #2b3047; --text: #c0caf5; --side-text: #a9b1d6; --muted: #7882ab; --hover: #292e42; --active: #313750; --btn: #292e42; --input-bg: #1f2335; --rim: #414868; --accent: #7aa2f7;
 }
-body:not([data-window="browser"])[data-pv-palette="one-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="one-dark"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #282c34; --side: #21252b; --card: #2c313c; --border: #3e4451; --border2: #353b47; --text: #dce1ea; --side-text: #abb2bf; --muted: #828997; --hover: #353b47; --active: #3e4451; --btn: #333842; --input-bg: #252931; --rim: #4b5263; --accent: #61afef;
 }
-body:not([data-window="browser"])[data-pv-palette="everforest"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
+body:not([data-window="browser"])[data-pv-palette="everforest"] :is(#pv-chrome, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs, #pv-suggest, #pv-ctx, #pv-hib, #pv-files, #pv-git) {
   color-scheme: dark; --bg: #2d353b; --side: #232a2e; --card: #343f44; --border: #475258; --border2: #3d484d; --text: #d3c6aa; --side-text: #b8b09c; --muted: #859289; --hover: #3d484d; --active: #475258; --btn: #3a454a; --input-bg: #2b3339; --rim: #56635f; --accent: #a7c080;
 }
 
@@ -4751,7 +4934,7 @@ body:not([data-window="browser"])[data-pv-palette="everforest"] :is(#pv-chrome, 
 }
 
 /* Browser accent propagation */
-:is(#pv-chrome, #pv-vtabs, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about) {
+:is(#pv-chrome, #pv-vtabs, #pv-bookmarks, #pv-bsettings, #pv-history, #pv-downloads, #pv-creds, #pv-about, #pv-error) {
   --pv-accent-use: var(--pv-accent, var(--accent, #1a73e8));
   --pv-accent-fg-use: var(--pv-accent-fg, #ffffff);
 }
@@ -5507,7 +5690,7 @@ body[data-window="browser"].pv-vertical #pv-chrome #pv-head-row > #pv-session-bt
 #pv-statusbar[hidden] { display: none; }
 html[dir="ltr"] #pv-statusbar { right: 10px; }
 html[dir="rtl"] #pv-statusbar { left: 10px; }
-body.pv-sb-on:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-vtabs) {
+body.pv-sb-on:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet, #pv-vtabs) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }

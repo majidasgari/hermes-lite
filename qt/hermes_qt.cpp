@@ -60,6 +60,7 @@
 #include <QWebEngineFindTextResult>
 #include <QWebEngineFullScreenRequest>
 #include <QWebEngineHistory>
+#include <QWebEngineLoadingInfo>
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineProfile>
@@ -401,6 +402,7 @@ struct HqWebViewImpl {
     void *cb_ud = nullptr;
     bool is_web_tab = false;
     bool owned_by_layout = false;
+    bool last_load_failed = false;
     QPointer<QWidget> devtools_win;
     QPointer<QWebEngineView> devtools_view;
 };
@@ -1651,6 +1653,10 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
     return wv;
 }
 
+static bool is_chrome_error_url(const QUrl &u) {
+    return u.scheme().compare(QLatin1String("chrome-error"), Qt::CaseInsensitive) == 0;
+}
+
 void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     if (!wv || !cbs || !wv->impl.page || !wv->impl.view) return;
     wv->impl.cbs = *cbs;
@@ -1659,22 +1665,63 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     QWebEnginePage *page = impl->page;
     QWebEngineView *view = impl->view;
 
+    if (cbs->on_load || cbs->on_load_error) {
+        QObject::connect(page, &QWebEnginePage::loadingChanged, view, [impl](const QWebEngineLoadingInfo &info) {
+            if (info.isErrorPage()) return;
+            const auto st = info.status();
+            if (st == QWebEngineLoadingInfo::LoadStartedStatus || st == QWebEngineLoadingInfo::LoadSucceededStatus) {
+                impl->last_load_failed = false;
+                return;
+            }
+            if (st == QWebEngineLoadingInfo::LoadFailedStatus) {
+                if (info.isDownload() || info.errorCode() == -3) return;
+                impl->last_load_failed = true;
+                if (impl->cbs.on_load_error) {
+                    QByteArray u = info.url().toString().toUtf8();
+                    QByteArray msg = info.errorString().toUtf8();
+                    impl->cbs.on_load_error(
+                        u.constData(),
+                        static_cast<int>(info.errorDomain()),
+                        info.errorCode(),
+                        msg.constData(),
+                        impl->cb_ud
+                    );
+                }
+            }
+        });
+        QObject::connect(page, &QWebEnginePage::renderProcessTerminated, view, [impl, view](QWebEnginePage::RenderProcessTerminationStatus st, int exit_code) {
+            if (st == QWebEnginePage::NormalTerminationStatus) return;
+            impl->last_load_failed = true;
+            if (impl->cbs.on_load_error) {
+                QByteArray u = view->url().toString().toUtf8();
+                const char *msg = (st == QWebEnginePage::KilledTerminationStatus)
+                    ? "RENDER_PROCESS_KILLED"
+                    : "RENDER_PROCESS_CRASHED";
+                impl->cbs.on_load_error(u.constData(), 99, exit_code, msg, impl->cb_ud);
+            }
+        });
+    }
     if (cbs->on_load) {
         QObject::connect(view, &QWebEngineView::loadStarted, view, [impl, view]() {
+            if (is_chrome_error_url(view->url())) return;
             QByteArray u = view->url().toString().toUtf8();
             if (impl->cbs.on_load) impl->cbs.on_load(0, u.constData(), impl->cb_ud);
         });
         QObject::connect(view, &QWebEngineView::urlChanged, view, [impl](const QUrl &url) {
+            if (is_chrome_error_url(url)) return;
             QByteArray u = url.toString().toUtf8();
             if (impl->cbs.on_load) impl->cbs.on_load(1, u.constData(), impl->cb_ud);
         });
         QObject::connect(view, &QWebEngineView::loadFinished, view, [impl, view](bool ok) {
-            QByteArray u = view->url().toString().toUtf8();
-            if (impl->cbs.on_load) impl->cbs.on_load(ok ? 2 : 3, u.constData(), impl->cb_ud);
+            QUrl cur = view->url();
+            QByteArray u = cur.toString().toUtf8();
+            int phase = (is_chrome_error_url(cur) || !ok || impl->last_load_failed) ? 3 : 2;
+            if (impl->cbs.on_load) impl->cbs.on_load(phase, u.constData(), impl->cb_ud);
         });
     }
     if (cbs->on_title) {
         QObject::connect(view, &QWebEngineView::titleChanged, view, [impl](const QString &t) {
+            if (impl->last_load_failed || t.startsWith(QLatin1String("chrome-error://"), Qt::CaseInsensitive)) return;
             QByteArray u = t.toUtf8();
             if (impl->cbs.on_title) impl->cbs.on_title(u.constData(), impl->cb_ud);
         });
@@ -1754,7 +1801,21 @@ void hq_wv_destroy(HqWebView *wv) {
 
 void hq_wv_load_url(HqWebView *wv, const char *url) {
     if (!wv || !wv->impl.view || !url) return;
-    wv->impl.view->setUrl(QUrl::fromUserInput(QString::fromUtf8(url)));
+    QString raw = QString::fromUtf8(url).trimmed();
+    QUrl qurl = QUrl::fromUserInput(raw);
+    QString scheme = qurl.scheme().toLower();
+    bool missing_host = (scheme == QLatin1String("http") || scheme == QLatin1String("https"))
+        && qurl.host().trimmed().isEmpty();
+    if (!qurl.isValid() || missing_host) {
+        wv->impl.last_load_failed = true;
+        if (wv->impl.cbs.on_load_error) {
+            QByteArray u = raw.toUtf8();
+            wv->impl.cbs.on_load_error(u.constData(), 1, -300, "ERR_INVALID_URL", wv->impl.cb_ud);
+        }
+        return;
+    }
+    wv->impl.last_load_failed = false;
+    wv->impl.view->setUrl(qurl);
 }
 
 void hq_wv_load_html(HqWebView *wv, const char *html, const char *base_url) {

@@ -139,6 +139,46 @@
       passwordsNoResults: 'No matching passwords', copyPassword: 'Copy password', copyUsername: 'Copy username',
       showPassword: 'Show password', hidePassword: 'Hide password', openSite: 'Open site', deletePassword: 'Delete password',
       pvConnecting: 'Connecting…', pvRedirecting: 'Redirecting…', pvLoading: 'Loading…', pvFailed: 'Connection failed',
+      pveRetry: 'Try again', pveBack: 'Go back', pveSearch: 'Search the web',
+      pveProxyOffRetry: 'Turn proxy off & retry', pveProxyOnRetry: 'Turn proxy on & retry',
+      pveProxyRetrying: 'Switching proxy & retrying…',
+      pveDisableAdblockRetry: 'Disable AdBlock & retry',
+      pveCopyUrl: 'Copy URL', pveCopied: 'Copied', pveDetails: 'Technical details',
+      pveOfflineTitle: 'No internet connection',
+      pveOfflineDesc: 'Your device appears to be offline, so this page could not be reached.',
+      pveOfflineTips: ['Check your Wi-Fi or Ethernet cable.', 'Check if your VPN or local routing proxy is running.', 'Try again once you are back online.'],
+      pveDnsTitle: "This site can't be found",
+      pveDnsDesc: 'The server address for {host} could not be resolved.',
+      pveDnsTips: ['Check the spelling of the address.', 'Try searching for the site instead.', 'If this site needs a VPN or proxy, toggle proxy routing below.'],
+      pveInvalidTitle: 'Invalid web address',
+      pveInvalidDesc: 'The address you entered does not look like a valid website URL.',
+      pveInvalidTips: ['Check for typos, missing slashes, or extra characters.', 'Use the button below to search the web instead.'],
+      pveProxyTitle: 'Proxy connection failed',
+      pveProxyDesc: 'Could not reach {host} through the configured proxy.',
+      pveProxyTips: ['Make sure your VPN or upstream proxy is running.', 'You can temporarily turn off Hermes proxy routing and retry.', 'If this is a local site, add it to the direct list in settings.'],
+      pveTimeoutTitle: 'Connection timed out',
+      pveTimeoutDesc: '{host} took too long to respond.',
+      pveTimeoutTips: ['The site may be slow or temporarily unavailable.', 'Check your internet connection or VPN/proxy status.', 'Wait a moment and try again.'],
+      pveRefusedTitle: "Can't connect to this site",
+      pveRefusedDesc: 'The server at {host} refused or dropped the connection.',
+      pveRefusedTips: ['The site may be down or blocking connections right now.', 'Check whether your VPN or proxy routing needs to be toggled.'],
+      pveRefusedLocalDesc: 'Nothing is accepting connections at {host}.',
+      pveRefusedLocalTips: ['Make sure your local server is running.', 'Check that the port number and protocol (http vs https) are correct.'],
+      pveSslTitle: 'Connection is not secure',
+      pveSslDesc: 'A secure (SSL/TLS) connection to {host} could not be established.',
+      pveSslTips: ['Check that your computer clock and date are accurate.', 'A proxy, firewall, or captive portal may be intercepting the connection.', "The site's certificate may be expired or misconfigured."],
+      pveHttpTitle: 'The server returned an error',
+      pveHttpDesc: 'The request to {host} failed while communicating with the server.',
+      pveHttpTips: ['This is usually a temporary issue on the website itself.', 'Try reloading in a moment.'],
+      pveBlockedTitle: 'This page was blocked',
+      pveBlockedDesc: 'Loading {host} was blocked by Hermes AdBlock or a content filter.',
+      pveBlockedTips: ['Disable AdBlock temporarily to open this page if you trust it.'],
+      pveCrashedTitle: 'This tab crashed',
+      pveCrashedDesc: 'Something went wrong while displaying this page.',
+      pveCrashedTips: ['Reload the tab to restore it.', 'If it keeps happening, close other heavy tabs to free memory.'],
+      pveGenericTitle: "This page couldn't be loaded",
+      pveGenericDesc: 'Something prevented {host} from opening properly.',
+      pveGenericTips: ['Check the address and your internet connection.', 'Try reloading the page or toggling the proxy.'],
       bookmarksEmpty: 'No bookmarks yet — open a page and press the star to save it here.',
       historyTitle: 'History', reopenClosedTab: 'Reopen closed tab',
       searchHistory: 'Search history', historyNoResults: 'No results found', today: 'Today', yesterday: 'Yesterday',
@@ -371,6 +411,46 @@
       passwordsNoResults: 'رمزی پیدا نشد', copyPassword: 'کپی رمز', copyUsername: 'کپی نام کاربری',
       showPassword: 'نمایش رمز', hidePassword: 'پنهان کردن رمز', openSite: 'باز کردن سایت', deletePassword: 'حذف رمز',
       pvConnecting: 'در حال اتصال…', pvRedirecting: 'در حال هدایت…', pvLoading: 'در حال بارگذاری…', pvFailed: 'اتصال ناموفق',
+      pveRetry: 'تلاش دوباره', pveBack: 'بازگشت', pveSearch: 'جستجو در وب',
+      pveProxyOffRetry: 'خاموش کردن پروکسی و تلاش دوباره', pveProxyOnRetry: 'روشن کردن پروکسی و تلاش دوباره',
+      pveProxyRetrying: 'در حال تغییر پروکسی و تلاش دوباره…',
+      pveDisableAdblockRetry: 'غیرفعال کردن مسدودکننده و تلاش دوباره',
+      pveCopyUrl: 'کپی نشانی', pveCopied: 'کپی شد', pveDetails: 'جزئیات فنی',
+      pveOfflineTitle: 'اتصال اینترنت برقرار نیست',
+      pveOfflineDesc: 'به نظر می‌رسد دستگاه شما آفلاین است و دسترسی به این صفحه ممکن نیست.',
+      pveOfflineTips: ['اتصال وای‌فای یا کابل شبکه را بررسی کنید.', 'مطمئن شوید VPN یا پروکسی محلی فعال است.', 'پس از برقراری اتصال دوباره تلاش کنید.'],
+      pveDnsTitle: 'این سایت پیدا نشد',
+      pveDnsDesc: 'نشانی سرور {host} قابل شناسایی نبود.',
+      pveDnsTips: ['املای نشانی را بررسی کنید.', 'می‌توانید به‌جای آن نام سایت را در وب جستجو کنید.', 'اگر این سایت به VPN یا پروکسی نیاز دارد، وضعیت پروکسی را تغییر دهید.'],
+      pveInvalidTitle: 'نشانی وب نامعتبر است',
+      pveInvalidDesc: 'نشانی واردشده ساختار معتبری برای یک وب‌سایت ندارد.',
+      pveInvalidTips: ['غلط املایی، اسلش جاافتاده یا کاراکتر اضافه را بررسی کنید.', 'از دکمهٔ زیر برای جستجو در وب استفاده کنید.'],
+      pveProxyTitle: 'اتصال به پروکسی ناموفق بود',
+      pveProxyDesc: 'دسترسی به {host} از طریق پروکسی تنظیم‌شده ممکن نشد.',
+      pveProxyTips: ['مطمئن شوید VPN یا پروکسی بالادست در حال اجراست.', 'می‌توانید موقتاً پروکسی هرمس را خاموش کرده و دوباره امتحان کنید.', 'اگر این سایت داخلی یا محلی است، آن را به فهرست مستقیم اضافه کنید.'],
+      pveTimeoutTitle: 'زمان اتصال به پایان رسید',
+      pveTimeoutDesc: 'پاسخ‌دهی {host} بیش از حد طول کشید.',
+      pveTimeoutTips: ['ممکن است سایت کند باشد یا موقتاً در دسترس نباشد.', 'اتصال اینترنت یا وضعیت VPN/پروکسی را بررسی کنید.', 'چند لحظه صبر کنید و دوباره تلاش کنید.'],
+      pveRefusedTitle: 'اتصال به این سایت برقرار نشد',
+      pveRefusedDesc: 'سرور {host} اتصال را رد کرد یا قطع شد.',
+      pveRefusedTips: ['ممکن است سایت موقتاً از دسترس خارج شده باشد.', 'بررسی کنید آیا تغییر وضعیت VPN یا پروکسی کمک می‌کند.'],
+      pveRefusedLocalDesc: 'هیچ سرویسی روی {host} به اتصال‌ها پاسخ نمی‌دهد.',
+      pveRefusedLocalTips: ['مطمئن شوید سرور محلی شما در حال اجراست.', 'شمارهٔ پورت و پروتکل (http یا https) را بررسی کنید.'],
+      pveSslTitle: 'اتصال امن برقرار نشد',
+      pveSslDesc: 'برقراری ارتباط امن (SSL/TLS) با {host} ممکن نشد.',
+      pveSslTips: ['تاریخ و ساعت سیستم را بررسی کنید.', 'ممکن است پروکسی، فایروال یا شبکهٔ داخلی در اتصال اختلال ایجاد کرده باشد.', 'گواهی امنیتی سایت ممکن است منقضی یا نادرست باشد.'],
+      pveHttpTitle: 'خطا در پاسخ سرور',
+      pveHttpDesc: 'در ارتباط با سرور {host} خطایی رخ داد.',
+      pveHttpTips: ['این مشکل معمولاً موقتی و از سمت خود وب‌سایت است.', 'کمی بعد دوباره صفحه را بارگذاری کنید.'],
+      pveBlockedTitle: 'این صفحه مسدود شد',
+      pveBlockedDesc: 'بارگذاری {host} توسط مسدودکنندهٔ تبلیغات (AdBlock) هرمس متوقف شد.',
+      pveBlockedTips: ['اگر به این سایت اعتماد دارید، مسدودکننده را موقتاً خاموش کنید.'],
+      pveCrashedTitle: 'این تب متوقف شد',
+      pveCrashedDesc: 'هنگام نمایش این صفحه مشکلی پیش آمد.',
+      pveCrashedTips: ['برای بازیابی صفحه، تب را دوباره بارگذاری کنید.', 'اگر تکرار شد، چند تب سنگین دیگر را ببندید.'],
+      pveGenericTitle: 'بارگذاری این صفحه ناموفق بود',
+      pveGenericDesc: 'مشکلی مانع از باز شدن صحیح {host} شد.',
+      pveGenericTips: ['نشانی و اتصال اینترنت را بررسی کنید.', 'صفحه را دوباره بارگذاری کنید یا وضعیت پروکسی را تغییر دهید.'],
       bookmarksEmpty: 'هنوز بوکمارکی نداری — صفحه‌ای را باز کن و روی ستاره بزن تا اینجا کارتی شود.',
       historyTitle: 'تاریخچه', reopenClosedTab: 'باز کردن آخرین تب بسته‌شده',
       searchHistory: 'جستجو در تاریخچه', historyNoResults: 'نتیجه‌ای پیدا نشد', today: 'امروز', yesterday: 'دیروز',
@@ -557,6 +637,10 @@
     if (pvHistOpen || pvHistoryMode) renderHistoryPanel();
     if (pvDownloadsMode || pvDlOpen) renderDownloadsPanel();
     if (pvBookmarksMode || pvNewTabMode) renderBookmarksPanel();
+    if (pvErrorMode) {
+      const activeTab = (pvState.tabs || []).find((tab) => tab.active);
+      if (activeTab && activeTab.error) renderPvError(activeTab);
+    }
   }
   let config = { font: 'Inter', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
@@ -5421,7 +5505,8 @@
     if (btn) btn.classList.remove('on');
     syncOverlay();
   }
-  let pvNewTabMode = false, pvDetachedFull = false, pvPanelMode = false;
+  let pvNewTabMode = false, pvDetachedFull = false, pvPanelMode = false, pvErrorMode = false;
+  let pvErrorProxyTimer = 0, pvErrorActiveTabId = 0, pvErrorCopyTimer = 0;
   let pvHibOpen = false, pvTabDrag = null;
   let pvDragDirty = false;
   let pvActiveSeen = 0, pvOverlaySent = false;
@@ -6795,7 +6880,9 @@
     const historyMode = kind === 'history';
     const internalPageMode = downloadsMode || settingsMode || bookmarksMode || historyMode;
     const newTabMode = kind === 'web' && !!active && (!active.url || active.url === 'about:blank');
+    const errorMode = open && kind === 'web' && !!active && !!active.error;
     pvNewTabMode = newTabMode;
+    pvErrorMode = errorMode;
     pvSettingsMode = settingsMode;
     pvDownloadsMode = downloadsMode;
     pvBookmarksMode = bookmarksMode;
@@ -6803,6 +6890,18 @@
     pvPanelMode = filesMode || gitMode || internalPageMode;
     $('#pv-files').hidden = !filesMode;
     $('#pv-git').hidden = !gitMode;
+    const errPanel = $('#pv-error');
+    if (errPanel) errPanel.hidden = !errorMode;
+    if (errorMode) {
+      if (pvErrorActiveTabId !== active.id) {
+        if (pvErrorProxyTimer) { clearTimeout(pvErrorProxyTimer); pvErrorProxyTimer = 0; }
+        pvErrorActiveTabId = active.id;
+      }
+      renderPvError(active);
+    } else {
+      if (pvErrorProxyTimer) { clearTimeout(pvErrorProxyTimer); pvErrorProxyTimer = 0; }
+      pvErrorActiveTabId = 0;
+    }
     const bmPanel = $('#pv-bookmarks');
     bmPanel.hidden = !(newTabMode || bookmarksMode);
     if (bookmarksMode) bmPanel.dataset.page = 'bookmarks';
@@ -7847,24 +7946,185 @@
     renderZoomBadge();
     if (!tab || tab.active) renderStatusBarZoom(zoom);
   };
+  const PVE_ICONS = {
+    offline: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>',
+    dns: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 4 9 15 15 0 0 1-4 9 15 15 0 0 1-4-9 15 15 0 0 1 4-9z"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
+    invalid_url: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    proxy: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M15 7l4 4M19 7l-4 4"/></svg>',
+    timeout: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+    refused: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+    ssl: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M12 8v4M12 16h.01"/></svg>',
+    http: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+    blocked: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
+    crashed: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 10h.01M16 10h.01M9 16c1.5-1.2 4.5-1.2 6 0"/></svg>',
+    generic: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
+  };
+  const PVE_COPY_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>';
+  function renderPvError(tab) {
+    const err = tab && tab.error;
+    const panel = $('#pv-error');
+    if (!panel || !err) return;
+    const card = panel.querySelector('.pve-card');
+    const cat = PVE_ICONS[err.category] ? err.category : 'generic';
+    if (card) card.dataset.cat = cat;
+    const icon = $('#pve-icon');
+    if (icon) icon.innerHTML = PVE_ICONS[cat] || PVE_ICONS.generic;
+    const hostLabel = err.host || err.url || '';
+    const map = {
+      offline: ['pveOfflineTitle', 'pveOfflineDesc', 'pveOfflineTips'],
+      dns: ['pveDnsTitle', 'pveDnsDesc', 'pveDnsTips'],
+      invalid_url: ['pveInvalidTitle', 'pveInvalidDesc', 'pveInvalidTips'],
+      proxy: ['pveProxyTitle', 'pveProxyDesc', 'pveProxyTips'],
+      timeout: ['pveTimeoutTitle', 'pveTimeoutDesc', 'pveTimeoutTips'],
+      refused: ['pveRefusedTitle', err.isLocal ? 'pveRefusedLocalDesc' : 'pveRefusedDesc', err.isLocal ? 'pveRefusedLocalTips' : 'pveRefusedTips'],
+      ssl: ['pveSslTitle', 'pveSslDesc', 'pveSslTips'],
+      http: ['pveHttpTitle', 'pveHttpDesc', 'pveHttpTips'],
+      blocked: ['pveBlockedTitle', 'pveBlockedDesc', 'pveBlockedTips'],
+      crashed: ['pveCrashedTitle', 'pveCrashedDesc', 'pveCrashedTips'],
+      generic: ['pveGenericTitle', 'pveGenericDesc', 'pveGenericTips'],
+    };
+    const [titleKey, descKey, tipsKey] = map[cat] || map.generic;
+    const fmt = (s) => String(s || '')
+      .replace(/\{host\}/g, () => hostLabel)
+      .replace(/\{url\}/g, () => err.url || '')
+      .replace(/\{code\}/g, () => String(err.code != null ? err.code : ''));
+    const titleEl = $('#pve-title');
+    if (titleEl) titleEl.textContent = t(titleKey);
+    const descEl = $('#pve-desc');
+    if (descEl) descEl.textContent = fmt(t(descKey));
+    const hostRow = $('#pve-host-row');
+    const urlEl = $('#pve-url');
+    const copyBtn = $('#pve-copy');
+    if (hostRow && urlEl && copyBtn) {
+      hostRow.hidden = !err.url;
+      urlEl.textContent = err.url || '';
+      urlEl.title = err.url || '';
+      copyBtn.innerHTML = PVE_COPY_SVG;
+      copyBtn.title = t('pveCopyUrl');
+      copyBtn.onclick = () => {
+        send({ cmd: 'copy', text: err.url || '' });
+        copyBtn.textContent = t('pveCopied');
+        if (pvErrorCopyTimer) clearTimeout(pvErrorCopyTimer);
+        pvErrorCopyTimer = setTimeout(() => {
+          pvErrorCopyTimer = 0;
+          if (copyBtn) copyBtn.innerHTML = PVE_COPY_SVG;
+        }, 1400);
+      };
+    }
+    const tipsEl = $('#pve-tips');
+    if (tipsEl) {
+      tipsEl.textContent = '';
+      const tips = t(tipsKey);
+      if (Array.isArray(tips) && tips.length) {
+        tipsEl.hidden = false;
+        for (const line of tips) {
+          tipsEl.appendChild(el('li', '', line));
+        }
+      } else {
+        tipsEl.hidden = true;
+      }
+    }
+    const retryBtn = $('#pve-retry');
+    if (retryBtn) {
+      retryBtn.textContent = t('pveRetry');
+      retryBtn.disabled = false;
+      retryBtn.onclick = () => send({ cmd: 'pv_reload' });
+    }
+    const proxyBtn = $('#pve-proxy');
+    const showProxy = !err.isLocal && ['proxy', 'dns', 'timeout', 'refused', 'ssl', 'generic'].includes(cat);
+    if (proxyBtn) {
+      proxyBtn.hidden = !showProxy;
+      if (showProxy) {
+        const proxyOn = pvState.proxyOn !== false;
+        proxyBtn.textContent = t(proxyOn ? 'pveProxyOffRetry' : 'pveProxyOnRetry');
+        proxyBtn.classList.toggle('is-emphasized', cat === 'proxy');
+        proxyBtn.disabled = !!pvErrorProxyTimer;
+        if (pvErrorProxyTimer) proxyBtn.textContent = t('pveProxyRetrying');
+        proxyBtn.onclick = () => {
+          const targetTabId = tab.id;
+          proxyBtn.disabled = true;
+          proxyBtn.textContent = t('pveProxyRetrying');
+          send({ cmd: 'pv_proxy_toggle' });
+          if (pvErrorProxyTimer) clearTimeout(pvErrorProxyTimer);
+          pvErrorProxyTimer = setTimeout(() => {
+            pvErrorProxyTimer = 0;
+            const cur = (pvState.tabs || []).find((x) => x.active);
+            if (cur && cur.id === targetTabId && cur.error) {
+              send({ cmd: 'pv_reload' });
+            }
+          }, 900);
+        };
+      }
+    }
+    const searchBtn = $('#pve-search');
+    const searchQuery = err.host || err.url || '';
+    const showSearch = !!searchQuery && ['dns', 'invalid_url', 'proxy'].includes(cat) && !err.isLocal;
+    if (searchBtn) {
+      searchBtn.hidden = !showSearch;
+      if (showSearch) {
+        searchBtn.textContent = t('pveSearch');
+        searchBtn.onclick = () => send({ cmd: 'pv_error_search', query: searchQuery });
+      }
+    }
+    const adblockBtn = $('#pve-adblock');
+    const showAdblock = cat === 'blocked' && pvState.adblock !== false;
+    if (adblockBtn) {
+      adblockBtn.hidden = !showAdblock;
+      if (showAdblock) {
+        adblockBtn.textContent = t('pveDisableAdblockRetry');
+        adblockBtn.onclick = () => {
+          send({ cmd: 'pv_adblock_toggle' });
+          send({ cmd: 'pv_reload' });
+        };
+      }
+    }
+    const backBtn = $('#pve-back');
+    if (backBtn) {
+      backBtn.hidden = !tab.can_back;
+      backBtn.textContent = t('pveBack');
+      backBtn.onclick = () => send({ cmd: 'pv_back' });
+    }
+    const detailsSum = $('#pve-details-sum');
+    if (detailsSum) detailsSum.textContent = t('pveDetails');
+    const techEl = $('#pve-tech');
+    if (techEl) {
+      const domainNames = {
+        0: 'NoErrorDomain',
+        1: 'InternalErrorDomain',
+        2: 'ConnectionErrorDomain',
+        3: 'CertificateErrorDomain',
+        4: 'HttpErrorDomain',
+        5: 'FtpErrorDomain',
+        6: 'DnsErrorDomain',
+        7: 'HttpStatusCodeDomain',
+        99: 'RenderProcess',
+      };
+      const lines = [];
+      if (err.rawError) lines.push(`Error: ${err.rawError}`);
+      lines.push(`Code: ${err.code != null ? err.code : 'unknown'}`);
+      lines.push(`Domain: ${domainNames[err.domain] || err.domain}`);
+      if (err.url) lines.push(`URL: ${err.url}`);
+      techEl.textContent = lines.join('\n');
+    }
+  }
   /// Page zoom is what the browser shortcuts drive when the browser chrome or detached
   /// window has focus; elsewhere Ctrl+plus/minus/wheel still zooms the Hermes UI.
   function pageZoomTarget(e) {
     if (browserWin()) return true;
     if (!pvState.open) return false;
     const t = e && e.target;
-    return !!(t && t.closest && t.closest('#pv-chrome, #pv-statusbar, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest, #pv-sessions-pop'));
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-statusbar, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet, #pv-suggest, #pv-sessions-pop'));
   }
   let imgViewerShown = false;
   function wantPvOverlay() {
-    // pvNewTabMode and pvPanelMode are intentionally not listed: their tabs hide the page host via the `web` condition in sync_content (kind != "web" or empty URL).
+    // pvNewTabMode, pvErrorMode, and pvPanelMode are intentionally not listed: their tabs hide the page host via the `web` condition in sync_content (kind != "web", empty URL, or active error).
     return imgViewerShown || pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvHibOpen || pvSessionsOpen || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
   function syncDetachedHeight() {
     if (!browserWin()) return;
-    const full = wantPvOverlay() || pvNewTabMode || pvPanelMode;
+    const full = wantPvOverlay() || pvNewTabMode || pvPanelMode || pvErrorMode;
     if (full === pvDetachedFull) return;
     pvDetachedFull = full;
     send({ cmd: 'pv_chrome_h', full });

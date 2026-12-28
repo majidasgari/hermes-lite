@@ -4409,6 +4409,102 @@ struct ContainerCtx {
     downloads_wired: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PvLoadError {
+    url: String,
+    host: String,
+    category: &'static str,
+    code: i32,
+    domain: i32,
+    raw_error: String,
+    is_local: bool,
+}
+
+fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Option<PvLoadError> {
+    let raw_upper = raw_error.to_ascii_uppercase();
+    if code == -3 || raw_upper.contains("ERR_ABORTED") {
+        return None;
+    }
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("about:blank")
+        || trimmed.starts_with("hermes-ui://")
+        || trimmed.starts_with("chrome-error://")
+    {
+        return None;
+    }
+    let host = url_host(trimmed);
+    let is_local = is_local_or_private_host(&host);
+    let category = if domain == 99 || raw_upper.contains("RENDER_PROCESS") {
+        "crashed"
+    } else if code == -20 || raw_upper.contains("ERR_BLOCKED_BY_CLIENT") {
+        "blocked"
+    } else if matches!(code, -106 | -21 | -331)
+        || raw_upper.contains("ERR_INTERNET_DISCONNECTED")
+        || raw_upper.contains("ERR_NETWORK_CHANGED")
+        || raw_upper.contains("ERR_NETWORK_IO_SUSPENDED")
+    {
+        "offline"
+    } else if matches!(code, -300 | -301 | -302 | -4)
+        || raw_upper.contains("ERR_INVALID_URL")
+        || raw_upper.contains("ERR_DISALLOWED_URL_SCHEME")
+        || raw_upper.contains("ERR_UNKNOWN_URL_SCHEME")
+    {
+        "invalid_url"
+    } else if matches!(code, -130 | -131 | -111 | -120 | -127 | -336)
+        || raw_upper.contains("ERR_PROXY_")
+        || raw_upper.contains("ERR_TUNNEL_CONNECTION_FAILED")
+        || raw_upper.contains("ERR_SOCKS_CONNECTION_FAILED")
+        || raw_upper.contains("ERR_NO_SUPPORTED_PROXIES")
+    {
+        "proxy"
+    } else if domain == 6
+        || matches!(code, -105 | -137)
+        || raw_upper.contains("ERR_NAME_NOT_RESOLVED")
+        || raw_upper.contains("ERR_NAME_RESOLUTION_FAILED")
+    {
+        "dns"
+    } else if matches!(code, -118 | -7)
+        || raw_upper.contains("ERR_CONNECTION_TIMED_OUT")
+        || raw_upper.contains("ERR_TIMED_OUT")
+    {
+        "timeout"
+    } else if domain == 3
+        || (-299..=-200).contains(&code)
+        || matches!(code, -107 | -113 | -117 | -126 | -148 | -159 | -180)
+        || raw_upper.contains("ERR_CERT_")
+        || raw_upper.contains("ERR_SSL_")
+    {
+        "ssl"
+    } else if domain == 7
+        || domain == 4
+        || matches!(code, -310 | -321)
+        || raw_upper.contains("ERR_TOO_MANY_REDIRECTS")
+        || raw_upper.contains("ERR_INVALID_HTTP_RESPONSE")
+        || raw_upper.contains("ERR_HTTP_")
+    {
+        "http"
+    } else if domain == 2
+        || matches!(code, -100 | -101 | -102 | -103 | -104 | -108 | -109 | -324)
+        || raw_upper.contains("ERR_CONNECTION_")
+        || raw_upper.contains("ERR_ADDRESS_")
+        || raw_upper.contains("ERR_EMPTY_RESPONSE")
+    {
+        "refused"
+    } else {
+        "generic"
+    };
+    Some(PvLoadError {
+        url: trimmed.to_string(),
+        host,
+        category,
+        code,
+        domain,
+        raw_error: raw_error.to_string(),
+        is_local,
+    })
+}
+
 struct PvTab {
     id: u64,
     kind: &'static str,
@@ -4418,6 +4514,8 @@ struct PvTab {
     title: Rc<RefCell<String>>,
     /// Load phase shown in the chrome: "" | "connecting" | "redirecting" | "loading" | "failed".
     status: Rc<RefCell<String>>,
+    /// Last fatal page-load error for this tab, shown in the themed `#pv-error` panel.
+    error: Rc<RefCell<Option<PvLoadError>>>,
     /// Pinned tabs stay compact at the start of the strip (like Chrome) and persist.
     pinned: bool,
     /// PNG data URL of the page favicon, filled lazily from the WebView.
@@ -6819,7 +6917,38 @@ impl PreviewCtl {
             "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
             "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop(); }); }
             "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
-            "pv_reload_hard" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_hard(); }); }
+            "pv_reload_hard" => {
+                let retry_url = self.with_tab(None, |t| {
+                    if t.kind != "web" {
+                        return None;
+                    }
+                    if let Some(err) = t.error.borrow_mut().take() {
+                        if !err.url.is_empty() {
+                            return Some((t.wv.clone(), err.url));
+                        }
+                    }
+                    t.wv.reload_hard();
+                    None
+                }).flatten();
+                if let Some((wv, u)) = retry_url {
+                    wv.load_url(&u);
+                    self.sync_content();
+                    self.push_state();
+                }
+            }
+            "pv_error_search" => {
+                let q = msg["query"].as_str().unwrap_or("").trim();
+                if !q.is_empty() {
+                    let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
+                    let url = search_url(q, &engine);
+                    if let Some(id) = self.active_id() {
+                        self.load_tab(id, &url);
+                        self.show();
+                    } else {
+                        self.open_url(&url, true);
+                    }
+                }
+            }
             "pv_reopen_tab" => self.reopen_closed_tab(),
             "pv_print" => self.print_active_tab(),
             "pv_find_open" => self.find_open(),
@@ -8766,6 +8895,15 @@ impl PreviewCtl {
                 };
                 let st_str = t.status.borrow().clone();
                 let loading = t.kind == "web" && matches!(st_str.as_str(), "connecting" | "redirecting" | "loading");
+                let err_val = t.error.borrow().as_ref().map(|e| json!({
+                    "url": e.url,
+                    "host": e.host,
+                    "category": e.category,
+                    "code": e.code,
+                    "domain": e.domain,
+                    "rawError": e.raw_error,
+                    "isLocal": e.is_local,
+                }));
                 json!({
                     "id": t.id,
                     "kind": t.kind,
@@ -8773,6 +8911,7 @@ impl PreviewCtl {
                     "url": tab_url,
                     "title": t.title.borrow().clone(),
                     "status": st_str,
+                    "error": err_val,
                     "loading": loading,
                     "active": t.id == s.active,
                     "can_back": t.kind == "web" && t.wv.can_back(),
@@ -9894,7 +10033,7 @@ impl PreviewCtl {
                 // above GTK-painted content, so the page must be unmapped while any overlay is
                 // open — in the detached browser window too. (`s.undocked ||` used to bypass this,
                 // which let accelerated pages paint over the detached window's chrome panels.)
-                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay && t.error.borrow().is_none()
             }).unwrap_or(false);
             (
                 s.open,
@@ -10724,6 +10863,7 @@ impl PreviewCtl {
             tab_caption(url)
         }));
         let status_rc = Rc::new(RefCell::new(String::new()));
+        let error_rc: Rc<RefCell<Option<PvLoadError>>> = Rc::new(RefCell::new(None));
         let favicon_rc = Rc::new(RefCell::new(if kind == "web" {
             favicon_lookup(url)
         } else {
@@ -11034,8 +11174,12 @@ impl PreviewCtl {
 
         let title_t = title_rc.clone();
         let url_t = url_rc.clone();
+        let error_t = error_rc.clone();
         let ctl_t = self.clone();
         h.on_title = Some(Box::new(move |t| {
+            if t.starts_with("chrome-error://") || error_t.borrow().is_some() {
+                return;
+            }
             if !t.is_empty() {
                 *title_t.borrow_mut() = t.to_string();
                 let u = url_t.borrow().clone();
@@ -11048,6 +11192,7 @@ impl PreviewCtl {
         }));
 
         let status_l = status_rc.clone();
+        let error_l = error_rc.clone();
         let hover_l = hover_rc.clone();
         let url_l = url_rc.clone();
         let title_l = title_rc.clone();
@@ -11057,8 +11202,11 @@ impl PreviewCtl {
             // phase: 0 = started, 1 = committed/loading, 2 = finished, 3 = failed
             if phase == 0 {
                 hover_l.borrow_mut().clear();
+                if error_l.borrow_mut().take().is_some() {
+                    ctl_l.sync_content();
+                }
             }
-            if !u.is_empty() && u != "about:blank" {
+            if !u.is_empty() && u != "about:blank" && !u.starts_with("chrome-error://") {
                 *url_l.borrow_mut() = u.to_string();
                 let z = pagezoom_for_url(u);
                 if (wv_l.zoom() - z).abs() > 1e-4 {
@@ -11073,6 +11221,12 @@ impl PreviewCtl {
                 3 => "failed",
                 _ => return,
             };
+            if phase == 2 && u.starts_with("chrome-error://") {
+                return;
+            }
+            if phase == 2 && error_l.borrow_mut().take().is_some() {
+                ctl_l.sync_content();
+            }
             if phase == 2 && !u.is_empty() && u != "about:blank" {
                 if title_l.borrow().is_empty() {
                     *title_l.borrow_mut() = tab_caption(u);
@@ -11125,6 +11279,31 @@ impl PreviewCtl {
             ctl_l.push_state_soon();
         }));
 
+        let error_e = error_rc.clone();
+        let status_e = status_rc.clone();
+        let url_e = url_rc.clone();
+        let title_e = title_rc.clone();
+        let ctl_e = self.clone();
+        h.on_load_error = Some(Box::new(move |u, domain, code, raw_err| {
+            let fallback_url = url_e.borrow().clone();
+            let target_url = if u.is_empty() || u.starts_with("chrome-error://") {
+                fallback_url.as_str()
+            } else {
+                u
+            };
+            let Some(err) = classify_load_error(target_url, domain, code, raw_err) else {
+                return;
+            };
+            *url_e.borrow_mut() = err.url.clone();
+            if title_e.borrow().is_empty() {
+                *title_e.borrow_mut() = tab_caption(&err.url);
+            }
+            *status_e.borrow_mut() = "failed".to_string();
+            *error_e.borrow_mut() = Some(err);
+            ctl_e.sync_content();
+            ctl_e.push_state();
+        }));
+
         wv.set_handlers(h);
         {
             let mut s = self.st.borrow_mut();
@@ -11137,6 +11316,7 @@ impl PreviewCtl {
                 url: url_rc,
                 title: title_rc,
                 status: status_rc,
+                error: error_rc,
                 pinned: false,
                 favicon: favicon_rc,
                 hover_url: hover_rc,
@@ -11170,6 +11350,7 @@ impl PreviewCtl {
                     *t.title.borrow_mut() = tab_caption(url);
                 }
                 *t.url.borrow_mut() = url.to_string();
+                *t.error.borrow_mut() = None;
                 t.wv.load_url(url);
             }
         }
@@ -11178,18 +11359,45 @@ impl PreviewCtl {
     }
     /// History navigation for a web tab (panel tabs are HTML and never touch WebKit).
     fn nav_tab(&self, tab: Option<u64>, action: &str) -> Result<(), String> {
-        self.with_tab(tab, |t| {
+        let res = self.with_tab(tab, |t| {
             if t.kind != "web" {
-                return Ok(());
+                return (false, None);
             }
             match action {
-                "back" => t.wv.back(),
-                "forward" => t.wv.forward(),
-                _ => t.wv.reload(),
+                "back" => {
+                    let had = t.error.borrow_mut().take().is_some();
+                    t.wv.back();
+                    (had, None)
+                }
+                "forward" => {
+                    let had = t.error.borrow_mut().take().is_some();
+                    t.wv.forward();
+                    (had, None)
+                }
+                _ => {
+                    if let Some(err) = t.error.borrow_mut().take() {
+                        if !err.url.is_empty() {
+                            return (true, Some((t.wv.clone(), err.url)));
+                        }
+                    }
+                    t.wv.reload();
+                    (false, None)
+                }
             }
-            Ok(())
-        })
-        .unwrap_or_else(|| Err("no preview tab".into()))
+        });
+        match res {
+            Some((had_err, retry)) => {
+                if let Some((wv, u)) = retry {
+                    wv.load_url(&u);
+                }
+                if had_err {
+                    self.sync_content();
+                    self.push_state();
+                }
+                Ok(())
+            }
+            None => Err("no preview tab".into()),
+        }
     }
     fn toggle_bookmark(&self) {
         let info = {
@@ -15112,5 +15320,56 @@ mod tests {
         assert_eq!(v4["fill"], false);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classify_load_error_categories_and_ignores() {
+        // Ignored signals: aborted, empty, about:blank, hermes-ui, chrome-error.
+        assert_eq!(classify_load_error("https://example.com", 2, -3, "ERR_ABORTED"), None);
+        assert_eq!(classify_load_error("https://example.com", 2, -100, "net::ERR_ABORTED"), None);
+        assert_eq!(classify_load_error("", 2, -105, "ERR_NAME_NOT_RESOLVED"), None);
+        assert_eq!(classify_load_error("about:blank", 2, -105, "ERR_NAME_NOT_RESOLVED"), None);
+        assert_eq!(classify_load_error("hermes-ui://browser/", 2, -105, "ERR_NAME_NOT_RESOLVED"), None);
+        assert_eq!(classify_load_error("chrome-error://chromewebdata/", 2, -105, "ERR_NAME_NOT_RESOLVED"), None);
+
+        let offline = classify_load_error("https://example.com", 2, -106, "net::ERR_INTERNET_DISCONNECTED").unwrap();
+        assert_eq!(offline.category, "offline");
+        assert!(!offline.is_local);
+
+        let dns = classify_load_error("https://nosuchdomain.invalid/foo", 6, -105, "ERR_NAME_NOT_RESOLVED").unwrap();
+        assert_eq!(dns.category, "dns");
+        assert_eq!(dns.host, "nosuchdomain.invalid");
+
+        let inv = classify_load_error("http://:bad", 1, -300, "ERR_INVALID_URL").unwrap();
+        assert_eq!(inv.category, "invalid_url");
+
+        let proxy = classify_load_error("https://openai.com", 2, -130, "ERR_PROXY_CONNECTION_FAILED").unwrap();
+        assert_eq!(proxy.category, "proxy");
+
+        let timeout = classify_load_error("https://slow.example.com", 2, -118, "ERR_CONNECTION_TIMED_OUT").unwrap();
+        assert_eq!(timeout.category, "timeout");
+
+        let refused_remote = classify_load_error("https://example.com:9999", 2, -102, "ERR_CONNECTION_REFUSED").unwrap();
+        assert_eq!(refused_remote.category, "refused");
+        assert!(!refused_remote.is_local);
+
+        let refused_local = classify_load_error("http://127.0.0.1:8080/api", 2, -102, "ERR_CONNECTION_REFUSED").unwrap();
+        assert_eq!(refused_local.category, "refused");
+        assert!(refused_local.is_local);
+
+        let ssl = classify_load_error("https://expired.badssl.com", 3, -201, "ERR_CERT_DATE_INVALID").unwrap();
+        assert_eq!(ssl.category, "ssl");
+
+        let http = classify_load_error("https://example.com", 7, 502, "Bad Gateway").unwrap();
+        assert_eq!(http.category, "http");
+
+        let blocked = classify_load_error("https://ads.example.com", 1, -20, "ERR_BLOCKED_BY_CLIENT").unwrap();
+        assert_eq!(blocked.category, "blocked");
+
+        let crashed = classify_load_error("https://heavy.example.com", 99, 11, "RENDER_PROCESS_CRASHED").unwrap();
+        assert_eq!(crashed.category, "crashed");
+
+        let generic = classify_load_error("https://example.com", 1, -999, "Some unknown error").unwrap();
+        assert_eq!(generic.category, "generic");
     }
 }
