@@ -150,6 +150,45 @@ hermes-lite --browser    # Launch Hermes Browser
 The installer creates both `ac.najm.hermes-lite.desktop` (chat client) and `ac.najm.hermes-lite-browser.desktop` (web browser with HTTP/HTTPS handlers).
 
 ---
+### Ubuntu / KDE Wayland notes
+
+- **Rootless build deps:** if you cannot use `sudo apt install`, stage the dev packages
+  (`apt-get -s install ...` → `apt-get download` → `dpkg-deb -x`) in a user prefix and source
+  an env script exporting `PATH`, `LD_LIBRARY_PATH`, `PKG_CONFIG_PATH`,
+  `PKG_CONFIG_SYSROOT_DIR`, `CMAKE_PREFIX_PATH`, `CC`, `CXX` before running
+  `./scripts/install.sh`. On this machine that script is
+  `~/.local/share/hermes-lite-build-env.sh` (prefix
+  `~/.local/share/hermes-lite-build-deps`; Rust is in `~/.cargo/bin`).
+- **KDE menu launcher:** KDE's GUI session PATH does not include `~/.local/bin`, so an
+  `Exec=hermes-lite` desktop entry does nothing. Point both desktop entries at a wrapper
+  that exports PATH and the software Qt Quick backend:
+
+  ```sh
+  cat > ~/.local/bin/hermes-lite-launcher <<'EOF'
+  #!/bin/sh
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  # Avoid blank QWebEngineView panes on some graphics stacks
+  # ("Compositor returned null texture").
+  export QT_QUICK_BACKEND="${QT_QUICK_BACKEND:-software}"
+  exec "$HOME/.local/bin/hermes-lite" "$@"
+  EOF
+  chmod +x ~/.local/bin/hermes-lite-launcher
+  sed -i 's|^Exec=hermes-lite$|Exec='"$HOME"'/.local/bin/hermes-lite-launcher|' \
+      ~/.local/share/applications/ac.najm.hermes-lite.desktop
+  sed -i 's|^Exec=hermes-lite %u$|Exec='"$HOME"'/.local/bin/hermes-lite-launcher %u|' \
+      ~/.local/share/applications/ac.najm.hermes-lite-browser.desktop
+  kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  ```
+- **Blank browser pane:** `Compositor returned null texture` means the Qt Quick scene graph
+  failed to share textures between WebEngine views; `QT_QUICK_BACKEND=software` (set by the
+  launcher above) fixes it.
+- **Proxy switch:** the embedded browser routes QtWebEngine through the local xray proxy
+  (`127.0.0.1:10990`) only when `proxyOn` is true in `~/.config/hermes-lite/config.json`;
+  when off it connects directly (no `ERR_PROXY_CONNECTION_FAILED`).
+- `./scripts/install.sh` rewrites the desktop entries with `Exec=hermes-lite`; re-run the
+  two `sed` lines above after reinstalling.
+
+## Files
 
 ## Project Layout
 
