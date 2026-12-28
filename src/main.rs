@@ -4387,6 +4387,8 @@ struct PvState {
     adblock: bool,
     /// Bookmarks bar toggle state (persisted in config.json `showBookmarksBar`).
     show_bmbar: bool,
+    /// Status bar toggle state (persisted in config.json `showStatusBar`, default on).
+    show_statusbar: bool,
     /// Built-in web reading styles (persisted in config.json).
     web_persian_font: bool,
     web_force_dark: bool,
@@ -4441,6 +4443,11 @@ const PV_TOP: i32 = 156;
 /// Wide chrome (fill / detached window): tab strip 40 + gap 4 + address row 28 + padding 6,
 /// i.e. the action buttons ride beside the address bar instead of on a third row.
 const PV_WIDE_TOP: i32 = 78;
+/// Bottom status bar height in device px across docked, fill, and detached modes.
+const PV_STATUSBAR_H: i32 = 26;
+fn pv_statusbar_height(show: bool, html_fs: bool) -> i32 {
+    if show && !html_fs { PV_STATUSBAR_H } else { 0 }
+}
 /// Docked vertical-tab chrome is 74px (no tab row), i.e. 36px shorter than the 110px 3-row chrome.
 const PV_VERT_CHROME: i32 = 74;
 fn pv_top(vertical: bool, prompt: bool) -> i32 {
@@ -4463,6 +4470,7 @@ enum PvShortcut {
     Bookmark,
     Bookmarks,
     BookmarksBar,
+    StatusBar,
     History,
     Downloads,
     NextTab,
@@ -4657,6 +4665,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             28 => Some(PvShortcut::ReopenTab),
             32 => Some(PvShortcut::Bookmarks),
             56 => Some(PvShortcut::BookmarksBar),
+            39 => Some(PvShortcut::StatusBar),
             57 => Some(PvShortcut::NewPrivateTab),
             27 => Some(PvShortcut::ReloadHard),
             59 => Some(PvShortcut::ToggleVerticalTabs),
@@ -4667,6 +4676,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x54 => Some(PvShortcut::ReopenTab),
                 0x4f | 0x6f => Some(PvShortcut::Bookmarks),
                 0x42 => Some(PvShortcut::BookmarksBar),
+                0x53 | 0x73 => Some(PvShortcut::StatusBar),
                 0x4e => Some(PvShortcut::NewPrivateTab),
                 0x52 => Some(PvShortcut::ReloadHard),
                 0x56 => Some(PvShortcut::ToggleVerticalTabs),
@@ -6428,6 +6438,52 @@ impl PreviewCtl {
         self.sync_host_top();
         self.push_state();
     }
+    fn set_statusbar(&self, on: bool, persist_cfg: bool) {
+        let changed = {
+            let mut s = self.st.borrow_mut();
+            let c = s.show_statusbar != on;
+            s.show_statusbar = on;
+            c
+        };
+        if !changed && !persist_cfg { return; }
+        if persist_cfg {
+            let mut cfg = load_config();
+            if let Some(obj) = cfg.as_object_mut() {
+                obj.insert("showStatusBar".into(), json!(on));
+            }
+            save_config(&cfg);
+            self.eval_chrome(&format!(
+                "window.__pvConfigSync && window.__pvConfigSync({})",
+                json!({ "showStatusBar": on })
+            ));
+        }
+        self.apply_geometry();
+        self.sync_status();
+        self.push_state();
+    }
+    fn toggle_proxy(&self) {
+        let mut cfg = load_config();
+        let next = !cfg["proxyOn"].as_bool().unwrap_or(true);
+        if let Some(obj) = cfg.as_object_mut() {
+            obj.insert("proxyOn".into(), json!(next));
+        }
+        save_config(&cfg);
+        let cfg2 = cfg.clone();
+        let tx = self.js_tx.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = apply_proxy(&cfg2) {
+                let _ = tx.send(format!(
+                    "window.__proxyError && window.__proxyError({})",
+                    serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                ));
+            }
+        });
+        self.eval_chrome(&format!(
+            "window.__pvConfigSync && window.__pvConfigSync({})",
+            json!({ "proxyOn": next })
+        ));
+        self.push_state();
+    }
     fn cred_edit(&self, old_host: &str, old_user: &str, new_host: &str, new_user: &str, new_pass: &str) {
         let nh = normalize_cred_host(new_host);
         if nh.is_empty() { return; }
@@ -6651,7 +6707,13 @@ impl PreviewCtl {
                 let next = !self.st.borrow().show_bmbar;
                 self.set_bmbar(next, true);
             }
+            "pv_statusbar_toggle" => {
+                let next = !self.st.borrow().show_statusbar;
+                self.set_statusbar(next, true);
+            }
+            "pv_proxy_toggle" => self.toggle_proxy(),
             "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
+            "pv_zoom_set" => self.set_zoom_factor(None, msg["zoom"].as_f64().unwrap_or(1.0)),
             "pv_new_tab" => self.new_tab(),
             "pv_new_private_tab" => self.new_private_tab(),
             "pv_new_tab_in" => {
@@ -6783,6 +6845,8 @@ impl PreviewCtl {
                         | "pvVtabAutoExpand"
                         | "adBlock"
                         | "showBookmarksBar"
+                        | "showStatusBar"
+                        | "proxyOn"
                         | "webPersianFont"
                         | "webForceDark"
                         | "pvTheme"
@@ -6817,6 +6881,19 @@ impl PreviewCtl {
                         "pvVtabWidth" => self.set_vtab_width(val.as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32),
                         "adBlock" => self.set_adblock(val.as_bool().unwrap_or(true), false),
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
+                        "showStatusBar" => self.set_statusbar(val.as_bool().unwrap_or(true), false),
+                        "proxyOn" => {
+                            let cfg2 = cfg.clone();
+                            let tx = self.js_tx.clone();
+                            std::thread::spawn(move || {
+                                if let Err(e) = apply_proxy(&cfg2) {
+                                    let _ = tx.send(format!(
+                                        "window.__proxyError && window.__proxyError({})",
+                                        serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                                    ));
+                                }
+                            });
+                        }
                         "webPersianFont" | "webForceDark" => {
                             self.set_reading_styles(
                                 cfg["webPersianFont"].as_bool().unwrap_or(false),
@@ -7310,6 +7387,10 @@ impl PreviewCtl {
                 if let Some(id) = msg["id"].as_u64() { self.remove_download(id); }
             }
             "pv_download_clear" => self.clear_downloads(),
+            "copy" => {
+                let text = msg["text"].as_str().unwrap_or("");
+                qt_ffi::clipboard_set_text(text);
+            }
             "pv_thumb" => {
                 let url = msg["url"].as_str().unwrap_or("");
                 let data = thumbnail_data_url(url);
@@ -7819,6 +7900,11 @@ impl PreviewCtl {
             PvShortcut::BookmarksBar => {
                 let next = !self.st.borrow().show_bmbar;
                 self.set_bmbar(next, true);
+                true
+            }
+            PvShortcut::StatusBar => {
+                let next = !self.st.borrow().show_statusbar;
+                self.set_statusbar(next, true);
                 true
             }
             PvShortcut::History => {
@@ -8392,6 +8478,11 @@ impl PreviewCtl {
             }).collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
                 + (if s.pending_cred.is_some() { 30 } else { 0 });
+            let active_hover = s.tabs.iter().find(|t| t.id == s.active)
+                .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
+                .unwrap_or_default();
+            let proxy_on = load_config()["proxyOn"].as_bool().unwrap_or(true);
+            let adblock_blocked = qt_ffi::adblock_blocked_count();
             json!({
                 "open": s.open && !s.undocked,
                 "undocked": s.undocked,
@@ -8416,6 +8507,11 @@ impl PreviewCtl {
                 "hibernated": hibernated,
                 "hibTabs": hib_tabs,
                 "showBookmarksBar": s.show_bmbar,
+                "showStatusBar": s.show_statusbar,
+                "statusBarH": PV_STATUSBAR_H,
+                "adblockBlocked": adblock_blocked,
+                "proxyOn": proxy_on,
+                "hoverUrl": active_hover,
                 "chromeExtra": extra_h,
                 "passwordsEncrypted": passwords_is_encrypted(),
                 "pendingCred": pending,
@@ -8478,7 +8574,7 @@ impl PreviewCtl {
     }
     /// Place/show the bottom-left status pill for the active tab's load phase or hovered link URL.
     fn sync_status(&self) {
-        let (open, undocked, fill, rtl, width, html_fs, status, hover) = {
+        let (open, undocked, fill, rtl, width, html_fs, show_sb, status, hover) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
             let st = active
@@ -8487,7 +8583,7 @@ impl PreviewCtl {
             let hv = active
                 .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
                 .unwrap_or_default();
-            (s.open, s.undocked, s.fill, s.rtl, s.width, s.html_fullscreen, st, hv)
+            (s.open, s.undocked, s.fill, s.rtl, s.width, s.html_fullscreen, s.show_statusbar, st, hv)
         };
         if html_fs {
             self.status_pill.update("", false, 0, 0, false, false);
@@ -8498,6 +8594,20 @@ impl PreviewCtl {
         let fa = cfg["lang"].as_str() == Some("fa");
         let dark = resolved_browser_theme(&cfg) == "dark";
         let load_text = pv_status_text(&status, fa);
+        if show_sb && (open || undocked) {
+            self.status_pill.update("", false, 0, 0, false, dark);
+            let payload = json!({
+                "status": status,
+                "text": load_text,
+                "hover": hover,
+                "blocked": qt_ffi::adblock_blocked_count(),
+            });
+            self.eval_chrome(&format!(
+                "window.__pvStatusBar && window.__pvStatusBar({})",
+                payload
+            ));
+            return;
+        }
         let (text, is_rtl) = if !load_text.is_empty() {
             (load_text.to_string(), fa)
         } else if !hover.is_empty() {
@@ -9051,6 +9161,34 @@ impl PreviewCtl {
         }
         self.push_zoom(id, next);
     }
+    fn set_zoom_factor(&self, tab_id: Option<u64>, factor: f64) {
+        let next = factor.clamp(0.25, 3.0);
+        let (id, url, cur, private) = {
+            let s = self.st.borrow();
+            let t = match tab_id {
+                Some(id) => s.tabs.iter().find(|t| t.id == id),
+                None => s.tabs.iter().find(|t| t.id == s.active),
+            };
+            let Some(t) = t else { return; };
+            if t.kind != "web" { return; }
+            let out = (t.id, t.url.borrow().clone(), t.wv.zoom(), t.private);
+            out
+        };
+        if (next - cur).abs() < 1e-4 { return; }
+        {
+            let s = self.st.borrow();
+            if let Some(t) = s.tabs.iter().find(|t| t.id == id) {
+                t.wv.set_zoom(next);
+            }
+        }
+        let host = url_host(&url);
+        if !host.is_empty() && !private {
+            let mut m = pagezoom_load();
+            if (next - 1.0).abs() < 0.001 { m.remove(&host); } else { m.insert(host, next); }
+            pagezoom_save(&m);
+        }
+        self.push_zoom(id, next);
+    }
     /// A page reported its `<link rel=icon>`; keep it as the tab icon only while WebKit has
     /// none of its own (SVG icons never show up through `WebView::favicon`).
     fn tab_icon(&self, host: &str, href: &str) {
@@ -9526,9 +9664,9 @@ impl PreviewCtl {
     }
     /// Pane geometry for the native QtWebEngine host.
     fn apply_geometry(&self) {
-        let (w, undocked, rtl, fill, vertical, html_fs) = {
+        let (w, undocked, rtl, fill, vertical, html_fs, show_sb) = {
             let s = self.st.borrow();
-            (s.width, s.undocked, s.rtl, s.fill, s.vertical, s.html_fullscreen)
+            (s.width, s.undocked, s.rtl, s.fill, s.vertical, s.html_fullscreen, s.show_statusbar)
         };
         if html_fs {
             let (ww, hh) = if let Some(u) = &*self.undock.borrow() {
@@ -9541,10 +9679,11 @@ impl PreviewCtl {
         }
         let extra = self.chrome_extra_h();
         let strip = self.current_vtab_strip();
+        let sb = pv_statusbar_height(show_sb, html_fs);
         if undocked {
             let (ww, hh) = self.undock.borrow().as_ref().map(|u| u.win.size()).unwrap_or((1100, 780));
             let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
-            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
+            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)));
             self.sync_status();
             self.sync_find_pos();
             return;
@@ -9557,11 +9696,11 @@ impl PreviewCtl {
         };
         let top = base + extra;
         if fill {
-            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top).max(80)));
+            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)));
         } else {
             let host_w = (w - 14 - strip).max(160);
             let x = if rtl { 10 + strip } else { (ww - 10 - host_w).max(0) };
-            let h = (hh - top - 10).max(80);
+            let h = (hh - top - 10 - sb).max(80);
             self.set_host_rect(HqRect::new(x, top, host_w, h));
         }
         self.sync_status();
@@ -11459,6 +11598,7 @@ fn main() {
             hib_next,
             adblock: init_cfg["adBlock"].as_bool().unwrap_or(true),
             show_bmbar: init_cfg["showBookmarksBar"].as_bool().unwrap_or(false),
+            show_statusbar: init_cfg["showStatusBar"].as_bool().unwrap_or(true),
             web_persian_font: init_cfg["webPersianFont"].as_bool().unwrap_or(false),
             web_force_dark: init_cfg["webForceDark"].as_bool().unwrap_or(false),
             find_open: false,
@@ -11639,6 +11779,7 @@ fn main() {
                         pv_ipc.set_vertical(msg["config"]["pvVertical"].as_bool().unwrap_or(false));
                         pv_ipc.set_adblock(msg["config"]["adBlock"].as_bool().unwrap_or(true), false);
                         pv_ipc.set_bmbar(msg["config"]["showBookmarksBar"].as_bool().unwrap_or(false), false);
+                        pv_ipc.set_statusbar(msg["config"]["showStatusBar"].as_bool().unwrap_or(true), false);
                         pv_ipc.set_reading_styles(
                             msg["config"]["webPersianFont"].as_bool().unwrap_or(false),
                             msg["config"]["webForceDark"].as_bool().unwrap_or(false),
@@ -13807,6 +13948,21 @@ mod tests {
         assert_eq!((r.x(), r.y(), r.width(), r.height()), (0, 0, 1920, 1154));
         let tiny = detached_chrome_bounds(0, 0);
         assert_eq!((tiny.width(), tiny.height()), (1, 1));
+    }
+
+    #[test]
+    fn statusbar_height_respects_toggle_and_fullscreen() {
+        assert_eq!(pv_statusbar_height(true, false), PV_STATUSBAR_H);
+        assert_eq!(pv_statusbar_height(false, false), 0);
+        assert_eq!(pv_statusbar_height(true, true), 0);
+        assert_eq!(pv_statusbar_height(false, true), 0);
+    }
+
+    #[test]
+    fn statusbar_shortcut_matches_ctrl_shift_s() {
+        assert_eq!(pv_key_shortcut(0x53, 39, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::StatusBar));
+        assert_eq!(pv_key_shortcut(0x0633, 39, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::StatusBar));
+        assert_eq!(pv_key_shortcut(0x53, 0, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::StatusBar));
     }
 
     #[test]

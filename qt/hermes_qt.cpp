@@ -94,6 +94,7 @@ uint64_t g_next_timer_id = 1;
 QString g_qwebchannel_js;
 
 std::atomic<bool> g_adblock_enabled{true};
+std::atomic<uint64_t> g_adblock_blocked{0};
 std::shared_mutex g_adblock_mutex;
 std::unordered_set<std::string> g_adblock_domains;
 std::vector<QRegularExpression> g_adblock_regexes;
@@ -199,6 +200,7 @@ public:
 
         std::shared_lock<std::shared_mutex> lk(g_adblock_mutex);
         if (host_matches_adblock(reqHost)) {
+            g_adblock_blocked.fetch_add(1, std::memory_order_relaxed);
             info.block(true);
             return;
         }
@@ -206,6 +208,7 @@ public:
             const QString urlStr = reqUrl.toString();
             for (const auto &re : g_adblock_regexes) {
                 if (re.match(urlStr).hasMatch()) {
+                    g_adblock_blocked.fetch_add(1, std::memory_order_relaxed);
                     info.block(true);
                     return;
                 }
@@ -957,6 +960,10 @@ void hq_adblock_set_rules(const char *json_utf8, size_t len) {
 
 void hq_adblock_set_enabled(int enabled) {
     g_adblock_enabled.store(enabled != 0, std::memory_order_relaxed);
+}
+
+uint64_t hq_adblock_blocked_count(void) {
+    return g_adblock_blocked.load(std::memory_order_relaxed);
 }
 
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral) {

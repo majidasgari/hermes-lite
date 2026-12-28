@@ -106,6 +106,11 @@
       aboutEncrypted: 'GPG + Keyring (Encrypted)', aboutPlain: 'Plaintext', aboutOn: 'Active', aboutOff: 'Off',
       adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
       bmbarSetting: 'Show bookmarks bar', bookmarksBar: 'Bar', addBookmark: '+ Add', importBookmarks: 'Import', exportBookmarks: 'Export',
+      statusBarSetting: 'Show status bar', statusBar: 'Status bar', hideStatusBar: 'Hide status bar',
+      sbSecure: 'Secure connection (HTTPS)', sbNotSecure: 'Connection is not secure (HTTP)', sbPrivate: 'Private tab', sbInternal: 'Hermes Browser page',
+      sbProxyOn: 'Proxy: On', sbProxyOff: 'Proxy: Off', sbProxyLbl: 'Proxy',
+      sbBlocked: 'Blocked ads & trackers', sbForceDark: 'Force dark mode on websites', sbPersianFont: 'Persian font on websites',
+      sbZoomOut: 'Zoom out', sbZoomIn: 'Zoom in', sbReady: 'Ready', sbTabsCount: 'tabs',
       importHtmlFile: 'From HTML file…', searchBookmarks: 'Search bookmarks…', bmTitlePh: 'Title', bmUrlPh: 'https://…',
       bmFolderPh: 'Folder (optional)', bmShowOnBar: 'Show on bookmarks bar', bmAllFolders: 'All', bmRootFolder: 'No folder',
       importDone: 'Imported {n} items', importFailed: 'Import failed: ', importNoSources: 'No browser profiles detected',
@@ -306,6 +311,11 @@
       aboutEncrypted: 'GPG + Keyring (رمزنگاری‌شده)', aboutPlain: 'متن ساده', aboutOn: 'فعال', aboutOff: 'خاموش',
       adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
       bmbarSetting: 'نمایش نوار بوکمارک', bookmarksBar: 'نوار', addBookmark: '+ افزودن', importBookmarks: 'وارد کردن', exportBookmarks: 'خروجی',
+      statusBarSetting: 'نمایش نوار وضعیت', statusBar: 'نوار وضعیت', hideStatusBar: 'مخفی کردن نوار وضعیت',
+      sbSecure: 'اتصال امن (HTTPS)', sbNotSecure: 'اتصال ناامن (HTTP)', sbPrivate: 'تب ناشناس', sbInternal: 'صفحهٔ داخلی مرورگر هرمس',
+      sbProxyOn: 'پروکسی: روشن', sbProxyOff: 'پروکسی: خاموش', sbProxyLbl: 'پروکسی',
+      sbBlocked: 'تبلیغات و ردیاب‌های مسدودشده', sbForceDark: 'حالت تاریک اجباری روی سایت‌ها', sbPersianFont: 'فونت فارسی روی سایت‌ها',
+      sbZoomOut: 'کوچک‌نمایی', sbZoomIn: 'بزرگ‌نمایی', sbReady: 'آماده', sbTabsCount: 'تب',
       importHtmlFile: 'از فایل HTML…', searchBookmarks: 'جستجو در بوکمارک‌ها…', bmTitlePh: 'عنوان', bmUrlPh: 'https://…',
       bmFolderPh: 'پوشه (اختیاری)', bmShowOnBar: 'نمایش در نوار بوکمارک', bmAllFolders: 'همه', bmRootFolder: 'بدون پوشه',
       importDone: '{n} مورد وارد شد', importFailed: 'خطا در وارد کردن: ', importNoSources: 'پروفایل مرورگر دیگری پیدا نشد',
@@ -4219,6 +4229,8 @@
     if (abSet) abSet.checked = config.adBlock !== false;
     const bmSet = $('#set-bmbar');
     if (bmSet) bmSet.checked = !!config.showBookmarksBar;
+    const sbSet = $('#set-statusbar');
+    if (sbSet) sbSet.checked = config.showStatusBar !== false;
     $('#set-wake').checked = config.wakeWord !== false;
     $('#set-wake-engine').value = config.wakeEngine === 'light' ? 'light' : 'hermes';
     $('#set-wake-model').value = ['hey_jarvis', 'alexa', 'hey_mycroft'].includes(config.wakeModel) ? config.wakeModel : 'hey_jarvis';
@@ -4733,7 +4745,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true }, data.config || {});
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
@@ -5347,6 +5359,7 @@
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
     document.getElementById('app').style.marginInlineEnd = pvState.open && !fill ? (pvW / z) + 'px' : '';
+    renderStatusBar();
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
@@ -6731,6 +6744,7 @@
       pvLastBmBar = bmBarOn;
       renderBookmarksBar();
     }
+    renderStatusBar();
     const encBadge = $('#pc-enc-badge');
     if (encBadge) encBadge.hidden = !pvState.passwordsEncrypted;
     const hibList = pvState.hibernated || [];
@@ -7495,10 +7509,212 @@
     b.textContent = pct + '%';
     b.title = t('zoomReset') + ' (Ctrl+0)';
   }
+  const SB_LOCK_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.8" rx="1.6"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></svg>';
+  const SB_WARN_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 13H2z"/><path d="M8 6.4v3.2M8 11.4v.1"/></svg>';
+  const SB_HOME_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 5.2V8l2 1.2"/></svg>';
+  const SB_VOL_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2h2.6L9 3.4v9.2L5.6 9.8H3z"/><path d="M11.6 5.6a3.4 3.4 0 0 1 0 4.8"/></svg>';
+  const SB_MUTE_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2h2.6L9 3.4v9.2L5.6 9.8H3z"/><path d="m11.2 6.2 3.2 3.6M14.4 6.2l-3.2 3.6"/></svg>';
+  let pvSbLive = { status: '', text: '', hover: '', blocked: 0 };
+  let pvSbZoomTimer = 0;
+
+  function renderStatusBarMsg() {
+    const msgEl = $('#pvs-msg');
+    const dotEl = $('#pvs-load-dot');
+    const abNum = $('#pvs-adblock-n');
+    const abBtn = $('#pvs-adblock');
+    if (abNum) abNum.textContent = String(pvSbLive.blocked || 0);
+    if (abBtn) {
+      const abOn = pvState.adblock !== false;
+      abBtn.title = t(abOn ? 'adblockOn' : 'adblockOff') + (pvSbLive.blocked ? ' — ' + t('sbBlocked') + ': ' + pvSbLive.blocked : '');
+    }
+    if (!msgEl) return;
+    const status = pvSbLive.status || '';
+    const loading = status === 'connecting' || status === 'redirecting' || status === 'loading';
+    if (dotEl) dotEl.hidden = !loading;
+    const loadTxt = pvSbLive.text || '';
+    const hover = pvSbLive.hover || '';
+    msgEl.textContent = '';
+    if (loading && loadTxt) {
+      msgEl.dir = config.lang === 'fa' ? 'rtl' : 'ltr';
+      msgEl.classList.add('active');
+      msgEl.textContent = loadTxt;
+      msgEl.title = loadTxt;
+    } else if (hover) {
+      msgEl.dir = 'ltr';
+      msgEl.classList.add('active');
+      msgEl.title = hover;
+      const m = hover.match(/^(https?:\/\/[^/?#]+)(.*)$/i);
+      if (m) {
+        const h = el('span', 'pvs-url-host', m[1]);
+        const r = el('span', 'pvs-url-rest', m[2]);
+        msgEl.append(h, r);
+      } else {
+        msgEl.textContent = hover;
+      }
+    } else if (loadTxt) {
+      msgEl.dir = config.lang === 'fa' ? 'rtl' : 'ltr';
+      msgEl.classList.add('active');
+      msgEl.textContent = loadTxt;
+      msgEl.title = loadTxt;
+    } else {
+      msgEl.dir = config.lang === 'fa' ? 'rtl' : 'ltr';
+      msgEl.classList.remove('active');
+      msgEl.textContent = t('sbReady');
+      msgEl.title = '';
+    }
+  }
+
+  function renderStatusBarZoom(zoom) {
+    const pct = Math.round((Number(zoom) || 1) * 100);
+    const pctBtn = $('#pvs-zoom-pct');
+    const range = $('#pvs-zoom-range');
+    if (pctBtn) {
+      pctBtn.textContent = pct + '%';
+      pctBtn.classList.toggle('on', pct !== 100);
+    }
+    if (range) range.value = String(Math.max(50, Math.min(200, pct)));
+  }
+
+  function renderStatusBarDownloads() {
+    const dlBtn = $('#pvs-dl');
+    const dlN = $('#pvs-dl-n');
+    const activeCount = Number(pvState.activeDownloads) || 0;
+    if (dlBtn) dlBtn.classList.toggle('active', activeCount > 0);
+    if (dlN) {
+      dlN.hidden = !(activeCount > 0);
+      dlN.textContent = String(activeCount);
+    }
+  }
+
+  function renderStatusBar() {
+    const bar = $('#pv-statusbar');
+    if (!bar) return;
+    const open = !!pvState.open;
+    const sbOn = !!(open && pvState.showStatusBar);
+    const sbH = Number(pvState.statusBarH) || 26;
+    bar.hidden = !sbOn;
+    document.body.classList.toggle('pv-sb-on', sbOn);
+    document.body.style.setProperty('--pv-sb', sbOn ? (sbH + 'px') : '0px');
+    if (!sbOn) return;
+
+    const wide = browserWin() || !!pvState.fill;
+    const z = browserWin() ? 1 : (Number(config.zoom) || 1);
+    const effW = wide ? window.innerWidth : Math.max(260, (pvW / z) - 14);
+    bar.classList.toggle('compact', effW < 760);
+    bar.classList.toggle('narrow', effW < 520);
+
+    const active = (pvState.tabs || []).find((tab) => tab.active);
+    const kind = active ? (active.kind || 'web') : 'web';
+    const url = active ? (active.url || '') : '';
+    const isWeb = kind === 'web' && url && url !== 'about:blank';
+
+    // Security indicator
+    const sec = $('#pvs-sec');
+    if (sec) {
+      sec.className = 'pvs-sec';
+      if (active && active.private) {
+        sec.classList.add('private');
+        sec.innerHTML = PRIVATE_SVG;
+        sec.title = t('sbPrivate');
+      } else if (isWeb && /^https:\/\//i.test(url)) {
+        sec.classList.add('secure');
+        sec.innerHTML = SB_LOCK_SVG;
+        sec.title = t('sbSecure');
+      } else if (isWeb && /^http:\/\//i.test(url)) {
+        sec.classList.add('warn');
+        sec.innerHTML = SB_WARN_SVG;
+        sec.title = t('sbNotSecure');
+      } else {
+        sec.innerHTML = SB_HOME_SVG;
+        sec.title = t('sbInternal');
+      }
+    }
+
+    // Container badge
+    const ctxBtn = $('#pvs-ctx');
+    const ctxName = $('#pvs-ctx-name');
+    if (ctxBtn && ctxName) {
+      const c = active && !active.private && kind === 'web' && active.container > 0 ? pvContainer(active.container) : null;
+      if (c) {
+        ctxBtn.hidden = false;
+        ctxBtn.style.setProperty('--ctx-color', pvCtxColor(c));
+        ctxName.textContent = c.name || '';
+        ctxBtn.title = c.name || '';
+      } else {
+        ctxBtn.hidden = true;
+      }
+    }
+
+    // Sync live message from pvState when present
+    if (typeof pvState.adblockBlocked === 'number') pvSbLive.blocked = pvState.adblockBlocked;
+    if (active && typeof active.status === 'string') {
+      if (pvSbLive.status !== active.status && !active.status) pvSbLive.text = '';
+      pvSbLive.status = active.status;
+    }
+    if (typeof pvState.hoverUrl === 'string' && !pvSbLive.hover && pvState.hoverUrl) {
+      pvSbLive.hover = pvState.hoverUrl;
+    }
+    renderStatusBarMsg();
+
+    // Session & tab count pill
+    const tabsBtn = $('#pvs-tabs');
+    const tabsLbl = $('#pvs-tabs-lbl');
+    if (tabsBtn && tabsLbl) {
+      const curSess = (pvState.sessions || []).find((s) => s.id === pvState.activeSession);
+      const count = (pvState.tabs || []).length;
+      const sName = curSess && curSess.name ? curSess.name : '';
+      tabsBtn.style.setProperty('--sess-color', curSess ? pvCtxColor(curSess) : 'var(--accent)');
+      tabsLbl.textContent = sName ? (sName + ' · ' + count) : (count + ' ' + t('sbTabsCount'));
+    }
+
+    // Active tab audio toggle
+    const audBtn = $('#pvs-audio');
+    if (audBtn) {
+      const showAud = !!(active && active.kind === 'web' && (active.playingAudio || active.muted));
+      audBtn.hidden = !showAud;
+      if (showAud) {
+        audBtn.innerHTML = active.muted ? SB_MUTE_SVG : SB_VOL_SVG;
+        audBtn.classList.toggle('on', !!active.muted);
+        audBtn.title = t(active.muted ? 'unmuteTab' : 'muteTab');
+      }
+    }
+
+    // Adblock toggle
+    const abBtn = $('#pvs-adblock');
+    if (abBtn) abBtn.classList.toggle('on', pvState.adblock !== false);
+
+    // Proxy toggle
+    const pxBtn = $('#pvs-proxy');
+    if (pxBtn) {
+      const pxOn = ('proxyOn' in pvState) ? (pvState.proxyOn !== false) : (config.proxyOn !== false);
+      pxBtn.classList.toggle('on', pxOn);
+      pxBtn.title = t(pxOn ? 'sbProxyOn' : 'sbProxyOff');
+    }
+
+    // Force dark & Persian font toggles
+    const dkBtn = $('#pvs-dark');
+    if (dkBtn) dkBtn.classList.toggle('on', !!pvState.webForceDark);
+    const pfBtn = $('#pvs-pfont');
+    if (pfBtn) pfBtn.classList.toggle('on', !!pvState.webPersianFont);
+
+    renderStatusBarDownloads();
+    renderStatusBarZoom(active && active.kind === 'web' ? active.zoom : 1);
+  }
+
+  window.__pvStatusBar = (info) => {
+    if (!info || typeof info !== 'object') return;
+    if ('status' in info) pvSbLive.status = String(info.status || '');
+    if ('text' in info) pvSbLive.text = String(info.text || '');
+    if ('hover' in info) pvSbLive.hover = String(info.hover || '');
+    if (typeof info.blocked === 'number') pvSbLive.blocked = info.blocked;
+    renderStatusBarMsg();
+  };
+
   window.__pvZoom = (id, zoom) => {
     const tab = (pvState.tabs || []).find((x) => x.id === id);
     if (tab) tab.zoom = zoom;
     renderZoomBadge();
+    if (!tab || tab.active) renderStatusBarZoom(zoom);
   };
   /// Page zoom is what the browser shortcuts drive when the browser chrome or detached
   /// window has focus; elsewhere Ctrl+plus/minus/wheel still zooms the Hermes UI.
@@ -7506,7 +7722,7 @@
     if (browserWin()) return true;
     if (!pvState.open) return false;
     const t = e && e.target;
-    return !!(t && t.closest && t.closest('#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest, #pv-sessions-pop'));
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-statusbar, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-suggest, #pv-sessions-pop'));
   }
   let imgViewerShown = false;
   function wantPvOverlay() {
@@ -7722,11 +7938,13 @@
   };
   function pvCtxCommonItems() {
     const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
+    const sbLabel = (pvState.showStatusBar ? '✓ ' : '') + t('statusBar');
     return [
       { sep: true },
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { label: t('reopenClosedTab'), kbd: 'Ctrl+Shift+T', disabled: !pvState.canReopen, onClick: () => reopenLastTab() },
       { label: bmLabel, onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
+      { label: sbLabel, kbd: 'Ctrl+Shift+S', onClick: () => send({ cmd: 'pv_statusbar_toggle' }) },
       { label: t('browserSettings'), onClick: () => openBrowserSettings() },
       { label: t('aboutBrowser'), onClick: () => openBrowserAbout() },
     ];
@@ -7774,6 +7992,7 @@
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { sep: true },
       { label: bmLabel, kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
+      { label: (pvState.showStatusBar ? '✓ ' : '') + t('statusBar'), kbd: 'Ctrl+Shift+S', onClick: () => send({ cmd: 'pv_statusbar_toggle' }) },
       { label: t('bookmarksTitle'), kbd: 'Ctrl+Shift+O', onClick: () => send({ cmd: 'pv_bookmarks_tab' }) },
       { label: t('historyTitle'), kbd: 'Ctrl+H', onClick: () => openHistoryPanel() },
       { label: t('downloadsTitle'), kbd: 'Ctrl+J', onClick: () => send({ cmd: 'pv_downloads_tab' }) },
@@ -7803,6 +8022,8 @@
     pvMenuAdd(m, t('reopenClosedTab'), 'Ctrl+Shift+T', () => reopenLastTab(), !pvState.canReopen);
     const bmLabel = (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar');
     pvMenuAdd(m, bmLabel, '', () => send({ cmd: 'pv_bmbar_toggle' }));
+    const sbLabel = (pvState.showStatusBar ? '✓ ' : '') + t('statusBar');
+    pvMenuAdd(m, sbLabel, 'Ctrl+Shift+S', () => send({ cmd: 'pv_statusbar_toggle' }));
     pvMenuAdd(m, t('browserSettings'), '', () => openBrowserSettings());
     pvMenuAdd(m, t('aboutBrowser'), '', () => openBrowserAbout());
   }
@@ -8421,7 +8642,7 @@
   document.addEventListener('pointerdown', (e) => {
     if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx();
     if (pvHibOpen && !e.target.closest('#pv-hib, #pv-hib-btn')) closeHibPopover();
-    if (pvSessionsOpen && !e.target.closest('#pv-sessions-pop, #pv-session-btn, #pv-vtabs-session, #pv-vtabs-sess-mini, .pv-vdock-add')) closeSessionsPopover();
+    if (pvSessionsOpen && !e.target.closest('#pv-sessions-pop, #pv-session-btn, #pv-vtabs-session, #pv-vtabs-sess-mini, .pv-vdock-add, #pvs-tabs')) closeSessionsPopover();
   }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -8461,6 +8682,8 @@
     if (ss) ss.checked = config.savedSession !== false;
     const bm = $('#pbs-bmbar');
     if (bm) bm.checked = !!pvState.showBookmarksBar;
+    const sb = $('#pbs-statusbar');
+    if (sb) sb.checked = !!pvState.showStatusBar;
     const vt = $('#pbs-vertical');
     if (vt) vt.checked = !!config.pvVertical;
     const vae = $('#pbs-vtab-autoexpand');
@@ -8664,6 +8887,8 @@
   $('#pbs-search').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'searchEngine', value: e.target.value });
   $('#pbs-session').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'savedSession', value: e.target.checked });
   $('#pbs-bmbar').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showBookmarksBar', value: e.target.checked });
+  const pbsSb = $('#pbs-statusbar');
+  if (pbsSb) pbsSb.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showStatusBar', value: e.target.checked });
   $('#pbs-vertical').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: e.target.checked });
   $('#pbs-vtab-autoexpand').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVtabAutoExpand', value: e.target.checked });
   const apsEl = $('#pbs-auto-proj-session');
@@ -8832,6 +9057,7 @@
       return;
     }
     const LINK_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 9.6l3.2-3.2"/><path d="M8.7 4.8l1.5-1.5a2.1 2.1 0 0 1 3 3l-1.5 1.5"/><path d="M7.3 11.2l-1.5 1.5a2.1 2.1 0 0 1-3-3l1.5-1.5"/></svg>';
+    const CHECK_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.5 11.7 12.8 4.8"/></svg>';
     const FOLDER_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
     const X_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
     let lastDay = '';
@@ -8887,7 +9113,18 @@
       const acts = el('div', 'pd-acts');
       if (d.url) {
         const link = dlIconBtn('link', t('dlCopyLink'), LINK_SVG);
-        link.onclick = () => send({ cmd: 'copy', text: d.url });
+        link.onclick = () => {
+          send({ cmd: 'copy', text: d.url });
+          link.innerHTML = CHECK_SVG;
+          link.classList.add('done');
+          clearTimeout(link._t);
+          link._t = setTimeout(() => {
+            if (link.isConnected) {
+              link.innerHTML = LINK_SVG;
+              link.classList.remove('done');
+            }
+          }, 1200);
+        };
         acts.appendChild(link);
       }
       if (folder) {
@@ -8914,6 +9151,7 @@
     pvState.activeDownloads = activeCount;
     const dlDot = $('#pv-dl-dot');
     if (dlDot) dlDot.hidden = !(activeCount > 0);
+    renderStatusBarDownloads();
     if (pvDlOpen || pvDownloadsMode) renderDownloadsPanel();
   };
   $('#pv-dl-btn').onclick = () => {
@@ -8942,6 +9180,80 @@
   if (dlSearch) dlSearch.addEventListener('input', () => { pvDlQuery = dlSearch.value; renderDownloadsPanel(); });
   $('#pd-clear-btn').onclick = () => send({ cmd: 'pv_download_clear' });
   $('#pv-adblock-btn').onclick = () => send({ cmd: 'pv_adblock_toggle' });
+  // Status bar interactive bindings
+  {
+    const sbEl = $('#pv-statusbar');
+    if (sbEl) {
+      sbEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const pxOn = ('proxyOn' in pvState) ? (pvState.proxyOn !== false) : (config.proxyOn !== false);
+        const items = [
+          { label: t('hideStatusBar'), kbd: 'Ctrl+Shift+S', onClick: () => send({ cmd: 'pv_statusbar_toggle' }) },
+          { sep: true },
+          { label: (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar'), kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
+          { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
+          { sep: true },
+          { label: (pvState.adblock !== false ? '✓ ' : '') + t('adblockTitle'), onClick: () => send({ cmd: 'pv_adblock_toggle' }) },
+          { label: (pxOn ? '✓ ' : '') + t('sbProxyLbl'), onClick: () => send({ cmd: 'pv_proxy_toggle' }) },
+          { label: (pvState.webForceDark ? '✓ ' : '') + t('sbForceDark'), onClick: () => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: !pvState.webForceDark }) },
+          { label: (pvState.webPersianFont ? '✓ ' : '') + t('sbPersianFont'), onClick: () => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: !pvState.webPersianFont }) },
+          { sep: true },
+          { label: t('browserSettings'), onClick: () => openBrowserSettings() },
+        ];
+        openPvNativeMenu({ left: e.clientX, top: e.clientY, width: 1, height: 1 }, items, { ev: e });
+      });
+    }
+    const pvsTabs = $('#pvs-tabs');
+    if (pvsTabs) pvsTabs.onclick = (e) => {
+      e.stopPropagation();
+      if (pvSessionsOpen) closeSessionsPopover();
+      else openSessionsPopover(pvsTabs, false);
+    };
+    const pvsCtx = $('#pvs-ctx');
+    if (pvsCtx) pvsCtx.onclick = (e) => {
+      e.stopPropagation();
+      const active = (pvState.tabs || []).find((tab) => tab.active);
+      const c = active && !active.private && active.kind === 'web' && active.container > 0 ? pvContainer(active.container) : null;
+      if (c) openPvContainerMenu(pvsCtx, c);
+    };
+    const pvsAud = $('#pvs-audio');
+    if (pvsAud) pvsAud.onclick = () => {
+      const active = (pvState.tabs || []).find((tab) => tab.active);
+      if (active) send({ cmd: 'pv_mute_tab', tab: active.id, muted: !active.muted });
+    };
+    const pvsAb = $('#pvs-adblock');
+    if (pvsAb) pvsAb.onclick = () => send({ cmd: 'pv_adblock_toggle' });
+    const pvsPx = $('#pvs-proxy');
+    if (pvsPx) pvsPx.onclick = () => send({ cmd: 'pv_proxy_toggle' });
+    const pvsDk = $('#pvs-dark');
+    if (pvsDk) pvsDk.onclick = () => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: !pvState.webForceDark });
+    const pvsPf = $('#pvs-pfont');
+    if (pvsPf) pvsPf.onclick = () => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: !pvState.webPersianFont });
+    const pvsFind = $('#pvs-find');
+    if (pvsFind) pvsFind.onclick = () => send({ cmd: 'pv_find_open' });
+    const pvsDl = $('#pvs-dl');
+    if (pvsDl) pvsDl.onclick = () => send({ cmd: 'pv_downloads_tab' });
+    const pvsZOut = $('#pvs-zoom-out');
+    if (pvsZOut) pvsZOut.onclick = () => send({ cmd: 'pv_zoom', dir: -1 });
+    const pvsZIn = $('#pvs-zoom-in');
+    if (pvsZIn) pvsZIn.onclick = () => send({ cmd: 'pv_zoom', dir: 1 });
+    const pvsZPct = $('#pvs-zoom-pct');
+    if (pvsZPct) pvsZPct.onclick = () => send({ cmd: 'pv_zoom', dir: 0 });
+    const pvsZRange = $('#pvs-zoom-range');
+    if (pvsZRange) {
+      pvsZRange.addEventListener('input', () => {
+        const pct = Number(pvsZRange.value) || 100;
+        const pctBtn = $('#pvs-zoom-pct');
+        if (pctBtn) {
+          pctBtn.textContent = pct + '%';
+          pctBtn.classList.toggle('on', pct !== 100);
+        }
+        clearTimeout(pvSbZoomTimer);
+        pvSbZoomTimer = setTimeout(() => send({ cmd: 'pv_zoom_set', zoom: pct / 100 }), 25);
+      });
+    }
+  }
   window.__pvConfigSync = (patch) => {
     if (!patch || typeof patch !== 'object') return;
     Object.assign(config, patch);
@@ -8949,6 +9261,20 @@
     if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
     const bmSet = $('#set-bmbar');
     if (bmSet && 'showBookmarksBar' in patch) bmSet.checked = !!patch.showBookmarksBar;
+    const sbSet = $('#set-statusbar');
+    if (sbSet && 'showStatusBar' in patch) sbSet.checked = patch.showStatusBar !== false;
+    const pbsSbSet = $('#pbs-statusbar');
+    if (pbsSbSet && 'showStatusBar' in patch) pbsSbSet.checked = patch.showStatusBar !== false;
+    const pxSet = $('#set-proxy-on');
+    if (pxSet && 'proxyOn' in patch) pxSet.checked = patch.proxyOn !== false;
+    if ('showStatusBar' in patch || 'proxyOn' in patch || 'adBlock' in patch || 'webForceDark' in patch || 'webPersianFont' in patch) {
+      if ('showStatusBar' in patch) pvState.showStatusBar = patch.showStatusBar !== false;
+      if ('proxyOn' in patch) pvState.proxyOn = patch.proxyOn !== false;
+      if ('adBlock' in patch) pvState.adblock = patch.adBlock !== false;
+      if ('webForceDark' in patch) pvState.webForceDark = !!patch.webForceDark;
+      if ('webPersianFont' in patch) pvState.webPersianFont = !!patch.webPersianFont;
+      renderStatusBar();
+    }
     if ('lang' in patch && browserWin()) applyLang();
     if ('theme' in patch || 'accent' in patch || 'font' in patch || 'latinFont' in patch || 'mono' in patch) {
       if (browserWin()) applyConfig();
@@ -10703,6 +11029,11 @@
   };
   $('#set-bmbar').onchange = (e) => {
     config.showBookmarksBar = e.target.checked;
+    saveConfig();
+  };
+  const setSb = $('#set-statusbar');
+  if (setSb) setSb.onchange = (e) => {
+    config.showStatusBar = e.target.checked;
     saveConfig();
   };
   $('#set-search').onchange = (e) => {

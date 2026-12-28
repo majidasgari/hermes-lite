@@ -2388,7 +2388,7 @@ html[dir="rtl"] .md :not(pre) > code.ic { direction: ltr; unicode-bidi: isolate;
 html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi: isolate; }
 
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
-body { --pv-extra: 0px; }
+body { --pv-extra: 0px; --pv-sb: 0px; }
 #pv-chrome {
   position: fixed;
   top: 46px;
@@ -2670,7 +2670,7 @@ body.pv-dragging { cursor: ew-resize; user-select: none; }
   position: fixed;
   inset-inline-end: calc(10px + var(--pv-vstrip, 0px));
   top: calc(156px + var(--pv-extra, 0px));
-  bottom: 10px;
+  bottom: calc(10px + var(--pv-sb, 0px));
   width: calc(var(--pv-w, 360px) - 14px - var(--pv-vstrip, 0px));
   z-index: 44;
   display: flex;
@@ -2841,6 +2841,7 @@ button.pd-name {
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
 .pd-iconbtn:hover { background: var(--hover); color: var(--text); }
+.pd-iconbtn.done { color: var(--accent, #1a73e8); }
 #pv-tabsheet { top: calc(156px + var(--pv-extra, 0px)); }
 #pv-suggest { top: calc(150px + var(--pv-extra, 0px)); }
 #pc-close { width: 24px; height: 24px; }
@@ -3778,7 +3779,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 }
 #pc-gen-btn:hover { background: var(--hover); }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
-#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-vtabs, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
+#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-vtabs, #pv-statusbar, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
 /* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.
    The vertical tab strip keeps its column on the outer edge; the chat is hidden behind it. */
 body.pv-fill #app { visibility: hidden; }
@@ -3786,8 +3787,8 @@ body.pv-fill #pv-chrome { left: 0; right: 0; top: 36px; width: auto; border-radi
 body.pv-fill #pv-tabs-row { border-radius: 0; }
 body.pv-fill #pv-files, body.pv-fill #pv-git, body.pv-fill #pv-bookmarks,
 body.pv-fill #pv-history, body.pv-fill #pv-creds, body.pv-fill #pv-downloads,
-body.pv-fill #pv-bsettings, body.pv-fill #pv-about { inset-inline-start: 0; inset-inline-end: 0; width: auto; bottom: 0; border-radius: 0; }
-body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(114px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0; }
+body.pv-fill #pv-bsettings, body.pv-fill #pv-about { inset-inline-start: 0; inset-inline-end: 0; width: auto; bottom: var(--pv-sb, 0px); border-radius: 0; }
+body.pv-fill #pv-tabsheet { inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(114px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0; }
 body.pv-fill #pv-suggest { inset-inline-start: 12px; inset-inline-end: 12px; width: auto; top: calc(108px + var(--pv-extra, 0px)); }
 body.pv-fill #preview-resizer { display: none; }
 body.pv-fill #proc-menu { inset-inline-end: 14px; }
@@ -3813,7 +3814,7 @@ body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-c
 body.pv-fill:not(.pv-vertical) #pv-bsettings, body.pv-fill:not(.pv-vertical) #pv-about { top: calc(114px + var(--pv-extra, 0px)); }
 /* Detached browser window: its own webview paints only the browser chrome over the page. */
 body[data-window="browser"] { background: transparent; }
-body[data-window="browser"] > :not(#pv-chrome):not(#pv-vtabs):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
+body[data-window="browser"] > :not(#pv-chrome):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
 body[data-window="browser"] #pv-chrome {
   left: 0; right: 0; top: 0; width: auto;
   border-radius: 12px 12px 0 0; border-inline: 0; border-top: 0;
@@ -3829,17 +3830,17 @@ body[data-window="browser"] #pv-pane-close { display: none; }
 body[data-window="browser"] #pv-files, body[data-window="browser"] #pv-git, body[data-window="browser"] #pv-bookmarks,
 body[data-window="browser"] #pv-history, body[data-window="browser"] #pv-creds, body[data-window="browser"] #pv-downloads,
 body[data-window="browser"] #pv-bsettings, body[data-window="browser"] #pv-about {
-  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
+  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
 body[data-window="browser"] #pv-tabsheet {
-  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
+  inset-inline-start: 0; inset-inline-end: 0; width: auto; top: calc(78px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
 body[data-window="browser"] #pv-suggest {
   inset-inline-start: 12px; inset-inline-end: 12px; width: auto; top: calc(72px + var(--pv-extra, 0px));
 }
 body.maximized #pv-chrome, body.maximized #pv-tabs-row { border-radius: 0; }
 /* HTML5 video fullscreen in docked mode: hide app & browser chrome so the page fills the window. */
-body.pv-htmlfs #titlebar, body.pv-htmlfs #pv-chrome, body.pv-htmlfs #pv-vtabs,
+body.pv-htmlfs #titlebar, body.pv-htmlfs #pv-chrome, body.pv-htmlfs #pv-vtabs, body.pv-htmlfs #pv-statusbar,
 body.pv-htmlfs #preview-resizer, body.pv-htmlfs #app { display: none !important; }
 /* ============================================================================
    Edge-style Vertical Tabs layout across Detached, Fill, and Docked modes
@@ -3896,13 +3897,13 @@ body[data-window="browser"].pv-vertical #pv-chrome #pv-credsave { order: 7; flex
 /* Detached vertical: explicit physical left/right so RTL locale never flips sidebar */
 body[data-window="browser"].pv-vertical #pv-vtabs {
   inset-inline-start: auto; inset-inline-end: auto; left: 0; right: auto;
-  top: calc(46px + var(--pv-extra, 0px)); bottom: 0;
+  top: calc(46px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px);
   width: var(--pv-vstrip, 240px); border-radius: 0;
   border-width: 0 1px 0 0;
 }
 body[data-window="browser"].pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; left: var(--pv-vstrip, 0px); right: 0;
-  width: auto; top: calc(46px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
+  width: auto; top: calc(46px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
 body[data-window="browser"].pv-vertical #pv-suggest {
   inset-inline-start: auto; inset-inline-end: auto; left: calc(12px + var(--pv-vstrip, 0px)); right: 12px;
@@ -3912,13 +3913,13 @@ body[data-window="browser"].pv-vertical #pv-suggest {
 /* Fill vertical: explicit physical left/right below the 36px app titlebar + 46px chrome */
 body.pv-fill.pv-vertical #pv-vtabs {
   inset-inline-start: auto; inset-inline-end: auto; left: 0; right: auto;
-  top: calc(82px + var(--pv-extra, 0px)); bottom: 0;
+  top: calc(82px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px);
   width: var(--pv-vstrip, 240px); border-radius: 0;
   border-width: 0 1px 0 0;
 }
 body.pv-fill.pv-vertical :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet) {
   inset-inline-start: auto; inset-inline-end: auto; left: var(--pv-vstrip, 0px); right: 0;
-  width: auto; top: calc(82px + var(--pv-extra, 0px)); bottom: 0; border-radius: 0;
+  width: auto; top: calc(82px + var(--pv-extra, 0px)); bottom: var(--pv-sb, 0px); border-radius: 0;
 }
 body.pv-fill.pv-vertical #pv-suggest {
   inset-inline-start: auto; inset-inline-end: auto; left: calc(12px + var(--pv-vstrip, 0px)); right: 12px;
@@ -3937,7 +3938,7 @@ body.pv-vertical:not(.pv-fill):not([data-window="browser"]) #pv-chrome #pv-head-
 body.pv-vertical:not(.pv-fill):not([data-window="browser"]) #pv-chrome #pv-head-row > #pv-vertical-btn { order: -1; }
 body.pv-vertical:not(.pv-fill):not([data-window="browser"]) #pv-vtabs {
   top: calc(120px + var(--pv-extra, 0px));
-  bottom: 10px;
+  bottom: calc(10px + var(--pv-sb, 0px));
   width: var(--pv-vstrip, 240px);
   border-radius: 0 0 0 12px;
   border: 1px solid var(--border);
@@ -5289,3 +5290,255 @@ body:not([data-window="browser"])[data-pv-palette="everforest"] :is(#pv-chrome, 
 #pv-chrome #pv-head-row > #pv-session-btn { order: 0; }
 body.pv-fill.pv-vertical #pv-chrome #pv-head-row > #pv-session-btn,
 body[data-window="browser"].pv-vertical #pv-chrome #pv-head-row > #pv-session-btn { order: 0; }
+
+/* ---------- Browser status bar (26px, docked / fill / detached) ---------- */
+#pv-statusbar {
+  position: fixed;
+  bottom: 10px;
+  width: calc(var(--pv-w, 360px) - 14px);
+  height: 26px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  background: var(--pv-toolbar, var(--card));
+  color: var(--pv-ico, var(--side-text));
+  border: 1px solid var(--border);
+  border-radius: 0 0 12px 12px;
+  font-size: 11px;
+  line-height: 1;
+  direction: ltr;
+  user-select: none;
+  -webkit-user-select: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+#pv-statusbar[hidden] { display: none; }
+html[dir="ltr"] #pv-statusbar { right: 10px; }
+html[dir="rtl"] #pv-statusbar { left: 10px; }
+body.pv-sb-on:not(.pv-fill):not([data-window="browser"]) :is(#pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-tabsheet, #pv-vtabs) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+body.pv-sb-on:not(.pv-fill):not([data-window="browser"]) #pv-tabsheet {
+  bottom: calc(10px + var(--pv-sb, 0px));
+}
+body.pv-fill #pv-statusbar {
+  left: 0;
+  right: 0;
+  width: auto;
+  bottom: 0;
+  border-radius: 0;
+  border-inline: 0;
+  border-bottom: 0;
+}
+body[data-window="browser"] #pv-statusbar {
+  left: 0;
+  right: 0;
+  width: auto;
+  bottom: 0;
+  border-radius: 0 0 12px 12px;
+  border-inline: 0;
+  border-bottom: 0;
+}
+body[data-window="browser"] #pv-statusbar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  border: 1px solid var(--rim);
+  border-top: 0;
+  border-radius: inherit;
+}
+body.maximized #pv-statusbar { border-radius: 0; }
+.pvs-start, .pvs-end {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.pvs-start { flex: 1 1 0; overflow: hidden; }
+.pvs-end { flex: 0 0 auto; }
+.pvs-sec {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: var(--pv-ico, var(--muted));
+  border-radius: 4px;
+}
+.pvs-sec.secure { color: #16a34a; }
+.pvs-sec.warn { color: #d97706; }
+.pvs-sec.private { color: #9333ea; }
+body[data-theme="dark"] .pvs-sec.secure { color: #4ade80; }
+body[data-theme="dark"] .pvs-sec.warn { color: #fbbf24; }
+body[data-theme="dark"] .pvs-sec.private { color: #c084fc; }
+.pvs-load-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--accent, #2563eb);
+  animation: pvs-pulse 1.1s ease-in-out infinite;
+}
+@keyframes pvs-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+.pvs-msg {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pv-ico, var(--muted));
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+.pvs-msg.active { color: var(--pv-ink, var(--text)); }
+.pvs-url-host { color: var(--pv-ink, var(--text)); font-weight: 500; }
+.pvs-url-rest { color: var(--pv-ico, var(--muted)); opacity: 0.85; }
+.pvs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--pv-ico, var(--side-text));
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.pvs-btn:hover {
+  background: var(--pv-hover, var(--hover));
+  color: var(--pv-ink, var(--text));
+}
+.pvs-btn.pvs-ico { width: 20px; padding: 0; }
+.pvs-btn.on {
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  color: var(--accent, #2563eb);
+}
+.pvs-btn.on:hover {
+  background: color-mix(in srgb, var(--accent, #2563eb) 22%, transparent);
+}
+.pvs-ctx i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ctx-color, var(--accent, #2563eb));
+  flex: 0 0 auto;
+}
+.pvs-ctx[hidden] { display: none; }
+.pvs-sess-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sess-color, var(--accent, #2563eb));
+  flex: 0 0 auto;
+}
+.pvs-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ca3af;
+  flex: 0 0 auto;
+}
+#pvs-proxy.on .pvs-dot { background: #16a34a; }
+body[data-theme="dark"] #pvs-proxy.on .pvs-dot { background: #4ade80; }
+#pvs-proxy.on {
+  color: var(--pv-ink, var(--text));
+  background: color-mix(in srgb, #16a34a 12%, transparent);
+}
+#pvs-proxy.on:hover {
+  background: color-mix(in srgb, #16a34a 20%, transparent);
+}
+#pvs-adblock.on {
+  color: #16a34a;
+  background: color-mix(in srgb, #16a34a 11%, transparent);
+}
+#pvs-adblock.on:hover {
+  background: color-mix(in srgb, #16a34a 19%, transparent);
+}
+body[data-theme="dark"] #pvs-adblock.on { color: #4ade80; }
+#pvs-adblock-n, #pvs-dl-n {
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 600;
+}
+#pvs-dl.active {
+  color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+}
+#pvs-pfont { font-size: 10.5px; font-weight: 600; padding: 0 5px; }
+.pvs-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+  margin: 0 3px;
+  flex: 0 0 auto;
+}
+.pvs-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+#pvs-zoom-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 64px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pv-ico, var(--muted)) 28%, transparent);
+  outline: none;
+  cursor: pointer;
+  margin: 0 2px;
+}
+#pvs-zoom-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pv-ink, var(--text));
+  border: 0;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.1s ease;
+}
+#pvs-zoom-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+  background: var(--accent, #2563eb);
+}
+.pvs-zoom-pct {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  padding: 0 4px;
+}
+/* Responsive tightening for smaller windows / docked side panes */
+#pv-statusbar.compact .pvs-extra,
+#pv-statusbar.compact .pvs-lbl { display: none; }
+#pv-statusbar.compact #pvs-zoom-range { width: 46px; }
+#pv-statusbar.narrow .pvs-tabs,
+#pv-statusbar.narrow .pvs-sep-mid,
+#pv-statusbar.narrow .pvs-ctx,
+#pv-statusbar.narrow #pvs-zoom-range,
+#pv-statusbar.narrow #pvs-zoom-out,
+#pv-statusbar.narrow #pvs-zoom-in,
+#pv-statusbar.narrow #pvs-proxy { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pvs-load-dot { animation: none; }
+}

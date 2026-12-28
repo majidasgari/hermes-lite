@@ -144,6 +144,49 @@
     <div id="pv-vtabs-dock" role="tablist" aria-label="Sessions"></div>
     <div id="pv-vtabs-resizer" title="Resize vertical tabs" data-i18n-title="vtabResize"></div>
   </aside>
+  <footer id="pv-statusbar" hidden dir="ltr" role="status" aria-label="Browser status bar">
+    <div class="pvs-start">
+      <span id="pvs-sec" class="pvs-sec" title=""></span>
+      <button id="pvs-ctx" class="pvs-btn pvs-ctx" type="button" hidden><i></i><span id="pvs-ctx-name"></span></button>
+      <span id="pvs-load-dot" class="pvs-load-dot" hidden aria-hidden="true"></span>
+      <span id="pvs-msg" class="pvs-msg" dir="auto"></span>
+    </div>
+    <div class="pvs-end">
+      <button id="pvs-tabs" class="pvs-btn pvs-tabs" type="button" title="Sessions" data-i18n-title="sessionsTitle">
+        <span class="pvs-sess-dot" aria-hidden="true"></span>
+        <span id="pvs-tabs-lbl"></span>
+      </button>
+      <button id="pvs-audio" class="pvs-btn pvs-ico" type="button" hidden></button>
+      <span class="pvs-sep pvs-sep-mid" aria-hidden="true"></span>
+      <button id="pvs-adblock" class="pvs-btn" type="button" title="Ad blocker" data-i18n-title="adblockTitle">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M8 1.8 13 3.8v4c0 3.2-2.1 5.4-5 6.4-2.9-1-5-3.2-5-6.4v-4z"/></svg>
+        <span id="pvs-adblock-n">0</span>
+      </button>
+      <button id="pvs-proxy" class="pvs-btn" type="button" title="Proxy" data-i18n-title="sbProxyLbl">
+        <span class="pvs-dot" aria-hidden="true"></span>
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.8 1.6 2.6 3.5 2.6 5.6S9.8 12 8 13.6C6.2 12 5.4 10.1 5.4 8S6.2 4 8 2.4z"/></svg>
+        <span id="pvs-proxy-lbl" class="pvs-lbl" data-i18n="sbProxyLbl">Proxy</span>
+      </button>
+      <button id="pvs-dark" class="pvs-btn pvs-ico pvs-extra" type="button" title="Force dark mode on websites" data-i18n-title="sbForceDark">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M12.7 9.9A5.2 5.2 0 1 1 6.1 3.3a4.2 4.2 0 0 0 6.6 6.6z"/></svg>
+      </button>
+      <button id="pvs-pfont" class="pvs-btn pvs-extra" type="button" title="Persian font on websites" data-i18n-title="sbPersianFont">فا</button>
+      <button id="pvs-find" class="pvs-btn pvs-ico pvs-extra" type="button" title="Find in page" data-i18n-title="findInPage">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.3"/><path d="m10.3 10.3 3.2 3.2"/></svg>
+      </button>
+      <button id="pvs-dl" class="pvs-btn" type="button" title="Downloads" data-i18n-title="downloadsTitle">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4v7.2M5 7l3 3 3-3M2.8 12.6h10.4"/></svg>
+        <span id="pvs-dl-n" hidden></span>
+      </button>
+      <span class="pvs-sep pvs-zoom-sep" aria-hidden="true"></span>
+      <div id="pvs-zoom" class="pvs-zoom">
+        <button id="pvs-zoom-out" class="pvs-btn pvs-ico" type="button" title="Zoom out" data-i18n-title="sbZoomOut">−</button>
+        <input id="pvs-zoom-range" type="range" min="50" max="200" step="5" value="100" aria-label="Page zoom">
+        <button id="pvs-zoom-pct" class="pvs-btn pvs-zoom-pct" type="button" title="Reset zoom" data-i18n-title="zoomReset">100%</button>
+        <button id="pvs-zoom-in" class="pvs-btn pvs-ico" type="button" title="Zoom in" data-i18n-title="sbZoomIn">+</button>
+      </div>
+    </div>
+  </footer>
   <div id="pv-creds" hidden>
     <div id="pc-rail">
       <div id="pc-rail-title" data-i18n="passwordsTitle">Password manager</div>
@@ -427,6 +470,10 @@
             <input id="pbs-bmbar" type="checkbox">
           </label>
           <label class="pbs-row">
+            <span data-i18n="statusBarSetting">Show status bar</span>
+            <input id="pbs-statusbar" type="checkbox">
+          </label>
+          <label class="pbs-row">
             <span data-i18n="verticalTabs">Vertical tabs</span>
             <input id="pbs-vertical" type="checkbox">
           </label>
@@ -587,6 +634,7 @@
           <div class="pbs-krow"><span data-i18n="scHardReload">Hard reload</span><kbd>Ctrl+Shift+R</kbd></div>
           <div class="pbs-krow"><span data-i18n="bookmark">Bookmark</span><kbd>Ctrl+D</kbd></div>
           <div class="pbs-krow"><span data-i18n="bookmarksBar">Bookmarks bar</span><kbd>Ctrl+Shift+B</kbd></div>
+          <div class="pbs-krow"><span data-i18n="statusBar">Status bar</span><kbd>Ctrl+Shift+S</kbd></div>
           <div class="pbs-krow"><span data-i18n="bookmarksTitle">Bookmarks</span><kbd>Ctrl+Shift+O</kbd></div>
           <div class="pbs-krow"><span data-i18n="verticalTabs">Vertical tabs</span><kbd>Ctrl+Shift+,</kbd></div>
           <div class="pbs-krow"><span data-i18n="scSessions">Sessions switcher</span><kbd>Ctrl+Shift+E</kbd></div>
@@ -1173,6 +1221,10 @@
                     <label class="set-row">
                       <span data-i18n="bmbarSetting">Show bookmarks bar</span>
                       <input id="set-bmbar" type="checkbox">
+                    </label>
+                    <label class="set-row">
+                      <span data-i18n="statusBarSetting">Show status bar</span>
+                      <input id="set-statusbar" type="checkbox">
                     </label>
                   </div>
                 </section>

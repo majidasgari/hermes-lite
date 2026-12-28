@@ -82,6 +82,7 @@ void hq_monitor_workarea(int *x, int *y, int *w, int *h);
 /* ---- Adblock ---- */
 void hq_adblock_set_rules(const char *json_utf8, size_t len);
 void hq_adblock_set_enabled(int enabled);
+uint64_t hq_adblock_blocked_count(void);
 
 /* ---- Profiles & Downloads ---- */
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral);

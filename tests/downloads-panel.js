@@ -97,6 +97,7 @@ function downloadsPanelTest() {
     const linkBtn = first.querySelector('[data-act="link"]');
     if (linkBtn) linkBtn.click();
     out.linkMsg = lastCmd('copy');
+    out.linkDone = !!(linkBtn && linkBtn.classList.contains('done'));
 
     window.__sent = [];
     const removeBtn = first.querySelector('[data-act="remove"]');
@@ -152,6 +153,7 @@ try {
   assert.strictEqual(r.firstDirAttr, 'ltr', 'folder line is ltr');
   assert.deepStrictEqual(r.folderMsg, { cmd: 'pv_download_folder', path: '/home/maxv/Takeout/archive.pdf' }, 'folder button opens the folder');
   assert.deepStrictEqual(r.linkMsg, { cmd: 'copy', text: 'https://example.com/archive.pdf' }, 'link button copies the url');
+  assert.strictEqual(r.linkDone, true, 'link button shows done feedback');
   assert.deepStrictEqual(r.removeMsg, { cmd: 'pv_download_remove', id: 1 }, 'remove button removes the item');
   assert.strictEqual(r.secondHasDir, false, 'active card without path has no folder line');
   assert.strictEqual(r.secondHasRemove, false, 'active card has no remove button');

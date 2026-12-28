@@ -43,6 +43,11 @@ assert(detIdx >= 0, 'detached_ipc exists');
 const detBody = mainRs.slice(detIdx, mainRs.indexOf('\n    fn ', detIdx + 10));
 assert(/"pv_overlay"\s*=>\s*self\.set_overlay\(/.test(detBody),
   'the detached chrome window reports pv_overlay to set_overlay');
+const hbiIdx = mainRs.indexOf('fn handle_browser_ipc(');
+assert(hbiIdx >= 0, 'handle_browser_ipc exists');
+const hbiBody = mainRs.slice(hbiIdx, mainRs.indexOf('\n    fn ', hbiIdx + 10));
+assert(/"copy"\s*=>\s*\{[\s\S]*?qt_ffi::clipboard_set_text/.test(hbiBody),
+  'handle_browser_ipc handles copy via clipboard_set_text');
 // select() must not clear overlay eagerly: the page would remap over an open panel for a
 // round trip until JS re-sends pv_overlay.
 const selIdx = mainRs.indexOf('fn select(');

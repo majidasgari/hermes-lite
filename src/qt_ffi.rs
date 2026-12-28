@@ -83,6 +83,7 @@ extern "C" {
 
     fn hq_adblock_set_rules(json_utf8: *const c_char, len: usize);
     fn hq_adblock_set_enabled(enabled: c_int);
+    fn hq_adblock_blocked_count() -> u64;
 
     fn hq_profile_create(storage_name: *const c_char, data_dir: *const c_char, cache_dir: *const c_char, ephemeral: c_int) -> *mut HqProfileRaw;
     fn hq_profile_set_download_cb(p: *mut HqProfileRaw, cb: HqDownloadCb, ud: *mut c_void);
@@ -315,6 +316,10 @@ pub fn adblock_set_rules(json: &str) {
 
 pub fn adblock_set_enabled(enabled: bool) {
     unsafe { hq_adblock_set_enabled(if enabled { 1 } else { 0 }) };
+}
+
+pub fn adblock_blocked_count() -> u64 {
+    unsafe { hq_adblock_blocked_count() }
 }
 
 pub fn post_idle<F: FnOnce() + 'static>(f: F) {
