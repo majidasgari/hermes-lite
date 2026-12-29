@@ -103,6 +103,25 @@
       sessionErr_invalid_target: 'Choose a valid destination session.',
       sessionErr_last_session: 'Cannot delete the last session.', sessionErr_default: 'Could not save the session.',
       bsGeneral: 'General', bsReading: 'Reading & Display', bsPrivacy: 'Privacy & Security', bsScripts: 'UserScripts & Styles', bsShortcuts: 'Shortcuts',
+      bsVault: 'Vault', vaultManagerTitle: 'Password manager', vaultNotesTitle: 'Notes & learning',
+      vaultEnabledSetting: 'Use Secure Vault as the password manager',
+      vaultEnabledNote: "When enabled, Hermes' internal login autofill is turned off and passwords are filled only from Secure Vault (click the shield icon). Off = current behaviour.",
+      vaultNotesSetting: 'Save notes from selected text and chats',
+      vaultNotesNote: 'Select text on a page → the "Save to Vault" pill; a shield button on every chat answer; "Save chat to Vault" in the chat context menu.',
+      vaultStatusLabel: 'Status', vaultStatusOk: 'Connected — unlocked', vaultStatusLocked: 'Locked', vaultStatusDown: 'Not running',
+      vaultStatusMissing: 'This version has no browser bridge', vaultStatusOff: 'Off',
+      vaultPortLabel: 'Port', vaultPortAuto: 'automatic', vaultOpenApp: 'Vault app',
+      vaultNoteTitle: 'Save to Vault', vaultNoteHint: 'The selected text is saved as a note in Secure Vault.',
+      vaultNoteBodyLabel: 'Note text', vaultNoteTitleLabel: 'Title', vaultNoteFolderLabel: 'Folder',
+      vaultNoteOtherFolder: '+ Another folder…', vaultNoteLearning: 'Add to learning',
+      vaultNoteLearningHint: 'Spaced review cycle: 1, 2, 4, 8, 16 and 32 days',
+      vaultNoteSave: 'Save', vaultNoteCancel: 'Cancel', vaultFolderPickTitle: 'Choose folder',
+      vaultFolderSearchPh: 'Search folders…', vaultFolderPickBtn: 'Choose',
+      vaultNoteSaved: 'Saved to Vault: {path}', vaultNoteSavedLearning: 'Added to the learning cycle',
+      vaultNoteFailed: 'Saving to Vault failed: ', vaultErrDown: 'Secure Vault is not running.',
+      vaultErrLocked: 'Vault is locked; unlock it in the app.', vaultErrMissing: 'This version of Secure Vault has no browser bridge; update the app.',
+      vaultSaveChat: 'Save chat to Vault', vaultSaveMsg: 'Save to Vault',
+      vaultManagerActiveHint: "Hermes' built-in password manager is off; passwords are filled from Secure Vault.",
       webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
       webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
       openBtn: 'Open', usHint: 'Custom CSS styles and JS scripts injected on matching sites.',
@@ -146,7 +165,7 @@
       clrCache: 'Cached files & site storage', clearDataBtn: 'Clear data', dataCleared: 'Cleared',
       clearSiteData: 'Clear cookies & storage for this site', clearSiteLabel: 'Current site: {host}', siteCleared: 'Cleared data for {host}',
       permsEmpty: 'No saved site permissions yet.', permAllow: 'Allowed', permDeny: 'Blocked',
-      perm_mic: 'Microphone', perm_camera: 'Camera', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
+      perm_mic: 'Microphone', perm_camera: 'Camera', perm_screen: 'Screen sharing', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
       pwEncrypted: 'Passwords are encrypted with GPG + keyring', importCsv: 'Import CSV', pwGenerate: 'Generate', editPassword: 'Edit',
       switchToTab: 'Switch to tab', openLink: 'Open link', searchSuffix: '{engine} Search', editBookmark: 'Edit',
@@ -395,6 +414,25 @@
       sessionErr_invalid_target: 'سشن مقصد معتبر نیست.',
       sessionErr_last_session: 'آخرین سشن قابل حذف نیست.', sessionErr_default: 'سشن ذخیره نشد.',
       bsGeneral: 'عمومی', bsReading: 'خواندن و نمایش', bsPrivacy: 'حریم خصوصی و امنیت', bsScripts: 'اسکریپت و استایل', bsShortcuts: 'میان‌برها',
+      bsVault: 'گاوصندوق', vaultManagerTitle: 'مدیر رمز عبور', vaultNotesTitle: 'یادداشت و یادگیری',
+      vaultEnabledSetting: 'استفاده از گاوصندوق امن به عنوان مدیر رمز عبور',
+      vaultEnabledNote: 'وقتی روشن است، پرکردن خودکار ورودهای داخلی هرمس خاموش می‌شود و رمزها فقط از گاوصندوق (کلیک روی آیکون سپر) پر می‌شوند. خاموش = همان رفتار فعلی.',
+      vaultNotesSetting: 'ذخیرهٔ یادداشت از انتخاب متن و چت‌ها',
+      vaultNotesNote: 'انتخاب متن در صفحه ← قرص «ذخیره در گاوصندوق»؛ روی هر جواب چت دکمهٔ سپر؛ در منوی راست‌کلیک چت «ذخیرهٔ چت در گاوصندوق».',
+      vaultStatusLabel: 'وضعیت', vaultStatusOk: 'متصل — قفل باز است', vaultStatusLocked: 'قفل است', vaultStatusDown: 'در حال اجرا نیست',
+      vaultStatusMissing: 'این نسخه پل مرورگر را ندارد', vaultStatusOff: 'خاموش',
+      vaultPortLabel: 'پورت', vaultPortAuto: 'خودکار', vaultOpenApp: 'برنامهٔ گاوصندوق',
+      vaultNoteTitle: 'ذخیره در گاوصندوق', vaultNoteHint: 'متن انتخاب‌شده به صورت یادداشت در گاوصندوق ذخیره می‌شود.',
+      vaultNoteBodyLabel: 'متن یادداشت', vaultNoteTitleLabel: 'عنوان', vaultNoteFolderLabel: 'پوشه',
+      vaultNoteOtherFolder: '＋ پوشهٔ دیگر…', vaultNoteLearning: 'افزودن به یادگیری',
+      vaultNoteLearningHint: 'چرخهٔ مرور فاصله‌دار: ۱، ۲، ۴، ۸، ۱۶ و ۳۲ روز',
+      vaultNoteSave: 'ذخیره', vaultNoteCancel: 'انصراف', vaultFolderPickTitle: 'انتخاب پوشه',
+      vaultFolderSearchPh: 'جست‌وجوی پوشه…', vaultFolderPickBtn: 'انتخاب',
+      vaultNoteSaved: 'در گاوصندوق ذخیره شد: {path}', vaultNoteSavedLearning: 'در چرخهٔ یادگیری ثبت شد',
+      vaultNoteFailed: 'ذخیره در گاوصندوق ناموفق بود: ', vaultErrDown: 'گاوصندوق در حال اجرا نیست.',
+      vaultErrLocked: 'گاوصندوق قفل است؛ در برنامه بازش کن.', vaultErrMissing: 'این نسخهٔ گاوصندوق پل مرورگر را ندارد؛ برنامه را به‌روز کن.',
+      vaultSaveChat: 'ذخیرهٔ چت در گاوصندوق', vaultSaveMsg: 'ذخیره در گاوصندوق',
+      vaultManagerActiveHint: 'مدیر رمز داخلی هرمس خاموش است؛ رمزها از گاوصندوق پر می‌شوند.',
       webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
       webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
       openBtn: 'باز کردن', usHint: 'استایل‌های CSS و اسکریپت‌های JS دلخواه برای تزریق روی سایت‌های مشخص.',
@@ -438,7 +476,7 @@
       clrCache: 'کش و حافظهٔ سایت‌ها', clearDataBtn: 'پاک کردن داده‌ها', dataCleared: 'پاک شد',
       clearSiteData: 'پاک کردن کوکی و حافظهٔ این سایت', clearSiteLabel: 'سایت فعلی: {host}', siteCleared: 'داده‌های {host} پاک شد',
       permsEmpty: 'هنوز مجوزی برای سایت‌ها ذخیره نشده.', permAllow: 'مجاز', permDeny: 'مسدود',
-      perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
+      perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_screen: 'اشتراک صفحه', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
       pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
       switchToTab: 'رفتن به زبانه', openLink: 'باز کردن نشانی', searchSuffix: 'جستجو با {engine}', editBookmark: 'ویرایش',
@@ -676,6 +714,7 @@
     updateComposer();
     renderPvChrome();
     if (idTzFilled) identityPopulateTimezones();
+    if (vaultStatusData) renderVaultStatus(vaultStatusData);
     if (pvHistOpen || pvHistoryMode) renderHistoryPanel();
     if (pvDownloadsMode || pvDlOpen) renderDownloadsPanel();
     if (pvBookmarksMode || pvNewTabMode) renderBookmarksPanel();
@@ -919,6 +958,19 @@
     b.onclick = (e) => {
       e.stopPropagation();
       branchFrom(wrap);
+    };
+    wrap.appendChild(b);
+    return b;
+  }
+
+  // Save this assistant answer as a Secure Vault note (same dialog as the page pill).
+  function vaultBtn(wrap) {
+    const b = el('button', 'msg-vault');
+    b.title = t('vaultSaveMsg');
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 8.5-4.1-.9-7-4.3-7-8.5V6l7-3z"/><path d="M12 10.2v3.1"/><circle cx="12" cy="13.9" r="1.3"/></svg>';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openVaultNoteForAnswer(wrap);
     };
     wrap.appendChild(b);
     return b;
@@ -1462,6 +1514,7 @@
       rawText.set(wrap, '');
       copyBtn(wrap);
       branchBtn(wrap);
+      vaultBtn(wrap);
       speakBtn(wrap);
       v.root.appendChild(wrap);
       v.cur = { kind: 'assistant', el: md, wrap, text: '', timer: 0 };
@@ -1846,6 +1899,7 @@
       rawText.set(wrap, item.text);
       copyBtn(wrap);
       branchBtn(wrap);
+      vaultBtn(wrap);
       speakBtn(wrap);
       return wrap;
     }
@@ -2491,10 +2545,13 @@
         fn();
       };
       menu.appendChild(b);
+      return b;
     };
     mk(t('renameChat'), '', () => startRenameSession(s, row));
     mk(s.archived ? t('unarchive') : t('archive'), '', () => archiveSession(s, !s.archived));
     mk(t('moveToProject'), '', () => openProjectPicker(s.id));
+    const vaultChat = mk(t('vaultSaveChat'), '', () => saveWholeChat(s));
+    vaultChat.hidden = !config.vaultNotes;
     mk(t('deleteChat'), 'danger', () => confirmDeleteSession(s));
     document.body.appendChild(menu);
     const r = menu.getBoundingClientRect();
@@ -3680,6 +3737,7 @@
     wrap.appendChild(md);
     rawText.set(wrap, '');
     copyBtn(wrap);
+    vaultBtn(wrap);
     speakBtn(wrap);
     v.root.appendChild(wrap);
     v.cur = null;
@@ -4207,6 +4265,7 @@
     document.body.classList.toggle('no-dot-ring', config.dotRing === false);
     document.body.classList.toggle('turbo', !!config.turbo);
     document.body.classList.toggle('read-aloud', !!config.readAloud);
+    document.body.classList.toggle('vault-notes-on', !!config.vaultNotes);
     document.body.classList.toggle('hover-times', config.hoverTimes === true);
     document.body.dataset.dotMode = dotMode();
     document.body.dataset.sideTex = SIDETEXES.includes(config.sideTex) ? config.sideTex : '';
@@ -4941,7 +5000,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvSplitDrag: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6, idEnabled: false, idScope: 'proxy', idTz: '', idLat: '', idLon: '', idBrowser: 'chrome', idOs: 'linux', idMacEnabled: true, idMacSeed: '' }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvSplitDrag: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6, idEnabled: false, idScope: 'proxy', idTz: '', idLat: '', idLon: '', idBrowser: 'chrome', idOs: 'linux', idMacEnabled: true, idMacSeed: '', vaultEnabled: false, vaultNotes: false, vaultRecentFolders: [], vaultLearnLast: false }, data.config || {});
     tzCoords = (data.tzCoords && typeof data.tzCoords === 'object' && !Array.isArray(data.tzCoords)) ? data.tzCoords : {};
     window.__tzCoords = tzCoords;
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
@@ -4988,6 +5047,351 @@
         if (last) openSession(last.id);
       }
     }
+  };
+
+  // ---------- Secure Vault notes (chat + page selection dialog) ----------
+  const VAULT_FOLDER_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.4c0-.7.5-1.2 1.2-1.2h3l1.3 1.4h5.7c.7 0 1.2.5 1.2 1.2v5.4c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/></svg>';
+  const VAULT_OK_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const vaultChatPending = new Map();
+  let vaultNoteDlg = null;
+  let vaultReqSeq = 0;
+  function vaultBaseName(path) {
+    const text = String(path || '');
+    if (!text || text === '/') return '/';
+    const parts = text.split('/').filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '/';
+  }
+  function vaultDeriveTitle(text) {
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = String(raw || '').trim().replace(/^[#>*\s]+/, '').trim();
+      if (line) return Array.from(line).slice(0, 60).join('').trim();
+    }
+    return '';
+  }
+  function vaultChatTitle(sid) {
+    const s = sessionsList.find((x) => x.id === sid);
+    return (s && s.title) || t('newChatTitle');
+  }
+  function vaultNoteTitleDefault(payload) {
+    const payloadTitle = String((payload && (payload.title || payload.sourceTitle)) || '').trim();
+    if (payloadTitle) return payloadTitle;
+    return vaultDeriveTitle(payload && payload.text);
+  }
+  function closeVaultFolderCard(dlg) {
+    if (!dlg || !dlg.folderCard) return;
+    dlg.folderCard.remove();
+    dlg.folderCard = null;
+    dlg.folderState = null;
+    dlg.folderReqId = 0;
+    dlg.card.hidden = false;
+  }
+  function closeVaultNoteDialog() {
+    const dlg = vaultNoteDlg;
+    if (!dlg) return;
+    if (dlg.onKey) document.removeEventListener('keydown', dlg.onKey, true);
+    if (dlg.overlay && dlg.overlay.parentNode) dlg.overlay.parentNode.removeChild(dlg.overlay);
+    if (vaultNoteDlg === dlg) vaultNoteDlg = null;
+  }
+  function renderVaultNoteChips(dlg) {
+    const recent = [];
+    const source = Array.isArray(config.vaultRecentFolders) ? config.vaultRecentFolders : [];
+    for (const item of source) {
+      if (typeof item !== 'string' || !item || recent.includes(item)) continue;
+      recent.push(item);
+      if (recent.length >= 5) break;
+    }
+    if (!dlg.selectedFolder && recent.length) dlg.selectedFolder = recent[0];
+    const chips = [dlg.selectedFolder, ...recent.filter((p) => p !== dlg.selectedFolder)]
+      .filter(Boolean)
+      .slice(0, 5);
+    dlg.chipsBox.textContent = '';
+    for (const path of chips) {
+      const chip = el('button', 'vm-chip' + (path === dlg.selectedFolder ? ' on' : ''));
+      chip.type = 'button';
+      chip.title = path;
+      chip.innerHTML = VAULT_FOLDER_SVG;
+      chip.appendChild(el('span', '', vaultBaseName(path)));
+      chip.onclick = () => {
+        dlg.selectedFolder = path;
+        renderVaultNoteChips(dlg);
+      };
+      dlg.chipsBox.appendChild(chip);
+    }
+    const more = el('button', 'vm-chip more', recent.length ? t('vaultNoteOtherFolder') : t('vaultNoteFolderLabel'));
+    more.type = 'button';
+    more.onclick = () => openVaultFolderPicker(dlg);
+    dlg.chipsBox.appendChild(more);
+  }
+  function renderVaultFolderList(dlg) {
+    const st = dlg.folderState;
+    if (!st) return;
+    st.list.textContent = '';
+    if (st.error && !st.error.hidden) return;
+    if (st.loading) {
+      st.list.appendChild(el('div', 'pbs-note', '…'));
+      return;
+    }
+    const q = String(st.search.value || '').trim().toLowerCase();
+    const shown = st.folders.filter((f) => !q || String(f.path || '').toLowerCase().includes(q));
+    if (!shown.length) {
+      st.list.appendChild(el('div', 'pbs-note', t('searchEmpty')));
+      return;
+    }
+    for (const folder of shown) {
+      const row = el('div', 'vm-frow' + (folder.path === st.selected ? ' on' : ''));
+      row.innerHTML = VAULT_FOLDER_SVG;
+      row.appendChild(el('span', '', folder.name || vaultBaseName(folder.path)));
+      const full = el('span', 'path', folder.path || '');
+      full.dir = 'ltr';
+      row.appendChild(full);
+      row.onclick = () => {
+        st.selected = folder.path;
+        renderVaultFolderList(dlg);
+      };
+      st.list.appendChild(row);
+    }
+  }
+  function showVaultFolderCard(dlg) {
+    if (dlg.folderCard) return;
+    dlg.card.hidden = true;
+    const card = el('div', 'modal vm-modal');
+    card.appendChild(el('div', 'modal-title', t('vaultFolderPickTitle')));
+    const body = el('div', 'modal-body');
+    const search = document.createElement('input');
+    search.className = 'modal-input';
+    search.type = 'text';
+    search.placeholder = t('vaultFolderSearchPh');
+    search.setAttribute('dir', 'auto');
+    body.appendChild(search);
+    const err = el('div', 'vm-error');
+    err.hidden = true;
+    body.appendChild(err);
+    const list = el('div', 'vm-flist');
+    body.appendChild(list);
+    card.appendChild(body);
+    const actions = el('div', 'modal-actions');
+    const choose = el('button', 'primary', t('vaultFolderPickBtn'));
+    choose.type = 'button';
+    const cancel = el('button', '', t('vaultNoteCancel'));
+    cancel.type = 'button';
+    actions.append(choose, cancel);
+    card.appendChild(actions);
+    dlg.overlay.appendChild(card);
+    dlg.folderCard = card;
+    dlg.folderState = { search, err, list, folders: [], selected: dlg.selectedFolder || '', loading: true, error: err };
+    search.oninput = () => renderVaultFolderList(dlg);
+    choose.onclick = () => {
+      const st = dlg.folderState;
+      if (!st || !st.selected) return;
+      dlg.selectedFolder = st.selected;
+      closeVaultFolderCard(dlg);
+      renderVaultNoteChips(dlg);
+    };
+    cancel.onclick = () => closeVaultFolderCard(dlg);
+    renderVaultFolderList(dlg);
+  }
+  function openVaultFolderPicker(dlg) {
+    if (!dlg || dlg.folderCard) return;
+    showVaultFolderCard(dlg);
+    dlg.folderReqId = ++vaultReqSeq;
+    send({ cmd: 'vault_folders', id: dlg.folderReqId });
+  }
+  window.__vaultFolders = (res) => {
+    const dlg = vaultNoteDlg;
+    if (!dlg) return;
+    const hasId = res && res.id != null;
+    if (hasId && (!dlg.folderReqId || res.id !== dlg.folderReqId)) return;
+    if (!dlg.folderCard) {
+      if (hasId) return;
+      showVaultFolderCard(dlg);
+    }
+    const st = dlg.folderState;
+    if (!st) return;
+    st.loading = false;
+    if (!res || !res.ok) {
+      st.folders = [];
+      st.error.hidden = false;
+      st.error.textContent = vaultErrText(res && res.error) || t('searchEmpty');
+      renderVaultFolderList(dlg);
+      return;
+    }
+    const raw = Array.isArray(res.folders) ? res.folders : [];
+    st.folders = raw.filter((f) => f && typeof f.path === 'string' && f.path.trim())
+      .map((f) => ({ path: f.path.trim(), name: f.name || vaultBaseName(f.path) }));
+    st.error.hidden = true;
+    if (!st.selected || !st.folders.some((f) => f.path === st.selected)) {
+      st.selected = st.folders.length ? st.folders[0].path : '';
+    }
+    renderVaultFolderList(dlg);
+  };
+  function showVaultNoteToast(path, learning) {
+    const toast = el('div', 'vm-toast');
+    toast.style.cssText = 'position:fixed;z-index:120;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(720px,calc(100vw - 32px));background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 12px;box-shadow:0 12px 30px rgba(0,0,0,.25);color:var(--text);';
+    const ok = el('span', 'ok');
+    ok.innerHTML = VAULT_OK_SVG;
+    toast.appendChild(ok);
+    const text = el('span', '');
+    let label = t('vaultNoteSaved').replace('{path}', path || '');
+    if (learning) label += ' · ' + t('vaultNoteSavedLearning');
+    text.textContent = label;
+    toast.appendChild(text);
+    const open = el('a', '', t('openBtn'));
+    open.href = '#';
+    open.onclick = (e) => { e.preventDefault(); send({ cmd: 'vault_open_app' }); toast.remove(); };
+    toast.appendChild(open);
+    document.body.appendChild(toast);
+    setTimeout(() => { if (toast.isConnected) toast.remove(); }, 6000);
+  }
+  function openVaultNoteDialog(opts) {
+    closeVaultNoteDialog();
+    const data = opts || {};
+    const content = String(data.content != null ? data.content : '');
+    const titleDefault = String(data.title != null ? data.title : '') || vaultDeriveTitle(content);
+    const overlay = el('div', 'modal-backdrop');
+    const card = el('div', 'modal vm-modal');
+    card.appendChild(el('div', 'modal-title', t('vaultNoteTitle')));
+    card.appendChild(el('div', 'modal-hint', t('vaultNoteHint')));
+    const body = el('div', 'modal-body');
+    body.appendChild(el('div', 'vm-label', t('vaultNoteBodyLabel')));
+    const quote = el('div', 'vm-quote', content);
+    quote.setAttribute('dir', 'auto');
+    body.appendChild(quote);
+    body.appendChild(el('div', 'vm-label', t('vaultNoteTitleLabel')));
+    const titleInput = document.createElement('input');
+    titleInput.className = 'modal-input';
+    titleInput.type = 'text';
+    titleInput.setAttribute('dir', 'auto');
+    titleInput.value = titleDefault;
+    body.appendChild(titleInput);
+    body.appendChild(el('div', 'vm-label', t('vaultNoteFolderLabel')));
+    const chipsBox = el('div', 'vm-chips');
+    body.appendChild(chipsBox);
+    const check = el('label', 'vm-check');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !!config.vaultLearnLast;
+    check.appendChild(checkbox);
+    check.appendChild(el('span', '', t('vaultNoteLearning')));
+    check.appendChild(el('span', 'vm-hint', t('vaultNoteLearningHint')));
+    body.appendChild(check);
+    card.appendChild(body);
+    const actions = el('div', 'modal-actions');
+    const saveBtn = el('button', 'primary', t('vaultNoteSave'));
+    saveBtn.type = 'button';
+    const cancelBtn = el('button', '', t('vaultNoteCancel'));
+    cancelBtn.type = 'button';
+    actions.append(saveBtn, cancelBtn);
+    card.appendChild(actions);
+    const errorBox = el('div', 'vm-error');
+    errorBox.hidden = true;
+    card.appendChild(errorBox);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    const dlg = {
+      overlay, card, content, titleInput, chipsBox, checkbox, errorBox, saveBtn, cancelBtn,
+      selectedFolder: '', folderCard: null, folderState: null, pending: false, lastLearning: false,
+      folderReqId: 0, saveReqId: 0, onKey: null,
+    };
+    vaultNoteDlg = dlg;
+    renderVaultNoteChips(dlg);
+    cancelBtn.onclick = () => closeVaultNoteDialog();
+    saveBtn.onclick = () => {
+      if (!vaultNoteDlg || dlg.pending) return;
+      const folder = dlg.selectedFolder || '';
+      const title = String(dlg.titleInput.value || '').trim();
+      const learning = !!dlg.checkbox.checked;
+      dlg.pending = true;
+      dlg.lastLearning = learning;
+      dlg.saveReqId = ++vaultReqSeq;
+      dlg.saveBtn.disabled = true;
+      dlg.errorBox.hidden = true;
+      send({ cmd: 'vault_note_save', id: dlg.saveReqId, folder, title, content: dlg.content, learning });
+    };
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target !== overlay) return;
+      if (dlg.folderCard) closeVaultFolderCard(dlg);
+      else closeVaultNoteDialog();
+    });
+    dlg.onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (dlg.folderCard) closeVaultFolderCard(dlg);
+      else closeVaultNoteDialog();
+    };
+    document.addEventListener('keydown', dlg.onKey, true);
+    titleInput.focus();
+  }
+  function openVaultNoteForAnswer(wrap) {
+    const answer = rawText.get(wrap) || '';
+    const chatTitle = vaultChatTitle(activeId);
+    const content = answer + '\n\n---\nمنبع: چت «' + chatTitle + '» — هرمس';
+    const title = vaultDeriveTitle(answer) || chatTitle || t('newChatTitle');
+    openVaultNoteDialog({ content, title });
+  }
+  function saveWholeChat(s) {
+    if (!s || !s.id) return;
+    vaultChatPending.set(s.id, s);
+    send({ cmd: 'session_chat_rows', session: s.id, sid: s.id });
+  }
+  window.__chatRows = (sid, rows) => {
+    const s = vaultChatPending.get(sid);
+    if (!s) return;
+    vaultChatPending.delete(sid);
+    if (activeId !== sid) return;
+    const title = String(s.title || '') || t('newChatTitle');
+    const list = Array.isArray(rows) ? rows : [];
+    const blocks = list
+      .filter((r) => r && (r.role === 'user' || r.role === 'assistant') && r.content != null && String(r.content).trim() !== '')
+      .map((r) => '**' + (r.role === 'user' ? 'کاربر' : 'دستیار') + ':**\n' + String(r.content));
+    let content = '# ' + title;
+    if (blocks.length) content += '\n\n' + blocks.join('\n\n');
+    const now = new Date();
+    const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    content += '\n\n---\nمنبع: چت هرمس — ' + title + ' · ' + date;
+    openVaultNoteDialog({ content, title });
+  };
+  window.__vaultNoteOpen = (payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    if (p.kind && p.kind !== 'page') {
+      openVaultNoteDialog({ content: String(p.text || p.content || ''), title: vaultNoteTitleDefault(p) });
+      return;
+    }
+    const text = String(p.text || '');
+    const title = String(p.sourceTitle || p.title || '').trim();
+    const url = String(p.url || '');
+    let content = text;
+    if (title || url) {
+      const label = title || url;
+      content += '\n\n---\nمنبع: ' + (url ? '[' + label + '](' + url + ')' : label);
+    }
+    openVaultNoteDialog({ content, title: title || vaultDeriveTitle(text) });
+  };
+  window.__vaultNoteSaved = (res) => {
+    const dlg = vaultNoteDlg;
+    if (!dlg) return;
+    const hasId = res && res.id != null;
+    if (hasId && res.id !== dlg.saveReqId) return;
+    dlg.saveReqId = 0;
+    dlg.pending = false;
+    dlg.saveBtn.disabled = false;
+    if (!res || !res.ok) {
+      dlg.errorBox.hidden = false;
+      dlg.errorBox.textContent = t('vaultNoteFailed') + (vaultErrText(res && res.error) || t('unknownError'));
+      return;
+    }
+    const folder = dlg.selectedFolder || '';
+    const learning = res.learning != null ? !!res.learning : !!dlg.lastLearning;
+    if (folder) {
+      const old = Array.isArray(config.vaultRecentFolders) ? config.vaultRecentFolders : [];
+      config.vaultRecentFolders = [folder, ...old.filter((x) => typeof x === 'string' && x && x !== folder)].slice(0, 5);
+    }
+    config.vaultLearnLast = learning;
+    saveConfig();
+    closeVaultNoteDialog();
+    showVaultNoteToast(res.path || '', learning);
+  };
+  window.__vaultOpenUrl = (url) => {
+    if (url) send({ cmd: 'pv_navigate', url, new_tab: true });
   };
 
   // ---------- wiring ----------
@@ -6754,7 +7158,7 @@
     bookmarks: 'hermes://bookmarks',
     history: 'hermes://history',
   };
-  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'identity', 'sessions', 'containers', 'scripts', 'shortcuts']);
+  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'vault', 'identity', 'sessions', 'containers', 'scripts', 'shortcuts']);
   function pvParseInternalUrl(raw) {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (trimmed.length < 9 || trimmed.slice(0, 9).toLowerCase() !== 'hermes://') return null;
@@ -7711,6 +8115,9 @@
     pvActiveSeen = activeKey;
     if (activeChanged) { closePvCtx(); closeAllPvPanels(); }
     const internalUrl = internalPageMode ? pvInternalTabUrl(active) : '';
+    const vaultTabShown = settingsMode && ((pvParseInternalUrl(internalUrl) || {}).sub || 'general') === 'vault';
+    if (!vaultTabShown) stopVaultStatusPolling();
+    else if (!vaultPollTimer) startVaultStatusPolling();
     const addr = $('#pv-address');
     if (document.activeElement !== addr || activeChanged) {
       addr.value = internalPageMode
@@ -9628,6 +10035,8 @@
     if (!panel) return;
     if (!pvCredsOpen) { panel.hidden = true; return; }
     panel.hidden = false;
+    const vaultHint = $('#pc-vault-hint');
+    if (vaultHint) vaultHint.hidden = !config.vaultEnabled;
     const list = $('#pc-list');
     list.textContent = '';
     const creds = pvState.creds || [];
@@ -9927,7 +10336,7 @@
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
   let pbsSessEditId = 0, pbsSessConfirmId = 0, pbsSessColor = 'blue', pbsSessMoveTarget = 0;
-  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', identity: 'bsIdentity', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', vault: 'bsVault', identity: 'bsIdentity', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
   // ---------- Identity & Location (browser settings pane) ----------
   const ID_UA_OS = {
     win11: { token: 'Windows NT 10.0; Win64; x64' },
@@ -10072,6 +10481,72 @@
     }
     return identityMacFor(config.idMacSeed, host);
   }
+  let vaultStatusData = null;
+  let vaultPollTimer = 0;
+  function vaultErrText(err) {
+    if (!err) return '';
+    if (typeof err === 'string') return err;
+    if (err.code === 'VAULT_NOT_RUNNING') return t('vaultErrDown');
+    if (err.code === 'VAULT_LOCKED') return t('vaultErrLocked');
+    if (err.code === 'BRIDGE_MISSING') return t('vaultErrMissing');
+    if (err.code === 'NOTE_UNAVAILABLE') return lang === 'fa' ? 'این نسخهٔ گاوصندوق این قابلیت را ندارد.' : 'This version of Secure Vault does not support this feature.';
+    if (err.text) return err.text;
+    if (err.message) return err.message;
+    if (err.code) return err.code;
+    return String(err);
+  }
+  function renderVaultStatus(st) {
+    vaultStatusData = st && typeof st === 'object' ? st : { state: 'off' };
+    const box = $('#pbs-vault-status');
+    if (box) {
+      const state = String(vaultStatusData.state || 'off');
+      const map = {
+        ok: ['vaultStatusOk', '--dot-on'],
+        locked: ['vaultStatusLocked', '--dot-ask'],
+        down: ['vaultStatusDown', '--dot-err'],
+        bridge_missing: ['vaultStatusMissing', '--dot-err'],
+        off: ['vaultStatusOff', '--dot-idle'],
+      };
+      const info = map[state] || map.down;
+      const txt = box.querySelector('.vault-status-text');
+      const dot = box.querySelector('.statdot');
+      if (txt) txt.textContent = t(info[0]);
+      if (dot) dot.style.background = 'var(' + info[1] + ')';
+    }
+    const portEl = $('#pbs-vault-port');
+    if (portEl) {
+      const port = Number(vaultStatusData.port);
+      portEl.textContent = port > 0 ? '127.0.0.1:' + port + ' (' + t('vaultPortAuto') + ')' : '—';
+    }
+    if (typeof vaultStatusData.notesAvailable === 'boolean') {
+      window.__vaultNotesAvailable = !!vaultStatusData.notesAvailable;
+    }
+  }
+  function vaultPaneActive() {
+    const pane = $('#pbs-pane-vault');
+    return !!(pane && !pane.hidden);
+  }
+  function refreshVaultStatusNow() {
+    if (!vaultPaneActive()) return;
+    if (!config.vaultEnabled && !config.vaultNotes) {
+      renderVaultStatus({ state: 'off', port: null, notesAvailable: false });
+      return;
+    }
+    send({ cmd: 'vault_status' });
+  }
+  function stopVaultStatusPolling() {
+    if (vaultPollTimer) { clearInterval(vaultPollTimer); vaultPollTimer = 0; }
+  }
+  function startVaultStatusPolling() {
+    if (vaultPollTimer) return;
+    vaultPollTimer = setInterval(() => {
+      if (!vaultPaneActive()) { stopVaultStatusPolling(); return; }
+      refreshVaultStatusNow();
+    }, 5000);
+  }
+  window.__vaultStatus = (st) => {
+    renderVaultStatus(st);
+  };
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
@@ -10095,6 +10570,12 @@
     if (fd) fd.checked = !!pvState.webForceDark;
     const ab = $('#pbs-adblock');
     if (ab) ab.checked = pvState.adblock !== false;
+    const ve = $('#pbs-vault-enabled');
+    if (ve) ve.checked = !!config.vaultEnabled;
+    const vn = $('#pbs-vault-notes');
+    if (vn) vn.checked = !!config.vaultNotes;
+    const pcVaultHint = $('#pc-vault-hint');
+    if (pcVaultHint) pcVaultHint.hidden = !config.vaultEnabled;
     identityPopulateTimezones();
     const idEn = $('#id-enabled');
     if (idEn) idEn.checked = !!config.idEnabled;
@@ -10121,6 +10602,7 @@
     document.querySelectorAll('.pbs-pane').forEach((p) => { p.hidden = p.id !== 'pbs-pane-' + sec; });
     const h = $('#pbs-heading');
     if (h) h.textContent = t(PBS_TITLES[sec] || 'bsGeneral');
+    syncBrowserSettingsControls();
     if (sec === 'scripts') send({ cmd: 'pv_userscripts_list' });
     if (sec === 'sessions') renderSessionsSettingsPane();
     if (sec === 'containers') renderContainersPane();
@@ -10128,6 +10610,12 @@
     if (sec === 'dashboard') {
       syncDashboardSettingsPane();
       send({ cmd: 'pv_dash_status' });
+    }
+    if (sec === 'vault') {
+      startVaultStatusPolling();
+      refreshVaultStatusNow();
+    } else {
+      stopVaultStatusPolling();
     }
     if (syncUrl && pvSettingsMode) {
       const u = sec === 'general' ? 'hermes://settings' : 'hermes://settings/' + sec;
@@ -10143,6 +10631,7 @@
   function closeBrowserSettings() {
     if (!pvBsetOpen) return;
     pvBsetOpen = false;
+    stopVaultStatusPolling();
     $('#pv-bsettings').hidden = !pvSettingsMode;
     $('#us-form').hidden = true;
     const pcf = $('#pbc-form'), pce = $('#pbc-f-err');
@@ -10508,6 +10997,23 @@
   $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
+  {
+    const ve = $('#pbs-vault-enabled');
+    if (ve) ve.onchange = (e) => {
+      config.vaultEnabled = !!e.target.checked;
+      send({ cmd: 'pv_set_config_key', key: 'vaultEnabled', value: !!e.target.checked });
+      refreshVaultStatusNow();
+    };
+    const vn = $('#pbs-vault-notes');
+    if (vn) vn.onchange = (e) => {
+      config.vaultNotes = !!e.target.checked;
+      document.body.classList.toggle('vault-notes-on', !!config.vaultNotes);
+      send({ cmd: 'pv_set_config_key', key: 'vaultNotes', value: !!e.target.checked });
+      refreshVaultStatusNow();
+    };
+    const vo = $('#pbs-vault-open');
+    if (vo) vo.onclick = () => send({ cmd: 'vault_open_app' });
+  }
   {
     const idSave = () => { syncBrowserSettingsControls(); saveConfig(); };
     const idEnable = $('#id-enabled');
@@ -10959,6 +11465,16 @@
       if ('pvVertical' in patch || 'pvVtabCollapsed' in patch) { clearVtabHoverTimers(); pvVtabsHover = false; }
       applyPvWidth();
       renderPvChrome();
+    }
+    if ('vaultEnabled' in patch || 'vaultNotes' in patch) {
+      document.body.classList.toggle('vault-notes-on', !!config.vaultNotes);
+      const vh = $('#pc-vault-hint');
+      if (vh) vh.hidden = !config.vaultEnabled;
+      const ve = $('#pbs-vault-enabled');
+      if (ve) ve.checked = !!config.vaultEnabled;
+      const vn = $('#pbs-vault-notes');
+      if (vn) vn.checked = !!config.vaultNotes;
+      refreshVaultStatusNow();
     }
   };
 

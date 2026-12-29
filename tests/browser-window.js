@@ -20,6 +20,13 @@ assert(qtCpp.includes('hq_host_set_visible'), 'Qt shim exposes hq_host_set_visib
 assert(qtCpp.includes('startSystemMove'), 'Qt shim uses native Wayland startSystemMove');
 assert(qtCpp.includes('startSystemResize'), 'Qt shim uses native Wayland startSystemResize');
 
+// Right-click Copy/Paste on a page must map to the Qt std-action table in qt/hermes_qt.cpp.
+assert(mainRs.includes('"copy" => wv_a.std_action(3),'), 'page context Copy maps to std_action(3)');
+assert(mainRs.includes('"paste" => wv_a.std_action(5),'), 'page context Paste maps to std_action(5)');
+assert(!/std_action\(1\)|std_action\(2\)/.test(mainRs), 'no page action uses Forward/Reload indexes for Copy/Paste');
+assert(qtCpp.includes('case 3: wv->impl.page->triggerAction(QWebEnginePage::Copy);'), 'Qt std_action 3 is Copy');
+assert(qtCpp.includes('case 5: wv->impl.page->triggerAction(QWebEnginePage::Paste);'), 'Qt std_action 5 is Paste');
+
 // GPU acceleration is enabled by default; only the explicit opt-out (config.pvAccel === false,
 // or HERMES_LITE_PV_NO_ACCEL) passes disable_gpu=1 to QtWebEngine.
 assert(/let disable_gpu = preview_no_accel\(/.test(mainRs), 'acceleration is the default; disable_gpu only under opt-out');

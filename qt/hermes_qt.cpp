@@ -9,6 +9,8 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
@@ -24,6 +26,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -59,6 +62,7 @@
 #include <QWebEngineContextMenuRequest>
 #include <QWebEngineCookieStore>
 #include <QWebEngineDownloadRequest>
+#include <QWebEngineDesktopMediaRequest>
 #include <QWebEngineFindTextResult>
 #include <QWebEngineFullScreenRequest>
 #include <QWebEngineHistory>
@@ -537,6 +541,12 @@ struct HqPermReq {
     explicit HqPermReq(const QWebEnginePermission &p) : perm(p) {}
 };
 
+struct HqDeskReq {
+    QWebEngineDesktopMediaRequest request;  // copyable (QExplicitlySharedDataPointer)
+    QPointer<QWidget> parent;
+    bool done = false;
+};
+
 struct HqDownload {
     QPointer<QWebEngineDownloadRequest> req;
     explicit HqDownload(QWebEngineDownloadRequest *r) : req(r) {}
@@ -590,6 +600,7 @@ struct HqWebViewImpl {
     QPointer<QWidget> devtools_win;
     QPointer<QWebEngineView> devtools_view;
     QPointer<QObject> pointer_filter;
+    bool desk_media_connected = false;
 };
 
 struct HqWebView {
@@ -614,6 +625,8 @@ static QString perm_type_key(QWebEnginePermission::PermissionType t) {
         case QWebEnginePermission::PermissionType::MediaAudioCapture: return QStringLiteral("mic");
         case QWebEnginePermission::PermissionType::MediaVideoCapture: return QStringLiteral("camera");
         case QWebEnginePermission::PermissionType::MediaAudioVideoCapture: return QStringLiteral("media_av");
+        case QWebEnginePermission::PermissionType::DesktopVideoCapture: return QStringLiteral("screen");
+        case QWebEnginePermission::PermissionType::DesktopAudioVideoCapture: return QStringLiteral("screen");
         case QWebEnginePermission::PermissionType::Geolocation: return QStringLiteral("geolocation");
         case QWebEnginePermission::PermissionType::Notifications: return QStringLiteral("notifications");
         case QWebEnginePermission::PermissionType::MouseLock: return QStringLiteral("pointer_lock");
@@ -2045,6 +2058,7 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
     settings->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
     settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
     settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+    settings->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
 
     // Attach QWebChannel + window.ipc.postMessage shim
     if (on_ipc) {
@@ -2216,6 +2230,20 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
             QByteArray host = perm.origin().host().toLower().toUtf8();
             QByteArray k = kind.toUtf8();
             impl->cbs.on_permission(host.constData(), k.constData(), req, impl->cb_ud);
+        });
+    }
+    if (cbs->on_desktop_media && !impl->desk_media_connected) {
+        impl->desk_media_connected = true;
+        QObject::connect(page, &QWebEnginePage::desktopMediaRequested, view, [impl, view](const QWebEngineDesktopMediaRequest &req) {
+            if (!impl->cbs.on_desktop_media) {
+                req.cancel();
+                return;
+            }
+            auto *d = new HqDeskReq();
+            d->request = req;
+            d->parent = view->window();
+            QByteArray host = view->page()->url().host().toLower().toUtf8();
+            impl->cbs.on_desktop_media(host.constData(), d, impl->cb_ud);
         });
     }
 }
@@ -2516,6 +2544,129 @@ void hq_perm_reply(HqPermReq *req, int allow) {
     if (!req) return;
     if (allow) req->perm.grant();
     else req->perm.deny();
+    delete req;
+}
+
+void hq_deskreq_pick(
+    HqDeskReq *req,
+    const char *title,
+    const char *screens_label,
+    const char *windows_label,
+    const char *share_label,
+    const char *cancel_label,
+    int rtl
+) {
+    if (!req) return;
+    req->done = true;
+
+    auto *dlg = new QDialog(req->parent);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QString::fromUtf8(title ? title : ""));
+    dlg->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    dlg->resize(420, 360);
+
+    auto *lay = new QVBoxLayout(dlg);
+    auto *list = new QListWidget(dlg);
+    lay->addWidget(list);
+
+    QAbstractListModel *sm = req->request.screensModel();
+    QAbstractListModel *wm = req->request.windowsModel();
+    const int srows = sm ? sm->rowCount() : 0;
+    const int wrows = wm ? wm->rowCount() : 0;
+
+    auto addGroup = [list](const QString &text) {
+        auto *it = new QListWidgetItem(text, list);
+        it->setFlags(Qt::NoItemFlags);
+        QFont f = it->font();
+        f.setBold(true);
+        it->setFont(f);
+    };
+    if (srows > 0) {
+        addGroup(QString::fromUtf8(screens_label ? screens_label : ""));
+        for (int i = 0; i < srows; ++i) {
+            const QString name = sm->data(sm->index(i, 0), Qt::DisplayRole).toString();
+            auto *it = new QListWidgetItem(name, list);
+            it->setData(Qt::UserRole, 1);
+            it->setData(Qt::UserRole + 1, i);
+        }
+    }
+    if (wrows > 0) {
+        addGroup(QString::fromUtf8(windows_label ? windows_label : ""));
+        for (int i = 0; i < wrows; ++i) {
+            const QString name = wm->data(wm->index(i, 0), Qt::DisplayRole).toString();
+            auto *it = new QListWidgetItem(name, list);
+            it->setData(Qt::UserRole, 0);
+            it->setData(Qt::UserRole + 1, i);
+        }
+    }
+    if (srows == 0 && wrows == 0) {
+        auto *it = new QListWidgetItem(QStringLiteral("—"), list);
+        it->setFlags(Qt::NoItemFlags);
+    }
+
+    auto *bb = new QDialogButtonBox(dlg);
+    auto *shareBtn = bb->addButton(QString::fromUtf8(share_label ? share_label : ""), QDialogButtonBox::AcceptRole);
+    bb->addButton(QString::fromUtf8(cancel_label ? cancel_label : ""), QDialogButtonBox::RejectRole);
+    shareBtn->setEnabled(false);
+    lay->addWidget(bb);
+
+    QObject::connect(bb, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+    QObject::connect(bb, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+
+    auto validSource = [list]() -> QListWidgetItem * {
+        QListWidgetItem *it = list->currentItem();
+        if (!it) return nullptr;
+        if (!(it->flags() & Qt::ItemIsSelectable)) return nullptr;
+        if (!it->data(Qt::UserRole).isValid() || !it->data(Qt::UserRole + 1).isValid()) return nullptr;
+        return it;
+    };
+    QObject::connect(list, &QListWidget::currentItemChanged, dlg, [validSource, shareBtn](QListWidgetItem *, QListWidgetItem *) {
+        shareBtn->setEnabled(validSource() != nullptr);
+    });
+    QObject::connect(list, &QListWidget::itemDoubleClicked, dlg, [validSource, dlg](QListWidgetItem *) {
+        if (validSource()) dlg->accept();
+    });
+
+    auto handled = std::make_shared<bool>(false);
+    QObject::connect(dlg, &QDialog::finished, dlg, [req, sm, wm, validSource, handled](int result) {
+        if (*handled) return;
+        *handled = true;
+        bool selected = false;
+        if (result == QDialog::Accepted) {
+            QListWidgetItem *it = validSource();
+            if (it) {
+                const int type = it->data(Qt::UserRole).toInt();
+                const int row = it->data(Qt::UserRole + 1).toInt();
+                if (type == 1 && sm && row >= 0 && row < sm->rowCount()) {
+                    req->request.selectScreen(sm->index(row, 0));
+                    selected = true;
+                } else if (type == 0 && wm && row >= 0 && row < wm->rowCount()) {
+                    req->request.selectWindow(wm->index(row, 0));
+                    selected = true;
+                }
+            }
+        }
+        if (!selected) req->request.cancel();
+        delete req;
+    });
+    auto expire = [req, handled]() {
+        if (*handled) return;
+        *handled = true;
+        req->request.cancel();
+        delete req;
+    };
+    QObject::connect(dlg, &QObject::destroyed, expire);
+    if (req->parent) QObject::connect(req->parent, &QObject::destroyed, expire);
+
+    dlg->open();
+}
+
+void hq_deskreq_cancel(HqDeskReq *req) {
+    if (!req) return;
+    if (!req->done) {
+        req->done = true;
+        req->request.cancel();
+    }
     delete req;
 }
 

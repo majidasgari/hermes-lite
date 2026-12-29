@@ -31,6 +31,8 @@ pub struct HqSplitHintRaw { _p: [u8; 0] }
 pub struct HqDownloadRaw { _p: [u8; 0] }
 #[repr(C)]
 pub struct HqPermReqRaw { _p: [u8; 0] }
+#[repr(C)]
+pub struct HqDeskReqRaw { _p: [u8; 0] }
 
 pub type HqVoidCb = extern "C" fn(*mut c_void);
 pub type HqTimerCb = extern "C" fn(*mut c_void) -> c_int;
@@ -68,6 +70,7 @@ pub struct HqWebCallbacksRaw {
     pub on_wheel_zoom: Option<extern "C" fn(c_int, *mut c_void)>,
     pub on_destroy: Option<extern "C" fn(*mut c_void)>,
     pub on_pointer_down: Option<extern "C" fn(*mut c_void)>,
+    pub on_desktop_media: Option<extern "C" fn(*const c_char, *mut HqDeskReqRaw, *mut c_void)>,
 }
 
 pub const HQ_MOD_CTRL: u32 = 1 << 0;
@@ -220,6 +223,8 @@ extern "C" {
     fn hq_wv_std_action(wv: *mut HqWebViewRaw, action: c_int);
 
     fn hq_perm_reply(req: *mut HqPermReqRaw, allow: c_int);
+    fn hq_deskreq_pick(req: *mut HqDeskReqRaw, title: *const c_char, screens_label: *const c_char, windows_label: *const c_char, share_label: *const c_char, cancel_label: *const c_char, rtl: c_int);
+    fn hq_deskreq_cancel(req: *mut HqDeskReqRaw);
 
     fn hq_file_dialog(
         parent: *mut HqWinRaw,
@@ -396,6 +401,20 @@ impl HqPermReq {
         if !self.0.is_null() {
             unsafe { hq_perm_reply(self.0, if allow { 1 } else { 0 }) };
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct HqDeskReq(pub *mut HqDeskReqRaw);
+
+impl HqDeskReq {
+    pub fn pick(self, title: &str, screens: &str, windows: &str, share: &str, cancel: &str, rtl: bool) {
+        if self.0.is_null() { return; }
+        let (t, s, w, sh, ca) = (cstr(title), cstr(screens), cstr(windows), cstr(share), cstr(cancel));
+        unsafe { hq_deskreq_pick(self.0, t.as_ptr(), s.as_ptr(), w.as_ptr(), sh.as_ptr(), ca.as_ptr(), if rtl { 1 } else { 0 }) };
+    }
+    pub fn cancel(self) {
+        if !self.0.is_null() { unsafe { hq_deskreq_cancel(self.0) }; }
     }
 }
 
@@ -847,6 +866,7 @@ pub struct HqWebHandlers {
     pub on_new_window: Option<Box<dyn Fn(&str, bool)>>,
     pub on_nav_request: Option<Box<dyn Fn(&str, bool) -> bool>>,
     pub on_permission: Option<Box<dyn Fn(&str, &str, HqPermReq)>>,
+    pub on_desktop_media: Option<Box<dyn Fn(&str, HqDeskReq)>>,
     pub on_context_menu: Option<Box<dyn Fn(i32, i32, &str, &str, i32, bool, bool)>>,
     pub on_wheel_zoom: Option<Box<dyn Fn(i32)>>,
     pub on_pointer_down: Option<Box<dyn Fn()>>,
@@ -947,6 +967,12 @@ impl HqWebView {
                 HqPermReq(req).reply(false);
             }
         }
+        extern "C" fn dm_t(host: *const c_char, req: *mut HqDeskReqRaw, ud: *mut c_void) {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            if let Some(f) = &h.on_desktop_media {
+                f(unsafe { &from_cstr(host) }, HqDeskReq(req));
+            }
+        }
         extern "C" fn ctx_t(x: c_int, y: c_int, link: *const c_char, media: *const c_char, mt: c_int, ed: c_int, sel: c_int, ud: *mut c_void) {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             if let Some(f) = &h.on_context_menu {
@@ -979,6 +1005,7 @@ impl HqWebView {
             on_new_window: h.on_new_window.as_ref().map(|_| nw_t as _),
             on_nav_request: h.on_nav_request.as_ref().map(|_| nav_t as _),
             on_permission: h.on_permission.as_ref().map(|_| perm_t as _),
+            on_desktop_media: h.on_desktop_media.as_ref().map(|_| dm_t as _),
             on_context_menu: h.on_context_menu.as_ref().map(|_| ctx_t as _),
             on_wheel_zoom: h.on_wheel_zoom.as_ref().map(|_| wheel_t as _),
             on_destroy: Some(destroy_t),

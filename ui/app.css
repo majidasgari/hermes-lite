@@ -6318,3 +6318,47 @@ body[data-theme="dark"] #pvs-adblock.on { color: #4ade80; }
 @media (prefers-reduced-motion: reduce) {
   .pvs-load-dot { animation: none; }
 }
+
+/* ---------- Secure Vault integration ---------- */
+.msg-vault { position: absolute; top: 2px; display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.msg.assistant { padding-inline-end: 54px; }
+.msg.assistant .msg-vault { right: 28px; }
+html[dir="rtl"] .msg.assistant .msg-vault { right: auto; left: 28px; }
+.msg:hover .msg-vault { opacity: .8; }
+.msg-vault:hover { background: var(--btn); color: var(--text); opacity: 1; }
+html[dir="rtl"] body.read-aloud .msg.assistant.final .msg-speak { left: 54px; }
+html[dir="ltr"] body.read-aloud .msg.assistant.final .msg-speak { right: 54px; }
+body.read-aloud .msg.assistant.final { padding-inline-end: 80px; }
+.vm-modal { position: static; width: 470px; max-width: 100%; box-shadow: none; }
+.vm-label { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+.vm-quote { border: 1px solid var(--border); background: var(--input-bg); border-radius: 10px; padding: 8px 11px;
+  font-size: 13px; line-height: 1.85; color: var(--text); max-height: 76px; overflow: hidden; position: relative; }
+.vm-quote::after { content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 22px;
+  background: linear-gradient(transparent, var(--input-bg)); }
+.vm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.vm-chip { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px;
+  padding: 4px 11px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; font-family: inherit; }
+.vm-chip svg { width: 13px; height: 13px; opacity: .7; }
+.vm-chip.on { border-color: var(--send); background: var(--btn); font-weight: 600; }
+.vm-chip.more { border-style: dashed; color: var(--muted); }
+.vm-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 12px; }
+.vm-check input { width: 15px; height: 15px; margin: 0; }
+.vm-hint { color: var(--muted); font-size: 11.5px; }
+.vm-flist { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; max-height: 210px; overflow-y: auto; }
+.vm-frow { display: flex; align-items: center; gap: 8px; padding: 8px 11px; font-size: 12.5px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.vm-frow:last-child { border-bottom: 0; }
+.vm-frow.on { background: var(--btn); font-weight: 600; }
+.vm-frow .path { color: var(--muted); font-size: 11px; margin-inline-start: auto; }
+.vm-toast { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.pbs-card-title { font-weight: 600; font-size: 13px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.pbs-note-row { display: block; padding-top: 4px; }
+.pbs-note-row .pbs-note { display: block; }
+.statdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-on); margin-inline-end: 6px; }
+#pbs-pane-vault > .pbs-card { flex: 0 0 auto; max-width: 680px; }
+.vm-toast .ok { color: var(--dot-on); display: inline-flex; }
+.vm-toast a { color: var(--dot-busy); text-decoration: underline; cursor: pointer; margin-inline-start: 6px; }
+.vm-error { color: var(--dot-err); font-size: 12px; margin-top: 8px; line-height: 1.7; }
+#pbs-pane-vault .muted { color: var(--muted); font-size: 12px; }
+#pc-vault-hint { padding: 8px 16px 0; }
+body:not(.vault-notes-on) .msg-vault { display: none; }

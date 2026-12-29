@@ -17,6 +17,7 @@ typedef struct HqSplitFrame HqSplitFrame;
 typedef struct HqSplitHint HqSplitHint;
 typedef struct HqDownload HqDownload;
 typedef struct HqPermReq HqPermReq;
+typedef struct HqDeskReq HqDeskReq;
 
 /* ---- Callbacks ---- */
 typedef void (*HqVoidCb)(void *ud);
@@ -63,6 +64,7 @@ typedef struct HqWebCallbacks {
     void (*on_wheel_zoom)(int dir, void *ud);
     void (*on_destroy)(void *ud);
     void (*on_pointer_down)(void *ud);
+    void (*on_desktop_media)(const char *host, HqDeskReq *req, void *ud);
 } HqWebCallbacks;
 
 /* Key modifier bitmask shared between C++ and Rust */
@@ -221,6 +223,16 @@ void hq_wv_set_identity_script(HqWebView *wv, const char *js);
 void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect */
 
 void hq_perm_reply(HqPermReq *req, int allow);
+void hq_deskreq_pick(
+    HqDeskReq *req,
+    const char *title,
+    const char *screens_label,
+    const char *windows_label,
+    const char *share_label,
+    const char *cancel_label,
+    int rtl
+);
+void hq_deskreq_cancel(HqDeskReq *req);
 
 /* ---- Native Dialogs, Popup Menus, Clipboard, Icons ---- */
 void hq_file_dialog(

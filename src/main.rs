@@ -11,9 +11,9 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -1517,7 +1517,10 @@ fn load_config() -> Value {
     let val = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({ "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light" }));
+        .unwrap_or_else(|| json!({
+            "font": "Inter", "mono": "JetBrains Mono", "size": 15, "theme": "light",
+            "vaultEnabled": false, "vaultNotes": false, "vaultRecentFolders": [], "vaultLearnLast": false
+        }));
     *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, stamp, val.clone()));
     val
 }
@@ -6368,6 +6371,10 @@ struct PreviewCtl {
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
     /// The single floating Picture-in-Picture window (media player or page mirror).
     pip: Rc<RefCell<Option<PipWin>>>,
+    /// Optional Secure Vault bridge state (memory only: port + browser token).
+    vault: VaultShared,
+    /// Replies destined for a page's own webview (`window.__svReply(id, json)`).
+    page_tx: mpsc::Sender<(u64, String)>,
 }
 
 fn tab_caption(url: &str) -> String {
@@ -6875,6 +6882,7 @@ fn ask_permission(parent: &HqWin, req: HqPermReq, kind_key: &str, host: &str) {
         "media_av" => "میکروفون و دوربین",
         "camera" => "دوربین",
         "mic" => "میکروفون",
+        "screen" => "اشتراک صفحه",
         "geolocation" => "موقعیت مکانی",
         "notifications" => "اعلان‌ها",
         "pointer_lock" => "قفل نشانگر ماوس",
@@ -7049,6 +7057,2245 @@ fn cred_script(creds: &[Value]) -> String {
 }
 
 const FAVICON_MAX_PX: i32 = 32;
+
+// ---------------------------------------------------------------------------
+// Optional Secure Vault integration (browser password manager + notes).
+// The token lives in memory only; every HTTP call runs on a worker thread.
+// ---------------------------------------------------------------------------
+
+const VAULT_PORT_FIRST: u16 = 8788;
+const VAULT_PORT_LAST: u16 = 8798;
+const VAULT_APP_BIN: &str = "/data/Codes/secure-vault/bin/secure-vault";
+
+static VAULT_LAST_PORT: AtomicU16 = AtomicU16::new(0);
+static VAULT_STATUS_BUSY: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Debug)]
+struct VaultClient {
+    port: u16,
+    token: Option<String>,
+    unlocked: Option<bool>,
+}
+
+#[derive(Clone, Debug)]
+struct VaultErr {
+    code: String,
+    status: u16,
+    message: String,
+}
+
+impl VaultErr {
+    fn new(code: &str, status: u16, message: &str) -> Self {
+        Self { code: code.to_string(), status, message: message.to_string() }
+    }
+}
+
+#[derive(Clone)]
+struct VaultShared {
+    client: Arc<Mutex<Option<VaultClient>>>,
+    ignored: Arc<Mutex<HashSet<String>>>,
+    notes_available: Arc<Mutex<Option<(u16, bool)>>>,
+    pending_login: Arc<Mutex<PendingLogins>>,
+}
+
+const LOGIN_PENDING_TTL: Duration = Duration::from_secs(300);
+const LOGIN_MAX_USERNAME: usize = 256;
+const LOGIN_MAX_PASSWORD: usize = 512;
+const LOGIN_MAX_TITLE: usize = 200;
+const LOGIN_MAX_URL: usize = 2048;
+
+fn login_clip(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+#[derive(Clone)]
+struct PendingLogin {
+    host: String,
+    username: String,
+    password: String,
+    title: String,
+    url: String,
+    path: String,
+    at: Instant,
+}
+
+#[derive(Default)]
+struct PendingLogins {
+    entries: HashMap<u64, PendingLogin>,
+    revisions: HashMap<u64, u64>,
+    inflight: HashMap<u64, (Instant, u64)>,
+}
+
+impl PendingLogins {
+    fn new() -> Self {
+        Self::default()
+    }
+    fn purge(&mut self, now: Instant) {
+        self.entries
+            .retain(|_, entry| now.saturating_duration_since(entry.at) < LOGIN_PENDING_TTL);
+    }
+    fn bump(&mut self, tab: u64) -> u64 {
+        let rev = self.revisions.entry(tab).or_insert(0);
+        *rev = rev.wrapping_add(1);
+        *rev
+    }
+    fn store(&mut self, tab: u64, mut entry: PendingLogin, now: Instant) {
+        self.purge(now);
+        entry.at = now;
+        self.entries.insert(tab, entry);
+        self.bump(tab);
+        self.inflight.remove(&tab);
+    }
+    fn get(&mut self, tab: u64, now: Instant) -> Option<PendingLogin> {
+        self.purge(now);
+        self.entries.get(&tab).cloned()
+    }
+    fn take(&mut self, tab: u64, now: Instant) -> Option<PendingLogin> {
+        self.purge(now);
+        let entry = self.entries.remove(&tab)?;
+        let rev = self.bump(tab);
+        self.inflight.insert(tab, (entry.at, rev));
+        Some(entry)
+    }
+    fn take_for_host(&mut self, tab: u64, host: &str, now: Instant) -> Option<PendingLogin> {
+        self.purge(now);
+        let mismatched = self.entries.get(&tab).map(|e| e.host != host).unwrap_or(false);
+        if mismatched {
+            self.clear(tab);
+            return None;
+        }
+        self.take(tab, now)
+    }
+    fn clear(&mut self, tab: u64) {
+        self.entries.remove(&tab);
+        self.bump(tab);
+        self.inflight.remove(&tab);
+    }
+    /// Put a pending entry back after a failed save only if nothing else touched its tab
+    /// while the request was in flight. The original `at` is kept so restore does not
+    /// extend the pending TTL.
+    fn restore(&mut self, tab: u64, entry: PendingLogin, now: Instant) {
+        self.purge(now);
+        // A newer login_attempt already occupies the tab; never replace it with the old one.
+        if self.entries.contains_key(&tab) {
+            return;
+        }
+        let Some(&(at, rev)) = self.inflight.get(&tab) else { return; };
+        // Another save (or a dismiss/new attempt) took over while this one was in flight.
+        if at != entry.at || self.revisions.get(&tab).copied().unwrap_or(0) != rev {
+            return;
+        }
+        if now.saturating_duration_since(entry.at) < LOGIN_PENDING_TTL {
+            self.entries.insert(tab, entry);
+        }
+        self.inflight.remove(&tab);
+    }
+    fn set_path(&mut self, tab: u64, path: String, now: Instant) {
+        self.purge(now);
+        if let Some(entry) = self.entries.get_mut(&tab) {
+            entry.path = path;
+        }
+    }
+}
+
+impl VaultShared {
+    fn new() -> Self {
+        Self {
+            client: Arc::new(Mutex::new(None)),
+            ignored: Arc::new(Mutex::new(HashSet::new())),
+            notes_available: Arc::new(Mutex::new(None)),
+            pending_login: Arc::new(Mutex::new(PendingLogins::new())),
+        }
+    }
+    fn port(&self) -> Option<u16> {
+        self.client.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.port)
+    }
+    fn set_client(&self, client: VaultClient) {
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) = Some(client);
+    }
+    fn set_token(&self, port: u16, token: Option<String>) {
+        let mut guard = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = guard.as_mut() {
+            if c.port == port {
+                c.token = token;
+                return;
+            }
+        }
+        *guard = Some(VaultClient { port, token, unlocked: None });
+    }
+    fn set_unlocked(&self, port: u16, value: Option<bool>) {
+        let mut guard = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = guard.as_mut() {
+            if c.port == port {
+                c.unlocked = value;
+            }
+        }
+    }
+    fn login_store(&self, tab: u64, entry: PendingLogin) {
+        let now = Instant::now();
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).store(tab, entry, now);
+    }
+    fn login_get(&self, tab: u64) -> Option<PendingLogin> {
+        let now = Instant::now();
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).get(tab, now)
+    }
+    fn login_take_for_host(&self, tab: u64, host: &str) -> Option<PendingLogin> {
+        let now = Instant::now();
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).take_for_host(tab, host, now)
+    }
+    fn login_restore(&self, tab: u64, entry: PendingLogin) {
+        let now = Instant::now();
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).restore(tab, entry, now);
+    }
+    fn login_clear(&self, tab: u64) {
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).clear(tab);
+    }
+    fn login_set_path(&self, tab: u64, path: String) {
+        let now = Instant::now();
+        self.pending_login.lock().unwrap_or_else(|e| e.into_inner()).set_path(tab, path, now);
+    }
+    fn clear_client(&self) {
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.notes_available.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    fn is_ignored(&self, host: &str) -> bool {
+        self.ignored.lock().unwrap_or_else(|e| e.into_inner()).contains(host)
+    }
+    fn ignore_host(&self, host: &str) {
+        if !host.is_empty() {
+            self.ignored.lock().unwrap_or_else(|e| e.into_inner()).insert(host.to_string());
+        }
+    }
+    fn notes_available_for(&self, port: u16) -> Option<bool> {
+        self.notes_available.lock().unwrap_or_else(|e| e.into_inner())
+            .and_then(|(p, v)| if p == port { Some(v) } else { None })
+    }
+    fn set_notes_available(&self, port: u16, value: bool) {
+        *self.notes_available.lock().unwrap_or_else(|e| e.into_inner()) = Some((port, value));
+    }
+}
+
+fn vault_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .new_agent()
+}
+
+fn vault_i18n_ok(data: &Value) -> bool {
+    data.get("_languages").map(|v| v.is_array()).unwrap_or(false)
+        && data.get("app.title").and_then(|v| v.as_str()).is_some()
+}
+
+fn vault_probe_port(port: u16) -> bool {
+    let agent = vault_agent(Duration::from_millis(800));
+    let url = format!("http://127.0.0.1:{port}/api/i18n?lang=fa");
+    let Ok(mut resp) = agent.get(&url).call() else { return false; };
+    if resp.status().as_u16() != 200 { return false; }
+    let Ok(text) = resp.body_mut().read_to_string() else { return false; };
+    let Ok(data) = serde_json::from_str::<Value>(&text) else { return false; };
+    vault_i18n_ok(&data)
+}
+
+/// Find a Secure Vault listener: the remembered port first, then 8788..=8798.
+fn vault_probe() -> Option<u16> {
+    let previous = VAULT_LAST_PORT.load(Ordering::Relaxed);
+    if previous != 0 && vault_probe_port(previous) {
+        return Some(previous);
+    }
+    for port in VAULT_PORT_FIRST..=VAULT_PORT_LAST {
+        if port == previous { continue; }
+        if vault_probe_port(port) {
+            VAULT_LAST_PORT.store(port, Ordering::Relaxed);
+            return Some(port);
+        }
+    }
+    None
+}
+
+fn vault_claim_from_response(status: u16, data: &Value) -> Result<(String, Option<bool>), VaultErr> {
+    if status == 401 || status == 403 {
+        return Err(VaultErr::new("CLAIM_DENIED", status, "claim_denied"));
+    }
+    if status == 404 || status == 503 {
+        return Err(VaultErr::new("BRIDGE_MISSING", status, "bridge_missing"));
+    }
+    if data.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let info = data.get("error").cloned().unwrap_or(Value::Null);
+        let code = info.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        let msg = info.get("message").and_then(|v| v.as_str()).unwrap_or("");
+        if code == "PROVIDER_UNAVAILABLE" || msg == "browser_bridge_unavailable" {
+            return Err(VaultErr::new("BRIDGE_MISSING", status, msg));
+        }
+        return Err(VaultErr::new("CLAIM_DENIED", status, msg));
+    }
+    // A vault built before the browser scope existed answers with the *web* token; never use it.
+    if data.get("scope").and_then(|v| v.as_str()) != Some("browser") {
+        return Err(VaultErr::new("BRIDGE_MISSING", status, "wrong_scope"));
+    }
+    let token = data.get("token").and_then(|v| v.as_str()).unwrap_or("");
+    if token.is_empty() {
+        return Err(VaultErr::new("BRIDGE_MISSING", status, "missing_token"));
+    }
+    Ok((token.to_string(), data.get("unlocked").and_then(|v| v.as_bool())))
+}
+
+fn vault_claim_info(port: u16) -> Result<(String, Option<bool>), VaultErr> {
+    let agent = vault_agent(Duration::from_secs(5));
+    let url = format!("http://127.0.0.1:{port}/api/session/claim");
+    let body = serde_json::json!({ "scope": "browser" }).to_string();
+    let resp = agent
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("X-Vault-Claim", "1")
+        .send(body.as_str());
+    let Ok(mut response) = resp else {
+        return Err(VaultErr::new("VAULT_NOT_RUNNING", 0, "vault_not_running"));
+    };
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    let data = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+    vault_claim_from_response(status, &data)
+}
+
+#[allow(dead_code)]
+fn vault_claim(port: u16) -> Result<String, String> {
+    vault_claim_info(port).map(|(token, _)| token).map_err(|e| e.code)
+}
+
+fn vault_request(
+    port: u16,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&Value>,
+) -> Result<Value, VaultErr> {
+    let agent = vault_agent(Duration::from_secs(5));
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let resp = if method.eq_ignore_ascii_case("POST") {
+        let mut req = agent.post(&url);
+        if let Some(tok) = token { req = req.header("X-Vault-Token", tok); }
+        if let Some(b) = body {
+            req = req.header("Content-Type", "application/json");
+            let text = b.to_string();
+            req.send(text.as_str())
+        } else {
+            req.send("{}")
+        }
+    } else {
+        let mut req = agent.get(&url);
+        if let Some(tok) = token { req = req.header("X-Vault-Token", tok); }
+        req.call()
+    };
+    let Ok(mut response) = resp else {
+        return Err(VaultErr::new("VAULT_NOT_RUNNING", 0, "vault_not_running"));
+    };
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    let data = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+    if status == 401 {
+        return Err(VaultErr::new("UNAUTHORIZED", status, "unauthorized"));
+    }
+    if status == 404 {
+        if path.starts_with("/api/notes/") {
+            return Err(VaultErr::new("NOTE_UNAVAILABLE", status, "note_unavailable"));
+        }
+        if path.starts_with("/api/autofill/") {
+            return Err(VaultErr::new("BRIDGE_MISSING", status, "bridge_missing"));
+        }
+    }
+    if data.is_null() {
+        return Err(VaultErr::new("INVALID_RESPONSE", status, "invalid_response"));
+    }
+    if data.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let info = data.get("error").cloned().unwrap_or(Value::Null);
+        let raw_code = info.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        let msg = info.get("message").and_then(|v| v.as_str()).unwrap_or("");
+        let code = if status == 423 || raw_code == "VAULT_LOCKED" {
+            "VAULT_LOCKED"
+        } else if raw_code == "PERMISSION_DENIED" && msg.starts_with("too_many_") {
+            "RATE_LIMITED"
+        } else if raw_code == "UNAUTHORIZED" {
+            "UNAUTHORIZED"
+        } else if raw_code.is_empty() {
+            "ERROR"
+        } else {
+            raw_code
+        };
+        return Err(VaultErr::new(code, status, msg));
+    }
+    Ok(data.get("result").cloned().unwrap_or(Value::Null))
+}
+
+impl VaultShared {
+    fn ensure_client(&self) -> Result<VaultClient, VaultErr> {
+        let existing = self.client.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(client) = existing {
+            if client.token.is_some() {
+                return Ok(client);
+            }
+            match vault_claim_info(client.port) {
+                Ok((token, unlocked)) => {
+                    let c = VaultClient {
+                        port: client.port,
+                        token: Some(token),
+                        unlocked,
+                    };
+                    self.set_client(c.clone());
+                    return Ok(c);
+                }
+                Err(e) if e.code == "VAULT_NOT_RUNNING" => {
+                    self.clear_client();
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let port = vault_probe().ok_or_else(|| VaultErr::new("VAULT_NOT_RUNNING", 0, "vault_not_running"))?;
+        let (token, unlocked) = vault_claim_info(port).map_err(|e| {
+            if e.code == "VAULT_NOT_RUNNING" { self.clear_client(); }
+            e
+        })?;
+        let client = VaultClient { port, token: Some(token), unlocked };
+        self.set_client(client.clone());
+        Ok(client)
+    }
+
+    /// One authenticated bridge call; on 401 the token is dropped and claimed once more.
+    fn vault_call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, VaultErr> {
+        let mut retried = false;
+        loop {
+            let client = self.ensure_client()?;
+            let token = client.token.clone().unwrap_or_default();
+            match vault_request(client.port, method, path, Some(&token), body) {
+                Ok(value) => return Ok(value),
+                Err(e) if e.code == "UNAUTHORIZED" && !retried => {
+                    retried = true;
+                    self.set_token(client.port, None);
+                }
+                Err(e) => {
+                    if e.code == "VAULT_NOT_RUNNING" {
+                        self.clear_client();
+                    }
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    fn notes_available(&self, port: u16, query: bool) -> bool {
+        if let Some(v) = self.notes_available_for(port) {
+            return v;
+        }
+        if !query {
+            return false;
+        }
+        match self.vault_call("GET", "/api/notes/folders", None) {
+            Ok(_) => {
+                self.set_notes_available(port, true);
+                true
+            }
+            Err(e) if e.code == "NOTE_UNAVAILABLE" => {
+                self.set_notes_available(port, false);
+                false
+            }
+            Err(e) if e.code == "VAULT_LOCKED" => true,
+            Err(_) => false,
+        }
+    }
+}
+
+fn vault_error_text(code: &str, message: &str) -> String {
+    match code {
+        "VAULT_NOT_RUNNING" => "گاوصندوق در حال اجرا نیست.".into(),
+        "CLAIM_DENIED" => "دسترسی گاوصندوق رد شد.".into(),
+        "BRIDGE_MISSING" => "این نسخهٔ گاوصندوق پل مرورگر را ندارد؛ برنامه را به‌روز کن.".into(),
+        "VAULT_LOCKED" => "گاوصندوق قفل است؛ در برنامه بازش کن.".into(),
+        "RATE_LIMITED" => "تعداد درخواست‌ها زیاد شد؛ کمی بعد دوباره امتحان کن.".into(),
+        "NOTE_UNAVAILABLE" => "این نسخهٔ گاوصندوق این قابلیت را ندارد.".into(),
+        "NO_PENDING" => "اطلاعات ورود در حافظه نیست؛ دوباره وارد شو.".into(),
+        "DISABLED" => "این قابلیت گاوصندوق خاموش است.".into(),
+        "UNKNOWN_METHOD" => "خطای نامشخص".into(),
+        "NOT_FOUND" => "ورودی پیدا نشد.".into(),
+        "PERMISSION_DENIED" => match message {
+            "too_many_reveals" | "too_many_checks" | "too_many_saves" | "too_many_notes" =>
+                "تعداد درخواست‌ها زیاد شد؛ کمی بعد دوباره امتحان کن.".into(),
+            "browser_autofill_disabled" => "مدیر رمز گاوصندوق خاموش است.".into(),
+            "browser_save_disabled" => "ذخیره از مرورگر در گاوصندوق خاموش است.".into(),
+            "host_mismatch" | "path_not_for_host" => "این ورودی به این سایت تعلق ندارد.".into(),
+            "note_in_credential_tree" => "ذخیرهٔ یادداشت در پوشهٔ رمزها مجاز نیست.".into(),
+            _ => {
+                if message.is_empty() { "دسترسی گاوصندوق رد شد.".into() }
+                else { format!("خطای گاوصندوق: {message}") }
+            }
+        },
+        "BAD_REQUEST" => match message {
+            "folder_not_found" => "پوشهٔ انتخاب‌شده پیدا نشد.".into(),
+            "note_title_invalid" => "عنوان یادداشت نامعتبر است.".into(),
+            "note_empty" => "متن یادداشت خالی است.".into(),
+            "note_too_long" => "متن یادداشت بیش از حد طولانی است.".into(),
+            "missing_host" => "نشانی سایت مشخص نیست.".into(),
+            "missing_password" => "گذرواژه خالی است.".into(),
+            "not_a_card" => "این ورودی کارت بانکی نیست.".into(),
+            "missing_token" => "نشانی سایت مشخص نیست.".into(),
+            _ => {
+                if message.is_empty() { "درخواست نامعتبر است.".into() }
+                else { format!("خطای گاوصندوق: {message}") }
+            }
+        },
+        "UNAUTHORIZED" => "دسترسی گاوصندوق رد شد.".into(),
+        _ => {
+            if message.is_empty() { "خطای نامشخص".into() }
+            else { format!("خطای گاوصندوق: {message}") }
+        }
+    }
+}
+
+fn vault_error_json(err: &VaultErr) -> Value {
+    json!({
+        "code": err.code,
+        "text": vault_error_text(&err.code, &err.message),
+    })
+}
+
+fn vault_err_response(err: &VaultErr) -> Value {
+    json!({ "ok": false, "error": vault_error_json(err) })
+}
+
+fn vault_state_for_error(err: &VaultErr) -> &'static str {
+    match err.code.as_str() {
+        "VAULT_LOCKED" => "locked",
+        "BRIDGE_MISSING" | "CLAIM_DENIED" => "bridge_missing",
+        _ => "down",
+    }
+}
+
+fn vault_parse_note_folders(result: &Value) -> Vec<Value> {
+    result
+        .get("folders")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|f| {
+                    let path = f.get("path").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                    if path.is_empty() { return None; }
+                    let name = f
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path));
+                    Some(json!({ "path": path, "name": name }))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn vault_status_payload(shared: &VaultShared, cfg: &Value) -> Value {
+    let enabled = cfg["vaultEnabled"].as_bool().unwrap_or(false);
+    let notes = cfg["vaultNotes"].as_bool().unwrap_or(false);
+    if !enabled && !notes {
+        return json!({ "state": "off", "port": null, "notesAvailable": false });
+    }
+    if enabled {
+        match shared.vault_call("GET", "/api/autofill/status", None) {
+            Ok(result) => {
+                let locked = result["locked"].as_bool().unwrap_or(false);
+                let port = shared.port();
+                let available = if notes && !locked {
+                    port.map(|p| shared.notes_available(p, true)).unwrap_or(false)
+                } else {
+                    false
+                };
+                json!({
+                    "state": if locked { "locked" } else { "ok" },
+                    "port": port,
+                    "notesAvailable": available,
+                })
+            }
+            Err(e) => json!({
+                "state": vault_state_for_error(&e),
+                "port": shared.port(),
+                "notesAvailable": false,
+            }),
+        }
+    } else {
+        // Only the notes feature is on: never touch /api/autofill/*; the claim answer tells us
+        // whether the vault is unlocked. Reuse the token so the 5-second poll does not claim
+        // again; only probe /api/notes/folders while locked to notice an unlock.
+        match shared.ensure_client() {
+            Ok(client) => {
+                let mut locked = client.unlocked == Some(false);
+                if locked {
+                    match shared.vault_call("GET", "/api/notes/folders", None) {
+                        Ok(_) => {
+                            locked = false;
+                            shared.set_unlocked(client.port, Some(true));
+                            shared.set_notes_available(client.port, true);
+                        }
+                        Err(e) if e.code == "NOTE_UNAVAILABLE" => {
+                            locked = false;
+                            shared.set_unlocked(client.port, Some(true));
+                            shared.set_notes_available(client.port, false);
+                        }
+                        Err(e) if e.code == "VAULT_LOCKED" => {}
+                        Err(_) => {}
+                    }
+                }
+                let available = if !locked { shared.notes_available(client.port, true) } else { false };
+                json!({
+                    "state": if locked { "locked" } else { "ok" },
+                    "port": client.port,
+                    "notesAvailable": available,
+                })
+            }
+            Err(e) => json!({
+                "state": vault_state_for_error(&e),
+                "port": shared.port(),
+                "notesAvailable": false,
+            }),
+        }
+    }
+}
+
+fn vault_spawn_status(tx: mpsc::Sender<String>, shared: VaultShared, cfg: Value) {
+    if VAULT_STATUS_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let payload = vault_status_payload(&shared, &cfg);
+        let _ = tx.send(format!("window.__vaultStatus && window.__vaultStatus({payload})"));
+        VAULT_STATUS_BUSY.store(false, Ordering::Relaxed);
+    });
+}
+
+fn vault_spawn_folders(
+    tx: mpsc::Sender<String>,
+    shared: VaultShared,
+    cfg: Value,
+    req_id: Option<u64>,
+) {
+    if !cfg["vaultNotes"].as_bool().unwrap_or(false) {
+        let _ = tx.send(format!(
+            "window.__vaultFolders && window.__vaultFolders({})",
+            json!({
+                "id": req_id,
+                "ok": false,
+                "folders": [],
+                "error": { "code": "NOTE_UNAVAILABLE", "text": "این نسخهٔ گاوصندوق این قابلیت را ندارد." }
+            })
+        ));
+        return;
+    }
+    std::thread::spawn(move || {
+        let payload = match shared.vault_call("GET", "/api/notes/folders", None) {
+            Ok(result) => {
+                if let Some(port) = shared.port() {
+                    shared.set_notes_available(port, true);
+                }
+                json!({ "id": req_id, "ok": true, "folders": vault_parse_note_folders(&result), "error": null })
+            }
+            Err(e) => {
+                if e.code == "NOTE_UNAVAILABLE" {
+                    if let Some(port) = shared.port() {
+                        shared.set_notes_available(port, false);
+                    }
+                }
+                json!({ "id": req_id, "ok": false, "folders": [], "error": vault_error_json(&e) })
+            }
+        };
+        let _ = tx.send(format!("window.__vaultFolders && window.__vaultFolders({payload})"));
+    });
+}
+
+fn vault_spawn_note_save(tx: mpsc::Sender<String>, shared: VaultShared, cfg: Value, msg: Value) {
+    let req_id = msg["id"].as_u64();
+    if !cfg["vaultNotes"].as_bool().unwrap_or(false) {
+        let _ = tx.send(format!(
+            "window.__vaultNoteSaved && window.__vaultNoteSaved({})",
+            json!({
+                "id": req_id,
+                "ok": false,
+                "path": "",
+                "learning": false,
+                "error": { "code": "NOTE_UNAVAILABLE", "text": "این نسخهٔ گاوصندوق این قابلیت را ندارد." }
+            })
+        ));
+        return;
+    }
+    let folder = msg["folder"].as_str().unwrap_or("").to_string();
+    let title = msg["title"].as_str().unwrap_or("").to_string();
+    let content = msg["content"].as_str().unwrap_or("").to_string();
+    let learning = msg["learning"].as_bool().unwrap_or(false);
+    std::thread::spawn(move || {
+        let body = json!({ "folder": folder, "title": title, "content": content, "learning": learning });
+        let payload = match shared.vault_call("POST", "/api/notes/save", Some(&body)) {
+            Ok(result) => json!({
+                "id": req_id,
+                "ok": true,
+                "path": result["path"].as_str().unwrap_or(""),
+                "learning": result["learning"].as_bool().unwrap_or(false),
+                "error": null,
+            }),
+            Err(e) => {
+                if e.code == "NOTE_UNAVAILABLE" {
+                    if let Some(port) = shared.port() {
+                        shared.set_notes_available(port, false);
+                    }
+                }
+                json!({
+                    "id": req_id,
+                    "ok": false,
+                    "path": "",
+                    "learning": false,
+                    "error": vault_error_json(&e),
+                })
+            }
+        };
+        let _ = tx.send(format!("window.__vaultNoteSaved && window.__vaultNoteSaved({payload})"));
+    });
+}
+
+fn vault_launch_app() -> bool {
+    let path = Path::new(VAULT_APP_BIN);
+    let Ok(meta) = std::fs::metadata(path) else { return false; };
+    if !meta.is_file() || (meta.permissions().mode() & 0o111) == 0 {
+        return false;
+    }
+    Command::new(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+fn vault_note_open_payload(args: &Value) -> Value {
+    json!({
+        "kind": "page",
+        "text": args["text"].as_str().unwrap_or(""),
+        "sourceTitle": args["title"].as_str().unwrap_or(""),
+        "url": args["url"].as_str().unwrap_or(""),
+    })
+}
+
+fn vault_page_call(
+    shared: &VaultShared,
+    tab_id: u64,
+    method: &str,
+    args: &Value,
+    host: &str,
+    now_secs: u64,
+) -> Value {
+    let replies = |value: Value| value;
+    match method {
+        "match" => {
+            let body = json!({ "host": host });
+            match shared.vault_call("POST", "/api/autofill/match", Some(&body)) {
+                Ok(result) => {
+                    let candidates: Vec<Value> = result["candidates"]
+                        .as_array()
+                        .map(|items| {
+                            items.iter().map(|c| json!({
+                                "path": c["path"], "title": c["title"], "site": c["site"],
+                                "url": c["url"], "username": c["username"],
+                                "has_password": c["has_password"], "has_otp": c["has_otp"],
+                                "score": c["score"],
+                            })).collect()
+                        })
+                        .unwrap_or_default();
+                    replies(json!({
+                        "ok": true,
+                        "host": result["host"].as_str().unwrap_or(host),
+                        "candidates": candidates,
+                    }))
+                }
+                Err(e) => vault_err_response(&e),
+            }
+        }
+        "reveal" => {
+            let path = args["path"].as_str().unwrap_or("");
+            if path.is_empty() {
+                return vault_err_response(&VaultErr::new("BAD_REQUEST", 0, "missing_path"));
+            }
+            let body = json!({ "path": path, "host": host });
+            match shared.vault_call("POST", "/api/autofill/reveal", Some(&body)) {
+                Ok(result) => {
+                    let otp = result["otp"].as_str().unwrap_or("");
+                    let totp = crate::totp_now(otp, now_secs)
+                        .map(|c| json!({ "code": c.code, "display": c.display, "remaining": c.remaining }))
+                        .unwrap_or(Value::Null);
+                    replies(json!({
+                        "ok": true,
+                        "fields": {
+                            "username": result["username"].as_str().unwrap_or(""),
+                            "password": result["password"].as_str().unwrap_or(""),
+                        },
+                        "totp": totp,
+                    }))
+                }
+                Err(e) => vault_err_response(&e),
+            }
+        }
+        "cards" => match shared.vault_call("POST", "/api/autofill/cards", Some(&json!({}))) {
+            Ok(result) => {
+                let cards: Vec<Value> = result["cards"]
+                    .as_array()
+                    .map(|items| {
+                        items.iter().map(|c| json!({
+                            "path": c["path"], "title": c["title"], "bank": c["bank"],
+                            "last4": c["last4"], "holder": c["holder"],
+                            "has_cvv2": c["has_cvv2"],
+                        })).collect()
+                    })
+                    .unwrap_or_default();
+                replies(json!({ "ok": true, "cards": cards }))
+            }
+            Err(e) => vault_err_response(&e),
+        },
+        "reveal_card" => {
+            let path = args["path"].as_str().unwrap_or("");
+            if path.is_empty() {
+                return vault_err_response(&VaultErr::new("BAD_REQUEST", 0, "missing_path"));
+            }
+            let body = json!({ "path": path });
+            match shared.vault_call("POST", "/api/autofill/reveal-card", Some(&body)) {
+                Ok(result) => replies(json!({
+                    "ok": true,
+                    "fields": {
+                        "number": result["number"].as_str().unwrap_or(""),
+                        "expiry": result["expiry"].as_str().unwrap_or(""),
+                        "cvv2": result["cvv2"].as_str().unwrap_or(""),
+                        "pin2": result["pin2"].as_str().unwrap_or(""),
+                        "holder": result["holder"].as_str().unwrap_or(""),
+                    },
+                })),
+                Err(e) => vault_err_response(&e),
+            }
+        }
+        "save_check" | "save" => {
+            let username = args["username"].as_str().unwrap_or("");
+            let password = args["password"].as_str().unwrap_or("");
+            let url = args["url"].as_str().unwrap_or("");
+            let title = args["title"].as_str().unwrap_or("");
+            let (path, body) = if method == "save_check" {
+                (
+                    "/api/autofill/save-check",
+                    json!({
+                        "host": host, "username": username, "password": password,
+                        "url": url, "title": title,
+                    }),
+                )
+            } else {
+                let mut body = json!({
+                    "host": host, "username": username, "password": password,
+                    "url": url, "title": title,
+                });
+                if let Some(p) = args["path"].as_str().filter(|p| !p.is_empty()) {
+                    body["path"] = json!(p);
+                }
+                ("/api/autofill/save", body)
+            };
+            match shared.vault_call("POST", path, Some(&body)) {
+                Ok(result) => {
+                    if method == "save_check" {
+                        replies(json!({
+                            "ok": true,
+                            "state": result["state"].as_str().unwrap_or(""),
+                            "path": result["path"].as_str().unwrap_or(""),
+                        }))
+                    } else {
+                        replies(json!({
+                            "ok": true,
+                            "state": result["state"].as_str().unwrap_or(""),
+                            "saved": result["saved"].as_bool().unwrap_or(false),
+                        }))
+                    }
+                }
+                Err(e) => vault_err_response(&e),
+            }
+        }
+        "login_attempt" => {
+            let username = args["username"].as_str().unwrap_or("");
+            let password = args["password"].as_str().unwrap_or("");
+            if password.is_empty() {
+                return vault_err_response(&VaultErr::new("BAD_REQUEST", 0, "missing_password"));
+            }
+            if host.is_empty() {
+                return vault_err_response(&VaultErr::new("BAD_REQUEST", 0, "missing_host"));
+            }
+            shared.login_store(
+                tab_id,
+                PendingLogin {
+                    host: host.to_string(),
+                    username: login_clip(username, LOGIN_MAX_USERNAME),
+                    password: login_clip(password, LOGIN_MAX_PASSWORD),
+                    title: login_clip(args["title"].as_str().unwrap_or(""), LOGIN_MAX_TITLE),
+                    url: login_clip(args["url"].as_str().unwrap_or(""), LOGIN_MAX_URL),
+                    path: String::new(),
+                    at: Instant::now(),
+                },
+            );
+            replies(json!({ "ok": true }))
+        }
+        "login_outcome" => {
+            let Some(pending) = shared.login_get(tab_id) else {
+                return replies(json!({ "ok": true, "prompt": null }));
+            };
+            if pending.host != host {
+                shared.login_clear(tab_id);
+                return replies(json!({ "ok": true, "prompt": null }));
+            }
+            if shared.is_ignored(host) {
+                shared.login_clear(tab_id);
+                return replies(json!({ "ok": true, "prompt": null }));
+            }
+            let body = json!({
+                "host": host,
+                "username": pending.username.as_str(),
+                "password": pending.password.as_str(),
+                "url": pending.url.as_str(),
+                "title": pending.title.as_str(),
+            });
+            match shared.vault_call("POST", "/api/autofill/save-check", Some(&body)) {
+                Ok(result) => {
+                    let state = result["state"].as_str().unwrap_or("fresh");
+                    if state == "same" {
+                        shared.login_clear(tab_id);
+                        return replies(json!({ "ok": true, "prompt": null }));
+                    }
+                    let kind = if state == "changed" { "changed" } else { "fresh" };
+                    let path = if state == "changed" {
+                        result["path"].as_str().unwrap_or("").to_string()
+                    } else {
+                        String::new()
+                    };
+                    shared.login_set_path(tab_id, path.clone());
+                    replies(json!({
+                        "ok": true,
+                        "prompt": {
+                            "kind": kind,
+                            "host": host,
+                            "username": pending.username.as_str(),
+                            "title": pending.title.as_str(),
+                            "path": path,
+                        }
+                    }))
+                }
+                Err(e) if e.code == "VAULT_LOCKED" => replies(json!({
+                    "ok": true,
+                    "prompt": {
+                        "kind": "locked",
+                        "host": host,
+                        "username": pending.username.as_str(),
+                        "title": pending.title.as_str(),
+                        "text": vault_error_text(&e.code, &e.message),
+                    }
+                })),
+                Err(e) => vault_err_response(&e),
+            }
+        }
+        "login_save" => {
+            let Some(pending) = shared.login_take_for_host(tab_id, host) else {
+                return vault_err_response(&VaultErr::new("NO_PENDING", 0, "no_pending"));
+            };
+            let mut body = json!({
+                "host": host,
+                "username": pending.username.as_str(),
+                "password": pending.password.as_str(),
+                "url": pending.url.as_str(),
+                "title": pending.title.as_str(),
+            });
+            if !pending.path.is_empty() {
+                body["path"] = json!(pending.path.as_str());
+            }
+            match shared.vault_call("POST", "/api/autofill/save", Some(&body)) {
+                Ok(result) => replies(json!({
+                    "ok": true,
+                    "state": result["state"].as_str().unwrap_or(""),
+                    "saved": result["saved"].as_bool().unwrap_or(false),
+                })),
+                Err(e) => {
+                    shared.login_restore(tab_id, pending);
+                    vault_err_response(&e)
+                }
+            }
+        }
+        "login_dismiss" => {
+            shared.login_clear(tab_id);
+            if args["mode"].as_str() == Some("never") {
+                shared.ignore_host(host);
+            }
+            replies(json!({ "ok": true }))
+        }
+        "note_folders" => match shared.vault_call("GET", "/api/notes/folders", None) {
+            Ok(result) => {
+                if let Some(port) = shared.port() {
+                    shared.set_notes_available(port, true);
+                }
+                replies(json!({ "ok": true, "folders": vault_parse_note_folders(&result) }))
+            }
+            Err(e) => {
+                if e.code == "NOTE_UNAVAILABLE" {
+                    if let Some(port) = shared.port() {
+                        shared.set_notes_available(port, false);
+                    }
+                }
+                vault_err_response(&e)
+            }
+        },
+        "note_status" => match shared.ensure_client() {
+            Ok(client) => match shared.vault_call("GET", "/api/notes/folders", None) {
+                Ok(_) => replies(json!({ "ok": true, "available": true })),
+                Err(e) if e.code == "NOTE_UNAVAILABLE" => replies(json!({ "ok": true, "available": false })),
+                Err(e) if e.code == "VAULT_LOCKED" => replies(json!({ "ok": true, "available": true })),
+                Err(e) => {
+                    let _ = client;
+                    vault_err_response(&e)
+                }
+            },
+            Err(e) => vault_err_response(&e),
+        },
+        _ => vault_err_response(&VaultErr::new("UNKNOWN_METHOD", 0, "unknown_method")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TOTP (pure Rust SHA-1 + HMAC-SHA1 + Base32), no extra crates.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+struct TotpDescriptor {
+    secret: String,
+    algorithm: String,
+    digits: u32,
+    period: u32,
+    issuer: String,
+    label: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct TotpCode {
+    code: String,
+    display: String,
+    remaining: u32,
+    period: u32,
+}
+
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
+        for i in 0..80 {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
+                _ => (b ^ c ^ d, 0xCA62C1D6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(w[i]);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut out = [0u8; 20];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+fn hmac_sha1(key: &[u8], msg: &[u8]) -> [u8; 20] {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..20].copy_from_slice(&sha1(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Vec::with_capacity(64 + msg.len());
+    for b in block.iter() { inner.push(b ^ 0x36); }
+    inner.extend_from_slice(msg);
+    let inner_hash = sha1(&inner);
+    let mut outer = Vec::with_capacity(64 + 20);
+    for b in block.iter() { outer.push(b ^ 0x5c); }
+    outer.extend_from_slice(&inner_hash);
+    sha1(&outer)
+}
+
+fn base32_decode(input: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let clean: Vec<u8> = input
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-' && *c != '=')
+        .map(|c| c.to_ascii_uppercase() as u8)
+        .collect();
+    if clean.is_empty() { return Some(Vec::new()); }
+    let mut bits = 0u32;
+    let mut value = 0u32;
+    let mut out = Vec::new();
+    for ch in clean {
+        let index = ALPHABET.iter().position(|&b| b == ch)? as u32;
+        value = (value << 5) | index;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((value >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_otpauth(uri: &str) -> Option<TotpDescriptor> {
+    let text = uri.trim();
+    let lower = text.to_ascii_lowercase();
+    if !lower.starts_with("otpauth://") { return None; }
+    let rest = &text["otpauth://".len()..];
+    let (before_query, query) = match rest.split_once('?') {
+        Some((a, b)) => (a, b),
+        None => (rest, ""),
+    };
+    let (host_part, path_part) = match before_query.split_once('/') {
+        Some((h, p)) => (h, p),
+        None => (before_query, ""),
+    };
+    if !host_part.eq_ignore_ascii_case("totp") { return None; }
+    let mut secret = String::new();
+    let mut algorithm = "SHA1".to_string();
+    let mut digits: u32 = 6;
+    let mut period: u32 = 30;
+    let mut issuer = String::new();
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        match key {
+            "secret" => secret = percent_decode(value),
+            "algorithm" => {
+                let decoded = percent_decode(value);
+                if !decoded.is_empty() { algorithm = decoded.to_ascii_uppercase(); }
+            }
+            "digits" => {
+                if let Ok(n) = percent_decode(value).parse::<u32>() { digits = n.clamp(4, 10); }
+            }
+            "period" => {
+                if let Ok(n) = percent_decode(value).parse::<u32>() { period = n.max(5); }
+            }
+            "issuer" => issuer = percent_decode(value),
+            _ => {}
+        }
+    }
+    if secret.is_empty() { return None; }
+    Some(TotpDescriptor {
+        secret,
+        algorithm,
+        digits,
+        period,
+        issuer,
+        label: percent_decode(path_part.trim_start_matches('/')),
+    })
+}
+
+fn looks_like_secret(text: &str) -> bool {
+    let clean = text.trim().trim_end_matches('=').to_ascii_uppercase();
+    clean.len() >= 16 && clean.bytes().all(|b| (b'A'..=b'Z').contains(&b) || (b'2'..=b'7').contains(&b))
+}
+
+fn group_totp_digits(code: &str) -> String {
+    match code.len() {
+        6 => format!("{} {}", &code[..3], &code[3..]),
+        8 => format!("{} {}", &code[..4], &code[4..]),
+        9 => format!("{} {} {}", &code[..3], &code[3..6], &code[6..]),
+        _ => code.to_string(),
+    }
+}
+
+fn totp_generate(descriptor: &TotpDescriptor, now_secs: u64) -> Option<TotpCode> {
+    if !descriptor.algorithm.eq_ignore_ascii_case("SHA1") { return None; }
+    let key = base32_decode(&descriptor.secret)?;
+    if key.is_empty() { return None; }
+    let period = descriptor.period.max(5) as u64;
+    let step = now_secs / period;
+    let mac = hmac_sha1(&key, &step.to_be_bytes());
+    let offset = (mac[19] & 0x0f) as usize;
+    let binary = (((mac[offset] & 0x7f) as u64) << 24)
+        | ((mac[offset + 1] as u64) << 16)
+        | ((mac[offset + 2] as u64) << 8)
+        | (mac[offset + 3] as u64);
+    let modulus = 10u64.pow(descriptor.digits);
+    let code = format!("{:0width$}", binary % modulus, width = descriptor.digits as usize);
+    let remaining = (period - (now_secs % period)) as u32;
+    Some(TotpCode {
+        display: group_totp_digits(&code),
+        code,
+        remaining,
+        period: period as u32,
+    })
+}
+
+fn totp_now(value: &str, now_secs: u64) -> Option<TotpCode> {
+    let text = value.trim();
+    if text.is_empty() || text == "—" { return None; }
+    if let Some(descriptor) = parse_otpauth(text) {
+        return totp_generate(&descriptor, now_secs);
+    }
+    if (4..=10).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(TotpCode {
+            code: text.to_string(),
+            display: text.to_string(),
+            remaining: 0,
+            period: 0,
+        });
+    }
+    if looks_like_secret(text) {
+        let descriptor = TotpDescriptor {
+            secret: text.to_string(),
+            algorithm: "SHA1".into(),
+            digits: 6,
+            period: 30,
+            issuer: String::new(),
+            label: String::new(),
+        };
+        return totp_generate(&descriptor, now_secs);
+    }
+    None
+}
+
+/// Messages that are machine-generated system rows, never a real chat message.
+fn chat_rows_filter(content: &str) -> bool {
+    let text = content.trim_start();
+    if text.is_empty() { return false; }
+    const DROP: [&str; 6] = [
+        "[IMPORTANT:",
+        "[System:",
+        "[CONTEXT COMPACTION",
+        "[PRIOR CONTEXT",
+        "[Cron delivery:",
+        "[The user attempted",
+    ];
+    !DROP.iter().any(|prefix| text.starts_with(prefix))
+}
+
+fn chat_rows_at(path: &Path, sid: &str) -> Vec<Value> {
+    let Ok(conn) = rusqlite::Connection::open(path) else {
+        return Vec::new();
+    };
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT role, COALESCE(content, '') FROM messages
+         WHERE session_id = ?1 AND role IN ('user','assistant')
+           AND content IS NOT NULL AND content != '' AND display_kind IS NULL
+         ORDER BY id ASC",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map(rusqlite::params![sid], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })
+    .map(|it| {
+        it.filter_map(|r| r.ok())
+            .filter(|(_, content)| chat_rows_filter(content))
+            .map(|(role, content)| json!({ "role": role, "content": content }))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn chat_rows(sid: &str) -> Vec<Value> {
+    chat_rows_at(&home().join(".hermes/state.db"), sid)
+}
+
+fn vault_spawn_chat_rows(tx: mpsc::Sender<String>, sid: String) {
+    std::thread::spawn(move || {
+        let rows = chat_rows(&sid);
+        let payload = serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into());
+        let _ = tx.send(format!(
+            "window.__chatRows && window.__chatRows({}, {})",
+            serde_json::to_string(&sid).unwrap_or_else(|_| "\"\"".into()),
+            payload
+        ));
+    });
+}
+
+// The in-page UI (icons, panel, save bar and their texts/styles) is copied from the
+// Secure Vault Firefox extension's content.js; only the transport is replaced by svCall.
+const VAULT_CRED_STYLE: &str = r##"*{box-sizing:border-box;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}
+.icon{position:fixed;z-index:2147483646;width:22px;height:22px;padding:0;border:1px solid rgba(0,0,0,.25);border-radius:6px;background:#111827;color:#f9fafb;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,.35);opacity:.9}
+.icon:hover{opacity:1;transform:scale(1.06)}
+.icon svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7}
+.panel{position:fixed;z-index:2147483646;min-width:240px;max-width:340px;max-height:320px;overflow:auto;background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:8px;direction:rtl;text-align:right;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px}
+.panel .head{display:flex;align-items:center;gap:6px;padding:2px 4px 8px;color:#94a3b8;font-size:12px}
+.item{display:block;width:100%;text-align:right;background:transparent;border:0;border-radius:8px;padding:8px;color:inherit;cursor:pointer;font-size:13px}
+.item:hover,.item:focus{background:#1e293b;outline:none}
+.item .t{font-weight:600}
+.item .s{color:#94a3b8;font-size:11px;margin-inline-start:6px}
+.item .u{color:#cbd5f5;font-size:12px;direction:ltr;text-align:left;display:block;margin-top:2px}
+.msg{padding:6px 4px;color:#fca5a5;font-size:12px;line-height:1.7}
+.msg.ok{color:#86efac}
+.row{display:flex;gap:6px;align-items:center;padding:6px 4px 2px;border-top:1px solid #1e293b;margin-top:6px}
+.ghost{flex:1;background:transparent;border:1px solid #334155;border-radius:8px;color:#cbd5f5;padding:5px 8px;font-size:12px;cursor:pointer}
+.badge{background:#1e293b;border-radius:999px;padding:1px 7px;font-size:11px;color:#cbd5f5}
+.save{position:fixed;z-index:2147483646;top:12px;right:12px;max-width:360px;background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:10px;direction:rtl;text-align:right;box-shadow:0 10px 28px rgba(0,0,0,.5);font-size:13px;display:flex;flex-direction:column;gap:8px}
+.save .save-head{font-weight:700;font-size:12px;color:#93c5fd}
+.save .save-text{line-height:1.9}
+.save .save-text.err{color:#fca5a5}
+.save .save-meta{color:#94a3b8;font-size:11px;direction:ltr;text-align:left;word-break:break-all}
+.save .save-row{display:flex;gap:6px;flex-wrap:wrap}
+.save .save-primary{background:#1d4ed8;border:0;border-radius:8px;color:#fff;padding:6px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+.save .save-ghost{background:transparent;border:1px solid #334155;border-radius:8px;color:#cbd5f5;padding:6px 10px;font-size:12px;cursor:pointer;font-family:inherit}"##;
+
+const VAULT_NOTE_STYLE: &str = r##".sv-pill{position:fixed;z-index:2147483647;display:inline-flex;align-items:center;gap:6px;background:#111827;color:#f9fafb;border:1px solid rgba(0,0,0,.25);border-radius:999px;padding:4px 10px 4px 9px;font-size:12px;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+.sv-pill svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7}
+.sv-toast{position:fixed;z-index:2147483647;left:50%;bottom:18px;transform:translateX(-50%);max-width:calc(100vw - 32px);background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:8px 12px;direction:rtl;text-align:right;font-size:12px;line-height:1.7;box-shadow:0 8px 24px rgba(0,0,0,.45);font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}"##;
+
+const VAULT_CORE_JS: &str = r##"
+  const HOST_ID = "secure-vault-autofill-root";
+  let svRoot = null;
+  function ensureRoot() {
+    if (svRoot && svRoot.host && svRoot.host.isConnected) return svRoot;
+    const host = document.createElement("div");
+    host.id = HOST_ID;
+    host.style.cssText = "all:initial";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+    shadow.appendChild(style);
+    svRoot = shadow;
+    (document.body || document.documentElement).appendChild(host);
+    return shadow;
+  }
+  function buildShieldIcon() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const shield = document.createElementNS(NS, "path");
+    shield.setAttribute("d", "M12 3l7 3v5.5c0 4.2-2.9 7.6-7 8.5-4.1-.9-7-4.3-7-8.5V6l7-3z");
+    const stem = document.createElementNS(NS, "path");
+    stem.setAttribute("d", "M12 10.2v3.1");
+    const hole = document.createElementNS(NS, "circle");
+    hole.setAttribute("cx", "12");
+    hole.setAttribute("cy", "13.9");
+    hole.setAttribute("r", "1.3");
+    svg.appendChild(shield);
+    svg.appendChild(stem);
+    svg.appendChild(hole);
+    return svg;
+  }
+  const svPending = new Map();
+  let svSeq = 0;
+  const SV_OFFLINE = "ارتباط با گاوصندوق برقرار نشد.";
+  window.__svReply = function (id, response) {
+    const p = svPending.get(id);
+    if (!p) return;
+    svPending.delete(id);
+    clearTimeout(p.timer);
+    p.resolve(response || { ok: false, error: { code: "INVALID_RESPONSE", text: SV_OFFLINE } });
+  };
+  function svCall(method, args) {
+    return new Promise(function (resolve) {
+      const id = ++svSeq;
+      const timer = setTimeout(function () {
+        if (!svPending.has(id)) return;
+        svPending.delete(id);
+        resolve({ ok: false, error: { code: "VAULT_NOT_RUNNING", text: SV_OFFLINE } });
+      }, 10000);
+      svPending.set(id, { resolve: resolve, timer: timer });
+      try {
+        window.ipc.postMessage(JSON.stringify({ cmd: "sv_call", host: location.hostname, id: id, method: method, args: args || {} }));
+      } catch (error) {
+        clearTimeout(timer);
+        svPending.delete(id);
+        resolve({ ok: false, error: { code: "VAULT_NOT_RUNNING", text: SV_OFFLINE } });
+      }
+    });
+  }
+"##;
+
+const VAULT_CRED_JS: &str = r##"
+  const TEXT = {
+    fill: "پر کردن از گاوصندوق امن",
+    title: "گاوصندوق امن",
+    empty: "برای این سایت ورودی‌ای در گاوصندوق نیست.",
+    filled: "نام کاربری و گذرواژه پر شد",
+    filledPartial: "ورودی پر شد (این ورودی نام کاربری یا گذرواژه ندارد)",
+    otpFilled: "کد یکبارمصرف هم پر شد",
+    offline: "ارتباط با افزونه برقرار نشد.",
+    unknown: "خطای نامشخص",
+    close: "بستن",
+    cardFill: "پر کردن کارت از گاوصندوق امن",
+    cardTitle: "گاوصندوق امن — کارت بانکی",
+    cardEmpty: "کارتی در گاوصندوق نیست (برنامه ← پرونده ← کارت بانکی جدید).",
+    cardFilled: "اطلاعات کارت پر شد",
+    cardPartial: "بخشی از اطلاعات کارت پر شد"
+  };
+  function etext(response, fallback) {
+    return (response && response.error && (response.error.text || response.error.message)) || fallback;
+  }
+  function isVisible(element) {
+    if (!element || element.disabled || element.readOnly) return false;
+    const style = window.getComputedStyle(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 8 && rect.height > 8;
+  }
+  function passwordFields(root) {
+    const scope = root || document;
+    return Array.prototype.slice.call(scope.querySelectorAll('input[type="password"]')).filter(isVisible);
+  }
+  const USERNAME_TYPES = ["text", "email", "tel", "username"];
+  function usernameFieldFor(password, root) {
+    const scope = (password.form && password.form.contains(password) ? password.form : root || document);
+    const candidates = Array.prototype.slice.call(scope.querySelectorAll("input")).filter(function (element) {
+      if (element === password || !isVisible(element)) return false;
+      const type = String(element.type || "text").toLowerCase();
+      if (USERNAME_TYPES.indexOf(type) < 0) return false;
+      if (element.autocomplete === "new-password" || element.autocomplete === "one-time-code") return false;
+      return true;
+    });
+    const before = candidates.filter(function (element) {
+      return password.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING;
+    });
+    if (before.length) return before[before.length - 1];
+    return candidates.length ? candidates[0] : null;
+  }
+  function otpFieldFor(password, root) {
+    const scope = (password && password.form) || root || document;
+    const candidates = Array.prototype.slice.call(scope.querySelectorAll("input")).filter(isVisible);
+    for (const element of candidates) {
+      const hint = [element.autocomplete, element.name, element.id, element.getAttribute("aria-label"), element.getAttribute("placeholder")]
+        .filter(Boolean).join(" ").toLowerCase();
+      if (/one-time-code|otp|totp|2fa|verification|code|کد/.test(hint)) {
+        const max = Number(element.maxLength || 0);
+        if (!max || max <= 10) return element;
+      }
+    }
+    return null;
+  }
+  function usernameOnlyFields(root) {
+    const scope = root || document;
+    return Array.prototype.slice.call(scope.querySelectorAll('input[autocomplete="username"], input[type="email"]')).filter(isVisible);
+  }
+  function otpOnlyFields(root) {
+    const scope = root || document;
+    return Array.prototype.slice.call(scope.querySelectorAll("input")).filter(function (element) {
+      if (!isVisible(element)) return false;
+      if (element.type === "password") return false;
+      const hint = [element.autocomplete, element.name, element.id, element.getAttribute("aria-label"), element.getAttribute("placeholder")]
+        .filter(Boolean).join(" ").toLowerCase();
+      const looksLikeCode = /one-time-code|otp|totp|2fa|verification|^code|\bcode\b|کد/.test(hint) ||
+        (element.inputMode === "numeric" && Number(element.maxLength || 0) >= 4 && Number(element.maxLength || 0) <= 8);
+      if (!looksLikeCode) return false;
+      const max = Number(element.maxLength || 0);
+      return !max || max <= 10;
+    });
+  }
+  function fieldHint(element) {
+    return [element.autocomplete, element.name, element.id, element.getAttribute("aria-label"), element.getAttribute("placeholder"), element.getAttribute("data-mask")]
+      .filter(Boolean).join(" ").toLowerCase();
+  }
+  const CARD_NUMBER_HINT = /cc-number|cardnumber|card-number|card_number|cardnum|pan\b|شماره کارت|شماره‌ی کارت|شماره كارت/;
+  const EXPIRY_HINT = /cc-exp|expiry|expire|exp-|exp_|mm\s*\/\s*yy|تاریخ انقضا|انقضا|ماه|سال/;
+  const MONTH_HINT = /cc-exp-month|exp(?:iry)?[-_]?month|month|ماه/;
+  const YEAR_HINT = /cc-exp-year|exp(?:iry)?[-_]?year|year|سال/;
+  const CVV_HINT = /cc-csc|cvv2|cvv|cvc|cv2|کد امنیتی|کد cvv|cvv2/;
+  const PIN_HINT = /رمز دوم|رمز اینترنتی|رمز پویا|second password|pin2|pin\b|password|رمز/;
+  const HOLDER_HINT = /cc-name|cardholder|card-holder|holder|صاحب|نام دارنده/;
+  function looksLikeCardNumber(element) {
+    if (CARD_NUMBER_HINT.test(fieldHint(element))) return true;
+    const max = Number(element.maxLength || 0);
+    if (max !== 16 && max !== 19) return false;
+    if (/cvv|cvc|csc|رمز|otp|code/.test(fieldHint(element))) return false;
+    return element.inputMode === "numeric" || element.type === "tel" || element.type === "text";
+  }
+  function splitCardBoxes(root) {
+    const inputs = Array.prototype.slice.call((root || document).querySelectorAll("input")).filter(function (element) {
+      return isVisible(element) && Number(element.maxLength || 0) === 4 && !element.type.match(/password|hidden/i);
+    });
+    const hinted = inputs.filter(function (element) { return /card|شماره|pan/.test(fieldHint(element)); });
+    if (hinted.length === 4) return hinted;
+    if (inputs.length >= 4 && inputs.length <= 6) {
+      const group = inputs.slice(0, 4);
+      const cvv = inputs.slice(4).some(function (element) {
+        return CVV_HINT.test(fieldHint(element)) || Number(element.maxLength || 0) === 4;
+      });
+      if (cvv) return group;
+    }
+    return null;
+  }
+  function findCardForms(root) {
+    const scope = root || document;
+    const forms = [];
+    const split = splitCardBoxes(scope);
+    if (split) {
+      const host = split[0].form || document;
+      forms.push(companionsFor(host, null, split));
+      return forms;
+    }
+    Array.prototype.slice.call(scope.querySelectorAll("input"))
+      .filter(function (element) { return isVisible(element) && looksLikeCardNumber(element); })
+      .forEach(function (element) { forms.push(companionsFor(element.form || document, element, null)); });
+    return forms;
+  }
+  function companionsFor(scope, number, split) {
+    const form = { number: number, split: split, expiry: null, month: null, year: null, cvv2: null, pin2: null, holder: null };
+    const boxes = Array.prototype.slice.call(scope.querySelectorAll("input, select")).filter(isVisible);
+    boxes.forEach(function (element) {
+      if (element === number || (split && split.indexOf(element) >= 0)) return;
+      const hint = fieldHint(element);
+      const isSelect = element.tagName === "SELECT";
+      if (isSelect && MONTH_HINT.test(hint) && !form.month) { form.month = element; return; }
+      if (isSelect && YEAR_HINT.test(hint) && !form.year) { form.year = element; return; }
+      if (CVV_HINT.test(hint) && !form.cvv2) { form.cvv2 = element; return; }
+      if (element.type === "password" || PIN_HINT.test(hint)) {
+        if (!form.pin2 && !CVV_HINT.test(hint)) form.pin2 = element;
+        return;
+      }
+      if (HOLDER_HINT.test(hint) && !form.holder) { form.holder = element; return; }
+      if (EXPIRY_HINT.test(hint) && !form.expiry && !MONTH_HINT.test(hint) && !YEAR_HINT.test(hint)) form.expiry = element;
+    });
+    return form;
+  }
+  function setSelect(select, want) {
+    if (!select || !want) return false;
+    const digits = String(want).replace(/[۰-۹]/g, function (digit) { return String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)); });
+    const target = digits.replace(/^0(?=\d)/, "");
+    let match = null;
+    for (const option of Array.prototype.slice.call(select.options)) {
+      const value = String(option.value || "").trim();
+      const label = String(option.textContent || "").trim();
+      if (value === digits || label === digits || value === target || label === target) { match = option; break; }
+      if (!match && (value.replace(/^0(?=\d)/, "") === target || label.replace(/^0(?=\d)/, "") === target)) match = option;
+    }
+    if (!match) return false;
+    select.value = match.value;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  function setValue(field, value) {
+    if (!field || value === undefined || value === null || value === "") return false;
+    const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+    const setter = descriptor && descriptor.set;
+    if (setter) setter.call(field, String(value)); else field.value = String(value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  function fillCardFields(form, card) {
+    const filled = [];
+    const number = String((card && card.number) || "");
+    if (form.split && number) {
+      const groups = number.match(/.{1,4}/g) || [];
+      groups.slice(0, 4).forEach(function (chunk, index) { if (setValue(form.split[index], chunk)) filled.push("number" + index); });
+    } else if (setValue(form.number, number)) filled.push("number");
+    const expiry = String((card && card.expiry) || "").trim();
+    const parts = expiry.split(/[\/\-\s]+/).filter(Boolean);
+    if (form.expiry && expiry && setValue(form.expiry, expiry)) filled.push("expiry");
+    if (form.month && parts[0] && setSelect(form.month, parts[0])) filled.push("month");
+    if (form.year && parts[1] && setSelect(form.year, parts[1])) filled.push("year");
+    if (card && card.cvv2 && setValue(form.cvv2, card.cvv2)) filled.push("cvv2");
+    if (card && card.pin2 && setValue(form.pin2, card.pin2)) filled.push("pin2");
+    if (card && card.holder && setValue(form.holder, card.holder)) filled.push("holder");
+    return filled;
+  }
+  function findLoginForms(root) {
+    const passwords = passwordFields(root);
+    const forms = passwords.map(function (password) {
+      return { password: password, username: usernameFieldFor(password, root), otp: otpFieldFor(password, root) };
+    });
+    const paired = new Set(forms.map(function (form) { return form.username; }));
+    usernameOnlyFields(root).forEach(function (field) {
+      if (paired.has(field)) return;
+      forms.push({ password: null, username: field, otp: null });
+    });
+    const codePaired = new Set(forms.map(function (form) { return form.otp; }));
+    otpOnlyFields(root).forEach(function (field) {
+      if (codePaired.has(field)) return;
+      forms.push({ password: null, username: null, otp: field });
+    });
+    try {
+      const cardFields = new Set();
+      findCardForms(document).forEach(function (form) {
+        [form.number, form.expiry, form.month, form.year, form.cvv2, form.pin2, form.holder]
+          .concat(form.split || []).filter(Boolean).forEach(function (element) { cardFields.add(element); });
+      });
+      return forms.filter(function (form) {
+        if (form.password) return !cardFields.has(form.password);
+        return !(cardFields.has(form.username) || cardFields.has(form.otp));
+      });
+    } catch (error) { return forms; }
+  }
+  const state = { host: window.location.hostname, forms: [], icons: new Map(), cardForms: [], cardIcons: new Map(), busy: false };
+  let panelElement = null;
+  let sweepTimer = 0;
+  let pending = false;
+  let retries = 0;
+  function placeIcon(icon, field) {
+    if (!field || !field.isConnected) { icon.hidden = true; return false; }
+    const rect = field.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) { icon.hidden = true; return false; }
+    const size = 22;
+    const top = Math.max(0, Math.min(window.innerHeight - size, rect.top + (rect.height - size) / 2));
+    const left = Math.max(0, Math.min(window.innerWidth - size - 2, rect.right - size - 4));
+    icon.style.top = top + "px";
+    icon.style.left = left + "px";
+    icon.hidden = false;
+    return true;
+  }
+  function reposition() {
+    state.icons.forEach(function (icon, field) { placeIcon(icon, field); });
+    if (panelElement && panelElement.anchor && panelElement.anchor.isConnected) positionPanel(panelElement, panelElement.anchor);
+  }
+  function positionPanel(panel, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const width = panel.element.offsetWidth || 260;
+    const height = panel.element.offsetHeight || 160;
+    let left = Math.min(window.innerWidth - width - 8, Math.max(8, rect.right - width));
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    panel.element.style.left = left + "px";
+    panel.element.style.top = top + "px";
+  }
+  function closePanel() {
+    if (!panelElement) return;
+    if (panelElement.element.parentNode) panelElement.element.parentNode.removeChild(panelElement.element);
+    panelElement = null;
+  }
+  async function openPanel(field) {
+    closePanel();
+    const shadow = ensureRoot();
+    const element = document.createElement("div");
+    element.className = "panel";
+    const head = document.createElement("div");
+    head.className = "head";
+    head.textContent = TEXT.title + " — " + (field.form && field.form.getAttribute("name") ? field.form.getAttribute("name") : state.host);
+    element.appendChild(head);
+    const list = document.createElement("div");
+    element.appendChild(list);
+    shadow.appendChild(element);
+    panelElement = { element: element, anchor: field, list: list };
+    positionPanel(panelElement, field);
+    const message = document.createElement("div");
+    message.className = "msg";
+    message.textContent = "…";
+    list.appendChild(message);
+    let response = null;
+    try { response = await svCall("match", { host: state.host }); }
+    catch (error) { response = { ok: false, error: { text: TEXT.offline } }; }
+    list.textContent = "";
+    if (!response || !response.ok) {
+      const failure = document.createElement("div");
+      failure.className = "msg";
+      failure.textContent = etext(response, TEXT.unknown);
+      list.appendChild(failure);
+      addCloseRow(list);
+      return;
+    }
+    const candidates = response.candidates || [];
+    if (!candidates.length) {
+      const empty = document.createElement("div");
+      empty.className = "msg";
+      empty.textContent = TEXT.empty;
+      list.appendChild(empty);
+      addCloseRow(list);
+      return;
+    }
+    head.textContent = TEXT.title + " — " + response.host + " (" + candidates.length + ")";
+    candidates.forEach(function (candidate) { list.appendChild(candidateRow(candidate, field)); });
+    addCloseRow(list);
+    positionPanel(panelElement, field);
+  }
+  function candidateRow(candidate, field) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item";
+    const title = document.createElement("span");
+    title.className = "t";
+    title.dir = "auto";
+    title.textContent = candidate.title || candidate.site || candidate.path;
+    const score = document.createElement("span");
+    score.className = "s";
+    score.textContent = candidate.has_password ? "" : "(بدون گذرواژه)";
+    title.appendChild(score);
+    button.appendChild(title);
+    if (candidate.username) {
+      const username = document.createElement("span");
+      username.className = "u";
+      username.textContent = candidate.username;
+      button.appendChild(username);
+    }
+    button.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); fillFrom(candidate, field); });
+    return button;
+  }
+  function addCloseRow(container) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const openVault = document.createElement("button");
+    openVault.type = "button";
+    openVault.className = "ghost";
+    openVault.textContent = SAVE_TEXT.openVault;
+    openVault.addEventListener("click", function (event) {
+      event.stopPropagation();
+      svCall("open_vault", {}).catch(function () {});
+    });
+    row.appendChild(openVault);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ghost";
+    close.textContent = TEXT.close;
+    close.addEventListener("click", function (event) { event.stopPropagation(); closePanel(); });
+    row.appendChild(close);
+    container.appendChild(row);
+  }
+  let lastFill = null;
+  async function fillFrom(candidate, field) {
+    if (state.busy) return { ok: false, reason: "busy", text: TEXT.unknown };
+    state.busy = true;
+    let response = null;
+    try { response = await svCall("reveal", { path: candidate.path, host: state.host }); }
+    catch (error) { response = { ok: false, error: { text: TEXT.offline } }; }
+    state.busy = false;
+    if (!response || !response.ok) {
+      if (panelElement) {
+        const failure = document.createElement("div");
+        failure.className = "msg";
+        failure.textContent = etext(response, TEXT.unknown);
+        panelElement.list.appendChild(failure);
+      }
+      return { ok: false, reason: "vault", text: etext(response, TEXT.unknown) };
+    }
+    const form = state.forms.find(function (item) {
+      return item.password === field || item.username === field || item.otp === field;
+    }) || { password: null, username: null, otp: null };
+    const entry = response.fields || {};
+    const filledUsername = setValue(form.username || (form.password ? usernameFieldFor(form.password) : null), entry.username);
+    const filledPassword = setValue(form.password, entry.password);
+    let filledOtp = false;
+    if (response.totp && response.totp.code) {
+      const otpTarget = form.otp || (form.password ? otpFieldFor(form.password) : null);
+      filledOtp = setValue(otpTarget, response.totp.code);
+    }
+    closePanel();
+    lastFill = { username: String(entry.username || ""), password: String(entry.password || "") };
+    showToast(filledUsername || filledPassword ? TEXT.filled : TEXT.filledPartial);
+    if (filledOtp) showToast(TEXT.otpFilled, "ok");
+    const parts = [];
+    if (filledUsername) parts.push("username");
+    if (filledPassword) parts.push("password");
+    if (filledOtp) parts.push("otp");
+    return {
+      ok: true,
+      filled: parts.join("+") || "none",
+      reason: parts.length ? "" : "nothing_to_fill",
+      text: parts.length ? "" : TEXT.filledPartial
+    };
+  }
+  async function openCardPanel(field) {
+    closePanel();
+    const shadow = ensureRoot();
+    const element = document.createElement("div");
+    element.className = "panel";
+    const head = document.createElement("div");
+    head.className = "head";
+    head.textContent = TEXT.cardTitle;
+    element.appendChild(head);
+    const list = document.createElement("div");
+    element.appendChild(list);
+    shadow.appendChild(element);
+    panelElement = { element: element, anchor: field, list: list };
+    positionPanel(panelElement, field);
+    const message = document.createElement("div");
+    message.className = "msg";
+    message.textContent = "…";
+    list.appendChild(message);
+    let response = null;
+    try { response = await svCall("cards", {}); }
+    catch (error) { response = { ok: false, error: { text: TEXT.offline } }; }
+    list.textContent = "";
+    if (!response || !response.ok) {
+      const failure = document.createElement("div");
+      failure.className = "msg";
+      failure.textContent = etext(response, TEXT.unknown);
+      list.appendChild(failure);
+      addCloseRow(list);
+      return;
+    }
+    const cards = response.cards || [];
+    if (!cards.length) {
+      const empty = document.createElement("div");
+      empty.className = "msg";
+      empty.textContent = TEXT.cardEmpty;
+      list.appendChild(empty);
+      addCloseRow(list);
+      return;
+    }
+    head.textContent = TEXT.cardTitle + " (" + cards.length + ")";
+    cards.forEach(function (card) { list.appendChild(cardRow(card, field)); });
+    addCloseRow(list);
+    positionPanel(panelElement, field);
+  }
+  function cardRow(card, field) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item";
+    const title = document.createElement("span");
+    title.className = "t";
+    title.dir = "auto";
+    title.textContent = card.title || card.bank || card.path;
+    const tag = document.createElement("span");
+    tag.className = "s";
+    tag.textContent = (card.last4 ? "•••• " + card.last4 : "") + (card.has_cvv2 ? "" : " (بدون CVV2)");
+    title.appendChild(tag);
+    button.appendChild(title);
+    if (card.holder) {
+      const holder = document.createElement("span");
+      holder.className = "u";
+      holder.dir = "auto";
+      holder.textContent = card.holder;
+      button.appendChild(holder);
+    }
+    button.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); fillCardFrom(card, field); });
+    return button;
+  }
+  async function fillCardFrom(card, field) {
+    if (state.busy) return { ok: false };
+    state.busy = true;
+    let response = null;
+    try { response = await svCall("reveal_card", { path: card.path }); }
+    catch (error) { response = { ok: false, error: { text: TEXT.offline } }; }
+    state.busy = false;
+    if (!response || !response.ok) {
+      if (panelElement) {
+        const failure = document.createElement("div");
+        failure.className = "msg";
+        failure.textContent = etext(response, TEXT.unknown);
+        panelElement.list.appendChild(failure);
+      }
+      return { ok: false };
+    }
+    const form = state.cardForms.find(function (item) {
+      return item.number === field || (item.split && item.split.indexOf(field) >= 0);
+    });
+    const filled = form ? fillCardFields(form, response.fields || {}) : [];
+    closePanel();
+    showToast(filled.length ? TEXT.cardFilled : TEXT.cardPartial, filled.length ? "ok" : "");
+    return { ok: true, filled: filled.length };
+  }
+  function showToast(message, kind) {
+    const shadow = ensureRoot();
+    const toast = document.createElement("div");
+    toast.className = "panel";
+    toast.style.position = "fixed";
+    toast.style.bottom = "16px";
+    toast.style.right = "16px";
+    toast.style.left = "auto";
+    toast.style.top = "auto";
+    toast.style.minWidth = "0";
+    const line = document.createElement("div");
+    line.className = "msg" + (kind === "ok" ? " ok" : "");
+    line.style.color = kind === "ok" ? "#86fca5" : "#e5e7eb";
+    line.textContent = message;
+    toast.appendChild(line);
+    shadow.appendChild(toast);
+    window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 3200);
+  }
+  const SAVE_TEXT = {
+    title: "گاوصندوق امن",
+    save: "ذخیره در گاوصندوق",
+    update: "به‌روزرسانی گذرواژه",
+    later: "الان نه",
+    never: "هرگز برای این سایت",
+    fresh: "نام کاربری و گذرواژهٔ این ورود در گاوصندوق ذخیره شود؟",
+    changed: "گذرواژهٔ این سایت عوض شده؛ در گاوصندوق به‌روز شود؟",
+    saving: "در حال ذخیره…",
+    openVault: "باز کردن گاوصندوق",
+    saved: "در گاوصندوق ذخیره شد."
+  };
+  const FAILURE_TEXT = /(رمز عبور|گذرواژه|نام کاربری|ایمیل)[^.\n]{0,30}(اشتباه|نادرست|نامعتبر|منقضی)|incorrect|invalid|wrong (password|username|credentials)|login failed|authentication failed|try again|too many (attempts|tries)/i;
+  let lastAttempt = null;
+  const OUTCOME_DELAY_MS = 1500;
+  let outcomeTimer = 0;
+  let outcomeChecks = 0;
+  let saveBar = null;
+  function looksSignedIn() {
+    const body = document.body;
+    const text = body ? String(body.innerText || "").slice(0, 20000) : "";
+    if (FAILURE_TEXT.test(text)) return false;
+    if (passwordFields(document).some(function (field) { return Boolean(field.value); })) return false;
+    return !findLoginForms(document).some(function (form) { return Boolean(form.password); });
+  }
+  async function announceOutcome() {
+    let response = null;
+    try { response = await svCall("login_outcome", {}); }
+    catch (error) { response = null; }
+    if (response && response.ok && response.prompt) showSaveBar(response.prompt);
+    return response;
+  }
+  function captureSubmit() {
+    const form = findLoginForms(document).filter(function (item) { return item.password && item.password.value; })[0];
+    if (!form) return false;
+    const username = form.username && form.username.value ? String(form.username.value) : "";
+    const password = String(form.password.value);
+    if (!password) return false;
+    if (lastFill && lastFill.password === password && lastFill.username === username) return false;
+    const now = Date.now();
+    if (lastAttempt && lastAttempt.username === username && lastAttempt.password === password && now - lastAttempt.at < 5000) return false;
+    lastAttempt = { username: username, password: password, title: String(document.title || "").slice(0, 200), url: location.href, at: now };
+    svCall("login_attempt", {
+      username: username,
+      password: password,
+      title: lastAttempt.title,
+      url: lastAttempt.url
+    });
+    outcomeChecks = 0;
+    window.clearTimeout(outcomeTimer);
+    outcomeTimer = window.setTimeout(checkAfterSubmit, OUTCOME_DELAY_MS);
+    return true;
+  }
+  function checkAfterSubmit() {
+    if (looksSignedIn()) { announceOutcome(); return; }
+    outcomeChecks += 1;
+    if (outcomeChecks < 8) outcomeTimer = window.setTimeout(checkAfterSubmit, 900);
+  }
+  function closeSaveBar() {
+    if (saveBar && saveBar.parentNode) saveBar.parentNode.removeChild(saveBar);
+    saveBar = null;
+  }
+  function barButton(label, className, onClick) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.className = className;
+    element.textContent = label;
+    element.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); onClick(); });
+    return element;
+  }
+  function showSaveBar(prompt) {
+    closeSaveBar();
+    const shadow = ensureRoot();
+    const bar = document.createElement("div");
+    bar.className = "save";
+    const head = document.createElement("div");
+    head.className = "save-head";
+    head.textContent = SAVE_TEXT.title;
+    const message = document.createElement("div");
+    message.className = "save-text";
+    message.textContent = prompt.kind === "locked" ? prompt.text || "گاوصندوق امن قفل است." :
+      prompt.kind === "changed" ? SAVE_TEXT.changed : SAVE_TEXT.fresh;
+    const meta = document.createElement("div");
+    meta.className = "save-meta";
+    meta.textContent = [prompt.username, prompt.title && prompt.title !== prompt.host ? prompt.title : ""].filter(Boolean).join(" · ");
+    if (!meta.textContent) meta.hidden = true;
+    const row = document.createElement("div");
+    row.className = "save-row";
+    if (prompt.kind === "locked") {
+      row.appendChild(barButton(SAVE_TEXT.openVault, "save-primary", function () { svCall("open_vault", {}).catch(function () {}); closeSaveBar(); }));
+      row.appendChild(barButton(SAVE_TEXT.later, "save-ghost", function () { dismissSave("later", prompt); }));
+    } else {
+      row.appendChild(barButton(prompt.kind === "changed" ? SAVE_TEXT.update : SAVE_TEXT.save, "save-primary", function () { saveCredential(prompt, row, message); }));
+      row.appendChild(barButton(SAVE_TEXT.later, "save-ghost", function () { dismissSave("later", prompt); }));
+      row.appendChild(barButton(SAVE_TEXT.never, "save-ghost", function () { dismissSave("never", prompt); }));
+    }
+    bar.appendChild(head);
+    bar.appendChild(message);
+    bar.appendChild(meta);
+    bar.appendChild(row);
+    shadow.appendChild(bar);
+    saveBar = bar;
+  }
+  async function saveCredential(prompt, row, message) {
+    row.textContent = "";
+    message.className = "save-text";
+    message.textContent = SAVE_TEXT.saving;
+    let response = null;
+    try { response = await svCall("login_save", {}); }
+    catch (error) { response = null; }
+    if (response && response.ok) {
+      message.textContent = SAVE_TEXT.saved;
+      lastAttempt = null;
+      window.setTimeout(closeSaveBar, 3200);
+      return;
+    }
+    const failure = response && response.error ? response.error : null;
+    message.className = "save-text err";
+    message.textContent = (failure && (failure.text || failure.message)) || TEXT.offline;
+    window.setTimeout(closeSaveBar, 4000);
+  }
+  function dismissSave(mode, prompt) {
+    svCall("login_dismiss", { mode: mode }).catch(function () {});
+    lastAttempt = null;
+    closeSaveBar();
+  }
+  function sweep() {
+    pending = false;
+    if (!document.body) return;
+    const forms = findLoginForms(document);
+    state.forms = forms;
+    if (!forms.length && retries < 10) {
+      retries += 1;
+      window.clearTimeout(sweepTimer);
+      sweepTimer = window.setTimeout(sweep, 400);
+    } else if (forms.length) {
+      retries = 0;
+    }
+    const seen = new Set();
+    const shadow = forms.length ? ensureRoot() : null;
+    forms.forEach(function (form) {
+      const anchor = form.username && !form.password ? form.username : form.password || form.username || form.otp;
+      if (!anchor) return;
+      seen.add(anchor);
+      let icon = state.icons.get(anchor);
+      if (!icon) {
+        icon = document.createElement("button");
+        icon.type = "button";
+        icon.className = "icon";
+        icon.title = TEXT.fill;
+        icon.setAttribute("aria-label", TEXT.fill);
+        icon.appendChild(buildShieldIcon());
+        icon.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); openPanel(anchor); });
+        shadow.appendChild(icon);
+        state.icons.set(anchor, icon);
+      }
+      placeIcon(icon, anchor);
+    });
+    state.icons.forEach(function (icon, field) {
+      if (seen.has(field) && field.isConnected) return;
+      if (icon.parentNode) icon.parentNode.removeChild(icon);
+      state.icons.delete(field);
+    });
+    const cardForms = findCardForms(document);
+    state.cardForms = cardForms;
+    if (cardForms.length) ensureRoot();
+    const seenCards = new Set();
+    cardForms.forEach(function (form) {
+      const anchor = (form.split && form.split[0]) || form.number;
+      if (!anchor) return;
+      seenCards.add(anchor);
+      let icon = state.cardIcons.get(anchor);
+      if (!icon) {
+        icon = document.createElement("button");
+        icon.type = "button";
+        icon.className = "icon";
+        icon.title = TEXT.cardFill;
+        icon.setAttribute("aria-label", TEXT.cardFill);
+        icon.appendChild(buildShieldIcon());
+        icon.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); openCardPanel(anchor); });
+        ensureRoot().appendChild(icon);
+        state.cardIcons.set(anchor, icon);
+      }
+      placeIcon(icon, anchor);
+    });
+    state.cardIcons.forEach(function (icon, field) {
+      if (seenCards.has(field) && field.isConnected) return;
+      if (icon.parentNode) icon.parentNode.removeChild(icon);
+      state.cardIcons.delete(field);
+    });
+  }
+  function scheduleSweep() {
+    if (pending) return;
+    pending = true;
+    window.requestAnimationFrame(function () { window.setTimeout(sweep, 60); });
+  }
+  function initCred() {
+    if (!document.body) { document.addEventListener("DOMContentLoaded", initCred); return; }
+    if (window.__svCredInit) return;
+    window.__svCredInit = true;
+    if (!findLoginForms(document).length && looksSignedIn()) announceOutcome();
+    sweep();
+    const observer = new MutationObserver(function () { scheduleSweep(); });
+    observer.observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["style", "class", "hidden", "type", "autocomplete", "disabled", "readonly"]
+    });
+    window.addEventListener("scroll", reposition, { passive: true, capture: true });
+    window.addEventListener("resize", reposition, { passive: true });
+    document.addEventListener("click", function (event) {
+      if (panelElement && !event.composedPath().includes(ensureRoot().host)) closePanel();
+    }, true);
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closePanel(); });
+    document.addEventListener("submit", function () { captureSubmit(); }, true);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && event.target && event.target.type === "password") captureSubmit();
+    }, true);
+    document.addEventListener("click", function (event) {
+      const path = event.composedPath ? event.composedPath() : [];
+      for (let index = 0; index < path.length; index += 1) {
+        const node = path[index];
+        if (!node || node.nodeType !== 1) continue;
+        if (node.tagName === "BUTTON" && String(node.type || "").toLowerCase() === "submit") { captureSubmit(); return; }
+      }
+    }, true);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initCred);
+  else initCred();
+"##;
+
+const VAULT_NOTE_JS: &str = r##"
+  const NOTE_TEXT = {
+    save: "ذخیره در گاوصندوق",
+    unavailable: "این نسخهٔ گاوصندوق این قابلیت را ندارد.",
+    locked: "گاوصندوق قفل است؛ در برنامه بازش کن.",
+    offline: "ارتباط با گاوصندوق برقرار نشد."
+  };
+  let notePill = null;
+  let noteSelTimer = 0;
+  function noteToast(message) {
+    const shadow = ensureRoot();
+    const box = document.createElement("div");
+    box.className = "sv-toast";
+    box.textContent = message;
+    shadow.appendChild(box);
+    window.setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 3200);
+  }
+  function hideNotePill() {
+    if (notePill && notePill.parentNode) notePill.parentNode.removeChild(notePill);
+    notePill = null;
+  }
+  function selectionInsideForm(sel) {
+    const node = sel && sel.anchorNode;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!(el && el.closest && el.closest("input,textarea,[contenteditable='true'],[contenteditable='']"));
+  }
+  function showNotePill(text, rect) {
+    hideNotePill();
+    const shadow = ensureRoot();
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "sv-pill";
+    pill.appendChild(buildShieldIcon());
+    const label = document.createElement("span");
+    label.textContent = NOTE_TEXT.save;
+    pill.appendChild(label);
+    pill.style.left = "0px";
+    pill.style.top = "0px";
+    pill.style.visibility = "hidden";
+    pill._svText = text;
+    pill.addEventListener("mousedown", function (event) { event.preventDefault(); event.stopPropagation(); });
+    pill.addEventListener("click", async function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const selected = pill._svText || "";
+      hideNotePill();
+      const probe = await svCall("note_folders", {});
+      if (!probe || !probe.ok) {
+        const code = probe && probe.error && probe.error.code;
+        let message = NOTE_TEXT.offline;
+        if (code === "NOTE_UNAVAILABLE") message = NOTE_TEXT.unavailable;
+        else if (code === "VAULT_LOCKED") message = NOTE_TEXT.locked;
+        else if (code === "VAULT_NOT_RUNNING") message = NOTE_TEXT.offline;
+        else if (probe && probe.error) message = probe.error.text || probe.error.message || NOTE_TEXT.offline;
+        noteToast(message);
+        return;
+      }
+      const response = await svCall("note_open", { text: selected, title: String(document.title || ""), url: location.href });
+      if (response && !response.ok) {
+        const code = response.error && response.error.code;
+        noteToast(code === "NOTE_UNAVAILABLE" ? NOTE_TEXT.unavailable : ((response.error && (response.error.text || response.error.message)) || NOTE_TEXT.offline));
+      }
+    });
+    shadow.appendChild(pill);
+    const width = pill.offsetWidth || 150;
+    const height = pill.offsetHeight || 28;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(4, Math.min(window.innerWidth - width - 4, left));
+    let top = rect.top - height - 8;
+    if (top < 4) top = Math.min(window.innerHeight - height - 4, rect.bottom + 8);
+    top = Math.max(4, top);
+    pill.style.left = left + "px";
+    pill.style.top = top + "px";
+    pill.style.visibility = "visible";
+    notePill = pill;
+  }
+  function updateNotePill() {
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { hideNotePill(); return; }
+    const text = String(sel.toString() || "").trim();
+    if (text.length < 2 || selectionInsideForm(sel)) { hideNotePill(); return; }
+    let rect = null;
+    try { rect = sel.getRangeAt(0).getBoundingClientRect(); } catch (error) { rect = null; }
+    if (!rect || (rect.width === 0 && rect.height === 0)) { hideNotePill(); return; }
+    showNotePill(text, rect);
+  }
+  window.addEventListener("mouseup", function () { window.setTimeout(updateNotePill, 0); }, true);
+  document.addEventListener("selectionchange", function () {
+    window.clearTimeout(noteSelTimer);
+    noteSelTimer = window.setTimeout(updateNotePill, 180);
+  });
+  window.addEventListener("scroll", hideNotePill, true);
+  window.addEventListener("resize", hideNotePill);
+  document.addEventListener("mousedown", function (event) {
+    if (notePill && !event.composedPath().includes(ensureRoot().host)) hideNotePill();
+  }, true);
+  document.addEventListener("keydown", function (event) { if (event.key === "Escape") hideNotePill(); }, true);
+"##;
+
+fn vault_script(vault_enabled: bool, vault_notes: bool) -> String {
+    let mut style = String::new();
+    if vault_enabled { style.push_str(VAULT_CRED_STYLE); }
+    if vault_notes {
+        if !style.is_empty() { style.push('\n'); }
+        style.push_str(VAULT_NOTE_STYLE);
+    }
+    let mut js = String::new();
+    js.push_str("(function(){\n  if (window.__svInit) return;\n  window.__svInit = true;\n");
+    js.push_str(&format!(
+        "  const STYLE = {};\n",
+        serde_json::to_string(&style).unwrap_or_else(|_| "\"\"".into())
+    ));
+    js.push_str(VAULT_CORE_JS);
+    if vault_enabled { js.push_str(VAULT_CRED_JS); }
+    if vault_notes { js.push_str(VAULT_NOTE_JS); }
+    js.push_str("\n})();");
+    js
+}
 
 /// Scale a favicon image surface down to at most `max_dim` on its longest edge and PNG-encode it.
 fn downscale_icon_image_png(mapped: &cairo::ImageSurface, max_dim: i32) -> Option<Vec<u8>> {
@@ -7815,6 +10062,57 @@ impl PreviewCtl {
     /// Evaluate JS only in the detached browser window's chrome webview (when open).
     fn eval_detached(&self, js: &str) {
         if let Some(u) = &*self.undock.borrow() { u.chrome.eval(js); }
+    }
+    /// Secure Vault notes have their dialog in whichever window the user is looking at.
+    fn eval_notes_ui(&self, js: &str) {
+        if self.undock.borrow().is_some() {
+            self.eval_detached(js);
+        } else if let Some(chat) = &*self.chat.borrow() {
+            chat.eval(js);
+        }
+    }
+    fn sv_reply_now(&self, tab: u64, id: u64, payload: &Value) {
+        let js = format!(
+            "window.__svReply && window.__svReply({}, {})",
+            id,
+            serde_json::to_string(payload).unwrap_or_else(|_| "null".into())
+        );
+        let _ = self.with_tab(Some(tab), |t| t.wv.eval(&js));
+    }
+    fn forward_note_open(&self, payload: &Value) {
+        let js = format!(
+            "window.__vaultNoteOpen && window.__vaultNoteOpen({})",
+            serde_json::to_string(payload).unwrap_or_else(|_| "null".into())
+        );
+        self.eval_notes_ui(&js);
+    }
+    /// Launch the vault desktop app; without the binary, open its loopback page in a new tab.
+    fn open_vault_app(&self) {
+        if vault_launch_app() { return; }
+        if let Some(port) = self.vault.port() {
+            let url = format!("http://127.0.0.1:{port}/");
+            let id = self.add_tab_in(&url, 0);
+            self.select(id);
+            self.show();
+            return;
+        }
+        let cfg = load_config();
+        let any = cfg["vaultEnabled"].as_bool().unwrap_or(false)
+            || cfg["vaultNotes"].as_bool().unwrap_or(false);
+        if any {
+            let tx = self.js_tx.clone();
+            std::thread::spawn(move || {
+                let port = vault_probe().unwrap_or(VAULT_PORT_FIRST);
+                let _ = tx.send(format!(
+                    "window.__vaultOpenUrl && window.__vaultOpenUrl({})",
+                    json!(format!("http://127.0.0.1:{port}/"))
+                ));
+            });
+            return;
+        }
+        let id = self.add_tab_in(&format!("http://127.0.0.1:{VAULT_PORT_FIRST}/"), 0);
+        self.select(id);
+        self.show();
     }
     /// Remove a page view from both native stacks (it may currently live in either split pane).
     fn remove_webview_all(&self, wv: &HqWebView) {
@@ -8667,6 +10965,10 @@ impl PreviewCtl {
                         | "pvDashPrompt"
                         | "pvDashIntervalHours"
                         | "pvSplitDrag"
+                        | "vaultEnabled"
+                        | "vaultNotes"
+                        | "vaultRecentFolders"
+                        | "vaultLearnLast"
                 );
                 if allowed {
                     let mut cfg = load_config();
@@ -8723,6 +11025,12 @@ impl PreviewCtl {
                             self.eval_chrome(&format!(
                                 "window.__pvDashboardState && window.__pvDashboardState({st_json})"
                             ));
+                        }
+                        "vaultEnabled" => {
+                            if val.as_bool().unwrap_or(false) {
+                                self.st.borrow_mut().pending_cred = None;
+                                self.push_state();
+                            }
                         }
                         _ => {}
                     }
@@ -10442,6 +12750,9 @@ impl PreviewCtl {
             prune_groups_in(&mut s);
             (rem, None)
         };
+        for tab in &removed {
+            self.vault.login_clear(tab.id);
+        }
         for tab in removed {
             self.remove_webview_all(&tab.wv);
             tab.wv.destroy();
@@ -11120,6 +13431,7 @@ impl PreviewCtl {
             while i < s.tabs.len() {
                 if s.tabs[i].group != gid || s.tabs[i].session != gsid { i += 1; continue; }
                 let tab = s.tabs.remove(i);
+                self.vault.login_clear(tab.id);
                 if !tab.private {
                     let u = tab.url.borrow().clone();
                     if tab.kind != "web" || (!u.is_empty() && u != "about:blank") {
@@ -11159,6 +13471,9 @@ impl PreviewCtl {
         let active_removed = ids.contains(&s.active);
         let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
         let (mut removed, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| ids.contains(&t.id));
+        for t in &removed {
+            self.vault.login_clear(t.id);
+        }
         s.tabs = kept;
         for t in s.tabs.iter_mut() {
             if t.split != 0 && ids.contains(&t.split) {
@@ -11578,6 +13893,10 @@ impl PreviewCtl {
         if changed { self.bump_meta(); self.push_state_soon(); }
     }
     fn cred_found(&self, host: &str, username: &str, password: &str) {
+        if load_config()["vaultEnabled"].as_bool().unwrap_or(false) {
+            self.st.borrow_mut().pending_cred = None;
+            return;
+        }
         let host = url_host(&format!("https://{}", host));
         if host.is_empty() || password.is_empty() { return; }
         let same = passwords_load().iter().any(|e| {
@@ -12739,6 +15058,7 @@ impl PreviewCtl {
                     "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
                     "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
                     "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pvSplitDrag",
+                    "vaultEnabled", "vaultNotes", "vaultRecentFolders", "vaultLearnLast",
                 ] {
                     if let Some(v) = cfg.get(k) {
                         mirror.insert(k.to_string(), v.clone());
@@ -12792,6 +15112,38 @@ impl PreviewCtl {
             "pv_overlay" => self.set_overlay(msg["over"].as_bool().unwrap_or(false)),
             "pv_undock" | "pv_fill" | "preview_toggle" => self.dock(),
             "pv_close_pane" => self.hide(),
+            "vault_status" => {
+                let cfg = load_config();
+                if !cfg["vaultEnabled"].as_bool().unwrap_or(false)
+                    && !cfg["vaultNotes"].as_bool().unwrap_or(false)
+                {
+                    eval("window.__vaultStatus && window.__vaultStatus({state:\"off\",port:null,notesAvailable:false})");
+                } else {
+                    vault_spawn_status(self.js_tx.clone(), self.vault.clone(), cfg);
+                }
+            }
+            "vault_folders" => {
+                vault_spawn_folders(
+                    self.js_tx.clone(),
+                    self.vault.clone(),
+                    load_config(),
+                    msg["id"].as_u64(),
+                );
+            }
+            "vault_note_save" => {
+                vault_spawn_note_save(self.js_tx.clone(), self.vault.clone(), load_config(), msg.clone());
+            }
+            "session_chat_rows" => {
+                let sid = msg["sid"]
+                    .as_str()
+                    .or_else(|| msg["session"].as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if !sid.is_empty() {
+                    vault_spawn_chat_rows(self.js_tx.clone(), sid);
+                }
+            }
+            "vault_open_app" => self.open_vault_app(),
             _ => { self.handle_browser_ipc(&msg, &eval); }
         }
     }
@@ -12959,6 +15311,7 @@ impl PreviewCtl {
         }
     }
     fn remove_tab_quiet(&self, id: u64) {
+        self.vault.login_clear(id);
         self.pip_release_tab(id);
         let tab = {
             let mut s = self.st.borrow_mut();
@@ -13025,6 +15378,7 @@ impl PreviewCtl {
             s.tabs.iter().position(|t| t.id == id).map(|pos| s.tabs.remove(pos))
         };
         if let Some(old) = removed {
+            self.vault.login_clear(old.id);
             self.remove_webview_all(&old.wv);
             old.wv.destroy();
         }
@@ -13156,6 +15510,107 @@ impl PreviewCtl {
                 let tab_host = url_host(&url_ipc.borrow());
                 let claimed = v["host"].as_str().unwrap_or("");
                 if !ipc_host_trusted(&tab_host, claimed) { return; }
+                if v["cmd"].as_str() == Some("sv_call") {
+                    let tab_id = id;
+                    let sv_id = v["id"].as_u64().unwrap_or(0);
+                    let method = v["method"].as_str().unwrap_or("").to_string();
+                    let args = v["args"].clone();
+                    let cfg = load_config();
+                    let enabled = cfg["vaultEnabled"].as_bool().unwrap_or(false);
+                    let notes = cfg["vaultNotes"].as_bool().unwrap_or(false);
+                    if method == "note_open" {
+                        if notes {
+                            let payload = vault_note_open_payload(&args);
+                            ctl_ipc.forward_note_open(&payload);
+                            ctl_ipc.sv_reply_now(tab_id, sv_id, &json!({ "ok": true }));
+                        } else {
+                            ctl_ipc.sv_reply_now(
+                                tab_id,
+                                sv_id,
+                                &vault_err_response(&VaultErr::new("NOTE_UNAVAILABLE", 0, "note_unavailable")),
+                            );
+                        }
+                        return;
+                    }
+                    if method == "save_ignore" {
+                        ctl_ipc.vault.ignore_host(&tab_host);
+                        ctl_ipc.sv_reply_now(tab_id, sv_id, &json!({ "ok": true }));
+                        return;
+                    }
+                    if method == "save_allowed" {
+                        let ignored = ctl_ipc.vault.is_ignored(&tab_host);
+                        ctl_ipc.sv_reply_now(tab_id, sv_id, &json!({ "ok": true, "ignored": ignored }));
+                        return;
+                    }
+                    if method == "open_vault" {
+                        if !enabled && !notes {
+                            ctl_ipc.sv_reply_now(
+                                tab_id,
+                                sv_id,
+                                &vault_err_response(&VaultErr::new("DISABLED", 0, "vault_disabled")),
+                            );
+                            return;
+                        }
+                        ctl_ipc.open_vault_app();
+                        ctl_ipc.sv_reply_now(tab_id, sv_id, &json!({ "ok": true }));
+                        return;
+                    }
+                    let is_cred = matches!(
+                        method.as_str(),
+                        "match"
+                            | "reveal"
+                            | "cards"
+                            | "reveal_card"
+                            | "save_check"
+                            | "save"
+                            | "login_attempt"
+                            | "login_outcome"
+                            | "login_save"
+                            | "login_dismiss"
+                    );
+                    let is_note = matches!(method.as_str(), "note_folders" | "note_status");
+                    if !is_cred && !is_note {
+                        ctl_ipc.sv_reply_now(
+                            tab_id,
+                            sv_id,
+                            &vault_err_response(&VaultErr::new("UNKNOWN_METHOD", 0, "unknown_method")),
+                        );
+                        return;
+                    }
+                    if is_cred && !enabled {
+                        ctl_ipc.sv_reply_now(
+                            tab_id,
+                            sv_id,
+                            &vault_err_response(&VaultErr::new("DISABLED", 0, "vault_disabled")),
+                        );
+                        return;
+                    }
+                    if is_note && !notes {
+                        ctl_ipc.sv_reply_now(
+                            tab_id,
+                            sv_id,
+                            &vault_err_response(&VaultErr::new("NOTE_UNAVAILABLE", 0, "note_unavailable")),
+                        );
+                        return;
+                    }
+                    let shared = ctl_ipc.vault.clone();
+                    let tx = ctl_ipc.page_tx.clone();
+                    let host = tab_host;
+                    std::thread::spawn(move || {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        let payload = vault_page_call(&shared, tab_id, &method, &args, &host, now);
+                        let js = format!(
+                            "window.__svReply && window.__svReply({}, {})",
+                            sv_id,
+                            serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())
+                        );
+                        let _ = tx.send((tab_id, js));
+                    });
+                    return;
+                }
                 if v["cmd"].as_str() == Some("cred_found") {
                     ctl_ipc.cred_found(
                         claimed,
@@ -13262,6 +15717,21 @@ impl PreviewCtl {
                 let parent = ctl_perm.active_parent_window();
                 ask_permission(&parent, req, kind_key, host);
             }));
+            h.on_desktop_media = Some(Box::new(move |host, req| {
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                if browser_db::perm_get(host, "screen") == Some(false) {
+                    req.cancel();
+                    return;
+                }
+                req.pick(
+                    if fa { "اشتراک صفحه" } else { "Share screen" },
+                    if fa { "صفحه‌ها" } else { "Screens" },
+                    if fa { "پنجره‌ها" } else { "Windows" },
+                    if fa { "اشتراک" } else { "Share" },
+                    if fa { "لغو" } else { "Cancel" },
+                    fa,
+                );
+            }));
 
             let ctl_cm = self.clone();
             let wv_cm = wv.clone();
@@ -13361,8 +15831,8 @@ impl PreviewCtl {
                         "reload" => wv_a.reload(),
                         "copy_link" => qt_ffi::clipboard_set_text(&link_o),
                         "copy_img" => qt_ffi::clipboard_set_text(&media_o),
-                        "copy" => wv_a.std_action(1),
-                        "paste" => wv_a.std_action(2),
+                        "copy" => wv_a.std_action(3),
+                        "paste" => wv_a.std_action(5),
                         "paste_img" => {
                             let imgs = read_clipboard_images();
                             if !imgs.is_empty() { wv_a.eval(&clipboard_image_paste_js(&imgs)); }
@@ -13487,8 +15957,19 @@ impl PreviewCtl {
                     }
                 }
                 if !private {
-                    let creds = passwords_match_all(&passwords_load(), &url_host(u));
-                    wv_l.eval(&cred_script(&creds));
+                    let cfg_p = load_config();
+                    let vault_enabled = cfg_p["vaultEnabled"].as_bool().unwrap_or(false);
+                    let vault_notes = cfg_p["vaultNotes"].as_bool().unwrap_or(false);
+                    if !vault_enabled {
+                        let creds = passwords_match_all(&passwords_load(), &url_host(u));
+                        wv_l.eval(&cred_script(&creds));
+                    }
+                    if kind == "web"
+                        && !u.starts_with("http://127.0.0.1:")
+                        && (vault_enabled || vault_notes)
+                    {
+                        wv_l.eval(&vault_script(vault_enabled, vault_notes));
+                    }
                 }
             }
             if phase == 2 {
@@ -13671,6 +16152,7 @@ impl PreviewCtl {
         }
     }
     fn close_tab(&self, id: u64) {
+        self.vault.login_clear(id);
         let split_partner_id = self.split_partner(id);
         let had_split = split_partner_id.is_some();
         self.pip_release_tab(id);
@@ -14446,6 +16928,7 @@ fn main() {
             split_wide: false,
             split_hint_edge: String::new(),
         }));
+        let (page_tx, page_rx) = mpsc::channel::<(u64, String)>();
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
@@ -14475,6 +16958,8 @@ fn main() {
             find_bar,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
+            vault: VaultShared::new(),
+            page_tx: page_tx.clone(),
         };
         *pv_for_find.borrow_mut() = Some(pvctl.clone());
         {
@@ -14625,6 +17110,7 @@ fn main() {
                             "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
                             "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
                             "pvSplitDrag",
+                            "vaultEnabled", "vaultNotes", "vaultRecentFolders", "vaultLearnLast",
                         ] {
                             if let Some(v) = msg["config"].get(k) {
                                 mirror.insert(k.to_string(), v.clone());
@@ -14766,6 +17252,38 @@ fn main() {
                             });
                         }
                     }
+                    "vault_status" => {
+                        let cfg = load_config();
+                        if !cfg["vaultEnabled"].as_bool().unwrap_or(false)
+                            && !cfg["vaultNotes"].as_bool().unwrap_or(false)
+                        {
+                            eval("window.__vaultStatus && window.__vaultStatus({state:\"off\",port:null,notesAvailable:false})");
+                        } else {
+                            vault_spawn_status(js_tx_ui.clone(), pv_ipc.vault.clone(), cfg);
+                        }
+                    }
+                    "vault_folders" => {
+                        vault_spawn_folders(
+                            js_tx_ui.clone(),
+                            pv_ipc.vault.clone(),
+                            load_config(),
+                            msg["id"].as_u64(),
+                        );
+                    }
+                    "vault_note_save" => {
+                        vault_spawn_note_save(js_tx_ui.clone(), pv_ipc.vault.clone(), load_config(), msg.clone());
+                    }
+                    "session_chat_rows" => {
+                        let sid = msg["sid"]
+                            .as_str()
+                            .or_else(|| msg["session"].as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if !sid.is_empty() {
+                            vault_spawn_chat_rows(js_tx_ui.clone(), sid);
+                        }
+                    }
+                    "vault_open_app" => pv_ipc.open_vault_app(),
                     "zoom" => {
                         if let Some(z) = msg["zoom"].as_f64() {
                             if let Some(view) = &*ipc_view.borrow() {
@@ -15824,12 +18342,14 @@ fn main() {
             true
         });
         // Channel -> main loop -> JS.
-        const PANEL_CB: [&str; 12] = [
+        const PANEL_CB: [&str; 16] = [
             "window.__filesList", "window.__gitChanges", "window.__gitDiff",
             "window.__readText", "window.__fileUrl", "window.__fileArchive",
             "window.__videoPrepare", "window.__pvSuggest",
             "window.__pvDashboardState", "window.__pvDashboardPromptPreview",
             "window.__egressIp", "window.__proxyError",
+            "window.__vaultStatus", "window.__vaultFolders", "window.__vaultNoteSaved",
+            "window.__chatRows",
         ];
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
@@ -15852,6 +18372,16 @@ fn main() {
             }
             if !det.is_empty() {
                 pump_pv.eval_detached(&det);
+            }
+            true
+        });
+
+        // Replies for in-page Secure Vault calls must land on the tab's own webview.
+        let page_pv = pvctl.clone();
+        let page_rx = Rc::new(RefCell::new(page_rx));
+        qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
+            while let Ok((tid, js)) = page_rx.borrow().try_recv() {
+                let _ = page_pv.with_tab(Some(tid), |t| t.wv.eval(&js));
             }
             true
         });
@@ -15982,6 +18512,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{TcpListener, TcpStream};
 
     #[test]
     fn identity_ua_chrome_win11() {
@@ -18203,5 +20734,564 @@ Match host foo
 
         let generic = classify_load_error("https://example.com", 1, -999, "Some unknown error").unwrap();
         assert_eq!(generic.category, "generic");
+    }
+
+    #[test]
+    fn totp_matches_rfc6238_vectors() {
+        // RFC 6238 Appendix B, SHA-1, 8 digits, secret "12345678901234567890".
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        let uri = format!("otpauth://totp/test?secret={secret}&digits=8");
+        for (time, expected) in [
+            (59u64, "94287082"),
+            (1_111_111_109, "07081804"),
+            (1_111_111_111, "14050471"),
+            (1_234_567_890, "89005924"),
+            (2_000_000_000, "69279037"),
+            (20_000_000_000, "65353130"),
+        ] {
+            let code = totp_now(&uri, time).expect("valid otpauth");
+            assert_eq!(code.code, expected, "RFC 6238 vector at {time}");
+            assert_eq!(code.display.len(), expected.len() + 1, "8-digit display grouped 4+4");
+        }
+    }
+
+    #[test]
+    fn totp_parses_uri_static_codes_and_remaining() {
+        let descriptor = parse_otpauth(
+            "otpauth://totp/Example:alice%40example.com?secret=jbsw%20y3dp%20ehpk%203pxp&issuer=Example&algorithm=sha1&digits=6&period=60",
+        )
+        .expect("otpauth descriptor");
+        assert_eq!(descriptor.secret, "jbsw y3dp ehpk 3pxp");
+        assert_eq!(descriptor.algorithm, "SHA1");
+        assert_eq!(descriptor.digits, 6);
+        assert_eq!(descriptor.period, 60);
+        assert_eq!(descriptor.issuer, "Example");
+        assert_eq!(descriptor.label, "Example:alice@example.com");
+        assert!(parse_otpauth("https://example.com").is_none());
+        assert!(parse_otpauth("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP").is_none());
+
+        let code = totp_now(
+            "otpauth://totp/a?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+            59,
+        )
+        .unwrap();
+        assert_eq!(code.code, "287082");
+        assert_eq!(code.display, "287 082");
+        assert_eq!(code.remaining, 1);
+        assert_eq!(code.period, 30);
+
+        let static_code = totp_now("123456", 59).unwrap();
+        assert_eq!(static_code.code, "123456");
+        assert_eq!(static_code.display, "123456");
+        assert_eq!(static_code.remaining, 0);
+
+        let bare = totp_now("JBSWY3DPEHPK3PXP", 59).unwrap();
+        assert_eq!(bare.code, "996554");
+        assert_eq!(bare.display, "996 554");
+        assert!(totp_now("hello world", 59).is_none());
+        assert!(totp_now("", 59).is_none());
+    }
+
+    #[test]
+    fn chat_rows_filter_drops_machine_rows() {
+        for prefix in [
+            "[IMPORTANT: background]",
+            "[System: note]",
+            "[CONTEXT COMPACTION",
+            "[PRIOR CONTEXT — for reference only",
+            "[Cron delivery: x]",
+            "[The user attempted to x]",
+            "   \n[System: indented]",
+        ] {
+            assert!(!chat_rows_filter(prefix), "machine row kept: {prefix}");
+        }
+        assert!(chat_rows_filter("سلام، حالت چطور است؟"));
+        assert!(chat_rows_filter("[STILL IN PROGRESS] real question"));
+        assert!(!chat_rows_filter("   "));
+    }
+
+    #[test]
+    fn claim_validation_requires_browser_scope_and_token() {
+        let ok = json!({ "ok": true, "scope": "browser", "token": "tok", "unlocked": true });
+        let (token, unlocked) = vault_claim_from_response(200, &ok).unwrap();
+        assert_eq!(token, "tok");
+        assert_eq!(unlocked, Some(true));
+
+        let web = json!({ "ok": true, "scope": "vault", "token": "web-token" });
+        assert_eq!(vault_claim_from_response(200, &web).unwrap_err().code, "BRIDGE_MISSING");
+        let no_token = json!({ "ok": true, "scope": "browser" });
+        assert_eq!(vault_claim_from_response(200, &no_token).unwrap_err().code, "BRIDGE_MISSING");
+        assert_eq!(vault_claim_from_response(401, &json!({})).unwrap_err().code, "CLAIM_DENIED");
+        assert_eq!(vault_claim_from_response(403, &json!({})).unwrap_err().code, "CLAIM_DENIED");
+        assert_eq!(vault_claim_from_response(404, &json!({})).unwrap_err().code, "BRIDGE_MISSING");
+    }
+
+    #[test]
+    fn note_folders_response_parsing() {
+        let folders = vault_parse_note_folders(&json!({
+            "folders": [
+                { "path": "/تحقیقات/ترجمه", "name": "ترجمه" },
+                { "path": "/زبان", "name": "" },
+                { "path": "" },
+                { "name": "no-path" }
+            ],
+            "root": "/"
+        }));
+        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0]["path"], "/تحقیقات/ترجمه");
+        assert_eq!(folders[0]["name"], "ترجمه");
+        assert_eq!(folders[1]["name"], "زبان");
+        assert_eq!(vault_parse_note_folders(&json!({})).len(), 0);
+        assert_eq!(vault_parse_note_folders(&Value::Null).len(), 0);
+    }
+
+    #[test]
+    fn vault_script_only_includes_enabled_sections() {
+        let both = vault_script(true, true);
+        assert!(both.contains("findLoginForms"));
+        assert!(both.contains("sv-pill"));
+        assert!(both.contains("login_attempt"));
+        assert!(both.contains("login_outcome"));
+        assert!(both.contains("login_save"));
+        assert!(both.contains("login_dismiss"));
+        assert!(both.contains("NOTE_TEXT.locked"));
+        let notes_only = vault_script(false, true);
+        assert!(!notes_only.contains("findLoginForms"));
+        assert!(notes_only.contains("sv-pill"));
+        assert!(notes_only.contains("note_folders"));
+        assert!(notes_only.contains("NOTE_UNAVAILABLE"));
+        let cred_only = vault_script(true, false);
+        assert!(cred_only.contains("findLoginForms"));
+        assert!(!cred_only.contains("sv-pill"));
+        assert!(cred_only.contains("window.__svInit"));
+    }
+
+    #[test]
+    fn vault_status_is_off_without_network_when_both_switches_are_off() {
+        let shared = VaultShared::new();
+        let out = vault_status_payload(&shared, &json!({ "vaultEnabled": false, "vaultNotes": false }));
+        assert_eq!(out["state"], "off");
+        assert!(out["port"].is_null());
+        assert_eq!(out["notesAvailable"], false);
+        assert!(shared.port().is_none());
+    }
+
+    #[test]
+    fn pending_login_state_machine() {
+        let mut pending = PendingLogins::new();
+        let t0 = Instant::now();
+        let entry = |user: &str| PendingLogin {
+            host: "example.com".into(),
+            username: user.into(),
+            password: format!("pw-{user}"),
+            title: "Login".into(),
+            url: "https://example.com".into(),
+            path: String::new(),
+            at: t0,
+        };
+        pending.store(1, entry("alice"), t0);
+        assert_eq!(pending.get(1, t0 + Duration::from_secs(299)).unwrap().username, "alice");
+        // TTL: older than 300 seconds is dropped on access.
+        assert!(pending.get(1, t0 + Duration::from_secs(300)).is_none());
+        // A fresh login_attempt for the same tab replaces the pending entry.
+        pending.store(1, entry("alice"), t0);
+        pending.store(2, entry("bob"), t0);
+        pending.store(1, entry("alice2"), t0 + Duration::from_secs(10));
+        assert_eq!(pending.get(1, t0 + Duration::from_secs(11)).unwrap().username, "alice2");
+        assert_eq!(pending.get(2, t0 + Duration::from_secs(11)).unwrap().username, "bob");
+        // same clears the pending entry.
+        pending.clear(1);
+        assert!(pending.get(1, t0 + Duration::from_secs(11)).is_none());
+        // save takes (and therefore clears) the pending entry.
+        assert_eq!(pending.take(2, t0 + Duration::from_secs(11)).unwrap().username, "bob");
+        assert!(pending.get(2, t0 + Duration::from_secs(11)).is_none());
+        // dismiss clears it.
+        pending.store(3, entry("carol"), t0);
+        pending.clear(3);
+        assert!(pending.get(3, t0 + Duration::from_secs(1)).is_none());
+        // closing the tab clears it.
+        pending.store(4, entry("dave"), t0);
+        pending.clear(4);
+        assert!(pending.get(4, t0 + Duration::from_secs(1)).is_none());
+        // A host change drops the old site's pending login instead of handing it over.
+        pending.store(5, entry("erin"), t0);
+        assert!(pending.take_for_host(5, "other.example", t0 + Duration::from_secs(1)).is_none());
+        assert!(pending.get(5, t0 + Duration::from_secs(1)).is_none());
+        pending.store(6, entry("frank"), t0);
+        assert_eq!(
+            pending.take_for_host(6, "example.com", t0 + Duration::from_secs(1)).unwrap().username,
+            "frank"
+        );
+    }
+
+    #[test]
+    fn pending_login_restore_keeps_at_and_blocks_dismissed_or_replaced_entries() {
+        let mut pending = PendingLogins::new();
+        let t0 = Instant::now();
+        let entry = |user: &str| PendingLogin {
+            host: "example.com".into(),
+            username: user.into(),
+            password: format!("pw-{user}"),
+            title: "Login".into(),
+            url: "https://example.com".into(),
+            path: String::new(),
+            at: t0,
+        };
+        pending.store(1, entry("alice"), t0);
+        let taken = pending.take(1, t0 + Duration::from_secs(1)).unwrap();
+        pending.restore(1, taken, t0 + Duration::from_secs(2));
+        let restored = pending.get(1, t0 + Duration::from_secs(2)).unwrap();
+        assert_eq!(restored.at, t0);
+        assert!(pending.get(1, t0 + Duration::from_secs(300)).is_none());
+
+        pending.store(2, entry("bob"), t0);
+        let taken = pending.take(2, t0 + Duration::from_secs(1)).unwrap();
+        pending.clear(2);
+        pending.restore(2, taken, t0 + Duration::from_secs(2));
+        assert!(pending.get(2, t0 + Duration::from_secs(2)).is_none());
+
+        pending.store(3, entry("carol"), t0);
+        let taken = pending.take(3, t0 + Duration::from_secs(1)).unwrap();
+        pending.store(3, entry("carol-new"), t0 + Duration::from_secs(2));
+        pending.restore(3, taken, t0 + Duration::from_secs(3));
+        let current = pending.get(3, t0 + Duration::from_secs(3)).unwrap();
+        assert_eq!(current.username, "carol-new");
+        assert_eq!(current.at, t0 + Duration::from_secs(2));
+
+        pending.store(4, entry("dave"), t0);
+        let taken = pending.take(4, t0 + Duration::from_secs(1)).unwrap();
+        pending.restore(4, taken, t0 + Duration::from_secs(300));
+        assert!(pending.get(4, t0 + Duration::from_secs(300)).is_none());
+    }
+
+    #[test]
+    fn chat_rows_reads_temp_state_db_in_id_order() {
+        let dir = std::env::temp_dir().join(format!("hl-chatrows-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("state.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,
+               content TEXT, display_kind TEXT);",
+        )
+        .unwrap();
+        let insert = |id: i64, session: &str, role: &str, content: &str, display_kind: Option<&str>| {
+            conn.execute(
+                "INSERT INTO messages (id, session_id, role, content, display_kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![id, session, role, content, display_kind],
+            )
+            .unwrap();
+        };
+        insert(4, "s", "assistant", "پاسخ دوم", None);
+        insert(1, "s", "user", "سلام", None);
+        insert(2, "s", "system", "[System: hidden]", None);
+        insert(3, "s", "assistant", "thinking", Some("thinking"));
+        insert(5, "s", "assistant", "", None);
+        insert(6, "s", "assistant", "[IMPORTANT: machine]", None);
+        insert(7, "other", "user", "سشن دیگر", None);
+        insert(8, "s", "tool", "tool output", None);
+        insert(9, "s", "assistant", "پاسخ سوم", None);
+        drop(conn);
+        let rows = chat_rows_at(&db, "s");
+        let pairs: Vec<(String, String)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r["role"].as_str().unwrap().to_string(),
+                    r["content"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("user".to_string(), "سلام".to_string()),
+                ("assistant".to_string(), "پاسخ دوم".to_string()),
+                ("assistant".to_string(), "پاسخ سوم".to_string()),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vault_spawn_echoes_request_ids_when_notes_disabled() {
+        let shared = VaultShared::new();
+        let (tx, rx) = mpsc::channel();
+        vault_spawn_folders(tx, shared.clone(), json!({ "vaultNotes": false }), Some(42));
+        let folders_reply = rx.recv().unwrap();
+        assert!(folders_reply.contains("\"id\":42"), "{folders_reply}");
+        let (tx, rx) = mpsc::channel();
+        vault_spawn_note_save(
+            tx,
+            shared,
+            json!({ "vaultNotes": false }),
+            json!({ "id": 43, "folder": "/x" }),
+        );
+        let save_reply = rx.recv().unwrap();
+        assert!(save_reply.contains("\"id\":43"), "{save_reply}");
+    }
+
+    struct MockVault {
+        port: u16,
+        requests: Arc<Mutex<Vec<(String, Value)>>>,
+        stop: Arc<AtomicBool>,
+        join: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl MockVault {
+        fn start(
+            handler: impl Fn(&str, &Value) -> Value + Send + 'static,
+        ) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let reqs = requests.clone();
+            let stop_thread = stop.clone();
+            let join = std::thread::spawn(move || {
+                while !stop_thread.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                            if let Some((method, path, body)) = mock_read_request(&mut stream) {
+                                let _ = method;
+                                reqs.lock().unwrap().push((path.clone(), body.clone()));
+                                mock_write_json(&mut stream, &handler(&path, &body));
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self { port, requests, stop, join: Some(join) }
+        }
+        fn requests(&self) -> Vec<(String, Value)> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for MockVault {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            let _ = TcpStream::connect(("127.0.0.1", self.port));
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+
+    fn mock_read_request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
+        use std::io::{Read, Write};
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 2048];
+        let mut header_end = None;
+        while header_end.is_none() {
+            let n = stream.read(&mut tmp).ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            header_end = buf.windows(4).position(|w| w == b"\r\n\r\n");
+        }
+        let header_end = header_end?;
+        let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+        let mut lines = head.split("\r\n");
+        let mut first = lines.next()?.split_whitespace();
+        let method = first.next()?.to_string();
+        let path = first.next()?.to_string();
+        let mut content_length = 0usize;
+        let mut expect_continue = false;
+        for line in lines {
+            let Some((name, value)) = line.split_once(':') else { continue; };
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().unwrap_or(0);
+            } else if name.trim().eq_ignore_ascii_case("expect")
+                && value.trim().eq_ignore_ascii_case("100-continue")
+            {
+                expect_continue = true;
+            }
+        }
+        if expect_continue {
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+        }
+        let body_start = header_end + 4;
+        while buf.len() < body_start + content_length {
+            let n = stream.read(&mut tmp).ok()?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+        }
+        let body_end = (body_start + content_length).min(buf.len());
+        let body = if body_end > body_start {
+            serde_json::from_slice(&buf[body_start..body_end]).unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        Some((method, path, body))
+    }
+
+    fn mock_write_json(stream: &mut TcpStream, value: &Value) {
+        use std::io::Write;
+        let body = value.to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        let _ = stream.flush();
+    }
+
+    fn mock_vault_shared(port: u16) -> VaultShared {
+        let shared = VaultShared::new();
+        shared.set_client(VaultClient {
+            port,
+            token: Some("test-token".into()),
+            unlocked: Some(true),
+        });
+        shared
+    }
+
+    #[test]
+    fn pending_login_host_change_clears_without_vault_call() {
+        let vault = MockVault::start(|_, _| json!({ "ok": true, "result": {} }));
+        let shared = mock_vault_shared(vault.port);
+        let args = json!({
+            "username": "alice",
+            "password": "pw-a",
+            "title": "A",
+            "url": "https://a.example/login",
+        });
+        let out = vault_page_call(&shared, 7, "login_attempt", &args, "a.example", 0);
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(shared.login_get(7).unwrap().host, "a.example");
+
+        let out = vault_page_call(&shared, 7, "login_outcome", &json!({}), "b.example", 0);
+        assert_eq!(out, json!({ "ok": true, "prompt": null }));
+        assert!(shared.login_get(7).is_none());
+
+        let out = vault_page_call(&shared, 7, "login_attempt", &args, "a.example", 0);
+        assert_eq!(out["ok"], json!(true));
+        let out = vault_page_call(&shared, 7, "login_save", &json!({}), "b.example", 0);
+        assert_eq!(out["ok"], json!(false));
+        assert_eq!(out["error"]["code"], "NO_PENDING");
+        assert!(shared.login_get(7).is_none());
+        assert!(vault.requests().is_empty(), "host mismatch must not call the vault");
+    }
+
+    #[test]
+    fn pending_login_only_sends_path_for_changed_entry() {
+        let vault = MockVault::start(|path, body| match path {
+            "/api/autofill/save-check" => {
+                if body["username"] == "changed" {
+                    json!({ "ok": true, "result": { "state": "changed", "path": "/Creds/example.com/1" } })
+                } else {
+                    json!({ "ok": true, "result": { "state": "new", "path": "/Should/Not/Be/Used" } })
+                }
+            }
+            "/api/autofill/save" => json!({
+                "ok": true,
+                "result": { "state": "saved", "saved": true },
+            }),
+            _ => json!({
+                "ok": false,
+                "error": { "code": "NOT_FOUND", "message": path },
+            }),
+        });
+        let shared = mock_vault_shared(vault.port);
+
+        let fresh = json!({
+            "username": "fresh",
+            "password": "pw-fresh",
+            "title": "Fresh",
+            "url": "https://example.com/login",
+        });
+        let out = vault_page_call(&shared, 11, "login_attempt", &fresh, "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        shared.login_set_path(11, "/Stale/Path".into());
+        let out = vault_page_call(&shared, 11, "login_outcome", &json!({}), "example.com", 0);
+        assert_eq!(out["prompt"]["kind"], "fresh");
+        assert_eq!(out["prompt"]["path"], "");
+        assert_eq!(shared.login_get(11).unwrap().path, "");
+        let out = vault_page_call(&shared, 11, "login_save", &json!({}), "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        assert!(shared.login_get(11).is_none());
+
+        let changed = json!({
+            "username": "changed",
+            "password": "pw-changed",
+            "title": "Changed",
+            "url": "https://example.com/login",
+        });
+        let out = vault_page_call(&shared, 12, "login_attempt", &changed, "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        let out = vault_page_call(&shared, 12, "login_outcome", &json!({}), "example.com", 0);
+        assert_eq!(out["prompt"]["kind"], "changed");
+        assert_eq!(out["prompt"]["path"], "/Creds/example.com/1");
+        assert_eq!(shared.login_get(12).unwrap().path, "/Creds/example.com/1");
+        let out = vault_page_call(&shared, 12, "login_save", &json!({}), "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        assert!(shared.login_get(12).is_none());
+
+        let requests = vault.requests();
+        let saves: Vec<Value> = requests
+            .iter()
+            .filter(|(path, _)| path == "/api/autofill/save")
+            .map(|(_, body)| body.clone())
+            .collect();
+        assert_eq!(saves.len(), 2);
+        let saved_fresh = saves.iter().find(|body| body["username"] == "fresh").unwrap();
+        assert!(saved_fresh.get("path").is_none(), "fresh save must omit path: {saved_fresh}");
+        let saved_changed = saves.iter().find(|body| body["username"] == "changed").unwrap();
+        assert_eq!(saved_changed["path"], "/Creds/example.com/1");
+    }
+
+    #[test]
+    fn pending_login_attempt_rejects_empty_password_and_caps_fields() {
+        let shared = VaultShared::new();
+        let base = json!({
+            "username": "alice",
+            "password": "pw",
+            "title": "Login",
+            "url": "https://example.com/login",
+        });
+        let out = vault_page_call(&shared, 21, "login_attempt", &base, "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        let empty = json!({
+            "username": "alice",
+            "password": "",
+            "title": "Login",
+            "url": "https://example.com/login",
+        });
+        let out = vault_page_call(&shared, 21, "login_attempt", &empty, "example.com", 0);
+        assert_eq!(out["ok"], json!(false));
+        assert_eq!(out["error"]["code"], "BAD_REQUEST");
+        assert_eq!(shared.login_get(21).unwrap().password, "pw");
+
+        let long = json!({
+            "username": "u".repeat(300),
+            "password": "p".repeat(600),
+            "title": "t".repeat(250),
+            "url": format!("https://example.com/{}", "x".repeat(3000)),
+        });
+        let out = vault_page_call(&shared, 22, "login_attempt", &long, "example.com", 0);
+        assert_eq!(out["ok"], json!(true));
+        let pending = shared.login_get(22).unwrap();
+        assert_eq!(pending.username.chars().count(), 256);
+        assert_eq!(pending.password.chars().count(), 512);
+        assert_eq!(pending.title.chars().count(), 200);
+        assert_eq!(pending.url.chars().count(), 2048);
+        assert_eq!(pending.host, "example.com");
+
+        let out = vault_page_call(&shared, 23, "login_attempt", &base, "", 0);
+        assert_eq!(out["ok"], json!(false));
+        assert_eq!(out["error"]["code"], "BAD_REQUEST");
     }
 }
