@@ -82,7 +82,7 @@
       containerErr_empty: 'Enter a container name.', containerErr_duplicate: 'That name is already used.',
       containerErr_too_long: 'Name is too long (max 40 characters).', containerErr_too_many: 'Too many containers.',
       containerErr_default: 'Could not save the container.',
-      sessionsTitle: 'Sessions', sessionDefault: 'Default', sessionAdd: 'New session',
+      sessionsTitle: 'Sessions', sessionAll: 'All', sessionDefault: 'Default', sessionAdd: 'New session',
       sessionNamePh: 'e.g. Social Media, AI, Shopping…', sessionCreate: 'Create',
       sessionEdit: 'Edit session', sessionDelete: 'Delete session',
       sessionDeleteConfirm: 'Delete “{name}” ({n} tabs)?',
@@ -119,6 +119,7 @@
       splitReverse: 'Reverse position', splitStacked: 'Change to stacked view', splitSideBySide: 'Change to side-by-side view',
       splitAddTab: 'Add tab to new split view', splitNewWithCurrent: 'New split view with current tab',
       splitNoTabs: 'No other tab available', splitPickerTitle: 'Choose a tab to split with',
+      splitPickerSearch: 'Search tabs…',
       splitDragSetting: 'Allow split view drag-and-drop on left, right, or bottom edge of window',
       sbSecure: 'Secure connection (HTTPS)', sbNotSecure: 'Connection is not secure (HTTP)', sbPrivate: 'Private tab', sbInternal: 'Hermes Browser page',
       sbProxyOn: 'Proxy: On', sbProxyOff: 'Proxy: Off', sbProxyLbl: 'Proxy',
@@ -372,7 +373,7 @@
       containerErr_empty: 'نام کانتینر را بنویسید.', containerErr_duplicate: 'این نام قبلاً استفاده شده.',
       containerErr_too_long: 'نام کوتاه‌تر بنویس (حداکثر ۴۰ نویسه).', containerErr_too_many: 'تعداد کانتینرها به سقف رسیده.',
       containerErr_default: 'ذخیره نشد.',
-      sessionsTitle: 'سشن‌ها', sessionDefault: 'پیش‌فرض', sessionAdd: 'سشن جدید',
+      sessionsTitle: 'سشن‌ها', sessionAll: 'همه', sessionDefault: 'پیش‌فرض', sessionAdd: 'سشن جدید',
       sessionNamePh: 'مثلاً: شبکه‌ی اجتماعی، هوش مصنوعی، خرید دوربین…', sessionCreate: 'ساختن',
       sessionEdit: 'ویرایش سشن', sessionDelete: 'حذف سشن',
       sessionDeleteConfirm: 'سشن «{name}» ({n} زبانه) حذف شود؟',
@@ -409,6 +410,7 @@
       splitReverse: 'جابه‌جایی جای نماها', splitStacked: 'تغییر به نمای بالا و پایین', splitSideBySide: 'تغییر به نمای کنار هم',
       splitAddTab: 'افزودن زبانه به نمای تقسیم‌شدهٔ جدید', splitNewWithCurrent: 'نمای تقسیم‌شدهٔ جدید با زبانهٔ فعلی',
       splitNoTabs: 'زبانهٔ دیگری در دسترس نیست', splitPickerTitle: 'یک زبانه برای تقسیم انتخاب کنید',
+      splitPickerSearch: 'جستجوی زبانه‌ها…',
       splitDragSetting: 'اجازهٔ کشیدن زبانه به لبه‌های چپ، راست یا پایین پنجره برای نمای تقسیم‌شده',
       sbSecure: 'اتصال امن (HTTPS)', sbNotSecure: 'اتصال ناامن (HTTP)', sbPrivate: 'تب ناشناس', sbInternal: 'صفحهٔ داخلی مرورگر هرمس',
       sbProxyOn: 'پروکسی: روشن', sbProxyOff: 'پروکسی: خاموش', sbProxyLbl: 'پروکسی',
@@ -664,6 +666,7 @@
     const gd = document.getElementById('gw-dot');
     if (gd) gd.title = gwTitle();
     document.querySelectorAll('[data-i18n-ph]').forEach((e) => { e.placeholder = t(e.dataset.i18nPh); });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((e) => { e.placeholder = t(e.dataset.i18nPlaceholder); });
     document.querySelectorAll('details.thought > summary').forEach((sm) => { sm.textContent = t('thinking'); });
     renderProjects();
     renderSessions();
@@ -5151,6 +5154,16 @@
     const listBox = $('#pv-sp-list');
     if (listBox) {
       listBox.textContent = '';
+      const allRow = el('div', 'pv-sess-row pv-sess-all');
+      allRow.style.setProperty('--rc', 'var(--muted)');
+      allRow.appendChild(el('span', 'pv-sess-row-dot'));
+      const allMeta = el('div', 'pv-sess-row-meta');
+      allMeta.appendChild(el('div', 'pv-sess-row-name', t('sessionAll')));
+      allMeta.appendChild(el('div', 'pv-sess-row-sub', t('grpTabsCount').replace('{n}', String(totalTabs))));
+      allRow.appendChild(allMeta);
+      allRow.onclick = () => { closeSessionsPopover(); openAllTabsSheet(); };
+      listBox.appendChild(allRow);
+      listBox.appendChild(el('div', 'pv-sp-sep'));
       for (const s of list) {
         const hex = pvSessionHex(s);
         const sLabel = pvSessionLabel(s);
@@ -5328,6 +5341,7 @@
     const pop = $('#pv-sessions-pop');
     if (!pop) return;
     closePvCtx();
+    closeSplitPicker();
     closeHibPopover();
     pvSessionEditId = 0;
     pvSessionConfirmId = 0;
@@ -5579,6 +5593,7 @@
   function openHibPopover() {
     const btn = $('#pv-hib-btn'), m = $('#pv-hib');
     if (!btn || !m) return;
+    closeSplitPicker();
     renderHibPopover();
     m.hidden = false;
     pvHibOpen = true;
@@ -6854,30 +6869,269 @@
     if (row) return row.getBoundingClientRect();
     return { left: window.innerWidth / 2 - 1, top: 90, width: 1, height: 1 };
   }
-  function openSplitPicker(leftId) {
-    const candidates = (pvState.tabs || []).filter((tab) => tab.id !== leftId && splitEligibleLocal(tab));
-    const items = [{ header: true, label: t('splitPickerTitle') }];
-    if (!candidates.length) {
-      items.push({ label: t('splitNoTabs'), disabled: true });
-    } else {
-      for (const tab of candidates) {
-        const item = {
-          label: pvTabLabel(tab),
-          onClick: () => send({ cmd: 'pv_split_with', left: leftId, right: tab.id, axis: 'h' }),
-        };
-        if (tab.container > 0) {
-          const c = pvContainer(tab.container);
-          if (c) item.dot = pvCtxColor(c);
-        }
-        items.push(item);
+  // Split picker popover: an in-page tab card chooser (thumbnails + favicons) instead of the
+  // native GTK menu, which cannot show images.
+  let pvSplitPickerOpen = false, pvSplitPickerLeft = 0;
+  let pvSplitPickerSig = null, pvSplitPickerSelId = 0;
+  let pvSplitPickerThumbUrls = new Set(), pvSplitPickerOpenSeq = 0, pvSplitPickerIgnorePointer = false;
+  function pvSplitPickerRtl() { return document.documentElement.dir === 'rtl' || lang === 'fa'; }
+  function pvSplitPickerCandidates() {
+    return (pvState.tabs || []).filter((tab) => tab.id !== pvSplitPickerLeft && splitEligibleLocal(tab));
+  }
+  function pvSplitPickerVisibleCards() {
+    const grid = $('#pv-sp-grid');
+    if (!grid) return [];
+    return Array.from(grid.querySelectorAll('.pv-sp-card')).filter((c) => !c.hidden);
+  }
+  function pvSplitPickerSelect(id) {
+    pvSplitPickerSelId = Number(id) || 0;
+    const grid = $('#pv-sp-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.pv-sp-card').forEach((c) => {
+      const on = Number(c.dataset.tabId) === pvSplitPickerSelId && !c.hidden;
+      c.classList.toggle('sel', on);
+      c.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  function pvSplitPickerApplyFilter() {
+    const grid = $('#pv-sp-grid'), empty = $('#pv-sp-empty'), filter = $('#pv-sp-filter');
+    if (!grid) return;
+    const q = filter ? String(filter.value || '').trim().toLowerCase() : '';
+    let visible = 0, selVisible = false;
+    grid.querySelectorAll('.pv-sp-card').forEach((c) => {
+      const hit = !q || (c.dataset.search || '').includes(q);
+      c.hidden = !hit;
+      if (hit) {
+        visible++;
+        if (Number(c.dataset.tabId) === pvSplitPickerSelId) selVisible = true;
       }
+    });
+    if (pvSplitPickerSelId && !selVisible) pvSplitPickerSelect(0);
+    if (empty) empty.hidden = visible > 0;
+  }
+  function pvSplitPickerCard(tab) {
+    const card = el('button', 'pv-sp-card pv-thumb-card');
+    card.type = 'button';
+    card.setAttribute('role', 'option');
+    card.setAttribute('aria-selected', 'false');
+    card.dataset.tabId = String(tab.id);
+    const url = tab.url || '';
+    card.dataset.bmUrl = url;
+    const label = pvTabLabel(tab);
+    card.dataset.search = (label + ' ' + url).toLowerCase();
+    card.title = url;
+    const tc = tab.container > 0 ? pvContainer(tab.container) : null;
+    if (tc) {
+      card.classList.add('has-ctx');
+      card.style.setProperty('--ctx-color', pvCtxColor(tc));
     }
-    openPvNativeMenu(pvSplitPickerAnchor(leftId), items);
+    const thumb = el('div', 'pv-bm-thumb');
+    if (url && pvThumbs[url]) {
+      thumb.style.backgroundImage = `url("${pvThumbs[url]}")`;
+      thumb.classList.add('has-img');
+    } else if (url && !pvSplitPickerThumbUrls.has(url)) {
+      pvSplitPickerThumbUrls.add(url);
+      send({ cmd: 'pv_thumb', url });
+    }
+    const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const fbChar = ((host || label || '?').replace(/^www\./, '').trim()[0] || '?').toUpperCase();
+    thumb.appendChild(el('div', 'pv-sc-fallback', fbChar));
+    const meta = el('div', 'pv-sp-meta');
+    const fav = el('span', 'pv-sp-fav');
+    fav.appendChild(pvTabIcon(tab));
+    const name = el('span', 'pv-sp-name', label);
+    name.dir = 'auto';
+    meta.append(fav, name, el('span', 'pv-sp-ctx', tc ? tc.name : ''));
+    card.append(thumb, meta);
+    card.onclick = () => {
+      const leftId = pvSplitPickerLeft;
+      closeSplitPicker();
+      send({ cmd: 'pv_split_with', left: leftId, right: tab.id, axis: 'h' });
+    };
+    return card;
+  }
+  function renderSplitPicker() {
+    if (!pvSplitPickerOpen) return;
+    const panel = $('#pv-split-picker');
+    if (!panel || panel.hidden) return;
+    const left = (pvState.tabs || []).find((tab) => tab.id === pvSplitPickerLeft);
+    if (!pvState.open || !left || !splitEligibleLocal(left) || left.split) { closeSplitPicker(); return; }
+    const candidates = pvSplitPickerCandidates();
+    const sig = candidates.map((tab) => {
+      const tc = tab.container > 0 ? pvContainer(tab.container) : null;
+      return [tab.id, pvTabLabel(tab), tab.url || '', tab.container || 0, tc ? tc.name : '', tab.favicon || ''].join('\u0001');
+    }).join('\u0002');
+    if (sig !== pvSplitPickerSig) {
+      pvSplitPickerSig = sig;
+      const grid = $('#pv-sp-grid');
+      if (grid) {
+        const scrollTop = grid.scrollTop;
+        grid.textContent = '';
+        for (const tab of candidates) grid.appendChild(pvSplitPickerCard(tab));
+        grid.scrollTop = scrollTop;
+      }
+      pvSplitPickerApplyFilter();
+      if (pvSplitPickerSelId) pvSplitPickerSelect(pvSplitPickerSelId);
+      positionSplitPicker(pvSplitPickerLeft);
+    }
+  }
+  function pvSplitPickerRows(cards) {
+    const rows = [];
+    for (const card of cards) {
+      let row = rows.find((r) => Math.abs(r.top - card.offsetTop) < 2);
+      if (!row) { row = { top: card.offsetTop, cards: [] }; rows.push(row); }
+      row.cards.push(card);
+    }
+    rows.sort((a, b) => a.top - b.top);
+    return rows;
+  }
+  function pvSplitPickerMove(key, focusCard) {
+    const cards = pvSplitPickerVisibleCards();
+    if (!cards.length) return;
+    const rtl = pvSplitPickerRtl();
+    let cur = cards.find((c) => Number(c.dataset.tabId) === pvSplitPickerSelId);
+    if (!cur) {
+      const pickLast = key === 'ArrowUp' || (!rtl && key === 'ArrowLeft') || (rtl && key === 'ArrowRight');
+      cur = pickLast ? cards[cards.length - 1] : cards[0];
+      pvSplitPickerSelect(Number(cur.dataset.tabId));
+      cur.scrollIntoView({ block: 'nearest' });
+      if (focusCard) { try { cur.focus({ preventScroll: true }); } catch (_) {} }
+      return;
+    }
+    const rows = pvSplitPickerRows(cards);
+    const rowIdx = rows.findIndex((r) => r.cards.includes(cur));
+    if (rowIdx < 0) return;
+    const colIdx = rows[rowIdx].cards.indexOf(cur);
+    let next = cur;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const targetRow = rowIdx + (key === 'ArrowDown' ? 1 : -1);
+      if (targetRow >= 0 && targetRow < rows.length) {
+        next = rows[targetRow].cards[Math.min(colIdx, rows[targetRow].cards.length - 1)] || cur;
+      }
+    } else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+      const step = key === 'ArrowRight' ? (rtl ? -1 : 1) : (rtl ? 1 : -1);
+      const nextCol = colIdx + step;
+      if (nextCol >= 0 && nextCol < rows[rowIdx].cards.length) next = rows[rowIdx].cards[nextCol];
+    }
+    pvSplitPickerSelect(Number(next.dataset.tabId));
+    next.scrollIntoView({ block: 'nearest' });
+    if (focusCard) { try { next.focus({ preventScroll: true }); } catch (_) {} }
+  }
+  function pvSplitPickerKeydown(e) {
+    if (!pvSplitPickerOpen) return;
+    const target = e.target;
+    const filter = $('#pv-sp-filter');
+    const inFilter = target === filter;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSplitPicker();
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (inFilter) return;
+      if (!target || !target.closest || !target.closest('#pv-split-picker')) return;
+      e.preventDefault();
+      pvSplitPickerMove(e.key, !!(target.closest && target.closest('.pv-sp-card')));
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!target || !target.closest || !target.closest('#pv-split-picker')) return;
+      e.preventDefault();
+      pvSplitPickerMove(e.key, !!(target.closest && target.closest('.pv-sp-card')));
+      return;
+    }
+    if (e.key === 'Enter' && inFilter) {
+      e.preventDefault();
+      const cards = pvSplitPickerVisibleCards();
+      const selected = cards.find((c) => Number(c.dataset.tabId) === pvSplitPickerSelId);
+      const pick = selected || cards[0];
+      if (pick) pick.click();
+    }
+  }
+  function positionSplitPicker(leftId) {
+    const panel = $('#pv-split-picker');
+    if (!panel) return;
+    const a = pvSplitPickerAnchor(leftId);
+    const aw = Number(a.width) || 0, ah = Number(a.height) || 0;
+    const aLeft = Number.isFinite(a.left) ? a.left : 8;
+    const aRight = a.right != null ? a.right : aLeft + aw;
+    const aTop = Number.isFinite(a.top) ? a.top : 90;
+    const aBottom = a.bottom != null ? a.bottom : aTop + ah;
+    const vw = window.innerWidth, vh = window.innerHeight, m = 8;
+    const pw = panel.offsetWidth || Math.min(560, vw - 16);
+    const ph = panel.offsetHeight || 0;
+    let left = pvSplitPickerRtl() ? aRight - pw : aLeft;
+    left = Math.max(m, Math.min(left, vw - pw - m));
+    let top = aBottom + 6;
+    if (top + ph > vh - m) {
+      const above = aTop - ph - 6;
+      top = above >= m ? above : Math.max(m, Math.min(top, vh - ph - m));
+    }
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+  }
+  function openSplitPicker(leftId) {
+    const left = (pvState.tabs || []).find((tab) => tab.id === leftId);
+    if (!left || !splitEligibleLocal(left) || left.split) return;
+    const panel = $('#pv-split-picker');
+    if (!panel) return;
+    closePvCtx();
+    closeTabSheet();
+    closeSuggest();
+    closeAllPvPanels();
+    closeHibPopover();
+    closeSessionsPopover();
+    pvSplitPickerOpen = true;
+    pvSplitPickerLeft = leftId;
+    pvSplitPickerSig = null;
+    pvSplitPickerSelId = 0;
+    pvSplitPickerThumbUrls = new Set();
+    const filter = $('#pv-sp-filter');
+    if (filter) filter.value = '';
+    panel.hidden = false;
+    renderSplitPicker();
+    if (!pvSplitPickerOpen) return;
+    positionSplitPicker(leftId);
+    pvSplitPickerIgnorePointer = true;
+    const seq = ++pvSplitPickerOpenSeq;
+    setTimeout(() => {
+      if (seq === pvSplitPickerOpenSeq) pvSplitPickerIgnorePointer = false;
+    }, 0);
+    if (filter) { try { filter.focus(); } catch (_) {} }
+    syncOverlay();
+  }
+  function closeSplitPicker() {
+    if (!pvSplitPickerOpen) return;
+    pvSplitPickerOpenSeq++;
+    pvSplitPickerOpen = false;
+    pvSplitPickerLeft = 0;
+    pvSplitPickerSig = null;
+    pvSplitPickerSelId = 0;
+    pvSplitPickerIgnorePointer = false;
+    pvSplitPickerThumbUrls.clear();
+    const panel = $('#pv-split-picker');
+    if (panel) {
+      panel.hidden = true;
+      const grid = $('#pv-sp-grid');
+      if (grid) grid.textContent = '';
+      const empty = $('#pv-sp-empty');
+      if (empty) empty.hidden = true;
+      const filter = $('#pv-sp-filter');
+      if (filter) filter.value = '';
+    }
+    syncOverlay();
   }
   window.__pvSplitPicker = () => {
     const a = (pvState.tabs || []).find((tab) => tab.active);
     if (a && splitEligibleLocal(a) && !a.split) openSplitPicker(a.id);
   };
+  {
+    const sp = $('#pv-split-picker');
+    if (sp) sp.addEventListener('keydown', pvSplitPickerKeydown);
+    const spf = $('#pv-sp-filter');
+    if (spf) spf.addEventListener('input', pvSplitPickerApplyFilter);
+  }
   /// Right-click menu on a tab: native GTK popup so the live page stays visible.
   function pvTabMenu(e, tab) {
     e.preventDefault();
@@ -6951,6 +7205,7 @@
     e.preventDefault();
     e.stopPropagation();
     closePvCtx();
+    closeSplitPicker();
     const m = $('#pv-ctx');
     m.textContent = '';
     m.classList.add('grp');
@@ -7717,6 +7972,7 @@
     }
   }
   function renderSuggest() {
+    if (pvSplitPickerOpen) closeSplitPicker();
     const box = $('#pv-suggest');
     if (!box) return;
     box.dir = 'ltr';
@@ -8086,6 +8342,7 @@
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     closePvCtx();
+    closeSplitPicker();
     const m = $('#pv-ctx');
     m.textContent = '';
     for (const s of (sources || [])) {
@@ -8117,6 +8374,7 @@
   };
   // Narrow-pane tab sheet (Chrome-mobile style): a page of tab cards instead of a pill row.
   let pvSheetOpen = false;
+  let pvSheetAll = false;
   let pvVtabsHover = false;
   /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
   function browserWin() { return document.body.dataset.window === 'browser'; }
@@ -8593,7 +8851,7 @@
   let imgViewerShown = false;
   function wantPvOverlay() {
     // pvNewTabMode, pvErrorMode, and pvPanelMode are intentionally not listed: their tabs hide the page host via the `web` condition in sync_content (kind != "web", empty URL, or active error).
-    return imgViewerShown || pvSheetOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvHibOpen || pvSessionsOpen || (!browserWin() && !launcherBackdrop.hidden);
+    return imgViewerShown || pvSheetOpen || pvSplitPickerOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvHibOpen || pvSessionsOpen || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
@@ -8648,6 +8906,7 @@
   function closeTabSheet() {
     if (!pvSheetOpen) return;
     pvSheetOpen = false;
+    pvSheetAll = false;
     const sh = $('#pv-tabsheet');
     if (sh) sh.hidden = true;
     const tc = $('#pv-tabcount');
@@ -8736,12 +8995,24 @@
     if (!list) return;
     list.textContent = '';
     const allSessions = pvSessions();
+    const totalAllTabs = allSessions.reduce((a, s) => a + (Number(s.tabCount) || 0), 0);
+    const allTabs = Array.isArray(pvState.allTabs) ? pvState.allTabs : null;
+    const allView = pvSheetAll && !!allTabs;
     if (sessBar) {
       sessBar.textContent = '';
       if (allSessions.length > 1) {
         sessBar.hidden = false;
+        const allChip = el('button', 'pv-sheet-schip pv-sheet-schip-all' + (allView ? ' active' : ''));
+        allChip.type = 'button';
+        allChip.append(el('span', '', t('sessionAll')),
+          el('span', 'pv-sheet-scount', String(totalAllTabs)));
+        allChip.onclick = () => {
+          pvSheetAll = true;
+          renderTabSheet();
+        };
+        sessBar.appendChild(allChip);
         for (const s of allSessions) {
-          const chip = el('button', 'pv-sheet-schip' + (s.active ? ' active' : ''));
+          const chip = el('button', 'pv-sheet-schip' + (s.active && !allView ? ' active' : ''));
           chip.type = 'button';
           chip.style.setProperty('--sc', pvSessionHex(s));
           chip.append(
@@ -8750,7 +9021,9 @@
             el('span', 'pv-sheet-scount', String(s.tabCount || 0)),
           );
           chip.onclick = () => {
+            pvSheetAll = false;
             if (!s.active) send({ cmd: 'pv_session_switch', session: s.id });
+            else renderTabSheet();
           };
           sessBar.appendChild(chip);
         }
@@ -8759,31 +9032,46 @@
       }
     }
     const tabs = pvState.tabs || [];
-    $('#pv-sheet-count').textContent = String(tabs.length);
-    for (const run of pvSplitRuns(pvGroupRuns(tabs, true))) {
-      if (run.split) { list.appendChild(pvSheetSplitCard(run.split[0], run.split[1])); continue; }
-      if (run.tab) { list.appendChild(pvSheetCard(run.tab)); continue; }
-      const g = run.group;
-      const head = el('div', 'pv-sheet-grp');
-      head.style.setProperty('--grp', pvGrpColor(g.color));
-      head.appendChild(el('i'));
-      if (g.name) head.appendChild(el('span', 'n', g.name));
-      head.appendChild(el('span', 'c', t('grpTabsCount').replace('{n}', String(run.tabs.length))));
-      list.appendChild(head);
-      for (const it of pvPairItems(run.tabs)) {
-        if (it.split) list.appendChild(pvSheetSplitCard(it.split[0], it.split[1]));
-        else list.appendChild(pvSheetCard(it.tab));
+    if (allView) {
+      $('#pv-sheet-count').textContent = String(totalAllTabs);
+      for (const s of allSessions) {
+        const sTabs = allTabs.filter((t) => t.session === s.id);
+        if (!sTabs.length) continue;
+        const head = el('div', 'pv-sheet-grp pv-sheet-sess-sec');
+        head.style.setProperty('--grp', pvSessionHex(s));
+        head.appendChild(el('i'));
+        head.appendChild(el('span', 'n', pvSessionLabel(s)));
+        head.appendChild(el('span', 'c', t('grpTabsCount').replace('{n}', String(sTabs.length))));
+        list.appendChild(head);
+        for (const tab of sTabs) list.appendChild(pvSheetCard(tab));
       }
-    }
-    const hibernated = pvState.hibernated || [];
-    if (hibernated.length) {
-      const sec = el('div', 'pv-sheet-sec');
-      const total = pvState.hibTabs != null ? Number(pvState.hibTabs) || 0
-        : hibernated.reduce((a, h) => a + (Number(h.tabs) || 0), 0);
-      sec.append(el('span', '', t('hibGroups')),
-        el('span', 'c', t('hibSummary').replace('{g}', String(hibernated.length)).replace('{t}', String(total))));
-      list.appendChild(sec);
-      for (const h of hibernated) list.appendChild(pvHibRow(h, { sheet: true, closeSheet: true }));
+    } else {
+      $('#pv-sheet-count').textContent = String(tabs.length);
+      for (const run of pvSplitRuns(pvGroupRuns(tabs, true))) {
+        if (run.split) { list.appendChild(pvSheetSplitCard(run.split[0], run.split[1])); continue; }
+        if (run.tab) { list.appendChild(pvSheetCard(run.tab)); continue; }
+        const g = run.group;
+        const head = el('div', 'pv-sheet-grp');
+        head.style.setProperty('--grp', pvGrpColor(g.color));
+        head.appendChild(el('i'));
+        if (g.name) head.appendChild(el('span', 'n', g.name));
+        head.appendChild(el('span', 'c', t('grpTabsCount').replace('{n}', String(run.tabs.length))));
+        list.appendChild(head);
+        for (const it of pvPairItems(run.tabs)) {
+          if (it.split) list.appendChild(pvSheetSplitCard(it.split[0], it.split[1]));
+          else list.appendChild(pvSheetCard(it.tab));
+        }
+      }
+      const hibernated = pvState.hibernated || [];
+      if (hibernated.length) {
+        const sec = el('div', 'pv-sheet-sec');
+        const total = pvState.hibTabs != null ? Number(pvState.hibTabs) || 0
+          : hibernated.reduce((a, h) => a + (Number(h.tabs) || 0), 0);
+        sec.append(el('span', '', t('hibGroups')),
+          el('span', 'c', t('hibSummary').replace('{g}', String(hibernated.length)).replace('{t}', String(total))));
+        list.appendChild(sec);
+        for (const h of hibernated) list.appendChild(pvHibRow(h, { sheet: true, closeSheet: true }));
+      }
     }
     if (footBar) {
       footBar.textContent = '';
@@ -8814,6 +9102,7 @@
   let pvPopupSeq = 0, pvPopupActions = null;
   function openPvNativeMenu(rect, items, opts) {
     closePvCtx();
+    closeSplitPicker();
     const seq = ++pvPopupSeq;
     const map = {};
     let idx = 0;
@@ -8907,6 +9196,7 @@
     syncOverlay();
   }
   function closeAllPvPanels() {
+    closeSplitPicker();
     closeHistoryPanel();
     closeCredsPanel();
     closeDownloadsPanel();
@@ -9067,6 +9357,7 @@
   }
   function openHistoryRowMenu(ev, e) {
     closePvCtx();
+    closeSplitPicker();
     const m = $('#pv-ctx');
     m.textContent = '';
     const rm = el('button', 'pv-ctx-item', t('removeFromHistory'));
@@ -9283,6 +9574,7 @@
   };
   function openCredRowMenu(ev, c, copyBtn) {
     closePvCtx();
+    closeSplitPicker();
     const m = $('#pv-ctx');
     m.textContent = '';
     const add = (label, fn, disabled) => {
@@ -9580,6 +9872,7 @@
     }
   });
   document.addEventListener('pointerdown', (e) => {
+    if (pvSplitPickerOpen && !pvSplitPickerIgnorePointer && !(e.target && e.target.closest && e.target.closest('#pv-split-picker'))) closeSplitPicker();
     if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx();
     if (pvHibOpen && !e.target.closest('#pv-hib, #pv-hib-btn')) closeHibPopover();
     if (pvSessionsOpen && !e.target.closest('#pv-sessions-pop, #pv-session-btn, #pv-vtabs-session, #pv-vtabs-sess-mini, .pv-vdock-add, #pvs-tabs')) closeSessionsPopover();
@@ -9587,6 +9880,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       pvDragCancel();
+      closeSplitPicker();
       closePvCtx();
       closeNtDrawer();
       closeAllPvPanels();
@@ -10986,6 +11280,7 @@
         e.stopPropagation();
         const r = engBtn.getBoundingClientRect();
         closePvCtx();
+        closeSplitPicker();
         const m = $('#pv-ctx');
         m.textContent = '';
         for (const [k, label] of Object.entries(PV_ENGINE_NAMES)) {
@@ -11647,6 +11942,7 @@
     if ('overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
     renderPvChrome(!metaSkipped);
+    renderSplitPicker();
     renderPipCard();
     if (!metaSkipped) pvMetaRendered = true;
     syncOverlay();
@@ -11688,6 +11984,7 @@
     e.preventDefault();
     e.stopPropagation();
     closePvCtx();
+    closeSplitPicker();
     const m = $('#pv-ctx');
     m.textContent = '';
     const add = (c, none) => {
@@ -11742,6 +12039,7 @@
   $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
   $('#pv-zoom-btn').onclick = () => send({ cmd: 'pv_zoom', dir: 0 });
   window.addEventListener('resize', () => {
+    closeSplitPicker();
     if (!pvState.open || pvState.fill) { applyPvWidth(); return; }
     const c = clampPvW(pvW);
     if (c !== pvW) { pvW = c; send({ cmd: 'pv_width', width: pvW }); }
@@ -11755,8 +12053,20 @@
     else if (e && e.shiftKey) send({ cmd: 'pv_reload_hard' });
     else send({ cmd: 'pv_reload' });
   };
+  function openAllTabsSheet() {
+    closeSplitPicker();
+    pvSheetAll = true;
+    pvSheetOpen = true;
+    $('#pv-tabsheet').hidden = false;
+    $('#pv-tabcount').classList.add('on');
+    const pa = $('#pv-tab-active'); if (pa) pa.classList.add('on');
+    renderTabSheet();
+    syncOverlay();
+  }
   function toggleTabSheet() {
     if (pvSheetOpen) { closeTabSheet(); return; }
+    closeSplitPicker();
+    pvSheetAll = false;
     pvSheetOpen = true;
     $('#pv-tabsheet').hidden = false;
     $('#pv-tabcount').classList.add('on');
@@ -11995,7 +12305,10 @@
     if (!d || d.pointerId !== e.pointerId) return;
     pvDragClear();
   });
-  window.addEventListener('blur', () => { if (pvTabDrag) pvDragCancel(); });
+  window.addEventListener('blur', () => {
+    if (pvTabDrag) pvDragCancel();
+    closeSplitPicker();
+  });
   $('#changes-btn').onclick = () => {
     refreshChanges(true);
     send({ cmd: 'pv_git_tab' });

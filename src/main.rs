@@ -10236,7 +10236,7 @@ impl PreviewCtl {
             let hib_tabs: usize = s.hib_groups.iter()
                 .map(|g| g["tabs"].as_array().map(|a| a.len()).unwrap_or(0))
                 .sum();
-            let tabs: Vec<Value> = s.tabs.iter().filter(|t| t.session == s.active_session).map(|t| {
+            let tab_json = |t: &PvTab| -> Value {
                 let tab_url = t.url.borrow().clone();
                 let fav = {
                     let mut f = t.favicon.borrow_mut();
@@ -10282,8 +10282,11 @@ impl PreviewCtl {
                     "split": t.split,
                     "splitAxis": if t.split_axis { "v" } else { "h" },
                     "splitRatio": split_ratio_clamp(t.split_ratio),
+                    "session": t.session,
                 })
-            }).collect();
+            };
+            let all_tabs: Vec<Value> = s.tabs.iter().map(&tab_json).collect();
+            let tabs: Vec<Value> = all_tabs.iter().filter(|v| v["session"] == json!(s.active_session)).cloned().collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
                 + (if s.pending_cred.is_some() { 30 } else { 0 })
                 + (if split_narrow { SPLIT_BAR_H } else { 0 });
@@ -10312,6 +10315,7 @@ impl PreviewCtl {
                 "activeSession": s.active_session,
                 "sessions": sessions,
                 "tabs": tabs,
+                "allTabs": all_tabs,
                 "containers": containers,
                 "groups": groups,
                 "hibernated": hibernated,

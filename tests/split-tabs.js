@@ -25,11 +25,13 @@ function runPage(scriptBody) {
     .replace('/*__PURE__*/', () => pureJs)
     .replace('/*__APP__*/', () => appJs)
     .replace('</body>', () => `<pre id="test-result"></pre><script>
-      try {
-        ${scriptBody}
-      } catch (e) {
-        document.getElementById('test-result').textContent = JSON.stringify({ __error: String(e && e.stack || e) });
-      }
+      (async () => {
+        try {
+          ${scriptBody}
+        } catch (e) {
+          document.getElementById('test-result').textContent = JSON.stringify({ __error: String(e && e.stack || e) });
+        }
+      })();
     </script></body>`);
   const file = path.join(tmp, 'split-tabs.html');
   fs.writeFileSync(file, html);
@@ -127,17 +129,95 @@ const out = runPage(`
   push(singleTabs());
   out.splitBtnHiddenNoSplit = splitBtn.hidden;
 
-  // 4. Active tab menu -> split picker -> pv_split_with.
-  push(singleTabs());
+  // 4. Active tab menu -> in-page split picker (tab cards with thumbnails) -> pv_split_with.
+  push([mkTab(1, true), mkTab(2, false), mkTab(3, false)]);
   clear();
   ctx(document.querySelector('#pv-tabs .pv-tab[data-tab-id="1"]'), 200, 130);
   const activeMenu = last('pv_popup_menu');
   out.activeMenuHasAdd = labelsOf(activeMenu).includes('Add tab to new split view');
+  clear();
   window.__pvPopupPick(activeMenu.id, 'i0');
-  const pickerMenu = last('pv_popup_menu');
-  out.pickerLabels = labelsOf(pickerMenu);
-  window.__pvPopupPick(pickerMenu.id, 'i0');
+  const picker = document.getElementById('pv-split-picker');
+  const pickerCards = () => Array.from(picker.querySelectorAll('#pv-sp-grid .pv-sp-card'));
+  out.pickerShown = !picker.hidden;
+  out.pickerPopupSent = msgs().some((m) => m.cmd === 'pv_popup_menu');
+  out.pickerCardCount = pickerCards().length;
+  out.pickerCard = pickerCards()[0] ? {
+    tabId: pickerCards()[0].dataset.tabId,
+    bmUrl: pickerCards()[0].dataset.bmUrl,
+    hasThumb: !!pickerCards()[0].querySelector('.pv-bm-thumb'),
+    label: pickerCards()[0].querySelector('.pv-sp-name').textContent,
+    icon: !!pickerCards()[0].querySelector('.pv-sp-fav .pv-tab-fav'),
+  } : null;
+  out.pickerEmptyHidden = document.getElementById('pv-sp-empty').hidden;
+  out.pickerFocused = document.activeElement === document.getElementById('pv-sp-filter');
+  out.pickerThumbReqs = msgs().filter((m) => m.cmd === 'pv_thumb').map((m) => m.url);
+
+  const filter = document.getElementById('pv-sp-filter');
+  filter.value = 'site 2';
+  filter.dispatchEvent(new Event('input', { bubbles: true }));
+  out.pickerFiltered = pickerCards().filter((c) => !c.hidden).length;
+  filter.value = 'zzz-no-match';
+  filter.dispatchEvent(new Event('input', { bubbles: true }));
+  out.pickerFilterEmptyShown = !document.getElementById('pv-sp-empty').hidden;
+  out.pickerFilterEmptyCards = pickerCards().filter((c) => !c.hidden).length;
+  filter.value = '';
+  filter.dispatchEvent(new Event('input', { bubbles: true }));
+
+  const pickerThumb = pickerCards()[0].querySelector('.pv-bm-thumb');
+  window.__pvThumb(pickerCards()[0].dataset.bmUrl, 'data:image/png;base64,AA==');
+  out.pickerThumbBg = pickerThumb.style.backgroundImage;
+  out.pickerThumbClass = pickerThumb.classList.contains('has-img');
+
+  filter.focus();
+  filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  out.pickerSel = pickerCards().filter((c) => c.classList.contains('sel')).map((c) => c.dataset.tabId);
+  out.pickerSelAria = pickerCards().filter((c) => c.classList.contains('sel')).map((c) => c.getAttribute('aria-selected'));
+
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  out.pickerEscClosed = picker.hidden;
+
+  window.__pvSplitPicker();
+  out.pickerReopened = !picker.hidden;
+  await new Promise((r) => setTimeout(r, 20));
+  document.body.dispatchEvent(pointer('pointerdown', 5, 5, 3));
+  out.pickerOutsideClosed = picker.hidden;
+
+  window.__pvSplitPicker();
+  clear();
+  pickerCards()[0].click();
   out.addSplitMsg = last('pv_split_with');
+  out.pickerClosedAfterPick = picker.hidden;
+
+  window.__pvSplitPicker();
+  clear();
+  filter.focus();
+  filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  out.pickerEnterMsg = last('pv_split_with');
+  out.pickerEnterClosed = picker.hidden;
+
+  // State pushes refresh cards in place, keep the filter value, and close when leftId disappears.
+  window.__pvSplitPicker();
+  filter.value = 'site';
+  filter.dispatchEvent(new Event('input', { bubbles: true }));
+  push([mkTab(1, true), Object.assign(mkTab(2, false), { title: 'Renamed Tab' }), mkTab(6, false)]);
+  out.pickerStateCount = pickerCards().length;
+  out.pickerStateFilter = filter.value;
+  out.pickerStateTitles = pickerCards().map((c) => c.querySelector('.pv-sp-name').textContent);
+  out.pickerStateVisible = pickerCards().filter((c) => !c.hidden).length;
+  push([mkTab(2, true)]);
+  out.pickerClosedLeftRemoved = picker.hidden;
+
+  push([
+    mkTab(1, true),
+    mkTab(2, false),
+    Object.assign(mkTab(3, false), { private: true }),
+    Object.assign(mkTab(4, false), { pinned: true }),
+    Object.assign(mkTab(5, false), { url: 'about:blank' }),
+  ]);
+  window.__pvSplitPicker();
+  out.pickerCandidates = pickerCards().map((c) => c.dataset.tabId);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 
   // 5. Inactive tab menu -> new split with current tab directly.
   push(singleTabs());
@@ -281,9 +361,39 @@ for (const label of ['Separate split view', 'Close other view', 'Reverse positio
 assert.strictEqual(out.splitBtnHiddenNoSplit, true, '#pv-split-btn hides without a split');
 
 assert.strictEqual(out.activeMenuHasAdd, true, 'active tab menu offers Add tab to new split view');
-assert(out.pickerLabels.includes('Choose a tab to split with'), 'picker has the chooser header');
-assert(out.pickerLabels.includes('Site 2 Title'), 'picker lists the other eligible tab');
+assert.strictEqual(out.pickerShown, true, 'the split picker is an in-page popover');
+assert.strictEqual(out.pickerPopupSent, false, 'the split picker does not open a native menu');
+assert.strictEqual(out.pickerCardCount, 2, 'the picker lists one card per eligible candidate');
+assert.deepStrictEqual(out.pickerCard, {
+  tabId: '2',
+  bmUrl: 'https://site2.example/page',
+  hasThumb: true,
+  label: 'Site 2 Title',
+  icon: true,
+}, 'each card carries its tab id, URL, thumbnail, icon and title');
+assert.strictEqual(out.pickerEmptyHidden, true, 'the empty state stays hidden while candidates exist');
+assert.strictEqual(out.pickerFocused, true, 'the filter gets focus when the picker opens');
+assert.deepStrictEqual(out.pickerThumbReqs, ['https://site2.example/page', 'https://site3.example/page'], 'opening the picker requests candidate thumbnails');
+assert.strictEqual(out.pickerFiltered, 1, 'the filter narrows the list to matching tabs');
+assert.strictEqual(out.pickerFilterEmptyShown, true, 'zero filter matches show #pv-sp-empty');
+assert.strictEqual(out.pickerFilterEmptyCards, 0, 'zero filter matches leave no visible cards');
+assert(String(out.pickerThumbBg).includes('data:image/png;base64,AA=='), '__pvThumb updates the picker card background');
+assert.strictEqual(out.pickerThumbClass, true, '__pvThumb marks the picker thumbnail as loaded');
+assert.deepStrictEqual(out.pickerSel, ['2'], 'ArrowDown selects the first visible card');
+assert.deepStrictEqual(out.pickerSelAria, ['true'], 'the selected card exposes aria-selected');
+assert.strictEqual(out.pickerEscClosed, true, 'Escape closes the split picker');
+assert.strictEqual(out.pickerReopened, true, '__pvSplitPicker reopens the popover');
+assert.strictEqual(out.pickerOutsideClosed, true, 'an outside pointerdown closes the split picker');
 assert.deepStrictEqual(out.addSplitMsg, { cmd: 'pv_split_with', left: 1, right: 2, axis: 'h' }, 'picker creates the split with the active tab on the left');
+assert.strictEqual(out.pickerClosedAfterPick, true, 'choosing a card closes the split picker');
+assert.deepStrictEqual(out.pickerEnterMsg, { cmd: 'pv_split_with', left: 1, right: 2, axis: 'h' }, 'Enter in the filter chooses the first matching card');
+assert.strictEqual(out.pickerEnterClosed, true, 'choosing with Enter closes the split picker');
+assert.strictEqual(out.pickerStateCount, 2, 'push_state refreshes the picker candidates');
+assert.strictEqual(out.pickerStateFilter, 'site', 'the filter value survives a state push');
+assert.deepStrictEqual(out.pickerStateTitles, ['Renamed Tab', 'Site 6 Title'], 'cards update with fresh titles');
+assert.strictEqual(out.pickerStateVisible, 2, 'the filter applies to the refreshed cards');
+assert.strictEqual(out.pickerClosedLeftRemoved, true, 'invalidating leftId closes the picker');
+assert.deepStrictEqual(out.pickerCandidates, ['2'], 'private, pinned and about:blank tabs stay out of the picker');
 assert.strictEqual(out.inactiveMenuHasNewWithCurrent, true, 'inactive tab menu offers New split view with current tab');
 assert.deepStrictEqual(out.newWithCurrentMsg, { cmd: 'pv_split_with', left: 1, right: 2, axis: 'h' }, 'inactive tab starts split with the current tab');
 
