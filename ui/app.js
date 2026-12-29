@@ -5850,7 +5850,7 @@
     const tabsAvailW = computeTabsAvailWidth(paneW, wide);
     const narrow = shouldUseMobileTabs(paneW, tabsAvailW, pvState.tabs, pvState.groups, !!config.pvVertical, wasNarrow);
     if (chrome) chrome.classList.toggle('narrow', narrow);
-    if (!narrow || !pvState.open) closeTabSheet();
+    if (!pvState.open || (!narrow && !pvSheetAll)) closeTabSheet();
     // #pv-w is device px (the GTK overlay isn't zoomed); CSS px here are z times smaller.
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
     document.getElementById('app').style.marginInlineEnd = pvState.open && !fill ? (pvW / z) + 'px' : '';
@@ -9023,7 +9023,9 @@
           chip.onclick = () => {
             pvSheetAll = false;
             if (!s.active) send({ cmd: 'pv_session_switch', session: s.id });
-            else renderTabSheet();
+            const narrow = !!($('#pv-chrome') && $('#pv-chrome').classList.contains('narrow'));
+            if (!narrow) closeTabSheet();
+            else if (s.active) renderTabSheet();
           };
           sessBar.appendChild(chip);
         }

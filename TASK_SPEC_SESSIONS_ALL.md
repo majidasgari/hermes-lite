@@ -130,3 +130,58 @@
 ## گزارش پایانی
 
 کوتاه و فارسی: فایل‌های تغییرکرده، خروجی خام سه دستور بالا، و هر انحراف/تصمیمی که خودت گرفتی.
+
+## افزودهٔ ۲ — اصلاح باگ: در نمای عریض (غیر narrow) کلیک «همه» هیچ کاری نمی‌کند
+
+**قبل از هر کاری، `README.md` ریشه را کامل بخوان — این قاعده برای هر پیام این نشست است، نه فقط پیام اول.**
+**کامیت نکن، تگ نزن، پوش/نصب/ری‌استارت نکن. با `ask_user_question` توقف نکن.**
+
+### ریشهٔ باگ (تشخیص داده شده با شاهد)
+
+در چیدمان عریض (پنل با عرض عادی مثل docked horizontal/vertical، fill، یا پنجرهٔ جدای مرورگر) `applyPvWidth()` خط ~۵۸۵۳ در `ui/app.js` این است:
+
+```js
+if (!narrow || !pvState.open) closeTabSheet();
+```
+
+یعنی برگهٔ زبانه‌ها (`#pv-tabsheet`) فقط در حالت `narrow` («موبایلی» — `shouldUseMobileTabs`، یا پنل باریک‌تر از ۴۲۰px) اجازهٔ باز ماندن دارد. وقتی کاربر از popover روی «همه» کلیک می‌کند:
+`openAllTabsSheet()` برگه را باز می‌کند → `syncOverlay()` IPC `pv_overlay:true` می‌فرستد → Rust state جدید push می‌کند → `__previewState` → `renderPvChrome` → `applyPvWidth()` → چون `narrow` برابر `false` است `closeTabSheet()` صدا زده می‌شود و برگه فوراً بسته می‌شود. نتیجه: «هیچ اتفاقی نمی‌افتد». (با تست headless هم تأیید شد: بعد از کلیک، برگه باز است و با یک `__previewState` بعدی دوباره `hidden:true` می‌شود.)
+راستی‌آزمایی: `node ~/.hermes/cache/scratch/confirm-all-sheet.js` روی کد فعلی `{"narrowBefore":false,"hiddenRightAfterClick":false,"hiddenAfterStatePush":true,...}` می‌دهد.
+
+### قرارداد اصلاح
+
+1. در `applyPvWidth()` (`ui/app.js` ~۵۸۵۳) شرط بسته‌شدن خودکار به این تغییر کند:
+   ```js
+   if (!pvState.open || (!narrow && !pvSheetAll)) closeTabSheet();
+   ```
+   یعنی در چیدمان عریض/عمودی برگه فقط وقتی باز می‌ماند که در نمای «همه» باشد. بسته‌شدن با `pvState.open === false` مثل قبل. در `narrow` رفتار دقیقاً مثل قبل (هیچ تغییری در مسیر موبایلی).
+2. `onclick` چیپ‌های سشن در `renderTabSheet()` (~۹۰۲۱): خروج از نمای «همه» در چیدمان عریض باید برگه را ببندد (در آن چیدمان‌ها برگهٔ عادی سشن معنا ندارد):
+   ```js
+   chip.onclick = () => {
+     pvSheetAll = false;
+     if (!s.active) send({ cmd: 'pv_session_switch', session: s.id });
+     const narrow = !!($('#pv-chrome') && $('#pv-chrome').classList.contains('narrow'));
+     if (!narrow) closeTabSheet();
+     else if (s.active) renderTabSheet();
+   };
+   ```
+   (`closeTabSheet()` خودش `pvSheetAll=false` می‌کند؛ اگر `!s.active` است `pv_session_switch` هم فرستاده می‌شود و بعد برگه بسته می‌شود.)
+3. چیپ «همه» (`pvSheetAll = true; renderTabSheet();`) و `openAllTabsSheet()` بدون تغییر؛ باید در همهٔ چیدمان‌ها (docked افقی عریض، vertical، fill، پنجرهٔ جدای مرورگر) باز بماند و کارت‌ها را نشان بدهد. هندسهٔ `#pv-tabsheet` در `ui/app.css` از قبل برای همهٔ این چیدمان‌ها override دارد — CSS جدید اضافه نکن مگر تست نشان بدهد جایی جا می‌ماند.
+4. در حالت عریض که برگه روی نمای «همه» باز است: کلیک روی کارت تب (همان `pvSheetCard`) مثل قبل `closeTabSheet()` + `pv_select_tab` می‌فرستد — دست نخورد. دکمهٔ × سرصفحه (`#pv-sheet-close-btn`) هم مثل قبل می‌بندد.
+5. رفتار در `narrow` عوض نشود: کلیک چیپ سشن فعال → `renderTabSheet()` (نمای عادی همان سشن در برگه)، چیپ سشن دیگر → `pv_session_switch` و برگه باز می‌ماند.
+
+### تست (رگرسیون این باگ در `tests/sessions.js`)
+
+تست جدید یا افزوده به `sheetAllSessionsTest` (با هر دو زبان fa/en مثل بقیه):
+- state ای با `open:true, undocked:true, width:1400` و `tabs` کم (۲.۵ تب) که در آن `#pv-chrome` کلاس `narrow` **ندارد** (assert کن `narrowBefore === false`).
+- کلیک `.pv-sess-all` → برگه باز است (`hidden === false`).
+- **حالا دوباره همان `window.__previewState(state)` را صدا بزن** (شبیه‌سازی همان round-trip بعد از `pv_overlay`) → assert کن `#pv-tabsheet.hidden === false`، چیپ `.pv-sheet-schip-all` فعال است، `#pv-sheet-list .pv-sheet-tab` تعداد کل تب‌های همهٔ سشن‌ها را دارد و `.pv-sheet-sess-sec`ها سر جایشان هستند.
+- سپس کلیک روی چیپ سشن فعال در نوار برگه (در همین چیدمان عریض) → assert کن برگه بسته شد (`hidden === true`) و `pv_session_switch` فرستاده نشد.
+- مسیر narrow موجود (تست فعلی) دست‌نخورده و سبز بماند.
+
+### پذیرش
+- `node tests/sessions.js` → `sessions ok`
+- `node tests/mobile-tabs.js` → `ok`
+- `node tests/split-tabs.js` → `ok`
+- `cargo build --release` لازم نیست (فقط JS/تست عوض می‌شود) مگر اینکه Rust را هم دست زدی.
+- در گزارش: خروجی خام دستورها + تأیید اینکه `narrow` دست‌نخورده است.
