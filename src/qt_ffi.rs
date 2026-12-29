@@ -24,6 +24,10 @@ pub struct HqFindBarRaw { _p: [u8; 0] }
 #[repr(C)]
 pub struct HqStatusPillRaw { _p: [u8; 0] }
 #[repr(C)]
+pub struct HqSplitFrameRaw { _p: [u8; 0] }
+#[repr(C)]
+pub struct HqSplitHintRaw { _p: [u8; 0] }
+#[repr(C)]
 pub struct HqDownloadRaw { _p: [u8; 0] }
 #[repr(C)]
 pub struct HqPermReqRaw { _p: [u8; 0] }
@@ -63,6 +67,7 @@ pub struct HqWebCallbacksRaw {
     pub on_context_menu: Option<extern "C" fn(c_int, c_int, *const c_char, *const c_char, c_int, c_int, c_int, *mut c_void)>,
     pub on_wheel_zoom: Option<extern "C" fn(c_int, *mut c_void)>,
     pub on_destroy: Option<extern "C" fn(*mut c_void)>,
+    pub on_pointer_down: Option<extern "C" fn(*mut c_void)>,
 }
 
 pub const HQ_MOD_CTRL: u32 = 1 << 0;
@@ -84,6 +89,7 @@ extern "C" {
 
     fn hq_adblock_set_rules(json_utf8: *const c_char, len: usize);
     fn hq_adblock_set_enabled(enabled: c_int);
+    fn hq_identity_set_config(json: *const c_char);
     fn hq_adblock_blocked_count() -> u64;
 
     fn hq_profile_create(storage_name: *const c_char, data_dir: *const c_char, cache_dir: *const c_char, ephemeral: c_int) -> *mut HqProfileRaw;
@@ -150,6 +156,19 @@ extern "C" {
     fn hq_status_create(parent: *mut HqWinRaw) -> *mut HqStatusPillRaw;
     fn hq_status_reparent(p: *mut HqStatusPillRaw, new_parent: *mut HqWinRaw);
     fn hq_status_update(p: *mut HqStatusPillRaw, text: *const c_char, rtl: c_int, left: c_int, bottom: c_int, visible: c_int, dark: c_int);
+    fn hq_status_update_right(p: *mut HqStatusPillRaw, text: *const c_char, rtl: c_int, right_px: c_int, bottom_px: c_int, maxw: c_int, visible: c_int, dark: c_int);
+    fn hq_status_set_click_cb(p: *mut HqStatusPillRaw, cb: HqVoidCb, ud: *mut c_void);
+
+    fn hq_split_frame_create(parent: *mut HqWinRaw) -> *mut HqSplitFrameRaw;
+    fn hq_split_frame_reparent(f: *mut HqSplitFrameRaw, new_parent: *mut HqWinRaw);
+    fn hq_split_frame_set_rect(f: *mut HqSplitFrameRaw, x: c_int, y: c_int, w: c_int, h: c_int);
+    fn hq_split_frame_set_color(f: *mut HqSplitFrameRaw, r: c_int, g: c_int, b: c_int);
+    fn hq_split_frame_set_visible(f: *mut HqSplitFrameRaw, visible: c_int);
+
+    fn hq_split_hint_create(parent: *mut HqWinRaw) -> *mut HqSplitHintRaw;
+    fn hq_split_hint_reparent(h: *mut HqSplitHintRaw, new_parent: *mut HqWinRaw);
+    fn hq_split_hint_show(h: *mut HqSplitHintRaw, x: c_int, y: c_int, w: c_int, ht: c_int, label: *const c_char, dark: c_int);
+    fn hq_split_hint_hide(h: *mut HqSplitHintRaw);
 
     fn hq_findbar_create(
         parent: *mut HqWinRaw,
@@ -197,6 +216,7 @@ extern "C" {
     fn hq_wv_favicon_png(wv: *mut HqWebViewRaw, cb: HqBytesCb, ud: *mut c_void);
     fn hq_wv_set_user_styles(wv: *mut HqWebViewRaw, css_utf8: *const c_char);
     fn hq_wv_set_pip_script(wv: *mut HqWebViewRaw, pip_js: *const c_char);
+    fn hq_wv_set_identity_script(wv: *mut HqWebViewRaw, js: *const c_char);
     fn hq_wv_std_action(wv: *mut HqWebViewRaw, action: c_int);
 
     fn hq_perm_reply(req: *mut HqPermReqRaw, allow: c_int);
@@ -317,6 +337,11 @@ pub fn adblock_set_rules(json: &str) {
 
 pub fn adblock_set_enabled(enabled: bool) {
     unsafe { hq_adblock_set_enabled(if enabled { 1 } else { 0 }) };
+}
+
+pub fn identity_set_config(json: &str) {
+    let c = cstr(json);
+    unsafe { hq_identity_set_config(c.as_ptr()) };
 }
 
 pub fn adblock_blocked_count() -> u64 {
@@ -670,6 +695,80 @@ impl HqStatusPill {
             );
         }
     }
+    pub fn update_right(&self, text: &str, rtl: bool, right_px: i32, bottom_px: i32, maxw: i32, visible: bool, dark: bool) {
+        let t = cstr(text);
+        unsafe {
+            hq_status_update_right(
+                self.raw, t.as_ptr(),
+                if rtl { 1 } else { 0 },
+                right_px, bottom_px, maxw,
+                if visible { 1 } else { 0 },
+                if dark { 1 } else { 0 },
+            );
+        }
+    }
+    pub fn set_click_cb<F: Fn() + 'static>(&self, f: F) {
+        extern "C" fn tramp(ud: *mut c_void) {
+            let f = unsafe { &*(ud as *const Box<dyn Fn()>) };
+            f();
+        }
+        let b: Box<Box<dyn Fn()>> = Box::new(Box::new(f));
+        unsafe { hq_status_set_click_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
+    }
+}
+
+#[derive(Clone)]
+pub struct HqSplitFrame {
+    raw: *mut HqSplitFrameRaw,
+}
+
+impl HqSplitFrame {
+    pub fn new(parent: &HqWin) -> Self {
+        Self { raw: unsafe { hq_split_frame_create(parent.ptr()) } }
+    }
+    pub fn reparent(&self, new_parent: &HqWin) {
+        let p = new_parent.ptr();
+        if !p.is_null() {
+            unsafe { hq_split_frame_reparent(self.raw, p) };
+        }
+    }
+    pub fn set_rect(&self, r: HqRect) {
+        unsafe { hq_split_frame_set_rect(self.raw, r.x(), r.y(), r.width(), r.height()) };
+    }
+    pub fn set_color(&self, r: i32, g: i32, b: i32) {
+        unsafe { hq_split_frame_set_color(self.raw, r, g, b) };
+    }
+    pub fn set_visible(&self, visible: bool) {
+        unsafe { hq_split_frame_set_visible(self.raw, if visible { 1 } else { 0 }) };
+    }
+}
+
+#[derive(Clone)]
+pub struct HqSplitHint {
+    raw: *mut HqSplitHintRaw,
+}
+
+impl HqSplitHint {
+    pub fn new(parent: &HqWin) -> Self {
+        Self { raw: unsafe { hq_split_hint_create(parent.ptr()) } }
+    }
+    pub fn reparent(&self, new_parent: &HqWin) {
+        let p = new_parent.ptr();
+        if !p.is_null() {
+            unsafe { hq_split_hint_reparent(self.raw, p) };
+        }
+    }
+    pub fn show(&self, x: i32, y: i32, w: i32, h: i32, label: &str, dark: bool) {
+        let l = cstr(label);
+        unsafe {
+            hq_split_hint_show(
+                self.raw, x, y, w, h, l.as_ptr(), if dark { 1 } else { 0 },
+            );
+        }
+    }
+    pub fn hide(&self) {
+        unsafe { hq_split_hint_hide(self.raw) };
+    }
 }
 
 #[derive(Clone)]
@@ -749,6 +848,7 @@ pub struct HqWebHandlers {
     pub on_permission: Option<Box<dyn Fn(&str, &str, HqPermReq)>>,
     pub on_context_menu: Option<Box<dyn Fn(i32, i32, &str, &str, i32, bool, bool)>>,
     pub on_wheel_zoom: Option<Box<dyn Fn(i32)>>,
+    pub on_pointer_down: Option<Box<dyn Fn()>>,
 }
 
 #[derive(Clone)]
@@ -859,6 +959,12 @@ impl HqWebView {
         extern "C" fn destroy_t(ud: *mut c_void) {
             let _ = unsafe { Box::from_raw(ud as *mut HqWebHandlers) };
         }
+        extern "C" fn pointer_down_t(ud: *mut c_void) {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            if let Some(f) = &h.on_pointer_down {
+                f();
+            }
+        }
         let raw_cbs = HqWebCallbacksRaw {
             on_load: h.on_load.as_ref().map(|_| load_t as _),
             on_load_error: h.on_load_error.as_ref().map(|_| load_err_t as _),
@@ -875,6 +981,7 @@ impl HqWebView {
             on_context_menu: h.on_context_menu.as_ref().map(|_| ctx_t as _),
             on_wheel_zoom: h.on_wheel_zoom.as_ref().map(|_| wheel_t as _),
             on_destroy: Some(destroy_t),
+            on_pointer_down: h.on_pointer_down.as_ref().map(|_| pointer_down_t as _),
         };
         let ud = Box::into_raw(Box::new(h)) as *mut c_void;
         unsafe { hq_wv_set_callbacks(p, &raw_cbs, ud) };
@@ -1014,6 +1121,12 @@ impl HqWebView {
         if p.is_null() { return; }
         let s = cstr(pip_js);
         unsafe { hq_wv_set_pip_script(p, s.as_ptr()) };
+    }
+    pub fn set_identity_script(&self, js: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
+        let s = cstr(js);
+        unsafe { hq_wv_set_identity_script(p, s.as_ptr()) };
     }
     pub fn std_action(&self, action: i32) {
         let p = self.ptr();

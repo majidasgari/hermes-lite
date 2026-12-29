@@ -2194,6 +2194,53 @@ body[data-theme="dark"] .ssh-row.selected .ssh-check::after { border-color: #181
 .ssh-status { color: var(--muted); opacity: 0.72; font-size: 12px; margin: 8px 4px 0; }
 .ssh-status b { font-weight: 500; color: var(--text); direction: ltr; unicode-bidi: embed; }
 
+/* Identity & Location pane + status-bar IP chip */
+#pvs-ip[hidden] { display: none; }
+#pbs-pane-identity > .pbs-card { flex: 0 0 auto; max-width: 680px; }
+#pvs-ip .pvs-ip-lbl { font-family: var(--mono, ui-monospace, monospace); font-size: 10px; direction: ltr; unicode-bidi: embed; }
+#pvs-ip .pvs-ip-dot { width: 6px; height: 6px; border-radius: 50%; background: #16a34a; flex: 0 0 auto; }
+#pvs-ip.direct .pvs-ip-dot { background: #d97706; }
+body[data-theme="dark"] #pvs-ip.direct .pvs-ip-dot { background: #fbbf24; }
+body[data-theme="dark"] #pvs-ip .pvs-ip-dot { background: #4ade80; }
+#pv-statusbar.narrow #pvs-ip { display: none; }
+.id-lead { font-size: 12px; color: var(--muted); line-height: 1.7; margin: 0 2px; }
+.id-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 12px 14px; }
+.id-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.id-field label { font-size: 11.5px; color: var(--muted); }
+.id-input, .id-select {
+  border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px;
+  background: var(--input-bg); color: var(--text); font: inherit; font-size: 12.5px; outline: none;
+  min-width: 0; width: 100%; box-sizing: border-box;
+}
+.id-input.dir-ltr { direction: ltr; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; }
+.id-ua-preview {
+  margin: 0 14px 12px; padding: 8px 10px; border: 1px solid var(--border2); border-radius: 8px;
+  background: var(--input-bg); color: var(--muted); font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10.5px; direction: ltr; text-align: left; word-break: break-all; line-height: 1.55;
+}
+.id-mac-row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.id-mac-val { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; direction: ltr; color: var(--text); letter-spacing: .03em; }
+#pbs-pane-identity .pbs-row input[type="checkbox"],
+.id-mac-row input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none; position: relative; flex: 0 0 auto;
+  width: 36px; height: 20px; margin: 0; border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 14%, transparent); cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+#pbs-pane-identity .pbs-row input[type="checkbox"]::after,
+.id-mac-row input[type="checkbox"]::after {
+  content: ''; position: absolute; top: 2px; inset-inline-start: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.16s ease;
+}
+#pbs-pane-identity .pbs-row input[type="checkbox"]:checked,
+.id-mac-row input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+#pbs-pane-identity .pbs-row input[type="checkbox"]:checked::after,
+.id-mac-row input[type="checkbox"]:checked::after { transform: translateX(16px); }
+html[dir="rtl"] #pbs-pane-identity .pbs-row input[type="checkbox"]:checked::after,
+html[dir="rtl"] .id-mac-row input[type="checkbox"]:checked::after { transform: translateX(-16px); }
+body[data-theme="dark"] #pbs-pane-identity .pbs-row input[type="checkbox"]:checked::after,
+body[data-theme="dark"] .id-mac-row input[type="checkbox"]:checked::after { background: #181818; }
+
 /* queued follow-up messages above the composer */
 #queue {
   margin: 0 2px 8px;
@@ -2473,6 +2520,19 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 }
 #pv-credsave button:hover { background: var(--hover); }
 #pv-credsave-yes { font-weight: 600; }
+/* Narrow split-view switcher (two segment pills above the single active page). */
+#pv-split-bar { order: 9; flex: 0 0 100%; display: flex; align-items: center; gap: 2px; height: 30px; width: 100%;
+                border-top: 1px solid var(--border); padding: 2px 0 0; box-sizing: border-box; }
+#pv-split-bar[hidden] { display: none; }
+.pv-split-seg { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px;
+                border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit;
+                font-size: 12.5px; cursor: pointer; text-align: start; }
+.pv-split-seg.on { background: var(--hover, var(--btn)); color: var(--text); }
+.pv-split-seg .pv-tab-fav { flex: 0 0 auto; }
+.pv-split-seg .pv-split-seg-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-split-seg .pv-split-seg-close { flex: 0 0 auto; border: 0; background: transparent; color: inherit; padding: 2px; cursor: pointer;
+                border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; }
+.pv-split-seg .pv-split-seg-close:hover { background: var(--btn); }
 #pv-head-row { order: 3; display: flex; align-items: center; gap: 5px; height: 26px; }
 #pv-urlwrap {
   position: relative; order: 2; flex: 0 0 auto; min-width: 0; height: 28px; border-radius: 14px;
@@ -2492,6 +2552,8 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-urlwrap.viewing #pv-address { opacity: 0; pointer-events: none; }
 #pv-urlwrap:not(.viewing) #pv-urlview { display: none; }
 #pv-urlwrap.private { border-style: dashed; }
+#pv-split-btn { position: relative; z-index: 2; margin-right: 2px; }
+#pv-urlwrap:has(#pv-split-btn:not([hidden])) #pv-address { padding-left: 40px; }
 #pv-address {
   position: absolute; inset: 0; width: 100%; height: 100%;
   border: 0; background: transparent; color: var(--text);
@@ -2507,14 +2569,14 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-path:not([readonly]):hover { border-color: var(--muted); }
 #pv-path:focus { border-color: var(--text); box-shadow: 0 0 0 2px var(--hover); color: var(--text); }
 #pv-path[readonly] { cursor: default; }
-#pv-pane-close, #pv-newtab, #pv-files-btn, #pv-back, #pv-forward, #pv-reload, #pv-history-btn, #pv-dl-btn, #pv-tabcount, #pv-star, #pv-undock, #pv-hib-btn,
+#pv-pane-close, #pv-split-btn, #pv-newtab, #pv-files-btn, #pv-back, #pv-forward, #pv-reload, #pv-history-btn, #pv-dl-btn, #pv-tabcount, #pv-star, #pv-undock, #pv-hib-btn,
 #pv-creds-btn, #pv-adblock-btn, #pv-vertical-btn, #pv-fill, #pv-fs, #pv-menu-btn,
 #pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close, #pd-close, #pb-close {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--pv-ico, var(--side-text)); font-size: 16px; cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
-#pv-pane-close:hover, #pv-newtab:hover, #pv-files-btn:hover, #pv-files-btn.on, #pv-back:hover:not(:disabled), #pv-forward:hover:not(:disabled),
+#pv-pane-close:hover, #pv-split-btn:hover, #pv-split-btn.on, #pv-newtab:hover, #pv-files-btn:hover, #pv-files-btn.on, #pv-back:hover:not(:disabled), #pv-forward:hover:not(:disabled),
 #pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-dl-btn:hover, #pv-dl-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover, #pv-hib-btn:hover, #pv-hib-btn.on,
 #pv-creds-btn:hover, #pv-creds-btn.on, #pv-adblock-btn:hover, #pv-vertical-btn:hover, #pv-vertical-btn.on,
 #pv-fill:hover, #pv-fill.on, #pv-fs:hover, #pv-menu-btn:hover,
@@ -2543,7 +2605,7 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-back:disabled, #pv-forward:disabled { opacity: 0.35; cursor: default; }
 #pv-star.on { color: var(--text); }
 #pv-star.on svg { fill: currentColor; }
-#pv-back[hidden], #pv-forward[hidden], #pv-reload[hidden], #pv-dl-btn[hidden], #pv-files-btn[hidden], #pv-adblock-btn[hidden] { display: none; }
+#pv-back[hidden], #pv-forward[hidden], #pv-reload[hidden], #pv-dl-btn[hidden], #pv-files-btn[hidden], #pv-adblock-btn[hidden], #pv-split-btn[hidden] { display: none; }
 
 #pv-tabs-row {
   order: 1; display: flex; align-items: flex-end; gap: 4px; direction: ltr;
@@ -2590,6 +2652,9 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 }
 .pv-tab:hover { background: var(--pv-tabhover, color-mix(in srgb, var(--card) 72%, transparent)); }
 .pv-tab.active { background: var(--pv-tab-active, var(--card)); color: var(--pv-ink, var(--text)); }
+.pv-split { display: inline-flex; align-items: center; gap: 2px; padding: 1px; height: 36px; box-sizing: border-box;
+  border-radius: 9px; box-shadow: inset 0 0 0 1px var(--border); flex: 0 1 auto; min-width: 0; }
+.pv-split > .pv-tab { min-width: 0; }
 body[data-theme="dark"] .pv-tab { background: var(--pv-tab, color-mix(in srgb, var(--card) 45%, transparent)); }
 body[data-theme="dark"] .pv-tab:hover { background: var(--pv-tabhover, color-mix(in srgb, var(--card) 75%, transparent)); }
 /* Chrome's own palette for the browser chrome (stock light/dark themes only; named palettes
@@ -3532,6 +3597,9 @@ body.pv-vtab-resizing { cursor: ew-resize; user-select: none; -webkit-user-selec
   transition: background .1s ease, color .1s ease;
 }
 .pv-vtab:hover { background: var(--pv-tabhover, var(--hover)); color: var(--pv-ink, var(--text)); }
+.pv-vsplit { display: flex; flex-direction: column; gap: 2px; padding: 1px; border-radius: 11px;
+  box-shadow: inset 0 0 0 1px var(--border); min-width: 0; }
+.pv-vsplit > .pv-vtab { min-width: 0; }
 .pv-vtab.active {
   background: var(--pv-tab-active, var(--card));
   color: var(--pv-ink, var(--text));
@@ -3693,6 +3761,17 @@ body.pv-vtab-resizing #pv-vtabs-resizer::after {
   outline-offset: 1px;
 }
 #pv-chrome.flat { border-color: transparent; }
+/* Native page hosts meet in a 6px HTML gap; this draggable divider sits in it. */
+#pv-divider { position: fixed; z-index: 60; touch-action: none; background: transparent; }
+#pv-divider[hidden] { display: none; }
+#pv-divider::after { content: ''; position: absolute; background: var(--border); border-radius: 1px; }
+#pv-divider.h::after { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+#pv-divider.v::after { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
+#pv-divider.h { cursor: col-resize; }
+#pv-divider.v { cursor: row-resize; }
+#pv-divider:hover::after, #pv-divider.dragging::after { background: var(--accent, var(--dot-busy)); }
+#pv-divider.h:hover::after, #pv-divider.h.dragging::after { width: 3px; }
+#pv-divider.v:hover::after, #pv-divider.v.dragging::after { height: 3px; }
 /* Narrow-pane tab sheet: a full page of tab cards, like Chrome on a phone. */
 #pv-tabsheet {
   position: fixed;
@@ -3883,6 +3962,22 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 .pv-thumb-card .pv-sheet-title, html[dir="ltr"] .pv-thumb-card .pv-sheet-title { padding-left: 0; padding-right: 0; }
 .pv-thumb-card .pv-sheet-close { background: rgba(0, 0, 0, 0.42); color: #fff; }
 .pv-thumb-card .pv-sheet-close:hover { background: rgba(0, 0, 0, 0.65); color: #fff; }
+/* Split-view pair inside the narrow tab sheet: one card, two selectable rows. */
+.pv-sheet-split { padding: 0; gap: 0; position: relative; }
+.pv-sheet-split-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; background: transparent;
+                      color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.pv-sheet-split-row + .pv-sheet-split-row { border-top: 1px solid var(--border); }
+.pv-sheet-split-row.on { background: var(--hover, var(--btn)); color: var(--text); }
+.pv-sheet-split-row:first-of-type { padding-inline-end: 26px; }
+.pv-sheet-split-row .pv-tab-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pv-tabsheet .pv-sheet-split-row .pv-tab-fav { width: 15px; height: 15px; flex: 0 0 auto; }
+#pv-tabsheet .pv-sheet-split-row .pv-tab-fav img { width: 15px; height: 15px; }
+.pv-sheet-split-close { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 5px; color: var(--muted);
+                        display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; cursor: pointer; }
+.pv-sheet-split-close:hover { background: var(--hover); color: var(--text); }
+.pv-sheet-split-mark { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 2; width: 14px; height: 14px;
+                       color: var(--muted); pointer-events: none; display: inline-flex; align-items: center; justify-content: center; }
+.pv-sheet-split-mark svg { width: 12px; height: 12px; }
 /* History (chrome://history look): side rail when wide, search pill, date cards with
    checkbox/time/favicon/title/domain rows, select-bar and per-row ⋮ menu. */
 #pv-history { flex-direction: row; }
@@ -4135,7 +4230,7 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 }
 #pc-gen-btn:hover { background: var(--hover); }
 /* The preview overlay is GTK geometry in device px; undo the chat webview zoom so its chrome stays on top of the page. */
-#pv-chrome, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-vtabs, #pv-statusbar, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
+#pv-chrome, #pv-divider, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-vtabs, #pv-statusbar, #pv-tabsheet, #pv-suggest, #pv-ctx, #pv-hib, #pv-sessions-pop, #preview-resizer { zoom: var(--pv-inv, 1); }
 /* Fill mode: the docked browser takes the whole window, edge to edge under the titlebar.
    The vertical tab strip keeps its column on the outer edge; the chat is hidden behind it. */
 body.pv-fill #app { visibility: hidden; }
@@ -4170,7 +4265,7 @@ body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-c
 body.pv-fill:not(.pv-vertical) #pv-bsettings, body.pv-fill:not(.pv-vertical) #pv-about, body.pv-fill:not(.pv-vertical) #pv-error { top: calc(114px + var(--pv-extra, 0px)); }
 /* Detached browser window: its own webview paints only the browser chrome over the page. */
 body[data-window="browser"] { background: transparent; }
-body[data-window="browser"] > :not(#pv-chrome):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-error):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
+body[data-window="browser"] > :not(#pv-chrome):not(#pv-divider):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-hib):not(#pv-sessions-pop):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-error):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
 body[data-window="browser"] #pv-chrome {
   left: 0; right: 0; top: 0; width: auto;
   border-radius: 12px 12px 0 0; border-inline: 0; border-top: 0;
@@ -4198,6 +4293,7 @@ body.maximized #pv-chrome, body.maximized #pv-tabs-row { border-radius: 0; }
 /* HTML5 video fullscreen in docked mode: hide app & browser chrome so the page fills the window. */
 body.pv-htmlfs #titlebar, body.pv-htmlfs #pv-chrome, body.pv-htmlfs #pv-vtabs, body.pv-htmlfs #pv-statusbar,
 body.pv-htmlfs #preview-resizer, body.pv-htmlfs #app { display: none !important; }
+body.pv-htmlfs #pv-divider { display: none !important; }
 /* ============================================================================
    Edge-style Vertical Tabs layout across Detached, Fill, and Docked modes
    ============================================================================ */

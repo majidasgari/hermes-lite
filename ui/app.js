@@ -115,8 +115,25 @@
       adblockTitle: 'Ad blocker', adblockOn: 'Ad blocker: ON', adblockOff: 'Ad blocker: OFF', adblockSetting: 'Block ads & trackers in Hermes Browser',
       bmbarSetting: 'Show bookmarks bar', bookmarksBar: 'Bar', addBookmark: '+ Add', importBookmarks: 'Import', exportBookmarks: 'Export',
       statusBarSetting: 'Show status bar', statusBar: 'Status bar', hideStatusBar: 'Hide status bar',
+      splitViewTitle: 'Split view', splitSeparate: 'Separate split view', splitCloseOther: 'Close other view',
+      splitReverse: 'Reverse position', splitStacked: 'Change to stacked view', splitSideBySide: 'Change to side-by-side view',
+      splitAddTab: 'Add tab to new split view', splitNewWithCurrent: 'New split view with current tab',
+      splitNoTabs: 'No other tab available', splitPickerTitle: 'Choose a tab to split with',
+      splitDragSetting: 'Allow split view drag-and-drop on left, right, or bottom edge of window',
       sbSecure: 'Secure connection (HTTPS)', sbNotSecure: 'Connection is not secure (HTTP)', sbPrivate: 'Private tab', sbInternal: 'Hermes Browser page',
       sbProxyOn: 'Proxy: On', sbProxyOff: 'Proxy: Off', sbProxyLbl: 'Proxy',
+      bsIdentity: 'Identity & Location',
+      idLead: 'Change the timezone, location, browser and OS that websites see. When the switch below is off, everything stays real.',
+      idEnable: 'Spoof identity (fingerprint)', idEnableNote: 'Timezone, location, browser/OS and random MAC',
+      idScopeOnly: 'Only sites that go through the proxy', idScopeNote: 'Unchecked applies to all sites',
+      idTimeSection: 'Time & location', idTz: 'Timezone', idTzReal: 'Real system timezone',
+      idLat: 'Latitude (lat)', idLon: 'Longitude (long)',
+      idLocNote: 'Location that sites read from navigator.geolocation; enter lat and long manually.',
+      idBrowserSection: 'Browser & OS', idBrowser: 'Browser', idOs: 'Operating system',
+      idNetSection: 'Network address', idMac: 'Random MAC per site',
+      idMacNote: 'Websites cannot read the real MAC via JavaScript; this is a fake random MAC shown in this panel.',
+      idMacVal: 'MAC for this site (fake)',
+      sbIpProxy: 'IP the site sees (via proxy)', sbIpDirect: 'IP the site sees (direct)', sbIpNone: 'IP the site sees',
       sbBlocked: 'Blocked ads & trackers', sbForceDark: 'Force dark mode on websites', sbPersianFont: 'Persian font on websites',
       sbZoomOut: 'Zoom out', sbZoomIn: 'Zoom in', sbReady: 'Ready', sbTabsCount: 'tabs',
       importHtmlFile: 'From HTML file…', searchBookmarks: 'Search bookmarks…', bmTitlePh: 'Title', bmUrlPh: 'https://…',
@@ -388,8 +405,25 @@
       adblockTitle: 'مسدودکننده تبلیغات', adblockOn: 'مسدودکننده تبلیغات: روشن', adblockOff: 'مسدودکننده تبلیغات: خاموش', adblockSetting: 'مسدود کردن تبلیغات و ردیاب‌ها در مرورگر هرمس',
       bmbarSetting: 'نمایش نوار بوکمارک', bookmarksBar: 'نوار', addBookmark: '+ افزودن', importBookmarks: 'وارد کردن', exportBookmarks: 'خروجی',
       statusBarSetting: 'نمایش نوار وضعیت', statusBar: 'نوار وضعیت', hideStatusBar: 'مخفی کردن نوار وضعیت',
+      splitViewTitle: 'نمای تقسیم‌شده', splitSeparate: 'جدا کردن نمای تقسیم‌شده', splitCloseOther: 'بستن نمای دیگر',
+      splitReverse: 'جابه‌جایی جای نماها', splitStacked: 'تغییر به نمای بالا و پایین', splitSideBySide: 'تغییر به نمای کنار هم',
+      splitAddTab: 'افزودن زبانه به نمای تقسیم‌شدهٔ جدید', splitNewWithCurrent: 'نمای تقسیم‌شدهٔ جدید با زبانهٔ فعلی',
+      splitNoTabs: 'زبانهٔ دیگری در دسترس نیست', splitPickerTitle: 'یک زبانه برای تقسیم انتخاب کنید',
+      splitDragSetting: 'اجازهٔ کشیدن زبانه به لبه‌های چپ، راست یا پایین پنجره برای نمای تقسیم‌شده',
       sbSecure: 'اتصال امن (HTTPS)', sbNotSecure: 'اتصال ناامن (HTTP)', sbPrivate: 'تب ناشناس', sbInternal: 'صفحهٔ داخلی مرورگر هرمس',
       sbProxyOn: 'پروکسی: روشن', sbProxyOff: 'پروکسی: خاموش', sbProxyLbl: 'پروکسی',
+      bsIdentity: 'هویت و موقعیت',
+      idLead: 'موقعیت، تایم‌زون، مرورگر و سیستم‌عاملی که سایت‌ها می‌بینند را تغییر بده. با خاموش بودن کلید زیر، همه چیز واقعی می‌ماند.',
+      idEnable: 'جعل هویت (Fingerprint)', idEnableNote: 'تایم‌زون، موقعیت، مرورگر/سیستم‌عامل و MAC تصادفی',
+      idScopeOnly: 'فقط برای سایت‌هایی که از پراکسی رد می‌شوند', idScopeNote: 'اگر تیک برداشته شود، روی همهٔ سایت‌ها اعمال می‌شود',
+      idTimeSection: 'زمان و موقعیت', idTz: 'تایم‌زون', idTzReal: 'زمان واقعی سیستم',
+      idLat: 'عرض جغرافیایی (lat)', idLon: 'طول جغرافیایی (long)',
+      idLocNote: 'موقعیت مکانی که سایت از navigator.geolocation می‌بیند؛ دستی lat و long را وارد کن.',
+      idBrowserSection: 'مرورگر و سیستم‌عامل', idBrowser: 'مرورگر', idOs: 'سیستم‌عامل',
+      idNetSection: 'آدرس شبکه', idMac: 'MAC تصادفی برای هر سایت',
+      idMacNote: 'سایت‌ها با جاوااسکریپت MAC واقعی را نمی‌بینند؛ این یک MAC تصادفی ساختگی است که در همین پنل نشان داده می‌شود.',
+      idMacVal: 'MAC این سایت (ساختگی)',
+      sbIpProxy: 'IP دیده‌شده توسط سایت (از پراکسی)', sbIpDirect: 'IP دیده‌شده توسط سایت (مستقیم)', sbIpNone: 'IP دیده‌شده توسط سایت',
       sbBlocked: 'تبلیغات و ردیاب‌های مسدودشده', sbForceDark: 'حالت تاریک اجباری روی سایت‌ها', sbPersianFont: 'فونت فارسی روی سایت‌ها',
       sbZoomOut: 'کوچک‌نمایی', sbZoomIn: 'بزرگ‌نمایی', sbReady: 'آماده', sbTabsCount: 'تب',
       importHtmlFile: 'از فایل HTML…', searchBookmarks: 'جستجو در بوکمارک‌ها…', bmTitlePh: 'عنوان', bmUrlPh: 'https://…',
@@ -636,6 +670,7 @@
     renderQueue(activeId ? views.get(activeId) : null);
     updateComposer();
     renderPvChrome();
+    if (idTzFilled) identityPopulateTimezones();
     if (pvHistOpen || pvHistoryMode) renderHistoryPanel();
     if (pvDownloadsMode || pvDlOpen) renderDownloadsPanel();
     if (pvBookmarksMode || pvNewTabMode) renderBookmarksPanel();
@@ -645,6 +680,7 @@
     }
   }
   let config = { font: 'Inter', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light' };
+  let tzCoords = {};
   let osTheme = 'light'; // desktop light/dark, pushed by Rust (config.theme === 'system' follows it)
   let cachedModels = null;
   let dbRecentModels = [];
@@ -4301,7 +4337,20 @@
     document.documentElement.style.setProperty('--sidebar-w', sidebarWidth() + 'px');
   }
 
+  const PV_EGRESS_PROXY_KEYS = ['proxyOn', 'proxyUpstream', 'proxyIran', 'proxyDirect'];
+  let pvConfigProxySnap = null;
+  function invalidatePvEgress() {
+    pvEgressCache = {};
+    pvEgressPending = {};
+    pvEgressSeqByHost = {};
+  }
   function saveConfig() {
+    const snap = PV_EGRESS_PROXY_KEYS.map((k) => config[k]);
+    if (pvConfigProxySnap && snap.some((v, i) => v !== pvConfigProxySnap[i])) {
+      invalidatePvEgress();
+      renderStatusBar();
+    }
+    pvConfigProxySnap = snap;
     send({ cmd: 'config', config });
   }
 
@@ -4887,7 +4936,9 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6 }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvSplitDrag: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6, idEnabled: false, idScope: 'proxy', idTz: '', idLat: '', idLon: '', idBrowser: 'chrome', idOs: 'linux', idMacEnabled: true, idMacSeed: '' }, data.config || {});
+    tzCoords = (data.tzCoords && typeof data.tzCoords === 'object' && !Array.isArray(data.tzCoords)) ? data.tzCoords : {};
+    window.__tzCoords = tzCoords;
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
     send({ cmd: 'pv_dash_status' });
     if (data.browserWindow) {
@@ -4994,6 +5045,7 @@
   // send pv_width to Rust (resize, drag) clamp.
   let pvW = rawPvW(config.previewWidth);
   let pvState = { open: false, width: pvW, active: 0, tabs: [] };
+  let idLastWebHost = '';
   function pvContainers() { return pvState.containers || []; }
   function pvContainer(id) { return pvContainers().find((c) => c.id === id) || null; }
   function pvCtxColor(c) { return PV_CONTAINER_COLORS[c && c.color] || PV_CONTAINER_COLORS.blue; }
@@ -5440,6 +5492,42 @@
     }
     return out;
   }
+  // Adjacent split partners render as one framed unit; groups still own all their tabs.
+  function pvPairItems(tabs) {
+    const out = [];
+    const used = new Set();
+    for (let i = 0; i < tabs.length; i++) {
+      const tab = tabs[i];
+      if (!tab || used.has(tab.id)) continue;
+      const next = tabs[i + 1];
+      if (tab.split && next && !used.has(next.id) && next.id === tab.split) {
+        used.add(tab.id); used.add(next.id);
+        out.push({ split: [tab, next] });
+        i++;
+      } else {
+        out.push({ tab });
+      }
+    }
+    return out;
+  }
+  function pvSplitRuns(runs) {
+    const out = [];
+    for (let i = 0; i < runs.length; i++) {
+      const run = runs[i];
+      if (run.tab) {
+        const next = runs[i + 1];
+        if (run.tab.split && next && next.tab && next.tab.id === run.tab.split) {
+          out.push({ split: [run.tab, next.tab] });
+          i++;
+        } else {
+          out.push(run);
+        }
+      } else {
+        out.push(run);
+      }
+    }
+    return out;
+  }
   function hibAge(savedAt) {
     const s = Math.max(0, Math.floor(Date.now() / 1000) - (Number(savedAt) || 0));
     if (s < 60) return t('timeNow');
@@ -5527,6 +5615,132 @@
     const avail = wide ? window.innerWidth : (pvW / z - 14);
     const want = (config.pvVtabCollapsed && !pvVtabsHover) ? PV_VTAB_COLLAPSED : rawVtabW();
     return avail > 0 ? Math.min(want, Math.max(PV_VTAB_COLLAPSED, Math.round(avail - 180))) : want;
+  }
+  const SPLIT_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>';
+  let pvDividerDrag = null;
+  function browserZoom() { return browserWin() ? 1 : (Number(config.zoom) || 1); }
+  function pvDividerMetrics() {
+    if (!pvState || !pvState.splitWide) return null;
+    const A = pvState.areaRect;
+    if (!A || !(Number(A.w) > 0) || !(Number(A.h) > 0)) return null;
+    const active = (pvState.tabs || []).find((tab) => tab.active);
+    if (!active) return null;
+    const z = browserZoom();
+    const gap = 6 / z;
+    const axis = active.splitAxis === 'v' ? 'v' : 'h';
+    const ratio = Math.max(0.25, Math.min(0.75, Number(active.splitRatio != null ? active.splitRatio : 0.5)));
+    return {
+      z, gap, axis, ratio,
+      ax: Number(A.x) / z, ay: Number(A.y) / z,
+      aw: Number(A.w) / z, ah: Number(A.h) / z,
+      rawX: Number(A.x), rawY: Number(A.y),
+      rawW: Number(A.w), rawH: Number(A.h),
+    };
+  }
+  function positionPvDivider(div, m, ratio) {
+    const r = Math.max(0.25, Math.min(0.75, Number(ratio)));
+    if (m.axis === 'h') {
+      div.style.left = (m.rawX + (m.rawW - 6) * r) + 'px';
+      div.style.top = m.rawY + 'px';
+      div.style.width = '6px';
+      div.style.height = m.rawH + 'px';
+    } else {
+      div.style.left = m.rawX + 'px';
+      div.style.top = (m.rawY + (m.rawH - 6) * r) + 'px';
+      div.style.width = m.rawW + 'px';
+      div.style.height = '6px';
+    }
+  }
+  function renderPvDivider() {
+    const div = $('#pv-divider');
+    if (!div) return;
+    const m = pvDividerMetrics();
+    if (!m) {
+      div.hidden = true;
+      div.classList.remove('h', 'v', 'dragging');
+      return;
+    }
+    div.classList.toggle('h', m.axis === 'h');
+    div.classList.toggle('v', m.axis === 'v');
+    if (!(pvDividerDrag && pvDividerDrag.pointer === div)) positionPvDivider(div, m, m.ratio);
+    div.hidden = false;
+  }
+  function pvDividerRatioAt(clientPos, m) {
+    const usable = (m.axis === 'h' ? m.aw : m.ah) - m.gap;
+    if (usable <= 0) return m.ratio;
+    const raw = m.axis === 'h' ? (clientPos - m.ax) / usable : (clientPos - m.ay) / usable;
+    return Math.max(0.25, Math.min(0.75, raw));
+  }
+  function renderPvSplitBar(tabs) {
+    const bar = $('#pv-split-bar');
+    const on = !!(pvState.open && pvState.splitNarrow);
+    document.body.classList.toggle('pv-split-narrow', on);
+    if (!bar) return;
+    bar.hidden = !on;
+    bar.textContent = '';
+    if (!on) return;
+    const list = Array.isArray(tabs) && tabs.length ? tabs : (pvState.tabs || []);
+    const active = list.find((tab) => tab.active) || (pvState.tabs || []).find((tab) => tab.active);
+    if (!active || !active.split) return;
+    let pair = list.filter((tab) => tab.id === active.id || tab.id === active.split);
+    if (pair.length < 2) pair = (pvState.tabs || []).filter((tab) => tab.id === active.id || tab.id === active.split);
+    for (const tab of pair) {
+      const seg = el('div', 'pv-split-seg' + (tab.active ? ' on' : ''));
+      seg.setAttribute('role', 'button');
+      seg.tabIndex = 0;
+      seg.title = pvTabLabel(tab);
+      seg.appendChild(pvTabIcon(tab));
+      seg.appendChild(el('span', 'pv-split-seg-label', pvTabLabel(tab)));
+      const close = el('button', 'pv-split-seg-close', '×');
+      close.type = 'button';
+      close.title = t('closeTab');
+      close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+      seg.appendChild(close);
+      seg.onclick = () => send({ cmd: 'pv_select_tab', tab: tab.id });
+      seg.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          send({ cmd: 'pv_select_tab', tab: tab.id });
+        }
+      };
+      bar.appendChild(seg);
+    }
+  }
+  {
+    const div = $('#pv-divider');
+    if (div) {
+      div.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        const m = pvDividerMetrics();
+        if (!m) return;
+        e.preventDefault();
+        try { div.setPointerCapture(e.pointerId); } catch (_) {}
+        div.classList.add('dragging');
+        pvDividerDrag = { pointer: div, id: e.pointerId, m, lastRatio: m.ratio, lastSent: 0 };
+      });
+      div.addEventListener('pointermove', (e) => {
+        const d = pvDividerDrag;
+        if (!d || d.id !== e.pointerId) return;
+        const r = pvDividerRatioAt(d.m.axis === 'h' ? e.clientX : e.clientY, d.m);
+        d.lastRatio = r;
+        positionPvDivider(div, d.m, r);
+        const now = Date.now();
+        if (now - d.lastSent >= 40) {
+          d.lastSent = now;
+          send({ cmd: 'pv_split_ratio', ratio: r });
+        }
+      });
+      const finish = (e) => {
+        const d = pvDividerDrag;
+        if (!d || d.id !== e.pointerId) return;
+        pvDividerDrag = null;
+        div.classList.remove('dragging');
+        try { if (div.hasPointerCapture(e.pointerId)) div.releasePointerCapture(e.pointerId); } catch (_) {}
+        send({ cmd: 'pv_split_ratio', ratio: d.lastRatio });
+      };
+      div.addEventListener('pointerup', finish);
+      div.addEventListener('pointercancel', finish);
+    }
   }
   const PV_TAB_MOBILE_ENTER_W = 110;
   const PV_TAB_MOBILE_EXIT_W = 120;
@@ -5626,6 +5840,7 @@
     // The pane sits on the inline-end edge (left in RTL, right in LTR), so reserve the same edge.
     document.getElementById('app').style.marginInlineEnd = pvState.open && !fill ? (pvW / z) + 'px' : '';
     renderStatusBar();
+    renderPvDivider();
   }
   // ---------- preview file browser (the files tab; its DOM lives here, not in WebKit) ----------
   const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.2c0-.7.6-1.2 1.2-1.2h3.1l1.4 1.5h6.1c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H2.7c-.7 0-1.2-.6-1.2-1.2V4.2z"/></svg>';
@@ -6516,7 +6731,7 @@
     bookmarks: 'hermes://bookmarks',
     history: 'hermes://history',
   };
-  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'sessions', 'containers', 'scripts', 'shortcuts']);
+  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'identity', 'sessions', 'containers', 'scripts', 'shortcuts']);
   function pvParseInternalUrl(raw) {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (trimmed.length < 9 || trimmed.slice(0, 9).toLowerCase() !== 'hermes://') return null;
@@ -6604,6 +6819,13 @@
     }
     return tab.title || tab.url || t(tab.private ? 'privateTab' : 'newTab');
   }
+  function splitEligibleLocal(tab) {
+    return !!tab && tab.kind === 'web' && !tab.private && !tab.pinned
+      && typeof tab.url === 'string' && /^https?:\/\//.test(tab.url);
+  }
+  function splitPartnerOf(tab) {
+    return tab && tab.split ? (pvState.tabs || []).find((t) => t.id === tab.split) || null : null;
+  }
   const SPEAKER_ON_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2"/></svg>';
   const SPEAKER_OFF_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5l3.5-3v9.6L5 9.8H2.5z"/><path d="M11 6l3.5 4M14.5 6 11 10"/></svg>';
   function makeTabAudioBtn(tab) {
@@ -6617,11 +6839,61 @@
     };
     return b;
   }
+  function pvSplitManageItems(tab) {
+    return [
+      { label: t('splitSeparate'), onClick: () => send({ cmd: 'pv_split_separate', tab: tab.id }) },
+      { label: t('splitCloseOther'), onClick: () => send({ cmd: 'pv_split_close_other', tab: tab.id }) },
+      { label: t('splitReverse'), onClick: () => send({ cmd: 'pv_split_reverse' }) },
+      { label: t(tab.splitAxis === 'v' ? 'splitSideBySide' : 'splitStacked'), onClick: () => send({ cmd: 'pv_split_axis', axis: tab.splitAxis === 'v' ? 'h' : 'v' }) },
+    ];
+  }
+  function pvSplitPickerAnchor(leftId) {
+    const btn = $('#pv-split-btn');
+    if (btn && !btn.hidden) return btn.getBoundingClientRect();
+    const row = document.querySelector(`#pv-tabs .pv-tab[data-tab-id="${leftId}"]`);
+    if (row) return row.getBoundingClientRect();
+    return { left: window.innerWidth / 2 - 1, top: 90, width: 1, height: 1 };
+  }
+  function openSplitPicker(leftId) {
+    const candidates = (pvState.tabs || []).filter((tab) => tab.id !== leftId && splitEligibleLocal(tab));
+    const items = [{ header: true, label: t('splitPickerTitle') }];
+    if (!candidates.length) {
+      items.push({ label: t('splitNoTabs'), disabled: true });
+    } else {
+      for (const tab of candidates) {
+        const item = {
+          label: pvTabLabel(tab),
+          onClick: () => send({ cmd: 'pv_split_with', left: leftId, right: tab.id, axis: 'h' }),
+        };
+        if (tab.container > 0) {
+          const c = pvContainer(tab.container);
+          if (c) item.dot = pvCtxColor(c);
+        }
+        items.push(item);
+      }
+    }
+    openPvNativeMenu(pvSplitPickerAnchor(leftId), items);
+  }
+  window.__pvSplitPicker = () => {
+    const a = (pvState.tabs || []).find((tab) => tab.active);
+    if (a && splitEligibleLocal(a) && !a.split) openSplitPicker(a.id);
+  };
   /// Right-click menu on a tab: native GTK popup so the live page stays visible.
   function pvTabMenu(e, tab) {
     e.preventDefault();
     e.stopPropagation();
     const items = [];
+    const active = (pvState.tabs || []).find((t) => t.active);
+    if (tab.split) {
+      items.push(...pvSplitManageItems(tab));
+      items.push({ sep: true });
+    } else if (splitEligibleLocal(tab) && active && tab.id === active.id) {
+      items.push({ label: t('splitAddTab'), onClick: () => openSplitPicker(tab.id) });
+      items.push({ sep: true });
+    } else if (splitEligibleLocal(tab) && active && splitEligibleLocal(active) && tab.id !== active.id) {
+      items.push({ label: t('splitNewWithCurrent'), onClick: () => send({ cmd: 'pv_split_with', left: active.id, right: tab.id, axis: 'h' }) });
+      items.push({ sep: true });
+    }
     items.push({ label: t(tab.pinned ? 'unpinTab' : 'pinTab'), onClick: () => send({ cmd: 'pv_pin_tab', tab: tab.id, pinned: !tab.pinned }) });
     if (tab.kind === 'web') {
       items.push({ label: t(tab.muted ? 'unmuteTab' : 'muteTab'), onClick: () => send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }) });
@@ -6662,6 +6934,17 @@
     items.push({ label: t('closeTab'), kbd: 'Ctrl+W', onClick: () => closePvTab(tab) });
     items.push(...pvCtxCommonItems());
     openPvNativeMenu({ left: e.clientX, top: e.clientY, width: 1, height: 1 }, items, { ev: e });
+  }
+  {
+    const splitBtn = $('#pv-split-btn');
+    if (splitBtn) {
+      splitBtn.onclick = (e) => {
+        e.stopPropagation();
+        const active = (pvState.tabs || []).find((tab) => tab.active);
+        if (!active || !active.split) return;
+        openPvNativeMenu(splitBtn.getBoundingClientRect(), pvSplitManageItems(active));
+      };
+    }
   }
   /// Group pill menu: rename, colour swatches, new tab, hibernate, collapse, ungroup, close.
   function pvGroupMenu(e, group) {
@@ -6796,8 +7079,8 @@
     return '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' +
       (collapsed ? 'M3.6 2 6.4 5 3.6 8' : 'M2 3.6 5 6.4 8 3.6') + '"/></svg>';
   }
-  function pvVtabItem(tab) {
-    const item = el('div', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
+  function pvVtabItem(tab, inSplit) {
+    const item = el('div', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (inSplit ? ' in-split' : ''));
     item.setAttribute('role', 'button');
     item.tabIndex = 0;
     item.dataset.tabId = String(tab.id);
@@ -6856,7 +7139,13 @@
     }
     if (listBox) {
       listBox.textContent = '';
-      for (const run of pvGroupRuns(regularTabs, false)) {
+      for (const run of pvSplitRuns(pvGroupRuns(regularTabs, false))) {
+        if (run.split) {
+          const wrap = el('div', 'pv-vsplit');
+          for (const tb of run.split) wrap.appendChild(pvVtabItem(tb, true));
+          listBox.appendChild(wrap);
+          continue;
+        }
         if (run.tab) { listBox.appendChild(pvVtabItem(run.tab)); continue; }
         const g = run.group;
         const wrap = el('div', 'pv-vgrp');
@@ -6873,7 +7162,15 @@
         wrap.appendChild(head);
         if (!g.collapsed) {
           const body = el('div', 'pv-vgrp-body');
-          for (const tb of run.tabs) body.appendChild(pvVtabItem(tb));
+          for (const it of pvPairItems(run.tabs)) {
+            if (it.split) {
+              const pair = el('div', 'pv-vsplit');
+              for (const tb of it.split) pair.appendChild(pvVtabItem(tb, true));
+              body.appendChild(pair);
+            } else {
+              body.appendChild(pvVtabItem(it.tab));
+            }
+          }
           wrap.appendChild(body);
         }
         listBox.appendChild(wrap);
@@ -6896,8 +7193,8 @@
   }
   const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
   const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
-  function pvTabItem(tab) {
-    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : ''));
+  function pvTabItem(tab, inSplit) {
+    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (inSplit ? ' in-split' : ''));
     item.dataset.tabId = String(tab.id);
     item.title = pvTabLabel(tab);
     const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
@@ -6931,10 +7228,15 @@
   let pvWasBookmarksMode = false;
   let pvInternalUrlSeen = '';
   function renderPvChrome(metaChanged = true) {
+    rememberIdWebHost();
     const open = !!pvState.open;
     $('#pv-chrome').hidden = !open;
     $('#preview-resizer').hidden = !open || !!pvState.fill;
-    if (!open) { closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); closeHibPopover(); closeSessionsPopover(); }
+    if (!open) {
+      closeTabSheet(); closeSuggest(); closePvCtx(); closeAllPvPanels(); closeHibPopover(); closeSessionsPopover();
+      renderPvSplitBar([]);
+      renderPvDivider();
+    }
     const pb = $('#preview-btn');
     if (pb) pb.classList.toggle('active', open);
     const active = (pvState.tabs || []).find((t) => t.active);
@@ -6995,6 +7297,13 @@
     $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode || internalPageMode);
     $('#pv-urlwrap').hidden = filesMode || gitMode;
     $('#pv-urlwrap').classList.toggle('private', !!(active && active.private));
+    const splitBtn = $('#pv-split-btn');
+    if (splitBtn) {
+      const hasSplit = !!(active && active.split);
+      splitBtn.hidden = !hasSplit;
+      splitBtn.classList.toggle('on', hasSplit);
+      splitBtn.title = t('splitViewTitle');
+    }
     $('#pv-path').hidden = !filesMode && !gitMode;
     $('#pv-path').readOnly = !filesMode;
     $('#pf-views').hidden = !filesMode;
@@ -7058,7 +7367,13 @@
       pvDragDirty = true;
     } else {
       box.textContent = '';
-      for (const run of pvGroupRuns(tabs, false)) {
+      for (const run of pvSplitRuns(pvGroupRuns(tabs, false))) {
+        if (run.split) {
+          const wrap = el('div', 'pv-split');
+          for (const tb of run.split) wrap.appendChild(pvTabItem(tb, true));
+          box.appendChild(wrap);
+          continue;
+        }
         if (run.tab) { box.appendChild(pvTabItem(run.tab)); continue; }
         const g = run.group;
         const grp = el('div', 'pv-grp' + (g.collapsed ? ' collapsed' : ''));
@@ -7077,7 +7392,15 @@
         };
         pill.oncontextmenu = (e) => pvGroupMenu(e, g);
         grp.appendChild(pill);
-        for (const t of run.tabs) grp.appendChild(pvTabItem(t));
+        for (const it of pvPairItems(run.tabs)) {
+          if (it.split) {
+            const pair = el('div', 'pv-split');
+            for (const t of it.split) pair.appendChild(pvTabItem(t, true));
+            grp.appendChild(pair);
+          } else {
+            grp.appendChild(pvTabItem(it.tab));
+          }
+        }
         box.appendChild(grp);
       }
     }
@@ -7117,6 +7440,7 @@
     if (metaChanged) renderCredsPanel();
     $('#pv-tabcount-n').textContent = String((pvState.tabs || []).length);
     renderPvActiveTabPill(active);
+    renderPvSplitBar(tabs);
     if (pvSheetOpen) renderTabSheet();
     if (pvHibOpen) renderHibPopover();
     const activeKey = active ? active.id : 0;
@@ -7133,6 +7457,7 @@
     setAddressView(addr.value);
     renderZoomBadge();
     applyPvWidth();
+    renderPvDivider();
     syncDetachedHeight();
     if (filesMode) {
       const fo = pvState.filesOpen;
@@ -7814,6 +8139,17 @@
   const SB_MUTE_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2h2.6L9 3.4v9.2L5.6 9.8H3z"/><path d="m11.2 6.2 3.2 3.6M14.4 6.2l-3.2 3.6"/></svg>';
   let pvSbLive = { status: '', text: '', hover: '', blocked: 0 };
   let pvSbZoomTimer = 0;
+  let pvEgressCache = {};
+  let pvEgressPending = {};
+  let pvEgressSeq = 0;
+  let pvEgressSeqByHost = {};
+  function egressIpTitle(route, error) {
+    let title = t('sbIpNone');
+    if (route === 'proxy') title = t('sbIpProxy');
+    else if (route === 'direct') title = t('sbIpDirect');
+    if (error) title += ' — ' + error;
+    return title;
+  }
 
   function renderStatusBarMsg() {
     const msgEl = $('#pvs-msg');
@@ -7885,6 +8221,7 @@
   }
 
   function renderStatusBar() {
+    rememberIdWebHost();
     const bar = $('#pv-statusbar');
     if (!bar) return;
     const open = !!pvState.open;
@@ -7893,6 +8230,8 @@
     bar.hidden = !sbOn;
     document.body.classList.toggle('pv-sb-on', sbOn);
     document.body.style.setProperty('--pv-sb', sbOn ? (sbH + 'px') : '0px');
+    const macVal = $('#id-mac-val');
+    if (macVal) macVal.textContent = identityMacDisplay();
     if (!sbOn) return;
 
     const wide = browserWin() || !!pvState.fill;
@@ -7997,6 +8336,36 @@
 
     renderStatusBarDownloads();
     renderStatusBarZoom(active && active.kind === 'web' ? active.zoom : 1);
+
+    // IP the active site sees (direct or via the routing proxy)
+    const ipBtn = $('#pvs-ip');
+    const ipLbl = $('#pvs-ip-lbl');
+    if (ipBtn && ipLbl) {
+      const host = pvActiveWebHost();
+      if (!host) {
+        ipBtn.hidden = true;
+      } else {
+        ipBtn.hidden = false;
+        const cached = pvEgressCache[host];
+        if (cached && (Date.now() - cached.at) < 60000) {
+          ipLbl.textContent = cached.ip || '—';
+          ipBtn.classList.toggle('direct', cached.route === 'direct');
+          ipBtn.classList.toggle('proxy', cached.route === 'proxy');
+          ipBtn.title = egressIpTitle(cached.route, cached.error);
+        } else {
+          ipLbl.textContent = '…';
+          ipBtn.classList.remove('proxy');
+          ipBtn.classList.remove('direct');
+          ipBtn.title = t('sbIpNone');
+          if (!pvEgressPending[host]) {
+            pvEgressPending[host] = true;
+            const seq = ++pvEgressSeq;
+            pvEgressSeqByHost[host] = seq;
+            send({ cmd: 'pv_egress_ip', host, seq });
+          }
+        }
+      }
+    }
   }
 
   window.__pvStatusBar = (info) => {
@@ -8007,6 +8376,44 @@
     if (typeof info.blocked === 'number') pvSbLive.blocked = info.blocked;
     renderStatusBarMsg();
   };
+
+  window.__egressIp = (res) => {
+    if (!res || typeof res !== 'object') return;
+    const host = pvNormHost(res.host);
+    if (!host) return;
+    if (res.seq !== pvEgressSeqByHost[host]) return;
+    delete pvEgressPending[host];
+    const entry = {
+      route: res.route === 'proxy' ? 'proxy' : res.route === 'direct' ? 'direct' : 'none',
+      ip: res.ip ? String(res.ip) : '',
+      error: res.error ? String(res.error) : '',
+      at: Date.now(),
+    };
+    pvEgressCache[host] = entry;
+    if (pvActiveWebHost() !== host) return;
+    const btn = $('#pvs-ip');
+    const lbl = $('#pvs-ip-lbl');
+    if (!btn || !lbl) return;
+    btn.hidden = false;
+    lbl.textContent = entry.ip || (entry.error ? '—' : (entry.route === 'none' ? '—' : '…'));
+    btn.classList.toggle('direct', entry.route === 'direct');
+    btn.classList.toggle('proxy', entry.route === 'proxy');
+    btn.title = egressIpTitle(entry.route, entry.error);
+    const macVal = $('#id-mac-val');
+    if (macVal) macVal.textContent = identityMacDisplay();
+  };
+
+  function pvEgressTick() {
+    if (!pvState.open || !pvState.showStatusBar || document.hidden) return;
+    const host = pvActiveWebHost();
+    if (!host) return;
+    const cached = pvEgressCache[host];
+    if (!cached || (Date.now() - cached.at) >= 60000) {
+      delete pvEgressCache[host];
+      renderStatusBar();
+    }
+  }
+  setInterval(pvEgressTick, 60000);
 
   window.__pvZoom = (id, zoom) => {
     const tab = (pvState.tabs || []).find((x) => x.id === id);
@@ -8298,6 +8705,30 @@
     close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
     return card;
   }
+  function pvSheetSplitCard(a, b) {
+    const card = el('div', 'pv-sheet-tab pv-thumb-card pv-sheet-card pv-sheet-split' + ((a.active || b.active) ? ' active' : ''));
+    card.title = (a.url || '') + '  |  ' + (b.url || '');
+    const mark = el('span', 'pv-sheet-split-mark');
+    mark.innerHTML = SPLIT_ICON_SVG;
+    card.appendChild(mark);
+    for (const tab of [a, b]) {
+      const row = el('button', 'pv-sheet-split-row' + (tab.active ? ' on' : ''));
+      row.type = 'button';
+      row.appendChild(pvTabIcon(tab));
+      const label = el('span', 'pv-tab-label', pvTabLabel(tab));
+      label.dir = 'auto';
+      row.appendChild(label);
+      const close = el('span', 'pv-sheet-split-close', '×');
+      close.setAttribute('role', 'button');
+      close.title = t('closeTab');
+      close.onclick = (e) => { e.stopPropagation(); closePvTab(tab); };
+      row.appendChild(close);
+      row.onclick = () => { closeTabSheet(); send({ cmd: 'pv_select_tab', tab: tab.id }); };
+      row.oncontextmenu = (e) => pvTabMenu(e, tab);
+      card.appendChild(row);
+    }
+    return card;
+  }
   function renderTabSheet() {
     const sessBar = $('#pv-sheet-sessions');
     const list = $('#pv-sheet-list');
@@ -8329,7 +8760,8 @@
     }
     const tabs = pvState.tabs || [];
     $('#pv-sheet-count').textContent = String(tabs.length);
-    for (const run of pvGroupRuns(tabs, true)) {
+    for (const run of pvSplitRuns(pvGroupRuns(tabs, true))) {
+      if (run.split) { list.appendChild(pvSheetSplitCard(run.split[0], run.split[1])); continue; }
       if (run.tab) { list.appendChild(pvSheetCard(run.tab)); continue; }
       const g = run.group;
       const head = el('div', 'pv-sheet-grp');
@@ -8338,7 +8770,10 @@
       if (g.name) head.appendChild(el('span', 'n', g.name));
       head.appendChild(el('span', 'c', t('grpTabsCount').replace('{n}', String(run.tabs.length))));
       list.appendChild(head);
-      for (const tab of run.tabs) list.appendChild(pvSheetCard(tab));
+      for (const it of pvPairItems(run.tabs)) {
+        if (it.split) list.appendChild(pvSheetSplitCard(it.split[0], it.split[1]));
+        else list.appendChild(pvSheetCard(it.tab));
+      }
     }
     const hibernated = pvState.hibernated || [];
     if (hibernated.length) {
@@ -9180,7 +9615,151 @@
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
   let pbsSessEditId = 0, pbsSessConfirmId = 0, pbsSessColor = 'blue', pbsSessMoveTarget = 0;
-  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', identity: 'bsIdentity', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  // ---------- Identity & Location (browser settings pane) ----------
+  const ID_UA_OS = {
+    win11: { token: 'Windows NT 10.0; Win64; x64' },
+    win10: { token: 'Windows NT 10.0; Win64; x64' },
+    macos: { token: 'Macintosh; Intel Mac OS X 10_15_7' },
+    linux: { token: 'X11; Linux x86_64' },
+    android: { token: 'Linux; Android 14; Pixel 8' },
+    ios: { token: 'iPhone; CPU iPhone OS 18_0 like Mac OS X' },
+  };
+  function identityUaFor(browser, os) {
+    const osKey = ID_UA_OS[os] ? os : 'linux';
+    const token = ID_UA_OS[osKey].token;
+    const b = ['chrome', 'edge', 'firefox', 'safari'].includes(browser) ? browser : 'chrome';
+    if (b === 'firefox') {
+      if (osKey === 'android') return 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0';
+      if (osKey === 'ios') return `Mozilla/5.0 (${token}) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15`;
+      return `Mozilla/5.0 (${token}; rv:133.0) Gecko/20100101 Firefox/133.0`;
+    }
+    if (b === 'safari') {
+      if (osKey === 'ios') return `Mozilla/5.0 (${token}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`;
+      return `Mozilla/5.0 (${token}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15`;
+    }
+    let ua;
+    if (osKey === 'android') {
+      ua = `Mozilla/5.0 (${token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36`;
+    } else if (osKey === 'ios') {
+      ua = `Mozilla/5.0 (${token}) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/134.0.0.0 Mobile/15E148 Safari/604.1`;
+    } else {
+      ua = `Mozilla/5.0 (${token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36`;
+    }
+    if (b === 'edge') ua += osKey === 'android' ? ' EdgA/134.0.0.0' : osKey === 'ios' ? ' EdgiOS/134.0.0.0' : ' Edg/134.0.0.0';
+    return ua;
+  }
+  function identityFnv1a32(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function identityMacFor(seed, host) {
+    const s = String(seed || '');
+    const h = String(host || '').toLowerCase();
+    const h1 = identityFnv1a32(s + ':' + h);
+    const h2 = identityFnv1a32(s + ':2:' + h);
+    const b = [
+      (h1 >>> 24) & 0xff, (h1 >>> 16) & 0xff, (h1 >>> 8) & 0xff, h1 & 0xff,
+      (h2 >>> 8) & 0xff, h2 & 0xff,
+    ];
+    b[0] = (b[0] & 0xfc) | 0x02;
+    return b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(':');
+  }
+  function pvNormHost(host) {
+    let s = String(host == null ? '' : host).trim().toLowerCase();
+    if (s.startsWith('[')) {
+      const end = s.indexOf(']');
+      if (end > 0) s = s.slice(1, end);
+    } else {
+      const first = s.indexOf(':');
+      if (first >= 0 && first === s.lastIndexOf(':')) {
+        const port = s.slice(first + 1);
+        if (port && /^\d+$/.test(port)) s = s.slice(0, first);
+      }
+    }
+    while (s.length > 1 && s.endsWith('.')) s = s.slice(0, -1);
+    return s;
+  }
+  function pvUrlHost(url) {
+    try {
+      return pvNormHost(new URL(String(url || '')).hostname);
+    } catch (e) {
+      return '';
+    }
+  }
+  function rememberIdWebHost() {
+    const tab = (pvState.tabs || []).find((t) => t.active);
+    if (!tab || (tab.kind || 'web') !== 'web') return;
+    const url = String(tab.url || '');
+    if (!/^https?:/i.test(url)) return;
+    const h = pvUrlHost(url);
+    if (h) idLastWebHost = h;
+  }
+  function pvActiveWebHost() {
+    const tab = (pvState.tabs || []).find((t) => t.active);
+    if (!tab || (tab.kind || 'web') !== 'web') return '';
+    const url = String(tab.url || '');
+    if (!/^https?:/i.test(url)) return '';
+    return pvUrlHost(url);
+  }
+  let idTzFilled = false;
+  function identityPopulateTimezones() {
+    const sel = $('#id-tz');
+    if (!sel) return;
+    if (!idTzFilled) {
+      let zones = [];
+      try {
+        if (typeof Intl.supportedValuesOf === 'function') zones = Intl.supportedValuesOf('timeZone');
+      } catch (e) {}
+      if (!Array.isArray(zones) || !zones.length) {
+        zones = ['UTC', 'Asia/Tehran', 'America/New_York', 'Europe/London', 'Asia/Tokyo', 'Asia/Dubai'];
+      }
+      zones = Array.from(new Set(zones)).sort((a, b) => String(a).localeCompare(String(b)));
+      sel.textContent = '';
+      const real = el('option', '', t('idTzReal'));
+      real.value = '';
+      sel.appendChild(real);
+      for (const z of zones) {
+        const o = el('option', '', z);
+        o.value = z;
+        sel.appendChild(o);
+      }
+      idTzFilled = true;
+    }
+    if (sel.options[0]) sel.options[0].textContent = t('idTzReal');
+    const cur = config.idTz || '';
+    if (cur && !Array.from(sel.options).some((o) => o.value === cur)) {
+      const o = el('option', '', cur);
+      o.value = cur;
+      sel.appendChild(o);
+    }
+    sel.value = cur;
+  }
+  function identityMacDisplay() {
+    if (!config.idEnabled || config.idMacEnabled === false) return '—';
+    let host = pvActiveWebHost() || idLastWebHost;
+    if (!host) {
+      const tab = (pvState.tabs || []).find((t) => (t.kind || 'web') === 'web'
+        && /^https?:/i.test(String(t.url || '')));
+      if (tab) host = pvUrlHost(tab.url);
+    }
+    if (!host) return '—';
+    if (!config.idMacSeed) {
+      try {
+        const bytes = new Uint8Array(8);
+        crypto.getRandomValues(bytes);
+        config.idMacSeed = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+        saveConfig();
+      } catch (e) {
+        return '—';
+      }
+    }
+    return identityMacFor(config.idMacSeed, host);
+  }
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
@@ -9190,6 +9769,8 @@
     if (bm) bm.checked = !!pvState.showBookmarksBar;
     const sb = $('#pbs-statusbar');
     if (sb) sb.checked = !!pvState.showStatusBar;
+    const spd = $('#pbs-splitdrag');
+    if (spd) spd.checked = config.pvSplitDrag !== false;
     const vt = $('#pbs-vertical');
     if (vt) vt.checked = !!config.pvVertical;
     const vae = $('#pbs-vtab-autoexpand');
@@ -9202,6 +9783,25 @@
     if (fd) fd.checked = !!pvState.webForceDark;
     const ab = $('#pbs-adblock');
     if (ab) ab.checked = pvState.adblock !== false;
+    identityPopulateTimezones();
+    const idEn = $('#id-enabled');
+    if (idEn) idEn.checked = !!config.idEnabled;
+    const idScope = $('#id-scope-only');
+    if (idScope) idScope.checked = config.idScope !== 'all';
+    const idLat = $('#id-lat');
+    if (idLat) idLat.value = config.idLat || '';
+    const idLon = $('#id-lon');
+    if (idLon) idLon.value = config.idLon || '';
+    const idBr = $('#id-browser');
+    if (idBr) idBr.value = config.idBrowser || 'chrome';
+    const idOs = $('#id-os');
+    if (idOs) idOs.value = config.idOs || 'linux';
+    const idMacEn = $('#id-mac-enabled');
+    if (idMacEn) idMacEn.checked = config.idMacEnabled !== false;
+    const idUa = $('#id-ua-preview');
+    if (idUa) idUa.textContent = identityUaFor(config.idBrowser || 'chrome', config.idOs || 'linux');
+    const idMac = $('#id-mac-val');
+    if (idMac) idMac.textContent = identityMacDisplay();
   }
   function setBrowserSettingsTab(name, syncUrl = true) {
     const sec = PV_SETTINGS_SECTIONS.has(name) ? name : 'general';
@@ -9587,6 +10187,8 @@
   $('#pbs-bmbar').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showBookmarksBar', value: e.target.checked });
   const pbsSb = $('#pbs-statusbar');
   if (pbsSb) pbsSb.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'showStatusBar', value: e.target.checked });
+  const pbsSplitDrag = $('#pbs-splitdrag');
+  if (pbsSplitDrag) pbsSplitDrag.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvSplitDrag', value: e.target.checked });
   $('#pbs-vertical').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: e.target.checked });
   $('#pbs-vtab-autoexpand').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvVtabAutoExpand', value: e.target.checked });
   const apsEl = $('#pbs-auto-proj-session');
@@ -9594,6 +10196,38 @@
   $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
+  {
+    const idSave = () => { syncBrowserSettingsControls(); saveConfig(); };
+    const idEnable = $('#id-enabled');
+    if (idEnable) idEnable.onchange = (e) => { config.idEnabled = !!e.target.checked; idSave(); };
+    const idScopeOnly = $('#id-scope-only');
+    if (idScopeOnly) idScopeOnly.onchange = (e) => { config.idScope = e.target.checked ? 'proxy' : 'all'; idSave(); };
+    const idTz = $('#id-tz');
+    if (idTz) idTz.onchange = (e) => {
+      const sel = e.target;
+      config.idTz = sel.value;
+      const co = sel.value && tzCoords && tzCoords[sel.value];
+      if (co) {
+        config.idLat = String(Math.round(co[0] * 10000) / 10000);
+        config.idLon = String(Math.round(co[1] * 10000) / 10000);
+        const latEl = $('#id-lat');
+        if (latEl) latEl.value = config.idLat;
+        const lonEl = $('#id-lon');
+        if (lonEl) lonEl.value = config.idLon;
+      }
+      idSave();
+    };
+    const idBrowser = $('#id-browser');
+    if (idBrowser) idBrowser.onchange = (e) => { config.idBrowser = e.target.value; idSave(); };
+    const idOs = $('#id-os');
+    if (idOs) idOs.onchange = (e) => { config.idOs = e.target.value; idSave(); };
+    const idMacEnabled = $('#id-mac-enabled');
+    if (idMacEnabled) idMacEnabled.onchange = (e) => { config.idMacEnabled = !!e.target.checked; idSave(); };
+    const idLat = $('#id-lat');
+    if (idLat) idLat.onchange = (e) => { config.idLat = e.target.value; idSave(); };
+    const idLon = $('#id-lon');
+    if (idLon) idLon.onchange = (e) => { config.idLon = e.target.value; idSave(); };
+  }
   $('#pbs-open-clear').onclick = () => openHistoryPanel('clear');
   $('#pbs-open-perms').onclick = () => openHistoryPanel('perms');
   $('#pbs-open-creds').onclick = () => openCredsPanel();
@@ -9924,6 +10558,8 @@
     if (pvsAb) pvsAb.onclick = () => send({ cmd: 'pv_adblock_toggle' });
     const pvsPx = $('#pvs-proxy');
     if (pvsPx) pvsPx.onclick = () => send({ cmd: 'pv_proxy_toggle' });
+    const pvsIp = $('#pvs-ip');
+    if (pvsIp) pvsIp.onclick = () => openBrowserSettings('identity');
     const pvsDk = $('#pvs-dark');
     if (pvsDk) pvsDk.onclick = () => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: !pvState.webForceDark });
     const pvsPf = $('#pvs-pfont');
@@ -9955,6 +10591,17 @@
   window.__pvConfigSync = (patch) => {
     if (!patch || typeof patch !== 'object') return;
     Object.assign(config, patch);
+    const idPatchKeys = ['idEnabled', 'idScope', 'idTz', 'idLat', 'idLon', 'idBrowser', 'idOs', 'idMacEnabled', 'idMacSeed'];
+    if (idPatchKeys.some((k) => k in patch)) {
+      for (const k of idPatchKeys) if (k in patch) config[k] = patch[k];
+    }
+    const pvEgressPatch = PV_EGRESS_PROXY_KEYS.some((k) => k in patch) || idPatchKeys.some((k) => k in patch);
+    if (pvEgressPatch) {
+      invalidatePvEgress();
+      if (PV_EGRESS_PROXY_KEYS.some((k) => k in patch)) {
+        pvConfigProxySnap = PV_EGRESS_PROXY_KEYS.map((k) => config[k]);
+      }
+    }
     const abSet = $('#set-adblock');
     if (abSet && 'adBlock' in patch) abSet.checked = patch.adBlock !== false;
     const bmSet = $('#set-bmbar');
@@ -9963,6 +10610,9 @@
     if (sbSet && 'showStatusBar' in patch) sbSet.checked = patch.showStatusBar !== false;
     const pbsSbSet = $('#pbs-statusbar');
     if (pbsSbSet && 'showStatusBar' in patch) pbsSbSet.checked = patch.showStatusBar !== false;
+    const pbsSplitSet = $('#pbs-splitdrag');
+    if (pbsSplitSet && 'pvSplitDrag' in patch) pbsSplitSet.checked = patch.pvSplitDrag !== false;
+    if ('pvSplitDrag' in patch) config.pvSplitDrag = patch.pvSplitDrag !== false;
     const pxSet = $('#set-proxy-on');
     if (pxSet && 'proxyOn' in patch) pxSet.checked = patch.proxyOn !== false;
     if ('showStatusBar' in patch || 'proxyOn' in patch || 'adBlock' in patch || 'webForceDark' in patch || 'webPersianFont' in patch) {
@@ -9973,6 +10623,7 @@
       if ('webPersianFont' in patch) pvState.webPersianFont = !!patch.webPersianFont;
       renderStatusBar();
     }
+    if (pvEgressPatch && pvState.open) renderStatusBar();
     if ('lang' in patch && browserWin()) applyLang();
     if ('theme' in patch || 'accent' in patch || 'font' in patch || 'latinFont' in patch || 'mono' in patch) {
       if (browserWin()) applyConfig();
@@ -11157,6 +11808,7 @@
       }
     }
     if (pvDragDirty) { pvDragDirty = false; renderPvChrome(); }
+    if (d && d.splitEdge) send({ cmd: 'pv_split_hint', edge: '' });
   }
   function pvDragCancel() { pvDragClear(); }
   document.addEventListener('pointerdown', (e) => {
@@ -11184,7 +11836,7 @@
     pvTabDrag = {
       axis, tab, el: item, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
       active: false, tabs: [], pills: [], mode: null, targetEl: null,
-      intoGid: 0, before: null, insertIndex: 0,
+      intoGid: 0, before: null, insertIndex: 0, splitEdge: '',
     };
   });
   document.addEventListener('pointermove', (e) => {
@@ -11220,10 +11872,34 @@
     box.querySelectorAll('.pv-drop-line, .pv-vdrop-line').forEach((x) => x.remove());
     d.mode = null; d.before = null; d.intoGid = 0;
     const br = box.getBoundingClientRect();
-    if (e.clientX < br.left - 4 || e.clientX > br.right + 4
-        || e.clientY < br.top - 4 || e.clientY > br.bottom + 6) {
+    const outsideBox = e.clientX < br.left - 4 || e.clientX > br.right + 4
+        || e.clientY < br.top - 4 || e.clientY > br.bottom + 6;
+    if (outsideBox) {
+      let edge = '';
+      if (config.pvSplitDrag !== false) {
+        const active = (pvState.tabs || []).find((tab) => tab.active);
+        const A = pvState.areaRect;
+        if (active && active.kind === 'web' && splitEligibleLocal(active)
+            && A && Number(A.w) > 0 && Number(A.h) > 0
+            && pvState.hostRect && Number(pvState.hostRect.w) > 0) {
+          const z = browserZoom();
+          const ax = Number(A.x) / z, ay = Number(A.y) / z;
+          const aw = Number(A.w) / z, ah = Number(A.h) / z;
+          if (e.clientY >= ay && e.clientX < ax + 0.18 * aw) edge = 'left';
+          else if (e.clientY >= ay && e.clientX > ax + 0.82 * aw) edge = 'right';
+          else if (e.clientY > ay + 0.88 * ah && e.clientX >= ax + 0.18 * aw && e.clientX <= ax + 0.82 * aw) edge = 'bottom';
+        }
+      }
+      if (edge !== (d.splitEdge || '')) {
+        d.splitEdge = edge;
+        send({ cmd: 'pv_split_hint', edge });
+      }
       d.mode = null; d.before = null; d.intoGid = 0;
       return;
+    }
+    if (d.splitEdge) {
+      d.splitEdge = '';
+      send({ cmd: 'pv_split_hint', edge: '' });
     }
     const dragTab = d.tab;
     const x = e.clientX, y = e.clientY;
@@ -11288,6 +11964,13 @@
     if (!d.active) { pvTabDrag = null; return; }
     const mode = d.mode;
     const dragTab = d.tab;
+    const splitEdge = d.splitEdge || '';
+    if (splitEdge) {
+      pvDragSuppressClick();
+      pvDragClear();
+      send({ cmd: 'pv_split_drop', tab: dragTab.id, edge: splitEdge });
+      return;
+    }
     let payload = null;
     if (mode === 'join' && d.intoGid > 0) {
       payload = { cmd: 'pv_tab_group', tab: dragTab.id, group: d.intoGid };

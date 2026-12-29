@@ -13,6 +13,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -42,6 +43,7 @@
 #include <QStackedWidget>
 #include <QStyleHints>
 #include <QStyleOptionMenuItem>
+#include <QStringList>
 #include <QTextOption>
 #include <QTimeZone>
 #include <QTimer>
@@ -100,6 +102,9 @@ std::shared_mutex g_adblock_mutex;
 std::unordered_set<std::string> g_adblock_domains;
 std::vector<QRegularExpression> g_adblock_regexes;
 QString g_adblock_cosmetic_css;
+
+static std::shared_mutex g_identity_mutex;
+static QJsonObject g_identity_cfg;
 
 static void copy_str_to_buf(const QString &s, char *buf, size_t cap) {
     if (!buf || cap == 0) return;
@@ -178,16 +183,195 @@ public:
     }
 };
 
+/* ---- Identity spoofing: rewrite request headers + host decision ---- */
+static QString identity_norm_host(QString h) {
+    h = h.trimmed().toLower();
+    if (h.startsWith(QLatin1Char('['))) {
+        const int end = h.indexOf(QLatin1Char(']'));
+        if (end > 0) h = h.mid(1, end - 1);
+    } else {
+        const int first = h.indexOf(QLatin1Char(':'));
+        if (first >= 0 && first == h.lastIndexOf(QLatin1Char(':'))) {
+            const QString port = h.mid(first + 1);
+            bool digits = !port.isEmpty();
+            for (const QChar c : port) {
+                if (!c.isDigit()) { digits = false; break; }
+            }
+            if (digits) h = h.left(first);
+        }
+    }
+    while (h.size() > 1 && h.endsWith(QLatin1Char('.'))) h.chop(1);
+    return h;
+}
+
+static bool identity_ipv4(const QString &s, int out[4]) {
+    const QStringList parts = s.split(QLatin1Char('.'));
+    if (parts.size() != 4) return false;
+    for (int i = 0; i < 4; ++i) {
+        const QString &p = parts.at(i);
+        if (p.isEmpty() || p.size() > 3) return false;
+        for (const QChar c : p) {
+            if (!c.isDigit()) return false;
+        }
+        bool ok = false;
+        const int n = p.toInt(&ok);
+        if (!ok || n < 0 || n > 255) return false;
+        out[i] = n;
+    }
+    return true;
+}
+
+static bool identity_host_is_direct(const QJsonObject &cfg, const QString &host_raw) {
+    const QString host = identity_norm_host(host_raw);
+    if (host.isEmpty()) return true;
+    if (host == QLatin1String("localhost") || host.endsWith(QLatin1String(".localhost"))) return true;
+    if (host == QLatin1String("::1")) return true;
+    if (host.endsWith(QLatin1String(".local"))) return true;
+    int ip[4];
+    if (identity_ipv4(host, ip)) {
+        if (ip[0] == 127 || ip[0] == 10
+            || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31)
+            || (ip[0] == 192 && ip[1] == 168)) {
+            return true;
+        }
+    }
+    const QString direct = cfg.value(QStringLiteral("proxyDirect")).toString();
+    const QStringList lines = direct.split(QRegularExpression(QStringLiteral("[\\r\\n]")));
+    for (const QString &raw : lines) {
+        const QString t = raw.trimmed();
+        if (t.isEmpty() || t.startsWith(QLatin1Char('#')) || t.startsWith(QLatin1String("//"))) continue;
+        if (t.startsWith(QLatin1String("regexp:"))
+            || t.startsWith(QLatin1String("geosite:"))
+            || t.startsWith(QLatin1String("geoip:"))) {
+            continue;
+        }
+        if (t.startsWith(QLatin1String("domain:"))) {
+            const QString r = t.mid(7).trimmed().toLower();
+            if (!r.isEmpty() && (host == r || host.endsWith(QLatin1Char('.') + r))) return true;
+            continue;
+        }
+        if (t.startsWith(QLatin1String("full:"))) {
+            const QString r = t.mid(5).trimmed().toLower();
+            if (!r.isEmpty() && host == r) return true;
+            continue;
+        }
+        if (t.startsWith(QLatin1String("keyword:"))) {
+            const QString r = t.mid(8).trimmed().toLower();
+            if (!r.isEmpty() && host.contains(r)) return true;
+            continue;
+        }
+        if (t.contains(QLatin1Char('/')) || t.contains(QLatin1Char(':'))) continue;
+        const QString token = t.toLower();
+        bool only_digits_dots = !token.isEmpty();
+        for (const QChar c : token) {
+            if (!c.isDigit() && c != QLatin1Char('.')) {
+                only_digits_dots = false;
+                break;
+            }
+        }
+        if (only_digits_dots) {
+            int tmp[4];
+            if (identity_ipv4(token, tmp) && host == token) return true;
+        } else if (host == token || host.endsWith(QLatin1Char('.') + token)) {
+            return true;
+        }
+    }
+    const bool iran = cfg.contains(QStringLiteral("proxyIran"))
+        ? cfg.value(QStringLiteral("proxyIran")).toBool()
+        : true;
+    if (iran && (host == QLatin1String("ir") || host.endsWith(QLatin1String(".ir")))) return true;
+    return false;
+}
+
+static QString identity_brand_header(const QJsonArray &brands) {
+    QStringList parts;
+    for (const QJsonValue &v : brands) {
+        const QJsonArray b = v.toArray();
+        if (b.size() < 2) continue;
+        QString name = b.at(0).toString();
+        name.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        parts << QStringLiteral("\"%1\";v=\"%2\"").arg(name, b.at(1).toString());
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
+static QByteArray identity_quoted(const QString &s) {
+    QString q = s;
+    q.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return QStringLiteral("\"%1\"").arg(q).toUtf8();
+}
+
+static void identity_rewrite_headers(QWebEngineUrlRequestInfo &info) {
+    QJsonObject cfg;
+    {
+        std::shared_lock<std::shared_mutex> lk(g_identity_mutex);
+        cfg = g_identity_cfg;
+    }
+    if (cfg.isEmpty() || !cfg.value(QStringLiteral("on")).toBool()) return;
+
+    const bool applies_all = cfg.value(QStringLiteral("scope")).toString() == QLatin1String("all");
+    QString host = info.firstPartyUrl().host();
+    if (host.isEmpty()) host = info.requestUrl().host();
+    host = identity_norm_host(host);
+    if (!applies_all) {
+        if (!cfg.value(QStringLiteral("proxyActive")).toBool()) return;
+        if (identity_host_is_direct(cfg, host)) return;
+    }
+
+    const QString ua = cfg.value(QStringLiteral("ua")).toString();
+    if (!ua.isEmpty()) info.setHttpHeader("User-Agent", ua.toUtf8());
+
+    const QJsonValue ua_data = cfg.value(QStringLiteral("uaData"));
+    if (!ua_data.isObject()) {
+        // Qt cannot delete a header: empty values make Chromium drop the default ones.
+        static const char *const names[] = {
+            "Sec-CH-UA", "Sec-CH-UA-Mobile", "Sec-CH-UA-Platform",
+            "Sec-CH-UA-Platform-Version", "Sec-CH-UA-Full-Version-List",
+            "Sec-CH-UA-Arch", "Sec-CH-UA-Bitness", "Sec-CH-UA-Model",
+        };
+        for (const char *n : names) info.setHttpHeader(n, QByteArray());
+        return;
+    }
+
+    const QJsonObject ui = ua_data.toObject();
+    const QJsonObject hi = ui.value(QStringLiteral("hi")).toObject();
+    info.setHttpHeader(
+        "Sec-CH-UA",
+        identity_brand_header(ui.value(QStringLiteral("brands")).toArray()).toUtf8());
+    info.setHttpHeader(
+        "Sec-CH-UA-Mobile",
+        ui.value(QStringLiteral("mobile")).toBool() ? QByteArrayLiteral("?1") : QByteArrayLiteral("?0"));
+    info.setHttpHeader(
+        "Sec-CH-UA-Platform",
+        identity_quoted(ui.value(QStringLiteral("platform")).toString()));
+    info.setHttpHeader(
+        "Sec-CH-UA-Platform-Version",
+        identity_quoted(hi.value(QStringLiteral("platformVersion")).toString()));
+    info.setHttpHeader(
+        "Sec-CH-UA-Full-Version-List",
+        identity_brand_header(hi.value(QStringLiteral("fullVersionList")).toArray()).toUtf8());
+    info.setHttpHeader(
+        "Sec-CH-UA-Arch",
+        identity_quoted(hi.value(QStringLiteral("architecture")).toString()));
+    info.setHttpHeader(
+        "Sec-CH-UA-Bitness",
+        identity_quoted(hi.value(QStringLiteral("bitness")).toString()));
+    info.setHttpHeader(
+        "Sec-CH-UA-Model",
+        identity_quoted(hi.value(QStringLiteral("model")).toString()));
+}
+
 /* ---- Native IO-thread Adblock Request Interceptor ---- */
 class HqAdblockInterceptor : public QWebEngineUrlRequestInterceptor {
     Q_OBJECT
 public:
     explicit HqAdblockInterceptor(QObject *parent = nullptr) : QWebEngineUrlRequestInterceptor(parent) {}
     void interceptRequest(QWebEngineUrlRequestInfo &info) override {
-        if (!g_adblock_enabled.load(std::memory_order_relaxed)) return;
         const QUrl reqUrl = info.requestUrl();
         const QString scheme = reqUrl.scheme();
         if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) return;
+        identity_rewrite_headers(info);
+        if (!g_adblock_enabled.load(std::memory_order_relaxed)) return;
 
         // Only block third-party requests
         const QUrl firstParty = info.firstPartyUrl();
@@ -405,10 +589,24 @@ struct HqWebViewImpl {
     bool last_load_failed = false;
     QPointer<QWidget> devtools_win;
     QPointer<QWebEngineView> devtools_view;
+    QPointer<QObject> pointer_filter;
 };
 
 struct HqWebView {
     HqWebViewImpl impl;
+};
+
+class HqPointerDownFilter : public QObject {
+public:
+    explicit HqPointerDownFilter(HqWebViewImpl *owner) : m_owner(owner) {}
+    bool eventFilter(QObject *obj, QEvent *ev) override {
+        if (m_owner && ev->type() == QEvent::MouseButtonPress && m_owner->cbs.on_pointer_down) {
+            m_owner->cbs.on_pointer_down(m_owner->cb_ud);
+        }
+        return QObject::eventFilter(obj, ev);
+    }
+private:
+    HqWebViewImpl *m_owner;
 };
 
 static QString perm_type_key(QWebEnginePermission::PermissionType t) {
@@ -722,6 +920,9 @@ protected:
 struct HqWin {
     HqWindowWidget *w = nullptr;
     QPointer<QWidget> status_pill;
+    QPointer<QWidget> split_chip;
+    QPointer<QWidget> split_frame;
+    QPointer<QWidget> split_hint;
     QPointer<QWidget> find_bar;
     QPointer<QWidget> host_widget;
     QString desktop_id;
@@ -735,6 +936,9 @@ struct HqHost {
 struct HqStatusPill {
     QWidget *box = nullptr;
     QLabel *label = nullptr;
+    HqVoidCb click_cb = nullptr;
+    void *click_ud = nullptr;
+    QPointer<QObject> click_filter;
 };
 
 struct HqFindBar {
@@ -744,6 +948,99 @@ struct HqFindBar {
     QPushButton *prev = nullptr;
     QPushButton *next = nullptr;
     QPushButton *close_btn = nullptr;
+};
+
+struct HqSplitFrame {
+    QWidget *w = nullptr;
+};
+
+struct HqSplitHint {
+    QWidget *w = nullptr;
+};
+
+class HqSplitFrameWidget : public QWidget {
+public:
+    explicit HqSplitFrameWidget(QWidget *parent) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+    }
+    void set_frame_color(int r, int g, int b) {
+        m_color = QColor(r, g, b);
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QPen pen(m_color, 2);
+        pen.setJoinStyle(Qt::MiterJoin);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(1, 1, qMax(0, width() - 2), qMax(0, height() - 2)));
+    }
+private:
+    QColor m_color = QColor(59, 130, 246);
+};
+
+class HqSplitHintWidget : public QWidget {
+public:
+    explicit HqSplitHintWidget(QWidget *parent) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+    }
+    void set_hint(const QString &label, bool dark) {
+        m_label = label;
+        m_dark = dark;
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.fillRect(rect(), QColor(0, 0, 0, m_dark ? 90 : 40));
+        QPen pen(QColor(59, 130, 246), 2, Qt::DashLine);
+        pen.setJoinStyle(Qt::MiterJoin);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(1, 1, qMax(0, width() - 2), qMax(0, height() - 2)));
+        QFont f = font();
+        f.setPixelSize(13);
+        p.setFont(f);
+        QFontMetrics fm(f);
+        QString text = fm.elidedText(QStringLiteral("+  ") + m_label, Qt::ElideRight, qMax(24, width() - 40));
+        const int tw = fm.horizontalAdvance(text);
+        const int padX = 12;
+        const int pillH = 28;
+        const int pillW = tw + padX * 2;
+        const QRect pill((width() - pillW) / 2, (height() - pillH) / 2, pillW, pillH);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_dark ? QColor(36, 36, 40) : QColor(255, 255, 255));
+        p.drawRoundedRect(pill, 14, 14);
+        p.setPen(m_dark ? QColor(232, 232, 236) : QColor(31, 35, 40));
+        p.drawText(pill, Qt::AlignCenter, text);
+    }
+private:
+    QString m_label;
+    bool m_dark = false;
+};
+
+class HqPillClickFilter : public QObject {
+public:
+    explicit HqPillClickFilter(HqStatusPill *pill) : m_pill(pill) {}
+    bool eventFilter(QObject *obj, QEvent *ev) override {
+        if (m_pill && ev->type() == QEvent::MouseButtonPress) {
+            auto *me = static_cast<QMouseEvent *>(ev);
+            if (me->button() == Qt::LeftButton && m_pill->click_cb) {
+                m_pill->click_cb(m_pill->click_ud);
+                return true;
+            }
+        }
+        return QObject::eventFilter(obj, ev);
+    }
+private:
+    HqStatusPill *m_pill;
 };
 
 static void apply_wayland_app_id(HqWindowWidget *w) {
@@ -1341,6 +1638,9 @@ void hq_win_raise_overlays(HqWin *win) {
     if (!win || !win->w) return;
     if (win->status_pill) win->status_pill->raise();
     if (win->find_bar) win->find_bar->raise();
+    if (win->split_frame) win->split_frame->raise();
+    if (win->split_chip) win->split_chip->raise();
+    if (win->split_hint) win->split_hint->raise();
     win->w->update_resize_handles_geometry();
 }
 
@@ -1457,14 +1757,21 @@ HqStatusPill *hq_status_create(HqWin *parent) {
     lay->addWidget(p->label);
     p->box->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     p->box->hide();
-    if (parent) parent->status_pill = p->box;
+    if (parent) {
+        if (!parent->status_pill) parent->status_pill = p->box;
+        else parent->split_chip = p->box;
+    }
     return p;
 }
 
 void hq_status_reparent(HqStatusPill *p, HqWin *new_parent) {
     if (!p || !p->box || !new_parent || !new_parent->w) return;
     p->box->setParent(new_parent->w);
-    new_parent->status_pill = p->box;
+    if (!new_parent->status_pill || new_parent->status_pill == p->box) {
+        new_parent->status_pill = p->box;
+    } else {
+        new_parent->split_chip = p->box;
+    }
     p->box->raise();
 }
 
@@ -1487,6 +1794,127 @@ void hq_status_update(HqStatusPill *p, const char *text, int rtl, int left, int 
     p->box->setGeometry(left, ph - bottom - bh, bw, bh);
     p->box->show();
     p->box->raise();
+}
+
+void hq_status_update_right(HqStatusPill *p, const char *text, int rtl, int right_px, int bottom_px, int maxw, int visible, int dark) {
+    if (!p || !p->box || !p->label) return;
+    if (!visible || !text || text[0] == '\0') {
+        p->box->hide();
+        return;
+    }
+    const int cap = qMax(1, maxw);
+    p->label->setMaximumWidth(qMax(1, cap - 16));
+    const QString full = QString::fromUtf8(text);
+    p->label->setText(QFontMetrics(p->label->font()).elidedText(full, Qt::ElideRight, qMax(1, cap - 16)));
+    p->label->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    p->box->setStyleSheet(dark
+        ? QStringLiteral("QWidget{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
+        : QStringLiteral("QWidget{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
+    p->box->adjustSize();
+    const int pw = p->box->parentWidget() ? p->box->parentWidget()->width() : 800;
+    const int ph = p->box->parentWidget() ? p->box->parentWidget()->height() : 600;
+    const int bw = qMin(p->box->width(), cap);
+    const int bh = p->box->height();
+    const int rp = qMax(0, right_px);
+    const int x = qBound(0, pw - rp - bw, qMax(0, pw - bw));
+    const int y = qMax(0, ph - bottom_px - bh);
+    p->box->setGeometry(x, y, bw, bh);
+    p->box->show();
+    p->box->raise();
+}
+
+void hq_status_set_click_cb(HqStatusPill *p, HqVoidCb cb, void *ud) {
+    if (!p || !p->box) return;
+    p->click_cb = cb;
+    p->click_ud = ud;
+    if (!cb) return;
+    p->box->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    p->box->setCursor(Qt::PointingHandCursor);
+    if (p->label) p->label->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    if (!p->click_filter) {
+        auto *f = new HqPillClickFilter(p);
+        f->setParent(p->box);
+        p->click_filter = f;
+        p->box->installEventFilter(f);
+    }
+}
+
+HqSplitFrame *hq_split_frame_create(HqWin *parent) {
+    auto *f = new HqSplitFrame();
+    f->w = new HqSplitFrameWidget(parent ? parent->w : nullptr);
+    f->w->hide();
+    if (parent) parent->split_frame = f->w;
+    return f;
+}
+
+void hq_split_frame_reparent(HqSplitFrame *f, HqWin *new_parent) {
+    if (!f || !f->w || !new_parent || !new_parent->w) return;
+    bool vis = f->w->isVisible();
+    f->w->setParent(new_parent->w);
+    new_parent->split_frame = f->w;
+    if (vis) {
+        f->w->show();
+        f->w->raise();
+    }
+}
+
+void hq_split_frame_set_rect(HqSplitFrame *f, int x, int y, int w, int h) {
+    if (!f || !f->w) return;
+    f->w->setGeometry(x, y, qMax(1, w), qMax(1, h));
+}
+
+void hq_split_frame_set_color(HqSplitFrame *f, int r, int g, int b) {
+    if (!f || !f->w) return;
+    if (auto *w = static_cast<HqSplitFrameWidget *>(f->w)) {
+        w->set_frame_color(r, g, b);
+    }
+}
+
+void hq_split_frame_set_visible(HqSplitFrame *f, int visible) {
+    if (!f || !f->w) return;
+    if (visible) {
+        f->w->show();
+        f->w->raise();
+    } else {
+        f->w->hide();
+    }
+}
+
+HqSplitHint *hq_split_hint_create(HqWin *parent) {
+    auto *h = new HqSplitHint();
+    h->w = new HqSplitHintWidget(parent ? parent->w : nullptr);
+    h->w->hide();
+    if (parent) parent->split_hint = h->w;
+    return h;
+}
+
+void hq_split_hint_reparent(HqSplitHint *h, HqWin *new_parent) {
+    if (!h || !h->w || !new_parent || !new_parent->w) return;
+    bool vis = h->w->isVisible();
+    h->w->setParent(new_parent->w);
+    new_parent->split_hint = h->w;
+    if (vis) {
+        h->w->show();
+        h->w->raise();
+    }
+}
+
+void hq_split_hint_show(HqSplitHint *h, int x, int y, int w, int ht, const char *label, int dark) {
+    if (!h || !h->w) return;
+    if (w <= 0 || ht <= 0) {
+        h->w->hide();
+        return;
+    }
+    h->w->setGeometry(x, y, w, ht);
+    if (auto *wgt = static_cast<HqSplitHintWidget *>(h->w)) {
+        wgt->set_hint(QString::fromUtf8(label ? label : ""), dark != 0);
+    }
+    h->w->show();
+    h->w->raise();
+}
+
+void hq_split_hint_hide(HqSplitHint *h) {
+    if (h && h->w) h->w->hide();
 }
 
 HqFindBar *hq_findbar_create(
@@ -1664,6 +2092,13 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     HqWebViewImpl *impl = &wv->impl;
     QWebEnginePage *page = impl->page;
     QWebEngineView *view = impl->view;
+    if (cbs->on_pointer_down && !impl->pointer_filter) {
+        auto *filter = new HqPointerDownFilter(impl);
+        filter->setParent(view);
+        impl->pointer_filter = filter;
+        view->installEventFilter(filter);
+        if (QWidget *fp = view->focusProxy()) fp->installEventFilter(filter);
+    }
 
     if (cbs->on_load || cbs->on_load_error) {
         QObject::connect(page, &QWebEnginePage::loadingChanged, view, [impl](const QWebEngineLoadingInfo &info) {
@@ -1790,6 +2225,15 @@ void hq_wv_destroy(HqWebView *wv) {
     auto on_d = wv->impl.cbs.on_destroy;
     auto ud = wv->impl.cb_ud;
     if (wv->impl.devtools_win) wv->impl.devtools_win->close();
+    if (wv->impl.pointer_filter) {
+        auto *f = wv->impl.pointer_filter.data();
+        if (wv->impl.view) {
+            wv->impl.view->removeEventFilter(f);
+            if (QWidget *fp = wv->impl.view->focusProxy()) fp->removeEventFilter(f);
+        }
+        delete f;
+        wv->impl.pointer_filter = nullptr;
+    }
     if (wv->impl.view) {
         wv->impl.view->setParent(nullptr);
         wv->impl.view->deleteLater();
@@ -1987,6 +2431,16 @@ void hq_wv_favicon_png(HqWebView *wv, HqBytesCb cb, void *ud) {
     cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
 }
 
+void hq_identity_set_config(const char *json_utf8) {
+    QJsonObject obj;
+    if (json_utf8 && json_utf8[0] != '\0') {
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json_utf8));
+        if (doc.isObject()) obj = doc.object();
+    }
+    std::unique_lock<std::shared_mutex> lk(g_identity_mutex);
+    g_identity_cfg = obj;
+}
+
 void hq_wv_set_user_styles(HqWebView *wv, const char *css_utf8) {
     if (!wv || !wv->impl.page) return;
     auto &scripts = wv->impl.page->scripts();
@@ -2024,6 +2478,21 @@ void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js) {
     sc.setInjectionPoint(QWebEngineScript::DocumentReady);
     sc.setWorldId(QWebEngineScript::MainWorld);
     sc.setRunsOnSubFrames(false);
+    scripts.insert(sc);
+}
+
+void hq_wv_set_identity_script(HqWebView *wv, const char *js) {
+    if (!wv || !wv->impl.page) return;
+    auto &scripts = wv->impl.page->scripts();
+    auto existing = scripts.find(QStringLiteral("hl-identity"));
+    for (const auto &s : existing) scripts.remove(s);
+    if (!js || js[0] == '\0') return;
+    QWebEngineScript sc;
+    sc.setName(QStringLiteral("hl-identity"));
+    sc.setSourceCode(QString::fromUtf8(js));
+    sc.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    sc.setWorldId(QWebEngineScript::MainWorld);
+    sc.setRunsOnSubFrames(true);
     scripts.insert(sc);
 }
 

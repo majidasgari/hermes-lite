@@ -108,6 +108,9 @@
       </div>
     </div>
     <div id="pv-urlwrap" dir="ltr">
+      <button id="pv-split-btn" hidden title="Split view" data-i18n-title="splitViewTitle">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>
+      </button>
       <button id="pv-ctx-chip" class="pv-ctx-chip" hidden title=""><i></i><span id="pv-ctx-chip-name"></span></button>
       <div id="pv-urlview"></div>
       <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
@@ -119,7 +122,9 @@
       <button id="pv-credsave-yes" data-i18n="save">Save</button>
       <button id="pv-credsave-no" data-i18n="neverSave">Never</button>
     </div>
+    <div id="pv-split-bar" hidden dir="ltr"></div>
   </div>
+  <div id="pv-divider" hidden></div>
   <aside id="pv-vtabs" hidden dir="ltr" aria-label="Vertical tabs">
     <div id="pv-vtabs-head">
       <button id="pv-vtabs-menu" type="button" title="Tab actions" data-i18n-title="vtabActions">
@@ -156,6 +161,11 @@
       <span id="pvs-msg" class="pvs-msg" dir="auto"></span>
     </div>
     <div class="pvs-end">
+      <button id="pvs-ip" class="pvs-btn pvs-ip" type="button" hidden>
+        <span class="pvs-ip-dot" aria-hidden="true"></span>
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.3"/><path d="M2.8 8h10.4M8 2.7c1.6 1.5 2.4 3.2 2.4 5.3S9.6 11.8 8 13.3C6.4 11.8 5.6 10.1 5.6 8S6.4 4.2 8 2.7z"/></svg>
+        <span id="pvs-ip-lbl" class="pvs-ip-lbl"></span>
+      </button>
       <button id="pvs-tabs" class="pvs-btn pvs-tabs" type="button" title="Sessions" data-i18n-title="sessionsTitle">
         <span class="pvs-sess-dot" aria-hidden="true"></span>
         <span id="pvs-tabs-lbl"></span>
@@ -495,6 +505,7 @@
       <button class="ph-nav" data-pbs="dashboard" data-i18n="bsDashboard">Dashboard</button>
       <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
       <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="identity" data-i18n="bsIdentity">Identity &amp; Location</button>
       <button class="ph-nav" data-pbs="sessions" data-i18n="sessionsTitle">Sessions</button>
       <button class="ph-nav" data-pbs="containers" data-i18n="containers">Containers</button>
       <button class="ph-nav" data-pbs="scripts" data-i18n="bsScripts">UserScripts &amp; Styles</button>
@@ -528,6 +539,10 @@
           <label class="pbs-row">
             <span data-i18n="statusBarSetting">Show status bar</span>
             <input id="pbs-statusbar" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="splitDragSetting">Allow split view drag-and-drop on left, right, or bottom edge of window</span>
+            <input id="pbs-splitdrag" type="checkbox">
           </label>
           <label class="pbs-row">
             <span data-i18n="verticalTabs">Vertical tabs</span>
@@ -699,6 +714,85 @@
           <div class="pbs-row">
             <span data-i18n="bookmarksTitle">Bookmarks</span>
             <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>
+          </div>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-identity" hidden>
+        <p class="id-lead" data-i18n="idLead">Change the timezone, location, browser and OS that websites see. When the switch below is off, everything stays real.</p>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="idEnable">Spoof identity (fingerprint)</div>
+              <div class="pbs-note" data-i18n="idEnableNote">Timezone, location, browser/OS and random MAC</div>
+            </div>
+            <input id="id-enabled" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="idScopeOnly">Only sites that go through the proxy</div>
+              <div class="pbs-note" data-i18n="idScopeNote">Unchecked applies to all sites</div>
+            </div>
+            <input id="id-scope-only" type="checkbox">
+          </label>
+        </div>
+        <div class="pbs-card">
+          <div class="pbs-app-head" style="padding:12px 14px 0" data-i18n="idTimeSection">Time &amp; location</div>
+          <div class="id-grid">
+            <div class="id-field" style="grid-column:1/-1">
+              <label for="id-tz" data-i18n="idTz">Timezone</label>
+              <select id="id-tz" class="id-select"></select>
+            </div>
+            <div class="id-field">
+              <label for="id-lat" data-i18n="idLat">Latitude (lat)</label>
+              <input id="id-lat" class="id-input dir-ltr" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="35.6892">
+            </div>
+            <div class="id-field">
+              <label for="id-lon" data-i18n="idLon">Longitude (long)</label>
+              <input id="id-lon" class="id-input dir-ltr" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="51.3890">
+            </div>
+          </div>
+          <p class="pbs-note" style="padding:0 14px 12px;margin:0" data-i18n="idLocNote">Location that sites read from navigator.geolocation; enter lat and long manually.</p>
+        </div>
+        <div class="pbs-card">
+          <div class="pbs-app-head" style="padding:12px 14px 0" data-i18n="idBrowserSection">Browser &amp; OS</div>
+          <div class="id-grid">
+            <div class="id-field">
+              <label for="id-browser" data-i18n="idBrowser">Browser</label>
+              <select id="id-browser" class="id-select">
+                <option value="chrome">Chrome 134</option>
+                <option value="edge">Edge 134</option>
+                <option value="firefox">Firefox 133</option>
+                <option value="safari">Safari 18</option>
+              </select>
+            </div>
+            <div class="id-field">
+              <label for="id-os" data-i18n="idOs">Operating system</label>
+              <select id="id-os" class="id-select">
+                <option value="win11">Windows 11</option>
+                <option value="win10">Windows 10</option>
+                <option value="macos">macOS 15</option>
+                <option value="linux">Linux</option>
+                <option value="android">Android 14</option>
+                <option value="ios">iOS 18</option>
+              </select>
+            </div>
+          </div>
+          <div id="id-ua-preview" class="id-ua-preview" dir="ltr"></div>
+        </div>
+        <div class="pbs-card">
+          <div class="pbs-app-head" style="padding:12px 14px 0" data-i18n="idNetSection">Network address</div>
+          <div class="id-mac-row">
+            <div style="flex:1;min-width:0">
+              <div data-i18n="idMac">Random MAC per site</div>
+              <div class="pbs-note" data-i18n="idMacNote">Websites cannot read the real MAC via JavaScript; this is a fake random MAC shown in this panel.</div>
+            </div>
+            <input id="id-mac-enabled" type="checkbox">
+          </div>
+          <div class="id-grid" style="padding-top:10px">
+            <div class="id-field" style="grid-column:1/-1">
+              <label data-i18n="idMacVal">MAC for this site (fake)</label>
+              <span id="id-mac-val" class="id-mac-val">—</span>
+            </div>
           </div>
         </div>
       </div>

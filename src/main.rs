@@ -25,8 +25,9 @@ mod platform;
 mod qt_ffi;
 
 use qt_ffi::{
-    HqDownload, HqFindBar, HqHost, HqPermReq, HqProfile, HqRect, HqStatusPill, HqWebHandlers,
-    HqWebView, HqWin, HQ_MOD_ALT, HQ_MOD_CTRL, HQ_MOD_SHIFT, HQ_MOD_SUPER,
+    HqDownload, HqFindBar, HqHost, HqPermReq, HqProfile, HqRect, HqSplitFrame, HqSplitHint,
+    HqStatusPill, HqWebHandlers, HqWebView, HqWin, HQ_MOD_ALT, HQ_MOD_CTRL, HQ_MOD_SHIFT,
+    HQ_MOD_SUPER,
 };
 
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
@@ -45,6 +46,7 @@ const PREVIEW_JS: &str = include_str!("../ui/preview.js");
 const PIP_JS: &str = include_str!("../ui/pip.js");
 const PIP_PLAYER_HTML: &str = include_str!("../ui/pip-player.html");
 const ADBLOCK_RULES_JSON: &str = include_str!("../assets/adblock-rules.json");
+const IDENTITY_SPOOF_JS: &str = include_str!("../assets/identity-spoof.js");
 
 // ---------- Phase 1 browser helpers: Ad Blocker, Downloads, Shortcuts, Closed Tabs ----------
 
@@ -1851,6 +1853,626 @@ fn proxy_sig(cfg: &Value) -> String {
     json!([cfg["proxyUpstream"], cfg["proxyIran"], cfg["proxyDirect"], cfg["proxyOn"], cfg["sshProxyHost"]]).to_string()
 }
 
+// ---------- Identity & Location (fingerprint spoofing) ----------
+//
+// The same host rule is implemented three times (Rust here, the Qt header interceptor in
+// qt/hermes_qt.cpp and the in-page shim in assets/identity-spoof.js). Keep them in sync:
+// a host is direct when it is empty/local/private, matches a `proxyDirect` line (simple
+// domain, `domain:`, `full:` or `keyword:`; regexp:/geosite:/geoip: are not evaluable
+// locally and are ignored), or is an Iranian `.ir` host while `proxyIran` is on.
+
+const EGRESS_PROBE_URLS: [&str; 3] = [
+    "https://icanhazip.com",
+    "https://api.ip.sb/ip",
+    "https://checkip.amazonaws.com",
+];
+
+struct IdentityOs {
+    token: &'static str,
+    platform: &'static str,
+    sec_platform: &'static str,
+    platform_version: &'static str,
+    mobile: bool,
+    architecture: &'static str,
+    model: &'static str,
+}
+
+fn identity_os_info(os: &str) -> IdentityOs {
+    match os {
+        "win11" => IdentityOs {
+            token: "Windows NT 10.0; Win64; x64",
+            platform: "Win32",
+            sec_platform: "Windows",
+            platform_version: "15.0.0",
+            mobile: false,
+            architecture: "x86",
+            model: "",
+        },
+        "win10" => IdentityOs {
+            token: "Windows NT 10.0; Win64; x64",
+            platform: "Win32",
+            sec_platform: "Windows",
+            platform_version: "10.0.0",
+            mobile: false,
+            architecture: "x86",
+            model: "",
+        },
+        "macos" => IdentityOs {
+            token: "Macintosh; Intel Mac OS X 10_15_7",
+            platform: "MacIntel",
+            sec_platform: "macOS",
+            platform_version: "15.0.0",
+            mobile: false,
+            architecture: "x86",
+            model: "",
+        },
+        "android" => IdentityOs {
+            token: "Linux; Android 14; Pixel 8",
+            platform: "Linux armv8l",
+            sec_platform: "Android",
+            platform_version: "14.0.0",
+            mobile: true,
+            architecture: "arm",
+            model: "Pixel 8",
+        },
+        "ios" => IdentityOs {
+            token: "iPhone; CPU iPhone OS 18_0 like Mac OS X",
+            platform: "iPhone",
+            sec_platform: "iOS",
+            platform_version: "18.0.0",
+            mobile: true,
+            architecture: "arm",
+            model: "iPhone",
+        },
+        _ => IdentityOs {
+            token: "X11; Linux x86_64",
+            platform: "Linux x86_64",
+            sec_platform: "Linux",
+            platform_version: "6.0.0",
+            mobile: false,
+            architecture: "x86",
+            model: "",
+        },
+    }
+}
+
+fn identity_browser(browser: &str) -> &'static str {
+    match browser {
+        "edge" => "edge",
+        "firefox" => "firefox",
+        "safari" => "safari",
+        _ => "chrome",
+    }
+}
+
+fn identity_ua(browser: &str, os: &str) -> String {
+    let os_key = match os {
+        "win11" | "win10" | "macos" | "linux" | "android" | "ios" => os,
+        _ => "linux",
+    };
+    let info = identity_os_info(os_key);
+    let token = info.token;
+    match identity_browser(browser) {
+        "firefox" => {
+            if os_key == "android" {
+                "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0".to_string()
+            } else if os_key == "ios" {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15"
+                )
+            } else {
+                format!("Mozilla/5.0 ({token}; rv:133.0) Gecko/20100101 Firefox/133.0")
+            }
+        }
+        "safari" => {
+            if os_key == "ios" {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+                )
+            } else {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+                )
+            }
+        }
+        "edge" => {
+            let base = identity_ua("chrome", os_key);
+            match os_key {
+                "android" => format!("{base} EdgA/134.0.0.0"),
+                "ios" => format!("{base} EdgiOS/134.0.0.0"),
+                _ => format!("{base} Edg/134.0.0.0"),
+            }
+        }
+        _ => {
+            if os_key == "android" {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+                )
+            } else if os_key == "ios" {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/134.0.0.0 Mobile/15E148 Safari/604.1"
+                )
+            } else {
+                format!(
+                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+                )
+            }
+        }
+    }
+}
+
+fn identity_brand_rows(browser: &str, full: bool) -> Vec<Vec<&'static str>> {
+    let (third, v, fv) = ("Not_A Brand", "24", "24.0.0.0");
+    let second = if browser == "edge" { "Microsoft Edge" } else { "Google Chrome" };
+    if full {
+        vec![
+            vec!["Chromium", "134.0.0.0"],
+            vec![second, "134.0.0.0"],
+            vec![third, fv],
+        ]
+    } else {
+        vec![vec!["Chromium", "134"], vec![second, "134"], vec![third, v]]
+    }
+}
+
+fn identity_payload(cfg: &Value) -> Value {
+    let browser = identity_browser(cfg["idBrowser"].as_str().unwrap_or("chrome"));
+    let os_key = match cfg["idOs"].as_str().unwrap_or("linux") {
+        "win11" | "win10" | "macos" | "linux" | "android" | "ios" => cfg["idOs"].as_str().unwrap_or("linux"),
+        _ => "linux",
+    };
+    let os = identity_os_info(os_key);
+    let proxy_active = identity_proxy_active(cfg);
+    let loc = identity_loc(cfg);
+    let ua_data = if browser == "firefox" || browser == "safari" {
+        Value::Null
+    } else {
+        json!({
+            "platform": os.sec_platform,
+            "mobile": os.mobile,
+            "brands": identity_brand_rows(browser, false),
+            "hi": {
+                "architecture": os.architecture,
+                "bitness": "64",
+                "model": os.model,
+                "platformVersion": os.platform_version,
+                "uaFullVersion": "134.0.0.0",
+                "fullVersionList": identity_brand_rows(browser, true),
+            }
+        })
+    };
+    json!({
+        "on": cfg["idEnabled"].as_bool() == Some(true),
+        "scope": if cfg["idScope"].as_str() == Some("all") { "all" } else { "proxy" },
+        "proxyActive": proxy_active,
+        "proxyIran": cfg["proxyIran"].as_bool() != Some(false),
+        "proxyDirect": cfg["proxyDirect"].as_str().unwrap_or(""),
+        "tz": cfg["idTz"].as_str().unwrap_or("").trim(),
+        "loc": loc.map(|(lat, lon)| json!([lat, lon])).unwrap_or(Value::Null),
+        "ua": identity_ua(browser, os_key),
+        "platform": os.platform,
+        "uaData": ua_data,
+    })
+}
+
+/// Config handed to the Qt header interceptor (the same JSON payload the in-page shim reads).
+fn identity_http_config(cfg: &Value) -> Value {
+    identity_payload(cfg)
+}
+
+fn identity_spoof_js(cfg: &Value) -> String {
+    format!("window.__hlIdentityCfg = {};\n{}", identity_payload(cfg), IDENTITY_SPOOF_JS)
+}
+
+/// Signature of every config key that can change the spoofed identity or the host rule.
+fn identity_sig(cfg: &Value) -> String {
+    json!([
+        cfg["idEnabled"],
+        cfg["idScope"],
+        cfg["idTz"],
+        cfg["idLat"],
+        cfg["idLon"],
+        cfg["idBrowser"],
+        cfg["idOs"],
+        cfg["idMacEnabled"],
+        cfg["idMacSeed"],
+        cfg["proxyOn"],
+        cfg["proxyUpstream"],
+        cfg["proxyIran"],
+        cfg["proxyDirect"],
+    ])
+    .to_string()
+}
+
+fn identity_norm_host(host: &str) -> String {
+    let mut s = host.trim().to_ascii_lowercase();
+    if s.starts_with('[') {
+        if let Some(end) = s.find(']') {
+            s = s[1..end].to_string();
+        }
+    } else if let Some(first) = s.find(':') {
+        if Some(first) == s.rfind(':') {
+            let port = &s[first + 1..];
+            if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+                s.truncate(first);
+            }
+        }
+    }
+    while s.len() > 1 && s.ends_with('.') {
+        s.pop();
+    }
+    s
+}
+
+fn identity_ipv4(s: &str) -> Option<[u8; 4]> {
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut out = [0u8; 4];
+    for (i, p) in parts.iter().enumerate() {
+        if p.is_empty() || p.len() > 3 || !p.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let n: u32 = p.parse().ok()?;
+        if n > 255 {
+            return None;
+        }
+        out[i] = n as u8;
+    }
+    Some(out)
+}
+
+fn identity_proxy_active(cfg: &Value) -> bool {
+    cfg["proxyOn"].as_bool() != Some(false)
+        && !cfg["proxyUpstream"].as_str().unwrap_or("").trim().is_empty()
+}
+
+fn identity_host_is_direct(cfg: &Value, host: &str) -> bool {
+    let host = identity_norm_host(host);
+    if host.is_empty() {
+        return true;
+    }
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    if host == "::1" {
+        return true;
+    }
+    if host.ends_with(".local") {
+        return true;
+    }
+    if let Some(ip) = identity_ipv4(&host) {
+        if ip[0] == 127
+            || ip[0] == 10
+            || (ip[0] == 172 && (16..=31).contains(&ip[1]))
+            || (ip[0] == 192 && ip[1] == 168)
+        {
+            return true;
+        }
+    }
+    let direct = cfg["proxyDirect"].as_str().unwrap_or("");
+    for raw in direct.lines() {
+        let t = raw.trim();
+        if t.is_empty() || t.starts_with('#') || t.starts_with("//") {
+            continue;
+        }
+        if t.starts_with("regexp:") || t.starts_with("geosite:") || t.starts_with("geoip:") {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("domain:") {
+            let r = rest.trim().to_ascii_lowercase();
+            if !r.is_empty() && (host == r || host.ends_with(&format!(".{r}"))) {
+                return true;
+            }
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("full:") {
+            let r = rest.trim().to_ascii_lowercase();
+            if !r.is_empty() && host == r {
+                return true;
+            }
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("keyword:") {
+            let r = rest.trim().to_ascii_lowercase();
+            if !r.is_empty() && host.contains(&r) {
+                return true;
+            }
+            continue;
+        }
+        if t.contains('/') || t.contains(':') {
+            continue;
+        }
+        let token = t.to_ascii_lowercase();
+        if token.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            if identity_ipv4(&token).is_some() && host == token {
+                return true;
+            }
+        } else if host == token || host.ends_with(&format!(".{token}")) {
+            return true;
+        }
+    }
+    if cfg["proxyIran"].as_bool() != Some(false) && (host == "ir" || host.ends_with(".ir")) {
+        return true;
+    }
+    false
+}
+
+fn identity_site_is_proxied(cfg: &Value, host: &str) -> bool {
+    identity_proxy_active(cfg) && !identity_host_is_direct(cfg, host)
+}
+
+fn identity_applies(cfg: &Value, host: &str) -> bool {
+    cfg["idEnabled"].as_bool() == Some(true)
+        && (cfg["idScope"].as_str() == Some("all") || identity_site_is_proxied(cfg, host))
+}
+
+/// parseFloat()-like number prefix (the UI stores lat/lon as strings).
+fn identity_parse_f64(raw: &str) -> Option<f64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    if bytes[i] == b'+' || bytes[i] == b'-' {
+        i += 1;
+    }
+    let mut saw_digit = false;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+        saw_digit = true;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+            saw_digit = true;
+        }
+    }
+    if !saw_digit {
+        return None;
+    }
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        let mut j = i + 1;
+        if j < bytes.len() && (bytes[j] == b'+' || bytes[j] == b'-') {
+            j += 1;
+        }
+        let mut exp_digit = false;
+        while j < bytes.len() && bytes[j].is_ascii_digit() {
+            j += 1;
+            exp_digit = true;
+        }
+        if exp_digit {
+            i = j;
+        }
+    }
+    let n = s[..i].parse::<f64>().ok()?;
+    if n.is_finite() {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn identity_loc(cfg: &Value) -> Option<(f64, f64)> {
+    let lat = identity_parse_f64(cfg["idLat"].as_str().unwrap_or(""))?;
+    let lon = identity_parse_f64(cfg["idLon"].as_str().unwrap_or(""))?;
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        Some((lat, lon))
+    } else {
+        None
+    }
+}
+
+fn identity_valid_ipv4(s: &str) -> bool {
+    identity_ipv4(s).is_some()
+}
+
+fn identity_valid_ip(s: &str) -> bool {
+    identity_valid_ipv4(s) || s.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+/// First non-empty, non-JSON response line that looks like an IP (IPv4 or simple IPv6).
+fn identity_parse_ip(text: &str) -> Option<String> {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('{') {
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                for key in ["ip", "origin", "address"] {
+                    if let Some(ip) = v[key].as_str() {
+                        let ip = ip.trim();
+                        if identity_valid_ip(ip) {
+                            return Some(ip.to_string());
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if line.starts_with('[') {
+            continue;
+        }
+        if identity_valid_ip(line) {
+            return Some(line.to_string());
+        }
+        return None;
+    }
+    None
+}
+
+fn identity_fetch_ip(proxy: Option<&str>) -> Result<String, String> {
+    let mut builder = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4)));
+    match proxy {
+        Some(p) => {
+            let px = ureq::Proxy::new(p).map_err(|e| format!("proxy: {e}"))?;
+            builder = builder.proxy(Some(px));
+        }
+        // Never inherit HTTP_PROXY/HTTPS_PROXY for the direct probe.
+        None => {
+            builder = builder.proxy(None);
+        }
+    }
+    let agent = builder.build().new_agent();
+    let mut last_err = "no response".to_string();
+    for url in EGRESS_PROBE_URLS {
+        match agent
+            .get(url)
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
+            .call()
+        {
+            Ok(mut resp) => {
+                if resp.status().as_u16() != 200 {
+                    last_err = format!("{url}: HTTP {}", resp.status().as_u16());
+                    continue;
+                }
+                match resp.body_mut().read_to_string() {
+                    Ok(body) => match identity_parse_ip(&body) {
+                        Some(ip) => return Ok(ip),
+                        None => last_err = format!("{url}: invalid IP response"),
+                    },
+                    Err(e) => last_err = format!("{url}: {e}"),
+                }
+            }
+            Err(e) => last_err = format!("{url}: {e}"),
+        }
+    }
+    Err(last_err)
+}
+
+const EGRESS_IP_TTL: Duration = Duration::from_secs(60);
+static EGRESS_IP_CACHE: OnceLock<Mutex<(std::time::Instant, HashMap<&'static str, Result<String, String>>)>> =
+    OnceLock::new();
+
+fn identity_egress_ip(route: &'static str) -> Result<String, String> {
+    let cache = EGRESS_IP_CACHE.get_or_init(|| Mutex::new((std::time::Instant::now(), HashMap::new())));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.0.elapsed() < EGRESS_IP_TTL {
+            if let Some(res) = guard.1.get(route) {
+                return res.clone();
+            }
+        }
+    }
+    let proxy_url = if route == "proxy" {
+        Some(format!("http://127.0.0.1:{PROXY_PORT}"))
+    } else {
+        None
+    };
+    let result = identity_fetch_ip(proxy_url.as_deref());
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.0.elapsed() >= EGRESS_IP_TTL {
+        guard.1.clear();
+        guard.0 = std::time::Instant::now();
+    }
+    guard.1.insert(route, result.clone());
+    result
+}
+
+fn identity_egress_cache_clear() {
+    if let Some(cache) = EGRESS_IP_CACHE.get() {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.1.clear();
+        guard.0 = std::time::Instant::now();
+    }
+}
+
+/// ISO 6709 numeric coordinate pair (e.g. `+3541+05122`, `+353916+1394441`, `-3352+15113`).
+fn parse_iso6709(s: &str) -> Option<(f64, f64)> {
+    let s = s.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() < 5 {
+        return None;
+    }
+    let lat_sign = match bytes[0] {
+        b'+' => 1.0,
+        b'-' => -1.0,
+        _ => return None,
+    };
+    let mut sep = None;
+    for (i, b) in bytes.iter().enumerate().skip(1) {
+        if *b == b'+' || *b == b'-' {
+            sep = Some(i);
+            break;
+        }
+    }
+    let sep = sep?;
+    let lat_digits = &s[1..sep];
+    let lon_part = &s[sep..];
+    let lon_sign = match lon_part.as_bytes()[0] {
+        b'+' => 1.0,
+        b'-' => -1.0,
+        _ => return None,
+    };
+    let lon_digits = &lon_part[1..];
+    if !lat_digits.bytes().all(|c| c.is_ascii_digit()) || !lon_digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if !matches!(lat_digits.len(), 2 | 4 | 6) || !matches!(lon_digits.len(), 3 | 5 | 7) {
+        return None;
+    }
+    let lat_deg = lat_digits[..2].parse::<f64>().ok()?;
+    let lat_min = if lat_digits.len() >= 4 { lat_digits[2..4].parse::<f64>().ok()? } else { 0.0 };
+    let lat_sec = if lat_digits.len() == 6 { lat_digits[4..6].parse::<f64>().ok()? } else { 0.0 };
+    let lon_deg = lon_digits[..3].parse::<f64>().ok()?;
+    let lon_min = if lon_digits.len() >= 5 { lon_digits[3..5].parse::<f64>().ok()? } else { 0.0 };
+    let lon_sec = if lon_digits.len() == 7 { lon_digits[5..7].parse::<f64>().ok()? } else { 0.0 };
+    if lat_min >= 60.0 || lat_sec >= 60.0 || lon_min >= 60.0 || lon_sec >= 60.0 {
+        return None;
+    }
+    let lat = lat_sign * (lat_deg + lat_min / 60.0 + lat_sec / 3600.0);
+    let lon = lon_sign * (lon_deg + lon_min / 60.0 + lon_sec / 3600.0);
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+    Some((lat, lon))
+}
+
+fn identity_round6(v: f64) -> f64 {
+    (v * 1_000_000.0).round() / 1_000_000.0
+}
+
+/// Representative coordinates per IANA timezone from the system tzdb (`zone.tab` first,
+/// then `zone1970.tab`; the first source wins on duplicates). Empty object when neither
+/// file is readable.
+fn identity_tz_coords() -> Value {
+    let mut map = serde_json::Map::new();
+    let mut read_any = false;
+    for path in ["/usr/share/zoneinfo/zone.tab", "/usr/share/zoneinfo/zone1970.tab"] {
+        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        read_any = true;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() < 3 {
+                continue;
+            }
+            let tz = cols[2].trim();
+            if tz.is_empty() || map.contains_key(tz) {
+                continue;
+            }
+            let Some((lat, lon)) = parse_iso6709(cols[1].trim()) else { continue };
+            map.insert(tz.to_string(), json!([identity_round6(lat), identity_round6(lon)]));
+        }
+    }
+    if !read_any {
+        return Value::Object(map);
+    }
+    for tz in ["UTC", "Etc/UTC"] {
+        if !map.contains_key(tz) {
+            map.insert(tz.to_string(), json!([0.0, 0.0]));
+        }
+    }
+    Value::Object(map)
+}
+
 /// Desktop light/dark preference from the XDG settings portal (org.freedesktop.appearance
 /// color-scheme: 1 = dark, 2 = light; KDE and GNOME both export it).
 fn os_theme() -> &'static str {
@@ -3281,7 +3903,7 @@ fn parse_internal_page_url(raw: &str) -> Option<(&'static str, String)> {
         "settings" => {
             if matches!(
                 sub.as_str(),
-                "appearance" | "dashboard" | "reading" | "privacy" | "sessions" | "containers" | "scripts" | "shortcuts"
+                "appearance" | "dashboard" | "reading" | "privacy" | "identity" | "sessions" | "containers" | "scripts" | "shortcuts"
             ) {
                 Some(("settings", format!("hermes://settings/{sub}")))
             } else {
@@ -4674,6 +5296,12 @@ struct PvTab {
     group: u64,
     /// Browser session (workspace) id this tab belongs to.
     session: u64,
+    /// Split-view partner tab id (0 = not in a split). Both sides carry each other's id.
+    split: u64,
+    /// Axis of the split pair: false = side-by-side (left/right), true = stacked (top/bottom).
+    split_axis: bool,
+    /// Fraction of the page area given to the first (left/top) view, clamped to 0.25..=0.75.
+    split_ratio: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -4765,6 +5393,13 @@ struct PvState {
     /// Last allocation rectangle handed to the native page host (device px). Mirrored to the
     /// HTML chrome so the PiP placeholder card lands exactly where the moved page used to be.
     host_rect: HqRect,
+    /// Full page-area rectangle before a split divides it (device px).
+    area_rect: HqRect,
+    /// Cached split layout mode (narrow one-pane switcher / wide two-pane view).
+    split_narrow: bool,
+    split_wide: bool,
+    /// Edge of the native drag hint currently visible ("left"/"right"/"bottom"); empty when hidden.
+    split_hint_edge: String,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -4798,6 +5433,52 @@ const PV_TOP: i32 = 156;
 const PV_WIDE_TOP: i32 = 78;
 /// Bottom status bar height in device px across docked, fill, and detached modes.
 const PV_STATUSBAR_H: i32 = 26;
+/// Gap between the two split panes (device px); the HTML divider sits in this gap.
+const SPLIT_GAP: i32 = 6;
+/// Below this page-area width (CSS px) a split renders as one pane + a switcher bar.
+const SPLIT_NARROW_W: i32 = 720;
+/// Height of the narrow-mode split switcher bar added to the chrome (same unit as --pv-extra).
+const SPLIT_BAR_H: i32 = 30;
+const SPLIT_MIN_RATIO: f64 = 0.25;
+const SPLIT_MAX_RATIO: f64 = 0.75;
+
+fn split_ratio_clamp(r: f64) -> f64 {
+    if !r.is_finite() {
+        0.5
+    } else {
+        r.clamp(SPLIT_MIN_RATIO, SPLIT_MAX_RATIO)
+    }
+}
+
+/// (left/top rect, right/bottom rect) inside `area` for an axis ('h' side-by-side, 'v' stacked).
+fn split_pane_rects(area: HqRect, stacked: bool, ratio: f64) -> (HqRect, HqRect) {
+    let ratio = split_ratio_clamp(ratio);
+    if stacked {
+        let usable = (area.height() - SPLIT_GAP).max(2);
+        let h1 = ((usable as f64 * ratio).round() as i32).clamp(1, usable - 1);
+        (
+            HqRect::new(area.x(), area.y(), area.width(), h1),
+            HqRect::new(area.x(), area.y() + h1 + SPLIT_GAP, area.width(), usable - h1),
+        )
+    } else {
+        let usable = (area.width() - SPLIT_GAP).max(2);
+        let w1 = ((usable as f64 * ratio).round() as i32).clamp(1, usable - 1);
+        (
+            HqRect::new(area.x(), area.y(), w1, area.height()),
+            HqRect::new(area.x() + w1 + SPLIT_GAP, area.y(), usable - w1, area.height()),
+        )
+    }
+}
+
+/// Whether a tab may join a split view (kind/private/pinned/url only; error/unloaded checked at render time).
+fn split_eligible(kind: &str, private: bool, pinned: bool, url: &str) -> bool {
+    kind == "web"
+        && !private
+        && !pinned
+        && !url.is_empty()
+        && url != "about:blank"
+        && (url.starts_with("http://") || url.starts_with("https://"))
+}
 fn pv_statusbar_height(show: bool, html_fs: bool) -> i32 {
     if show && !html_fs { PV_STATUSBAR_H } else { 0 }
 }
@@ -4836,6 +5517,7 @@ enum PvShortcut {
     ToggleSessions,
     PrevSession,
     NextSession,
+    SplitView,
 }
 
 fn is_paste_shortcut(key: u32, sc: u32, mods: u32) -> bool {
@@ -4977,6 +5659,9 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             0x01000014 => Some(PvShortcut::Forward),
             _ => None,
         };
+    }
+    if shift && alt && !ctrl && (sc == 57 || key == 0x4e || key == 0x6e) {
+        return Some(PvShortcut::SplitView);
     }
     if ctrl && !alt && !shift {
         if key == 0x01000001 {
@@ -5268,6 +5953,8 @@ impl PipWin {
 struct PreviewCtl {
     st: Rc<RefCell<PvState>>,
     host: HqHost,
+    /// Second native page host for the inactive split pane.
+    split_host: HqHost,
     window: HqWin,
     chat: Rc<RefCell<Option<HqWebView>>>,
     popups: mpsc::Sender<(String, bool, u64, bool)>,
@@ -5286,12 +5973,19 @@ struct PreviewCtl {
     meta_cache: Rc<RefCell<Option<(u64, Value, Value, Value, Value, std::collections::HashSet<String>)>>>,
     chat_meta_ver: Rc<Cell<u64>>,
     det_meta_ver: Rc<Cell<u64>>,
+    /// Last proxy/identity config signatures seen by either window's config handler.
+    last_proxy_sig: Rc<RefCell<String>>,
+    last_identity_sig: Rc<RefCell<String>>,
     /// Set while the browser lives in its own top-level window.
     undock: Rc<RefCell<Option<UndockWin>>>,
     /// Inlined app HTML, reused for the detached window's chrome webview.
     html: Rc<String>,
     /// Native Qt status pill floating bottom-left over the page while loading/hovering.
     status_pill: HqStatusPill,
+    /// Native overlays for the split view: active-frame, drag hint, inactive-pane URL chip.
+    split_frame: HqSplitFrame,
+    split_hint: HqSplitHint,
+    split_chip: HqStatusPill,
     /// Download entries and active QtWebEngine download handles.
     downloads: Rc<RefCell<DlState>>,
     /// Native Qt compact floating Find-in-Page overlay at top-right of the browser page.
@@ -6748,10 +7442,289 @@ impl PreviewCtl {
     fn eval_detached(&self, js: &str) {
         if let Some(u) = &*self.undock.borrow() { u.chrome.eval(js); }
     }
-    fn chrome_extra_h(&self) -> i32 {
+    /// Remove a page view from both native stacks (it may currently live in either split pane).
+    fn remove_webview_all(&self, wv: &HqWebView) {
+        self.host.remove_webview(wv);
+        self.split_host.remove_webview(wv);
+    }
+    fn split_partner(&self, id: u64) -> Option<u64> {
         let s = self.st.borrow();
-        (if s.show_bmbar { 26 } else { 0 })
-            + (if s.pending_cred.is_some() { 30 } else { 0 })
+        let tab = s.tabs.iter().find(|t| t.id == id)?;
+        let partner = tab.split;
+        if partner == 0 || partner == id {
+            return None;
+        }
+        if s.tabs.iter().any(|t| t.id == partner && t.split == id) {
+            Some(partner)
+        } else {
+            None
+        }
+    }
+    fn split_clear(&self, id: u64) {
+        let mut s = self.st.borrow_mut();
+        let partner = s.tabs.iter().find(|t| t.id == id).map(|t| t.split).unwrap_or(0);
+        for t in s.tabs.iter_mut() {
+            if t.id == id
+                || (partner != 0 && t.id == partner)
+                || t.split == id
+                || (partner != 0 && t.split == partner)
+            {
+                t.split = 0;
+            }
+        }
+    }
+    /// Make sure a split partner has its page loaded before it is rendered in its pane.
+    fn split_ensure_loaded(&self, id: u64) {
+        let url = {
+            let s = self.st.borrow();
+            let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return; };
+            if t.kind != "web" || !t.unloaded.get() {
+                return;
+            }
+            let url = t.url.borrow().clone();
+            if url.is_empty() || url == "about:blank" {
+                return;
+            }
+            t.unloaded.set(false);
+            url
+        };
+        self.load_tab(id, &url);
+    }
+    fn split_pair(&self, a: u64, b: u64, stacked: bool) -> bool {
+        if a == b {
+            return false;
+        }
+        {
+            let s = self.st.borrow();
+            let (Some(ta), Some(tb)) = (
+                s.tabs.iter().find(|t| t.id == a),
+                s.tabs.iter().find(|t| t.id == b),
+            ) else {
+                return false;
+            };
+            let ua = ta.url.borrow();
+            let ub = tb.url.borrow();
+            if ta.session != tb.session
+                || !split_eligible(ta.kind, ta.private, ta.pinned, &ua)
+                || !split_eligible(tb.kind, tb.private, tb.pinned, &ub)
+            {
+                return false;
+            }
+        }
+        self.split_clear(a);
+        self.split_clear(b);
+        {
+            let mut s = self.st.borrow_mut();
+            let Some(b_pos) = s.tabs.iter().position(|t| t.id == b) else {
+                return false;
+            };
+            let mut tab = s.tabs.remove(b_pos);
+            let Some(a_pos) = s.tabs.iter().position(|t| t.id == a) else {
+                let at = b_pos.min(s.tabs.len());
+                s.tabs.insert(at, tab);
+                return false;
+            };
+            let group = s.tabs[a_pos].group;
+            let tab_id = tab.id;
+            tab.group = group;
+            tab.split = a;
+            tab.split_axis = stacked;
+            tab.split_ratio = 0.5;
+            s.tabs.insert(a_pos + 1, tab);
+            if let Some(ta) = s.tabs.iter_mut().find(|t| t.id == a) {
+                ta.split = tab_id;
+                ta.split_axis = stacked;
+                ta.split_ratio = 0.5;
+            }
+            if let Some(tb) = s.tabs.iter_mut().find(|t| t.id == tab_id) {
+                tb.split = a;
+                tb.split_axis = stacked;
+                tb.split_ratio = 0.5;
+                tb.group = group;
+            }
+            prune_groups_in(&mut s);
+        }
+        self.split_ensure_loaded(b);
+        true
+    }
+    fn split_active_pair(&self) -> Option<(u64, u64, bool, f64)> {
+        let s = self.st.borrow();
+        let active = s.tabs.iter().find(|t| t.id == s.active)?;
+        if active.split == 0 || active.split == active.id {
+            return None;
+        }
+        let partner = s.tabs.iter().find(|t| t.id == active.split)?;
+        if partner.split != active.id {
+            return None;
+        }
+        let ai = s.tabs.iter().position(|t| t.id == active.id)?;
+        let pi = s.tabs.iter().position(|t| t.id == partner.id)?;
+        let (left, right) = if ai < pi {
+            (active.id, partner.id)
+        } else {
+            (partner.id, active.id)
+        };
+        Some((left, right, active.split_axis, split_ratio_clamp(active.split_ratio)))
+    }
+    /// Width of the page area in CSS px decides whether a split collapses to one pane.
+    fn split_should_narrow(&self) -> bool {
+        let (undocked, fill, width) = {
+            let s = self.st.borrow();
+            (s.undocked, s.fill, s.width)
+        };
+        let ww = if undocked {
+            self.undock.borrow().as_ref().map(|u| u.win.size().0).unwrap_or(1100)
+        } else {
+            self.window.size().0
+        };
+        let strip = self.current_vtab_strip();
+        let width_device = if undocked || fill {
+            (ww - strip).max(160)
+        } else {
+            (width - 14 - strip).max(160)
+        };
+        let zoom = if undocked {
+            1.0
+        } else {
+            load_config()["zoom"].as_f64().filter(|z| z.is_finite() && *z > 0.0).unwrap_or(1.0)
+        };
+        width_device as f64 / zoom < SPLIT_NARROW_W as f64
+    }
+    fn split_renderable(&self, id: u64) -> bool {
+        let pip_id = match self.pip.borrow().as_ref() {
+            Some(p) => match (&p.kind, p.source) {
+                (PipKind::Reparent { .. }, PipSource::Web(pid)) => Some(pid),
+                _ => None,
+            },
+            None => None,
+        };
+        let s = self.st.borrow();
+        let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return false; };
+        let url = t.url.borrow();
+        t.kind == "web"
+            && !url.is_empty()
+            && url.as_str() != "about:blank"
+            && t.session == s.active_session
+            && t.error.borrow().is_none()
+            && !t.unloaded.get()
+            && !t.private
+            && pip_id != Some(id)
+    }
+    /// An active tab that may be paired or receive a link in a new split view.
+    fn split_active_ready(&self) -> Option<u64> {
+        let id = self.active_id()?;
+        let eligible = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == id).map(|t| {
+                split_eligible(t.kind, t.private, t.pinned, &t.url.borrow())
+            }).unwrap_or(false)
+        };
+        if eligible && self.split_renderable(id) { Some(id) } else { None }
+    }
+    /// (narrow mode, wide two-pane mode) from the current layout and active tab.
+    fn split_flags(&self) -> (bool, bool) {
+        let pair = self.split_active_pair();
+        let (open, overlay, html_fs) = {
+            let s = self.st.borrow();
+            (s.open, s.overlay, s.html_fullscreen)
+        };
+        let narrow = pair.is_some() && open && !html_fs && self.split_should_narrow();
+        let wide = pair.is_some()
+            && open
+            && !html_fs
+            && !overlay
+            && !narrow
+            && pair
+                .map(|(l, r, _, _)| self.split_renderable(l) && self.split_renderable(r))
+                .unwrap_or(false);
+        (narrow, wide)
+    }
+    fn split_accent_rgb(&self, cfg: &Value) -> (i32, i32, i32) {
+        let raw = cfg["pvAccent"].as_str().unwrap_or("");
+        if raw.len() == 7 && raw.starts_with('#') && raw[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+            let r = i32::from_str_radix(&raw[1..3], 16).unwrap_or(59);
+            let g = i32::from_str_radix(&raw[3..5], 16).unwrap_or(130);
+            let b = i32::from_str_radix(&raw[5..7], 16).unwrap_or(246);
+            (r, g, b)
+        } else {
+            (59, 130, 246)
+        }
+    }
+    /// Hide the native drag hint and forget which edge it was showing.
+    fn hide_split_hint(&self) {
+        let was = !std::mem::take(&mut self.st.borrow_mut().split_hint_edge).is_empty();
+        if was {
+            self.split_hint.hide();
+        }
+    }
+    /// Native split overlays: active-pane frame, inactive-pane URL chip, drag hint.
+    fn sync_split_overlays(&self, wide: bool, active_id: u64, partner_id: u64) {
+        if !wide {
+            self.split_frame.set_visible(false);
+            self.split_chip.update_right("", false, 0, 0, 1, false, false);
+            return;
+        }
+        let cfg = load_config();
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let (win_w, win_h) = if let Some(u) = &*self.undock.borrow() {
+            u.win.size()
+        } else {
+            self.window.size()
+        };
+        let (area, stacked, ratio, active_first, partner_url, partner_title) = {
+            let s = self.st.borrow();
+            let ai = s.tabs.iter().position(|t| t.id == active_id);
+            let pi = s.tabs.iter().position(|t| t.id == partner_id);
+            let (Some(ai), Some(pi)) = (ai, pi) else {
+                self.split_frame.set_visible(false);
+                self.split_chip.update_right("", false, 0, 0, 1, false, false);
+                return;
+            };
+            let (stacked, ratio) = s
+                .tabs
+                .iter()
+                .find(|t| t.id == active_id)
+                .map(|t| (t.split_axis, split_ratio_clamp(t.split_ratio)))
+                .unwrap_or((false, 0.5));
+            let (url, title) = s
+                .tabs
+                .iter()
+                .find(|t| t.id == partner_id)
+                .map(|t| (t.url.borrow().clone(), t.title.borrow().clone()))
+                .unwrap_or_default();
+            (s.area_rect, stacked, ratio, ai < pi, url, title)
+        };
+        let (r1, r2) = split_pane_rects(area, stacked, ratio);
+        let (active_rect, inactive_rect) = if active_first { (r1, r2) } else { (r2, r1) };
+        let (ar, ag, ab) = self.split_accent_rgb(&cfg);
+        self.split_frame.set_rect(active_rect);
+        self.split_frame.set_color(ar, ag, ab);
+        self.split_frame.set_visible(true);
+        let chip_text = if !partner_url.is_empty() && partner_url != "about:blank" {
+            partner_url.clone()
+        } else if !partner_title.trim().is_empty() {
+            partner_title
+        } else {
+            tab_caption(&partner_url)
+        };
+        let right_px = (win_w - (inactive_rect.x() + inactive_rect.width())) + 10;
+        let bottom_px = (win_h - (inactive_rect.y() + inactive_rect.height())) + 10;
+        let maxw = (inactive_rect.width() - 20).max(40);
+        self.split_chip
+            .update_right(&chip_text, false, right_px, bottom_px, maxw, true, dark);
+    }
+    fn chrome_extra_h(&self) -> i32 {
+        let (bmbar, cred, html_fs, open) = {
+            let s = self.st.borrow();
+            (s.show_bmbar, s.pending_cred.is_some(), s.html_fullscreen, s.open)
+        };
+        let split_bar = self.split_active_pair().is_some()
+            && open
+            && !html_fs
+            && self.split_should_narrow();
+        (if bmbar { 26 } else { 0 })
+            + (if cred { 30 } else { 0 })
+            + (if split_bar { SPLIT_BAR_H } else { 0 })
     }
     fn current_vtab_strip(&self) -> i32 {
         let (undocked, fill, vertical, collapsed, hover, vtab_w, width) = {
@@ -6834,6 +7807,7 @@ impl PreviewCtl {
             obj.insert("proxyOn".into(), json!(next));
         }
         save_config(&cfg);
+        self.apply_identity(&cfg);
         let cfg2 = cfg.clone();
         let tx = self.js_tx.clone();
         std::thread::spawn(move || {
@@ -7000,6 +7974,40 @@ impl PreviewCtl {
                     format!("hermes://settings/{section}")
                 };
                 let _ = self.open_internal_tab("settings", &url);
+            }
+            "pv_egress_ip" => {
+                let host = identity_norm_host(msg["host"].as_str().unwrap_or(""));
+                let seq = msg["seq"].clone();
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let cfg = load_config();
+                    let route = if host.is_empty() {
+                        "none"
+                    } else if identity_site_is_proxied(&cfg, &host) {
+                        "proxy"
+                    } else {
+                        "direct"
+                    };
+                    let (ip, error) = if route == "none" {
+                        (None, None)
+                    } else {
+                        match identity_egress_ip(route) {
+                            Ok(ip) => (Some(ip), None),
+                            Err(e) => (None, Some(e)),
+                        }
+                    };
+                    let payload = json!({
+                        "host": host,
+                        "route": route,
+                        "ip": ip,
+                        "error": error,
+                        "seq": seq,
+                    });
+                    let _ = tx.send(format!(
+                        "window.__egressIp && window.__egressIp({})",
+                        payload
+                    ));
+                });
             }
             "pv_set_internal_url" => {
                 let raw = msg["url"].as_str().unwrap_or("").trim();
@@ -7262,6 +8270,7 @@ impl PreviewCtl {
                         | "pvDashEnabled"
                         | "pvDashPrompt"
                         | "pvDashIntervalHours"
+                        | "pvSplitDrag"
                 );
                 if allowed {
                     let mut cfg = load_config();
@@ -7293,6 +8302,7 @@ impl PreviewCtl {
                                     ));
                                 }
                             });
+                            self.apply_identity(&cfg);
                         }
                         "webPersianFont" | "webForceDark" => {
                             self.set_reading_styles(
@@ -7509,6 +8519,146 @@ impl PreviewCtl {
             "pv_tab_drop" => {
                 if let Some(tab) = msg["tab"].as_u64() {
                     self.pv_tab_drop(tab, msg["before"].as_u64(), msg["group"].as_u64().unwrap_or(0));
+                }
+            }
+            "pv_split_with" => {
+                let left = msg["left"].as_u64().unwrap_or(0);
+                let right = msg["right"].as_u64().unwrap_or(0);
+                let stacked = msg["axis"].as_str() == Some("v");
+                if left != 0 && right != 0 && self.split_pair(left, right, stacked) {
+                    self.select(left);
+                    self.show();
+                    self.push_state();
+                } else {
+                    self.push_state();
+                }
+            }
+            "pv_split_axis" => {
+                let stacked = msg["axis"].as_str() == Some("v");
+                if let Some((left, right, _, _)) = self.split_active_pair() {
+                    {
+                        let mut s = self.st.borrow_mut();
+                        for t in s.tabs.iter_mut() {
+                            if t.id == left || t.id == right {
+                                t.split_axis = stacked;
+                            }
+                        }
+                    }
+                    self.apply_geometry();
+                    self.push_state();
+                }
+            }
+            "pv_split_reverse" => {
+                if let Some((left, right, _, _)) = self.split_active_pair() {
+                    {
+                        let mut s = self.st.borrow_mut();
+                        if let (Some(a), Some(b)) = (
+                            s.tabs.iter().position(|t| t.id == left),
+                            s.tabs.iter().position(|t| t.id == right),
+                        ) {
+                            s.tabs.swap(a, b);
+                        }
+                    }
+                    self.apply_geometry();
+                    self.push_state();
+                }
+            }
+            "pv_split_separate" => {
+                if let Some(tab) = msg["tab"].as_u64() {
+                    self.split_clear(tab);
+                    self.apply_geometry();
+                    self.sync_content();
+                    self.push_state();
+                }
+            }
+            "pv_split_close_other" => {
+                if let Some(tab) = msg["tab"].as_u64() {
+                    if let Some(partner) = self.split_partner(tab) {
+                        self.close_tab(partner);
+                    }
+                }
+            }
+            "pv_split_ratio" => {
+                let ratio = split_ratio_clamp(msg["ratio"].as_f64().unwrap_or(0.5));
+                if let Some((left, right, _, _)) = self.split_active_pair() {
+                    {
+                        let mut s = self.st.borrow_mut();
+                        for t in s.tabs.iter_mut() {
+                            if t.id == left || t.id == right {
+                                t.split_ratio = ratio;
+                            }
+                        }
+                    }
+                    self.apply_geometry();
+                    self.schedule_save_session();
+                }
+            }
+            "pv_split_hint" => {
+                let edge = msg["edge"].as_str().unwrap_or("");
+                let cfg = load_config();
+                let want = cfg["pvSplitDrag"].as_bool().unwrap_or(true)
+                    && matches!(edge, "left" | "right" | "bottom")
+                    && self.split_active_ready().is_some();
+                let mut shown = false;
+                if want {
+                    let (area, open, html_fs) = {
+                        let s = self.st.borrow();
+                        (s.area_rect, s.open, s.html_fullscreen)
+                    };
+                    if open && !html_fs && area.width() > 0 && area.height() > 0 {
+                        let w2 = area.width() / 2;
+                        let h2 = area.height() / 2;
+                        let (x, y, w, h) = match edge {
+                            "left" => (area.x(), area.y(), w2, area.height()),
+                            "right" => (area.x() + w2, area.y(), area.width() - w2, area.height()),
+                            _ => (area.x(), area.y() + h2, area.width(), area.height() - h2),
+                        };
+                        if w > 0 && h > 0 {
+                            let fa = cfg["lang"].as_str() == Some("fa");
+                            let label = if fa { "ایجاد نمای تقسیم‌شده" } else { "Create split view" };
+                            let dark = resolved_browser_theme(&cfg) == "dark";
+                            self.st.borrow_mut().split_hint_edge = edge.to_string();
+                            self.split_hint.show(x, y, w, h, label, dark);
+                            shown = true;
+                        }
+                    }
+                }
+                if !shown {
+                    self.hide_split_hint();
+                }
+            }
+            "pv_split_drop" => {
+                let tab_id = msg["tab"].as_u64().unwrap_or(0);
+                let edge = msg["edge"].as_str().unwrap_or("");
+                self.hide_split_hint();
+                let cfg = load_config();
+                let cur = self.st.borrow().active;
+                if cfg["pvSplitDrag"].as_bool().unwrap_or(true)
+                    && tab_id != 0
+                    && tab_id != cur
+                    && matches!(edge, "left" | "right" | "bottom")
+                {
+                    let valid = {
+                        let s = self.st.borrow();
+                        let ok = |id: u64| {
+                            s.tabs.iter().find(|t| t.id == id).map(|t| {
+                                split_eligible(t.kind, t.private, t.pinned, &t.url.borrow())
+                            }).unwrap_or(false)
+                        };
+                        ok(tab_id) && ok(cur)
+                    };
+                    if valid {
+                        let paired = match edge {
+                            "left" => self.split_pair(tab_id, cur, false),
+                            "right" => self.split_pair(cur, tab_id, false),
+                            _ => self.split_pair(cur, tab_id, true),
+                        };
+                        if paired {
+                            self.select(tab_id);
+                            self.show();
+                            self.push_state();
+                        }
+                    }
                 }
             }
             "pv_session_create" => {
@@ -7969,6 +9119,26 @@ impl PreviewCtl {
         qt_ffi::adblock_set_rules(ADBLOCK_RULES_JSON);
         qt_ffi::adblock_set_enabled(self.st.borrow().adblock);
     }
+    /// Push the fingerprint config to the Qt header interceptor, inject the JS shim into
+    /// every open web tab (the shim is idempotent) and drop the cached egress IP.
+    fn apply_identity(&self, cfg: &Value) {
+        let http_cfg = identity_http_config(cfg);
+        qt_ffi::identity_set_config(&http_cfg.to_string());
+        let js = identity_spoof_js(cfg);
+        let views: Vec<HqWebView> = self
+            .st
+            .borrow()
+            .tabs
+            .iter()
+            .filter(|t| t.kind == "web")
+            .map(|t| t.wv.clone())
+            .collect();
+        for wv in views {
+            wv.set_identity_script(&js);
+            wv.eval(&js);
+        }
+        identity_egress_cache_clear();
+    }
     fn set_adblock(&self, enabled: bool, persist_cfg: bool) {
         let changed = {
             let mut s = self.st.borrow_mut();
@@ -8311,6 +9481,7 @@ impl PreviewCtl {
             s.html_fullscreen = true;
             s.undocked
         };
+        self.hide_split_hint();
         self.status_pill.update("", false, 0, 0, false, false);
         self.find_bar.hide();
         if undocked {
@@ -8327,6 +9498,8 @@ impl PreviewCtl {
             self.set_host_rect(HqRect::new(0, 0, ww, hh));
             self.window.fullscreen();
         }
+        self.sync_content();
+        self.push_state();
     }
     fn leave_html_fullscreen(&self) {
         let (was_fs, undocked) = {
@@ -8344,6 +9517,7 @@ impl PreviewCtl {
             self.eval_chrome("window.__pvFullscreen && window.__pvFullscreen(false)");
         }
         self.apply_geometry();
+        self.sync_content();
         self.sync_host_top();
         self.sync_status();
         self.sync_find_pos();
@@ -8361,6 +9535,19 @@ impl PreviewCtl {
             PvShortcut::FocusAddress => { self.focus_address(); true }
             PvShortcut::NewPrivateTab => { self.new_private_tab(); true }
             _ if !active_open => false,
+            PvShortcut::SplitView => {
+                if let Some(active) = self.active_id() {
+                    if self.split_active_pair().is_some() {
+                        self.split_clear(active);
+                        self.apply_geometry();
+                        self.sync_content();
+                        self.push_state();
+                    } else if self.split_active_ready().is_some() {
+                        self.eval_chrome("window.__pvSplitPicker && window.__pvSplitPicker()");
+                    }
+                }
+                true
+            }
             PvShortcut::CloseTab => { self.close_active_tab(); true }
             PvShortcut::ReopenTab => { self.reopen_closed_tab(); true }
             PvShortcut::Find => { self.find_open(); true }
@@ -8819,7 +10006,7 @@ impl PreviewCtl {
             (rem, None)
         };
         for tab in removed {
-            self.host.remove_webview(&tab.wv);
+            self.remove_webview_all(&tab.wv);
             tab.wv.destroy();
         }
         if was_active {
@@ -8829,11 +10016,29 @@ impl PreviewCtl {
                 self.session_switch(next_sid);
             }
         } else {
+            self.apply_geometry();
+            self.sync_content();
             self.push_state();
         }
         Ok(())
     }
     fn move_tab_to_session(&self, tab_id: u64, target_sid: u64) -> bool {
+        let had_split = {
+            let s = self.st.borrow();
+            if !s.sessions.iter().any(|x| x.id == target_sid) {
+                return false;
+            }
+            let Some(t) = s.tabs.iter().find(|t| t.id == tab_id) else {
+                return false;
+            };
+            if t.session == target_sid {
+                return false;
+            }
+            t.split != 0
+        };
+        if had_split {
+            self.split_clear(tab_id);
+        }
         let (was_active, old_sid, next_in_old) = {
             let mut s = self.st.borrow_mut();
             if !s.sessions.iter().any(|x| x.id == target_sid) {
@@ -8879,6 +10084,10 @@ impl PreviewCtl {
             };
             self.select(nid);
         } else {
+            if had_split {
+                self.apply_geometry();
+                self.sync_content();
+            }
             self.push_state();
         }
         true
@@ -8917,6 +10126,10 @@ impl PreviewCtl {
     fn push_state_now(&self) {
         self.push_pending.set(false);
         self.push_soon_pending.set(false);
+        // Refresh the native host geometry before reading the saved rects: a chrome-extra row
+        // (save-password bar, split switcher) changes areaRect and must be in this payload.
+        self.sync_host_top();
+        let (split_narrow, split_wide) = self.split_flags();
         let active_dl = self.downloads.borrow().active_count();
         let cur_ver = self.meta_ver.get();
         let (bms_val, bm_folders, top_sites_val, creds_val, bm_urls) = {
@@ -9066,15 +10279,20 @@ impl PreviewCtl {
                     "zoom": if t.kind == "web" { t.wv.zoom() } else { 1.0 },
                     "container": t.container,
                     "group": t.group,
+                    "split": t.split,
+                    "splitAxis": if t.split_axis { "v" } else { "h" },
+                    "splitRatio": split_ratio_clamp(t.split_ratio),
                 })
             }).collect();
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
-                + (if s.pending_cred.is_some() { 30 } else { 0 });
+                + (if s.pending_cred.is_some() { 30 } else { 0 })
+                + (if split_narrow { SPLIT_BAR_H } else { 0 });
             let active_hover = s.tabs.iter().find(|t| t.id == s.active)
                 .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
                 .unwrap_or_default();
             let proxy_on = load_config()["proxyOn"].as_bool().unwrap_or(true);
             let adblock_blocked = qt_ffi::adblock_blocked_count();
+            let area_rect = s.area_rect;
             json!({
                 "open": s.open && !s.undocked,
                 "undocked": s.undocked,
@@ -9119,11 +10337,25 @@ impl PreviewCtl {
                     "w": host_rect.width(),
                     "h": host_rect.height(),
                 },
+                "areaRect": {
+                    "x": area_rect.x(),
+                    "y": area_rect.y(),
+                    "w": area_rect.width(),
+                    "h": area_rect.height(),
+                },
+                "splitNarrow": split_narrow,
+                "splitWide": split_wide,
                 "pip": pip,
             })
         };
-        self.sync_host_top();
         self.sync_status();
+        if split_wide {
+            if let Some((left, right, _, _)) = self.split_active_pair() {
+                let active = self.st.borrow().active;
+                let partner = if active == left { right } else { left };
+                self.sync_split_overlays(true, active, partner);
+            }
+        }
         if let Some(chat) = &*self.chat.borrow() {
             let mut p = payload.clone();
             if let Some(o) = p.as_object_mut() {
@@ -9266,6 +10498,10 @@ impl PreviewCtl {
         }
     }
     fn set_pinned(&self, id: u64, pinned: bool) {
+        let had_split = self.st.borrow().tabs.iter().any(|t| t.id == id && t.split != 0);
+        if had_split {
+            self.split_clear(id);
+        }
         let found = {
             let mut s = self.st.borrow_mut();
             match s.tabs.iter().position(|t| t.id == id) {
@@ -9281,9 +10517,29 @@ impl PreviewCtl {
                 None => false,
             }
         };
+        if found && had_split {
+            self.apply_geometry();
+            self.sync_content();
+        }
         if found { self.push_state(); }
     }
     fn pv_group_new(&self, tabs: &[u64], color: &str, name: &str) -> Option<u64> {
+        let had_split = {
+            let s = self.st.borrow();
+            let sid = s.active_session;
+            let eligible = tabs.iter().any(|id| {
+                s.tabs.iter().any(|t| t.id == *id && t.session == sid && !t.private && !t.pinned)
+            });
+            if !eligible {
+                return None;
+            }
+            s.tabs.iter().any(|t| tabs.contains(&t.id) && t.split != 0)
+        };
+        if had_split {
+            for id in tabs {
+                self.split_clear(*id);
+            }
+        }
         let gid = {
             let mut s = self.st.borrow_mut();
             let sid = s.active_session;
@@ -9322,6 +10578,10 @@ impl PreviewCtl {
             prune_groups_in(&mut s);
             gid
         };
+        if had_split {
+            self.apply_geometry();
+            self.sync_content();
+        }
         self.push_state();
         Some(gid)
     }
@@ -9431,11 +10691,19 @@ impl PreviewCtl {
             (removed, was_active, next)
         };
         for tab in removed {
-            self.host.remove_webview(&tab.wv);
+            self.remove_webview_all(&tab.wv);
             tab.wv.destroy();
         }
         match next {
-            Some(nid) => { if was_active { self.select(nid); } else { self.push_state(); } }
+            Some(nid) => {
+                if was_active {
+                    self.select(nid);
+                } else {
+                    self.apply_geometry();
+                    self.sync_content();
+                    self.push_state();
+                }
+            }
             None => { self.hide(); }
         }
     }
@@ -9443,8 +10711,16 @@ impl PreviewCtl {
         let mut s = self.st.borrow_mut();
         let active_removed = ids.contains(&s.active);
         let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
-        let (removed, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| ids.contains(&t.id));
+        let (mut removed, kept): (Vec<PvTab>, Vec<PvTab>) = s.tabs.drain(..).partition(|t| ids.contains(&t.id));
         s.tabs = kept;
+        for t in s.tabs.iter_mut() {
+            if t.split != 0 && ids.contains(&t.split) {
+                t.split = 0;
+            }
+        }
+        for t in removed.iter_mut() {
+            t.split = 0;
+        }
         s.groups.retain(|g| !gids.contains(&g.id));
         prune_groups_in(&mut s);
         if s.tabs.is_empty() {
@@ -9506,12 +10782,16 @@ impl PreviewCtl {
         for id in &ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&ids, &[gid]);
         for t in removed {
-            self.host.remove_webview(&t.wv);
+            self.remove_webview_all(&t.wv);
             t.wv.destroy();
         }
         if empty { self.new_tab(); }
         else if let Some(id) = next { self.select(id); }
-        else { self.push_state(); }
+        else {
+            self.apply_geometry();
+            self.sync_content();
+            self.push_state();
+        }
     }
     fn pv_group_restore(&self, hid: u64) {
         let rec = {
@@ -9631,12 +10911,16 @@ impl PreviewCtl {
         for id in &all_ids { self.pip_release_tab(*id); }
         let (removed, next, empty) = self.pull_tabs_for_hibernate(&all_ids, &all_gids);
         for t in removed {
-            self.host.remove_webview(&t.wv);
+            self.remove_webview_all(&t.wv);
             t.wv.destroy();
         }
         if empty { self.new_tab(); }
         else if let Some(id) = next { self.select(id); }
-        else { self.push_state(); }
+        else {
+            self.apply_geometry();
+            self.sync_content();
+            self.push_state();
+        }
     }
     fn pv_group_new_tab(&self, gid: u64) {
         if !self.st.borrow().groups.iter().any(|g| g.id == gid) { return; }
@@ -9656,6 +10940,16 @@ impl PreviewCtl {
         self.focus_address();
     }
     fn pv_tab_group(&self, tab_id: u64, group: u64) {
+        let had_split = {
+            let s = self.st.borrow();
+            let Some(t) = s.tabs.iter().find(|t| t.id == tab_id) else { return; };
+            if t.private || t.pinned { return; }
+            if group != 0 && !s.groups.iter().any(|g| g.id == group) { return; }
+            t.split != 0
+        };
+        if had_split {
+            self.split_clear(tab_id);
+        }
         {
             let mut s = self.st.borrow_mut();
             let Some(pos) = s.tabs.iter().position(|t| t.id == tab_id) else { return; };
@@ -9672,20 +10966,50 @@ impl PreviewCtl {
                 prune_groups_in(&mut s);
             }
         }
+        if had_split {
+            self.apply_geometry();
+            self.sync_content();
+        }
         self.push_state();
     }
     fn pv_tab_drop(&self, tab_id: u64, before: Option<u64>, group: u64) {
-        let (order, pinned, private, old_group, target_pinned) = {
+        let mut before = before;
+        let (order, pinned, private, old_group, target_pinned, had_split) = {
             let s = self.st.borrow();
             let Some(t) = s.tabs.iter().find(|t| t.id == tab_id) else { return; };
+            if let Some(b) = before {
+                if b != tab_id {
+                    if let Some(bi) = s.tabs.iter().position(|x| x.id == b) {
+                        let partner = s.tabs[bi].split;
+                        if partner != 0
+                            && partner != b
+                            && partner != tab_id
+                            && bi > 0
+                            && s.tabs[bi - 1].id == partner
+                        {
+                            before = Some(partner);
+                        }
+                    }
+                }
+            }
             let target_pinned = match before {
                 Some(b) if b != tab_id => s.tabs.iter().find(|t| t.id == b).map(|t| t.pinned),
                 _ => None,
             };
-            (s.tabs.iter().map(|t| t.id).collect::<Vec<u64>>(), t.pinned, t.private, t.group, target_pinned)
+            (
+                s.tabs.iter().map(|t| t.id).collect::<Vec<u64>>(),
+                t.pinned,
+                t.private,
+                t.group,
+                target_pinned,
+                t.split != 0,
+            )
         };
         if pinned && !matches!(before, Some(b) if b != tab_id && target_pinned == Some(true)) {
             return;
+        }
+        if had_split {
+            self.split_clear(tab_id);
         }
         let new_order = tab_drop_order(&order, tab_id, before);
         {
@@ -9710,6 +11034,10 @@ impl PreviewCtl {
             }
             s.tabs = tabs;
             prune_groups_in(&mut s);
+        }
+        if had_split {
+            self.apply_geometry();
+            self.sync_content();
         }
         self.push_state();
     }
@@ -9858,6 +11186,7 @@ impl PreviewCtl {
         if !SAVE_SESSION_ENABLED.load(Ordering::Relaxed) { return; }
         let s = self.st.borrow();
         let mut tabs = Vec::new();
+        let mut saved_ids: Vec<u64> = Vec::new();
         let mut active = 0usize;
         let active_idx = s.tabs.iter().position(|t| t.id == s.active).unwrap_or(0);
         // Track saved tab index per session so each session remembers its active tab.
@@ -9884,9 +11213,34 @@ impl PreviewCtl {
                 if !fv.is_empty() { entry["favicon"] = json!(fv); }
             }
             sess_saved_indices.entry(t.session).or_default().push(t.id);
+            saved_ids.push(t.id);
             tabs.push(entry);
         }
         if tabs.is_empty() { active = 0; }
+        let saved_index_by_id: HashMap<u64, i64> = saved_ids
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| (id, i as i64))
+            .collect();
+        for (i, entry) in tabs.iter_mut().enumerate() {
+            let id = saved_ids[i];
+            let (partner, axis, ratio) = s
+                .tabs
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| {
+                    let partner = if t.split != 0 && t.split != id {
+                        saved_index_by_id.get(&t.split).copied().unwrap_or(-1)
+                    } else {
+                        -1
+                    };
+                    (partner, if t.split_axis { "v" } else { "h" }, split_ratio_clamp(t.split_ratio))
+                })
+                .unwrap_or((-1, "h", 0.5));
+            entry["split"] = json!(partner);
+            entry["splitAxis"] = json!(axis);
+            entry["splitRatio"] = json!(ratio);
+        }
         let sessions: Vec<Value> = s.sessions.iter().map(|sess| {
             let want_id = if sess.id == s.active_session { s.active } else { sess.active_tab };
             let s_tabs = sess_saved_indices.get(&sess.id);
@@ -9980,8 +11334,29 @@ impl PreviewCtl {
         let mut sess_tab_ids: HashMap<u64, Vec<u64>> = HashMap::new();
         let mut want_groups: Vec<(u64, u64, u64)> = Vec::new();
         let mut files_tab_by_sess: HashMap<u64, u64> = HashMap::new();
+        let mut saved_new_ids: HashMap<usize, u64> = HashMap::new();
+        let split_specs: Vec<(usize, usize, bool, f64)> = {
+            let mut out = Vec::new();
+            for (i, t) in tabs.iter().enumerate() {
+                let partner = t["split"].as_i64().unwrap_or(-1);
+                if partner < 0 {
+                    continue;
+                }
+                let partner = partner as usize;
+                if partner <= i || partner >= tabs.len() {
+                    continue;
+                }
+                out.push((
+                    i,
+                    partner,
+                    t["splitAxis"].as_str() == Some("v"),
+                    t["splitRatio"].as_f64().unwrap_or(0.5),
+                ));
+            }
+            out
+        };
         let mut any_id = false;
-        for t in tabs {
+        for (saved_i, t) in tabs.into_iter().enumerate() {
             let kind = t["kind"].as_str().unwrap_or("web");
             let url = t["url"].as_str().unwrap_or("");
             let title = t["title"].as_str().unwrap_or("");
@@ -10068,6 +11443,7 @@ impl PreviewCtl {
                 }
             };
             any_id = true;
+            saved_new_ids.insert(saved_i, id);
             let gid = t["group"].as_u64().unwrap_or(0);
             let pinned = t["pinned"].as_bool().unwrap_or(false);
             if pinned {
@@ -10108,6 +11484,31 @@ impl PreviewCtl {
                     }
                 }
             }
+        }
+        for (saved_i, partner_i, stacked, ratio) in split_specs {
+            let (Some(&a), Some(&b)) = (
+                saved_new_ids.get(&saved_i),
+                saved_new_ids.get(&partner_i),
+            ) else {
+                continue;
+            };
+            if a == b || !self.split_pair(a, b, stacked) {
+                continue;
+            }
+            {
+                let mut s = self.st.borrow_mut();
+                let ratio = split_ratio_clamp(ratio);
+                for t in s.tabs.iter_mut() {
+                    if t.id == a || t.id == b {
+                        t.split_axis = stacked;
+                        t.split_ratio = ratio;
+                    }
+                }
+            }
+            // Restored tabs are lazy: both panes must load, not only the active one, or
+            // split_renderable() stays false for the missing side and the split never shows.
+            self.split_ensure_loaded(a);
+            self.split_ensure_loaded(b);
         }
         let active_opt = sess_tab_ids.get(&default_sid).and_then(|list| {
             if list.is_empty() { return None; }
@@ -10157,42 +11558,71 @@ impl PreviewCtl {
     /// The GTK stack only carries loaded web pages; built-in panels AND the blank new-tab
     /// bookmarks start page are HTML in the chat webview.
     fn sync_content(&self) {
-        let (open, undocked, overlay, web, active_wv, show_find) = {
+        let pair = self.split_active_pair();
+        let (_, split_wide) = self.split_flags();
+        let (open, undocked, overlay, active, show_find) = {
             let s = self.st.borrow();
             let active = s.tabs.iter().find(|t| t.id == s.active);
-            // The tab hosted by PiP is intentionally outside the stack; never ask the
-            // stack to show it (gtk_stack_set_visible_child would warn and do nothing).
-            let hosted = match self.pip.borrow().as_ref() {
-                Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
-                    && matches!(p.source, PipSource::Web(pid) if pid == s.active),
-                None => false,
-            };
-            let web = active.map(|t| {
-                let u = t.url.borrow();
-                // An HTML overlay/panel is drawn in the chrome (or chat) webview above the page.
-                // An accelerated page webview renders into its own native GL surface, which sits
-                // above GTK-painted content, so the page must be unmapped while any overlay is
-                // open — in the detached browser window too. (`s.undocked ||` used to bypass this,
-                // which let accelerated pages paint over the detached window's chrome panels.)
-                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" && !s.overlay && t.error.borrow().is_none()
-            }).unwrap_or(false);
             (
                 s.open,
                 s.undocked,
                 s.overlay,
-                web,
-                if hosted { None } else { active.map(|t| t.wv.clone()) },
+                active.map(|t| {
+                    let u = t.url.borrow();
+                    (
+                        t.id,
+                        t.wv.clone(),
+                        t.kind == "web"
+                            && !u.is_empty()
+                            && u.as_str() != "about:blank"
+                            && !s.overlay
+                            && t.error.borrow().is_none(),
+                    )
+                }),
                 s.find_open && !s.html_fullscreen,
             )
         };
+        let hosted = match self.pip.borrow().as_ref() {
+            Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
+                && active.as_ref().map(|a| matches!(p.source, PipSource::Web(pid) if pid == a.0)).unwrap_or(false),
+            None => false,
+        };
+        let active_wv = if hosted { None } else { active.as_ref().map(|a| a.1.clone()) };
+        let web = active.as_ref().map(|a| a.2).unwrap_or(false);
         let det_full = self.undock.borrow().as_ref().map(|u| u.full.get()).unwrap_or(false);
         let host_on = (open || undocked) && web && !overlay && !(undocked && det_full) && active_wv.is_some();
+        let active_id = active.as_ref().map(|a| a.0).unwrap_or(0);
+        let partner_wv = if split_wide {
+            pair.and_then(|(left, right, _, _)| {
+                let partner_id = if active_id == left { right } else { left };
+                self.st
+                    .borrow()
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == partner_id)
+                    .map(|t| t.wv.clone())
+            })
+        } else {
+            None
+        };
         if host_on {
             self.apply_geometry();
             if let Some(wv) = active_wv {
                 self.host.set_active_webview(&wv);
             }
             self.host.set_visible(true);
+            if split_wide && partner_wv.is_some() {
+                if let Some(pwv) = &partner_wv {
+                    self.split_host.set_active_webview(pwv);
+                }
+                self.split_host.set_visible(true);
+                let (l, r, _, _) = pair.unwrap_or((0, 0, false, 0.5));
+                let pid = if active_id == l { r } else { l };
+                self.sync_split_overlays(true, active_id, pid);
+            } else {
+                self.split_host.set_visible(false);
+                self.sync_split_overlays(false, 0, 0);
+            }
             if show_find {
                 self.sync_find_pos();
                 let fa = load_config()["lang"].as_str() == Some("fa");
@@ -10203,16 +11633,22 @@ impl PreviewCtl {
         } else {
             self.find_bar.hide();
             self.host.set_visible(false);
+            self.split_host.set_visible(false);
+            self.sync_split_overlays(false, 0, 0);
         }
     }
     fn set_overlay(&self, overlay: bool) {
         self.st.borrow_mut().overlay = overlay;
+        if overlay {
+            self.hide_split_hint();
+        }
         self.sync_content();
         if overlay && !self.st.borrow().undocked {
             if let Some(chat) = &*self.chat.borrow() {
                 chat.focus();
             }
         }
+        self.push_state();
     }
     fn show(&self) {
         self.st.borrow_mut().open = true;
@@ -10224,8 +11660,10 @@ impl PreviewCtl {
         self.push_state();
     }
     fn hide(&self) {
+        self.hide_split_hint();
         self.close_undock();
         self.host.set_visible(false);
+        self.split_host.set_visible(false);
         {
             let mut s = self.st.borrow_mut();
             s.open = false;
@@ -10234,6 +11672,7 @@ impl PreviewCtl {
         }
         self.save_dock_state();
         self.apply_geometry();
+        self.sync_content();
         self.sync_chat();
         self.push_state();
     }
@@ -10284,40 +11723,101 @@ impl PreviewCtl {
             let s = self.st.borrow();
             (s.width, s.undocked, s.rtl, s.fill, s.vertical, s.html_fullscreen, s.show_statusbar)
         };
-        if html_fs {
+        let extra = self.chrome_extra_h();
+        let strip = self.current_vtab_strip();
+        let sb = pv_statusbar_height(show_sb, html_fs);
+        let (area, fullscreen_early) = if html_fs {
             let (ww, hh) = if let Some(u) = &*self.undock.borrow() {
                 u.win.size()
             } else {
                 self.window.size()
             };
-            self.set_host_rect(HqRect::new(0, 0, ww, hh));
-            return;
-        }
-        let extra = self.chrome_extra_h();
-        let strip = self.current_vtab_strip();
-        let sb = pv_statusbar_height(show_sb, html_fs);
-        if undocked {
+            (HqRect::new(0, 0, ww, hh), true)
+        } else if undocked {
             let (ww, hh) = self.undock.borrow().as_ref().map(|u| u.win.size()).unwrap_or((1100, 780));
             let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
-            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)));
-            self.sync_status();
-            self.sync_find_pos();
-            return;
-        }
-        let (ww, hh) = self.window.size();
-        let base = if fill {
-            36 + if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }
+            (HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)), false)
         } else {
-            pv_top(vertical, false)
+            let (ww, hh) = self.window.size();
+            let base = if fill {
+                36 + if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }
+            } else {
+                pv_top(vertical, false)
+            };
+            let top = base + extra;
+            if fill {
+                (HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)), false)
+            } else {
+                let host_w = (w - 14 - strip).max(160);
+                let x = if rtl { 10 + strip } else { (ww - 10 - host_w).max(0) };
+                let h = (hh - top - 10 - sb).max(80);
+                (HqRect::new(x, top, host_w, h), false)
+            }
         };
-        let top = base + extra;
-        if fill {
-            self.set_host_rect(HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)));
+        let prev_area_rect = self.st.borrow().area_rect;
+        let prev_host_rect = self.st.borrow().host_rect;
+        let pair = self.split_active_pair();
+        let (split_narrow, split_wide) = self.split_flags();
+        let was_wide = self.st.borrow().split_wide;
+        self.st.borrow_mut().area_rect = area;
+        if split_wide {
+            if let Some((left, right, stacked, ratio)) = pair {
+                let (r1, r2) = split_pane_rects(area, stacked, ratio);
+                let active = self.st.borrow().active;
+                let (active_rect, other_rect, partner_id) = if active == left {
+                    (r1, r2, right)
+                } else {
+                    (r2, r1, left)
+                };
+                self.set_host_rect(active_rect);
+                self.split_host.set_rect(other_rect);
+                if self.host.is_visible() {
+                    let partner_wv = self
+                        .st
+                        .borrow()
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == partner_id)
+                        .map(|t| t.wv.clone());
+                    if let Some(wv) = partner_wv {
+                        self.split_host.set_active_webview(&wv);
+                        self.split_host.set_visible(true);
+                    }
+                    self.sync_split_overlays(true, active, partner_id);
+                }
+            } else {
+                self.set_host_rect(area);
+            }
         } else {
-            let host_w = (w - 14 - strip).max(160);
-            let x = if rtl { 10 + strip } else { (ww - 10 - host_w).max(0) };
-            let h = (hh - top - 10 - sb).max(80);
-            self.set_host_rect(HqRect::new(x, top, host_w, h));
+            self.set_host_rect(area);
+            if was_wide || self.split_host.is_visible() {
+                self.split_host.set_visible(false);
+                self.sync_split_overlays(false, 0, 0);
+            }
+        }
+        let flags_changed = {
+            let mut s = self.st.borrow_mut();
+            let changed = s.split_narrow != split_narrow || s.split_wide != split_wide;
+            s.split_narrow = split_narrow;
+            s.split_wide = split_wide;
+            changed
+        };
+        // A split's geometry also depends on the raw area rect (window resize, panel width drag,
+        // RTL side flip, vertical-tab strip). The flags can stay the same while the rect moves,
+        // so keep the UI's areaRect/hostRect fresh too (push_state_soon coalesces).
+        let geometry_changed = {
+            let s = self.st.borrow();
+            s.area_rect != prev_area_rect || s.host_rect != prev_host_rect
+        };
+        let rect_changed = self.split_active_pair().is_some() && geometry_changed;
+        if flags_changed || rect_changed {
+            self.push_state_soon();
+        }
+        if geometry_changed || flags_changed || fullscreen_early {
+            self.hide_split_hint();
+        }
+        if fullscreen_early {
+            return;
         }
         self.sync_status();
         self.sync_find_pos();
@@ -10375,6 +11875,7 @@ impl PreviewCtl {
                     {"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }},
                     {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
                     {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
+                    {"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }},
                     {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
                 ]);
                 let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
@@ -10393,6 +11894,15 @@ impl PreviewCtl {
                             ctl_a.select(tid);
                             ctl_a.show();
                         }
+                        "open_split" => {
+                            let active_before = ctl_a.split_active_ready();
+                            let tid = ctl_a.add_tab_in(&link_o, 0);
+                            if let Some(aid) = active_before {
+                                ctl_a.split_pair(aid, tid, false);
+                            }
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
                         "copy_link" => qt_ffi::clipboard_set_text(&link_o),
                         _ => {}
                     }
@@ -10404,8 +11914,13 @@ impl PreviewCtl {
         win.set_base_webview(&chrome);
         win.add_resize_handles();
         self.host.reparent(&win);
+        self.split_host.reparent(&win);
         self.status_pill.reparent(&win);
         self.find_bar.reparent(&win);
+        self.split_chip.reparent(&win);
+        self.split_frame.reparent(&win);
+        self.hide_split_hint();
+        self.split_hint.reparent(&win);
         win.raise_overlays();
         {
             let pv = self.clone();
@@ -10507,8 +12022,13 @@ impl PreviewCtl {
         let Some(u) = self.undock.borrow_mut().take() else { return false };
         save_geometry_to(&u.win, &browser_geometry_path());
         self.host.reparent(&self.window);
+        self.split_host.reparent(&self.window);
         self.status_pill.reparent(&self.window);
         self.find_bar.reparent(&self.window);
+        self.split_chip.reparent(&self.window);
+        self.split_frame.reparent(&self.window);
+        self.hide_split_hint();
+        self.split_hint.reparent(&self.window);
         self.window.raise_overlays();
         {
             let mut s = self.st.borrow_mut();
@@ -10525,6 +12045,12 @@ impl PreviewCtl {
     /// window, so the page keeps running with the exact same player, time and no reload.
     /// The files tab keeps using the self-contained `pip-player.html`.
     fn open_pip(&self, source: PipSource, cfg: &Value) {
+        if let PipSource::Web(id) = source {
+            self.split_clear(id);
+            // The active pane may have owned half of the page area; restore the full area so
+            // the PiP placeholder card is not left on the former split half.
+            self.apply_geometry();
+        }
         let web_tab = match source {
             PipSource::Web(id) => {
                 let s = self.st.borrow();
@@ -10564,7 +12090,7 @@ impl PreviewCtl {
             PipSource::Web(_) => {
                 let Some(wv) = web_tab else { return; };
                 // Re-parent the live page: no new webview/context, no URL load, no reload.
-                self.host.remove_webview(&wv);
+                self.remove_webview_all(&wv);
                 wv.reparent_to_win(&win);
                 win.raise_overlays();
                 let fa = load_config()["lang"].as_str() == Some("fa");
@@ -10696,10 +12222,82 @@ impl PreviewCtl {
         };
         match msg["cmd"].as_str().unwrap_or("") {
             "boot" => {
-                let data = json!({ "config": load_config(), "osTheme": os_theme(), "browserWindow": true });
+                let data = json!({
+                    "config": load_config(),
+                    "osTheme": os_theme(),
+                    "browserWindow": true,
+                    "tzCoords": identity_tz_coords(),
+                });
                 eval(&format!("window.__boot && window.__boot({})", data));
                 let max = self.undock.borrow().as_ref().map(|u| u.win.is_maximized()).unwrap_or(false);
                 eval(&format!("window.__winState && window.__winState({max})"));
+                self.push_state();
+            }
+            "config" => {
+                let cfg = msg["config"].clone();
+                save_config(&cfg);
+                let isig = identity_sig(&cfg);
+                let identity_changed = {
+                    let mut li = self.last_identity_sig.borrow_mut();
+                    if *li != isig {
+                        *li = isig;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                let psig = proxy_sig(&cfg);
+                let proxy_changed = {
+                    let mut lp = self.last_proxy_sig.borrow_mut();
+                    if *lp != psig {
+                        *lp = psig;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if identity_changed || proxy_changed {
+                    self.apply_identity(&cfg);
+                }
+                if proxy_changed {
+                    let tx = self.js_tx.clone();
+                    let cfg2 = cfg.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = apply_proxy(&cfg2) {
+                            let _ = tx.send(format!(
+                                "window.__proxyError && window.__proxyError({})",
+                                serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                            ));
+                            return;
+                        }
+                        if let Err(e) = apply_ssh_proxy(&cfg2) {
+                            let _ = tx.send(format!(
+                                "window.__proxyError && window.__proxyError({})",
+                                serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                            ));
+                        }
+                    });
+                }
+                let mut mirror = serde_json::Map::new();
+                for k in [
+                    "theme", "accent", "lang", "font", "latinFont", "mono",
+                    "idEnabled", "idScope", "idTz", "idLat", "idLon",
+                    "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
+                    "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
+                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pvSplitDrag",
+                ] {
+                    if let Some(v) = cfg.get(k) {
+                        mirror.insert(k.to_string(), v.clone());
+                    }
+                }
+                if !mirror.is_empty() {
+                    if let Some(chat) = &*self.chat.borrow() {
+                        chat.eval(&format!(
+                            "window.__pvConfigSync && window.__pvConfigSync({})",
+                            Value::Object(mirror)
+                        ));
+                    }
+                }
                 self.push_state();
             }
             "win" => {
@@ -10804,6 +12402,7 @@ impl PreviewCtl {
         if reopen {
             self.pip_close(false, false);
         }
+        let split_partner = self.split_partner(id);
         let info = {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == id).map(|t| {
@@ -10849,6 +12448,10 @@ impl PreviewCtl {
             }
         };
         if re_find { self.find_query(&fq); }
+        // Selecting one side of a split also loads a lazy partner so both panes can render.
+        if let Some(pid) = split_partner {
+            self.split_ensure_loaded(pid);
+        }
         self.sync_content();
         self.push_state();
     }
@@ -10889,6 +12492,7 @@ impl PreviewCtl {
     /// Close the PiP window if it is currently hosting this tab's live wrapper, so the
     /// widget is moved back out of the window before the tab is closed/hibernated/moved.
     fn pip_release_tab(&self, id: u64) {
+        self.split_clear(id);
         let hosted = match self.pip.borrow().as_ref() {
             Some(w) => matches!(w.source, PipSource::Web(pid) if pid == id),
             None => false,
@@ -10906,7 +12510,7 @@ impl PreviewCtl {
             prune_groups_in(&mut s);
             tab
         };
-        self.host.remove_webview(&tab.wv);
+        self.remove_webview_all(&tab.wv);
         tab.wv.destroy();
     }
     /// Container for a new tab: the active tab's container when it is an eligible web tab.
@@ -10945,9 +12549,12 @@ impl PreviewCtl {
                 let u = t.url.borrow();
                 if u.is_empty() { "about:blank".to_string() } else { u.clone() }
             };
-            (idx, was_active, url, t.pinned)
+            (idx, was_active, url, t.pinned, t.split != 0)
         };
-        let (idx, was_active, url, pinned) = info;
+        let (idx, was_active, url, pinned, had_split) = info;
+        if had_split {
+            self.split_clear(id);
+        }
         // The wrapper of a tab shown in PiP must go back to the stack before it is dropped.
         self.pip_release_tab(id);
         let nid = self.add_tab_kind_full_opt(&url, "web", false, false, cid);
@@ -10961,10 +12568,18 @@ impl PreviewCtl {
             s.tabs.iter().position(|t| t.id == id).map(|pos| s.tabs.remove(pos))
         };
         if let Some(old) = removed {
-            self.host.remove_webview(&old.wv);
+            self.remove_webview_all(&old.wv);
             old.wv.destroy();
         }
-        if was_active { self.select(nid); } else { self.push_state(); }
+        if was_active {
+            self.select(nid);
+        } else {
+            if had_split {
+                self.apply_geometry();
+                self.sync_content();
+            }
+            self.push_state();
+        }
     }
     /// Add a lazily restored web tab that keeps its metadata without loading its URL until selected.
     fn add_tab_lazy(&self, url: &str, title: &str, favicon: &str, container: u64) -> u64 {
@@ -11098,6 +12713,9 @@ impl PreviewCtl {
 
         let wv = HqWebView::new(&profile, false, true, on_ipc);
         self.host.add_webview(&wv);
+        if kind == "web" {
+            wv.set_identity_script(&identity_spoof_js(&load_config()));
+        }
 
         let cfg = load_config();
         let dark_bg = resolved_browser_theme(&cfg) == "dark";
@@ -11194,6 +12812,7 @@ impl PreviewCtl {
                     items.push(json!({"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }}));
                     items.push(json!({"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }}));
                     items.push(json!({"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }}));
+                    items.push(json!({"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }}));
                     for c in &ctl_cm.st.borrow().containers {
                         let lbl = if fa {
                             format!("باز کردن پیوند در کانتینر «{}»", c.name)
@@ -11264,6 +12883,15 @@ impl PreviewCtl {
                         "open_bg" => { ctl_a.add_tab_background(&link_o, private, container); }
                         "open_priv" => {
                             let tid = ctl_a.add_private_tab(&link_o);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "open_split" => {
+                            let active_before = ctl_a.split_active_ready();
+                            let tid = if private { ctl_a.add_private_tab(&link_o) } else { ctl_a.add_tab_in(&link_o, container) };
+                            if let Some(aid) = active_before {
+                                ctl_a.split_pair(aid, tid, false);
+                            }
                             ctl_a.select(tid);
                             ctl_a.show();
                         }
@@ -11445,6 +13073,24 @@ impl PreviewCtl {
             ctl_e.push_state();
         }));
 
+        if kind == "web" {
+            let ctl_click = self.clone();
+            h.on_pointer_down = Some(Box::new(move || {
+                let activate = {
+                    let s = ctl_click.st.borrow();
+                    if !s.split_wide || s.active == id {
+                        false
+                    } else {
+                        let Some(tab) = s.tabs.iter().find(|t| t.id == id) else { return; };
+                        tab.split != 0
+                            && s.tabs.iter().any(|t| t.id == s.active && t.split == id)
+                    }
+                };
+                if activate {
+                    ctl_click.select(id);
+                }
+            }));
+        }
         wv.set_handlers(h);
         {
             let mut s = self.st.borrow_mut();
@@ -11467,6 +13113,9 @@ impl PreviewCtl {
                 container,
                 group: 0,
                 session: sid,
+                split: 0,
+                split_axis: false,
+                split_ratio: 0.5,
             });
         }
         if kind == "web" && !lazy && !url.is_empty() && url != "about:blank" {
@@ -11559,6 +13208,8 @@ impl PreviewCtl {
         }
     }
     fn close_tab(&self, id: u64) {
+        let split_partner_id = self.split_partner(id);
+        let had_split = split_partner_id.is_some();
         self.pip_release_tab(id);
         let info = {
             let s = self.st.borrow();
@@ -11586,16 +13237,36 @@ impl PreviewCtl {
             u.is_empty() || u.as_str() == "about:blank"
         };
         self.host.remove_webview(&tab.wv);
+        self.split_host.remove_webview(&tab.wv);
         tab.wv.destroy();
+        if had_split {
+            self.split_clear(id);
+        }
         let (next, multi_sess, is_active_sess) = {
             let s = self.st.borrow();
             let sess_tabs: Vec<u64> = s.tabs.iter().filter(|t| t.session == tab_sid).map(|t| t.id).collect();
-            let next = if sess_tabs.is_empty() { None } else { Some(sess_tabs[idx.min(sess_tabs.len() - 1)]) };
+            let next = if was_active
+                && split_partner_id
+                    .map(|pid| s.tabs.iter().any(|t| t.id == pid))
+                    .unwrap_or(false)
+            {
+                split_partner_id
+            } else if sess_tabs.is_empty() {
+                None
+            } else {
+                Some(sess_tabs[idx.min(sess_tabs.len() - 1)])
+            };
             (next, s.sessions.len() > 1, s.active_session == tab_sid)
         };
         match next {
             Some(nid) => {
-                if was_active { self.select(nid); } else { self.push_state(); }
+                if was_active { self.select(nid); } else {
+                    if had_split {
+                        self.apply_geometry();
+                        self.sync_content();
+                    }
+                    self.push_state();
+                }
             }
             None if multi_sess && !was_blank_web && is_active_sess => {
                 let nid = self.add_tab("about:blank");
@@ -12233,7 +13904,11 @@ fn main() {
         migrate_webkit_cookies_post_open(&default_profile, 0);
 
         let pv_host = HqHost::new(&window);
+        let pv_split_host = HqHost::new(&window);
         let status_pill = HqStatusPill::new(&window);
+        let split_chip = HqStatusPill::new(&window);
+        let split_frame = HqSplitFrame::new(&window);
+        let split_hint = HqSplitHint::new(&window);
         let pv_for_find: Rc<RefCell<Option<PreviewCtl>>> = Rc::new(RefCell::new(None));
         let find_bar = {
             let pf1 = pv_for_find.clone();
@@ -12300,10 +13975,15 @@ fn main() {
             files_open_seq: 0,
             files_open: None,
             host_rect: HqRect::new(0, 0, 0, 0),
+            area_rect: HqRect::new(0, 0, 0, 0),
+            split_narrow: false,
+            split_wide: false,
+            split_hint_edge: String::new(),
         }));
         let pvctl = PreviewCtl {
             st: pv_state,
             host: pv_host,
+            split_host: pv_split_host,
             window: window.clone(),
             chat: webview.clone(),
             popups: popup_tx,
@@ -12317,15 +13997,32 @@ fn main() {
             meta_cache: Rc::new(RefCell::new(None)),
             chat_meta_ver: Rc::new(Cell::new(0)),
             det_meta_ver: Rc::new(Cell::new(0)),
+            last_proxy_sig: Rc::new(RefCell::new(proxy_sig(&init_cfg))),
+            last_identity_sig: Rc::new(RefCell::new(identity_sig(&init_cfg))),
             undock: Rc::new(RefCell::new(None)),
             html: Rc::new(html.clone()),
             status_pill,
+            split_frame,
+            split_hint,
+            split_chip,
             downloads: Rc::new(RefCell::new(DlState::load())),
             find_bar,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
         };
         *pv_for_find.borrow_mut() = Some(pvctl.clone());
+        {
+            let ctl = pvctl.clone();
+            pvctl.split_chip.set_click_cb(move || {
+                if let Some((left, right, _, _)) = ctl.split_active_pair() {
+                    let active = ctl.st.borrow().active;
+                    let partner = if active == left { right } else { left };
+                    ctl.select(partner);
+                    ctl.show();
+                    ctl.push_state();
+                }
+            });
+        }
         pvctl.attach_downloads_once(&pvctl.default_profile);
         // Pre-import legacy WebKitGTK cookies directly into each container's Chromium SQLite DB.
         for c in containers_load().1 {
@@ -12333,6 +14030,7 @@ fn main() {
         }
         pvctl.set_side(init_cfg["lang"].as_str() == Some("fa"));
         pvctl.init_adblock();
+        pvctl.apply_identity(&init_cfg);
         let restored_dock = pvctl.restore_session();
 
         {
@@ -12360,7 +14058,6 @@ fn main() {
                 false
             });
         }
-        let last_proxy = Rc::new(RefCell::new(proxy_sig(&load_config())));
         {
             let cfg0 = load_config();
             std::thread::spawn(move || {
@@ -12455,7 +14152,13 @@ fn main() {
                         pv_ipc.refresh_detached_backdrop();
                         pv_ipc.set_tabs_background(browser_dark);
                         let mut mirror = serde_json::Map::new();
-                        for k in ["theme", "accent", "lang", "font", "latinFont", "mono"] {
+                        for k in [
+                            "theme", "accent", "lang", "font", "latinFont", "mono",
+                            "idEnabled", "idScope", "idTz", "idLat", "idLon",
+                            "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
+                            "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
+                            "pvSplitDrag",
+                        ] {
                             if let Some(v) = msg["config"].get(k) {
                                 mirror.insert(k.to_string(), v.clone());
                             }
@@ -12491,7 +14194,7 @@ fn main() {
                         }
                         let psig = proxy_sig(&msg["config"]);
                         let proxy_changed = {
-                            let mut lp = last_proxy.borrow_mut();
+                            let mut lp = pv_ipc.last_proxy_sig.borrow_mut();
                             if *lp != psig {
                                 *lp = psig;
                                 true
@@ -12517,6 +14220,19 @@ fn main() {
                                     ));
                                 }
                             });
+                        }
+                        let isig = identity_sig(&msg["config"]);
+                        let identity_changed = {
+                            let mut li = pv_ipc.last_identity_sig.borrow_mut();
+                            if *li != isig {
+                                *li = isig;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if identity_changed || proxy_changed {
+                            pv_ipc.apply_identity(&msg["config"]);
                         }
                     }
                     "launcher_search" => {
@@ -12886,6 +14602,7 @@ fn main() {
                             "home": home(),
                             "previewMcp": preview_mcp.clone(),
                             "error": boot_error.clone(),
+                            "tzCoords": identity_tz_coords(),
                         });
                         eval(&format!("window.__boot && window.__boot({})", data));
                         // A session restored before the chat page existed is pushed now.
@@ -13123,6 +14840,7 @@ fn main() {
                     {"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }},
                     {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
                     {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
+                    {"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }},
                     {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
                 ]);
                 let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
@@ -13138,6 +14856,15 @@ fn main() {
                         "open_bg" => { ctl_a.add_tab_background(&link_o, false, 0); }
                         "open_priv" => {
                             let tid = ctl_a.add_private_tab(&link_o);
+                            ctl_a.select(tid);
+                            ctl_a.show();
+                        }
+                        "open_split" => {
+                            let active_before = ctl_a.split_active_ready();
+                            let tid = ctl_a.add_tab_in(&link_o, 0);
+                            if let Some(aid) = active_before {
+                                ctl_a.split_pair(aid, tid, false);
+                            }
                             ctl_a.select(tid);
                             ctl_a.show();
                         }
@@ -13607,11 +15334,12 @@ fn main() {
             true
         });
         // Channel -> main loop -> JS.
-        const PANEL_CB: [&str; 10] = [
+        const PANEL_CB: [&str; 12] = [
             "window.__filesList", "window.__gitChanges", "window.__gitDiff",
             "window.__readText", "window.__fileUrl", "window.__fileArchive",
             "window.__videoPrepare", "window.__pvSuggest",
             "window.__pvDashboardState", "window.__pvDashboardPromptPreview",
+            "window.__egressIp", "window.__proxyError",
         ];
         let pump_view = webview.clone();
         let pump_rx = js_rx.clone();
@@ -13764,6 +15492,168 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_ua_chrome_win11() {
+        assert_eq!(
+            identity_ua("chrome", "win11"),
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+        );
+    }
+
+    #[test]
+    fn identity_ua_edge_win10() {
+        assert_eq!(
+            identity_ua("edge", "win10"),
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0"
+        );
+    }
+
+    #[test]
+    fn identity_ua_firefox_linux() {
+        assert_eq!(
+            identity_ua("firefox", "linux"),
+            "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+        );
+    }
+
+    #[test]
+    fn identity_ua_safari_macos() {
+        assert_eq!(
+            identity_ua("safari", "macos"),
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+        );
+    }
+
+    #[test]
+    fn identity_ua_chrome_android() {
+        assert_eq!(
+            identity_ua("chrome", "android"),
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+        );
+    }
+
+    #[test]
+    fn identity_host_is_direct_rules() {
+        let cfg = json!({
+            "proxyOn": true,
+            "proxyUpstream": "socks5://127.0.0.1:10800",
+            "proxyIran": true,
+            "proxyDirect": "najm.ac\nfull:exact.test\nkeyword:sponsor",
+        });
+        for host in [
+            "localhost",
+            "127.0.0.1",
+            "192.168.1.5",
+            "digikala.ir",
+            "najm.ac",
+            "a.najm.ac",
+            "exact.test",
+            "my-sponsor-site.com",
+        ] {
+            assert!(identity_host_is_direct(&cfg, host), "{host} should be direct");
+        }
+        assert!(!identity_host_is_direct(&cfg, "example.com"));
+        assert!(!identity_host_is_direct(&cfg, "sub.exact.test"));
+
+        let mut no_iran = cfg.clone();
+        no_iran["proxyIran"] = json!(false);
+        assert!(!identity_host_is_direct(&no_iran, "digikala.ir"));
+
+        let ignored = json!({
+            "proxyOn": true,
+            "proxyUpstream": "socks5://127.0.0.1:10800",
+            "proxyIran": false,
+            "proxyDirect": "geosite:category-ir\nregexp:\\.ir$\ngeoip:ir",
+        });
+        assert!(!identity_host_is_direct(&ignored, "digikala.ir"));
+        assert!(!identity_host_is_direct(&ignored, "example.com"));
+    }
+
+    #[test]
+    fn identity_site_is_proxied_requires_upstream() {
+        let active = json!({
+            "proxyOn": true,
+            "proxyUpstream": "socks5://127.0.0.1:10800",
+            "proxyIran": true,
+            "proxyDirect": "",
+            "idEnabled": true,
+            "idScope": "proxy",
+        });
+        assert!(identity_site_is_proxied(&active, "example.com"));
+        assert!(!identity_site_is_proxied(&active, "digikala.ir"));
+
+        let mut no_upstream = active.clone();
+        no_upstream["proxyUpstream"] = json!("");
+        assert!(!identity_site_is_proxied(&no_upstream, "example.com"));
+
+        let mut off = active.clone();
+        off["proxyOn"] = json!(false);
+        assert!(!identity_site_is_proxied(&off, "example.com"));
+
+        let mut all = active.clone();
+        all["idScope"] = json!("all");
+        assert!(identity_applies(&all, "digikala.ir"));
+        assert!(identity_applies(&all, "example.com"));
+
+        let disabled = json!({
+            "proxyOn": true,
+            "proxyUpstream": "socks5://127.0.0.1:10800",
+            "proxyIran": true,
+            "proxyDirect": "",
+            "idEnabled": false,
+            "idScope": "all",
+        });
+        assert!(!identity_applies(&disabled, "example.com"));
+        assert!(!identity_applies(&disabled, "digikala.ir"));
+    }
+
+    #[test]
+    fn identity_script_embeds_cfg() {
+        let cfg = json!({
+            "idEnabled": true,
+            "idScope": "proxy",
+            "idBrowser": "chrome",
+            "idOs": "win11",
+            "proxyOn": true,
+            "proxyUpstream": "socks5://127.0.0.1:10800",
+            "proxyIran": true,
+        });
+        let js = identity_spoof_js(&cfg);
+        assert!(js.starts_with("window.__hlIdentityCfg = "));
+        assert!(js.contains(identity_ua("chrome", "win11").as_str()));
+        assert!(js.contains(IDENTITY_SPOOF_JS));
+    }
+
+    #[test]
+    fn identity_parse_ip_cases() {
+        assert_eq!(identity_parse_ip(" 20.52.29.153\n"), Some("20.52.29.153".to_string()));
+        assert_eq!(identity_parse_ip("37.148.72.91"), Some("37.148.72.91".to_string()));
+        assert_eq!(identity_parse_ip("<html>"), None);
+        assert_eq!(identity_parse_ip(""), None);
+        assert_eq!(identity_parse_ip("1.2.3"), None);
+        assert_eq!(identity_parse_ip("300.1.1.1"), None);
+        assert_eq!(identity_parse_ip("2001:db8::1"), Some("2001:db8::1".to_string()));
+    }
+
+    #[test]
+    fn identity_parse_iso6709_cases() {
+        let cases = [
+            ("+3541+05122", 35.683333, 51.366667),
+            ("+353916+1394441", 35.654444, 139.744722),
+            ("-3352+15113", -33.866667, 151.216667),
+        ];
+        for (raw, lat, lon) in cases {
+            let (a, b) = parse_iso6709(raw).expect(raw);
+            assert!((a - lat).abs() < 1e-4, "{raw}: lat {a} != {lat}");
+            assert!((b - lon).abs() < 1e-4, "{raw}: lon {b} != {lon}");
+        }
+        assert!(parse_iso6709("").is_none());
+        assert!(parse_iso6709("garbage").is_none());
+        assert!(parse_iso6709("+3541").is_none());
+        assert!(parse_iso6709("3541+05122").is_none());
+        assert!(parse_iso6709("+3560+05122").is_none());
+    }
 
     #[test]
     fn download_suggested_name_is_safe() {
@@ -14738,6 +16628,68 @@ Match host foo
         assert_eq!(pv_statusbar_height(false, false), 0);
         assert_eq!(pv_statusbar_height(true, true), 0);
         assert_eq!(pv_statusbar_height(false, true), 0);
+    }
+
+    #[test]
+    fn split_pane_rects_side_by_side_keeps_gap_and_sum() {
+        let area = HqRect::new(10, 20, 1000, 500);
+        let (left, right) = split_pane_rects(area, false, 0.5);
+        assert_eq!((left.x(), left.y(), left.width(), left.height()), (10, 20, 497, 500));
+        assert_eq!((right.x(), right.y(), right.width(), right.height()), (513, 20, 497, 500));
+        assert_eq!(left.width() + SPLIT_GAP + right.width(), area.width());
+        assert_eq!(left.height(), area.height());
+        assert_eq!(right.height(), area.height());
+        assert!(left.x() + left.width() < right.x());
+        // A clamped edge ratio still leaves both panes usable.
+        let (l2, r2) = split_pane_rects(area, false, 0.01);
+        assert!(l2.width() >= 1 && r2.width() >= 1);
+        assert_eq!(l2.width() + SPLIT_GAP + r2.width(), area.width());
+    }
+
+    #[test]
+    fn split_pane_rects_stacked_keeps_gap_and_sum() {
+        let area = HqRect::new(30, 40, 800, 600);
+        let (top, bottom) = split_pane_rects(area, true, 0.5);
+        assert_eq!((top.x(), top.y(), top.width(), top.height()), (30, 40, 800, 297));
+        assert_eq!((bottom.x(), bottom.y(), bottom.width(), bottom.height()), (30, 343, 800, 297));
+        assert_eq!(top.height() + SPLIT_GAP + bottom.height(), area.height());
+        assert_eq!(top.width(), area.width());
+        assert_eq!(bottom.width(), area.width());
+        assert!(top.y() + top.height() < bottom.y());
+    }
+
+    #[test]
+    fn split_ratio_clamp_limits_and_defaults() {
+        assert_eq!(split_ratio_clamp(0.1), SPLIT_MIN_RATIO);
+        assert_eq!(split_ratio_clamp(0.9), SPLIT_MAX_RATIO);
+        assert_eq!(split_ratio_clamp(0.5), 0.5);
+        assert_eq!(split_ratio_clamp(f64::NAN), 0.5);
+        assert_eq!(split_ratio_clamp(f64::INFINITY), 0.5);
+        assert_eq!(split_ratio_clamp(f64::NEG_INFINITY), 0.5);
+        assert_eq!(split_ratio_clamp(-4.0), SPLIT_MIN_RATIO);
+        assert_eq!(split_ratio_clamp(4.0), SPLIT_MAX_RATIO);
+    }
+
+    #[test]
+    fn split_eligible_rules() {
+        assert!(split_eligible("web", false, false, "https://example.com/"));
+        assert!(split_eligible("web", false, false, "http://localhost:8080/"));
+        assert!(!split_eligible("web", true, false, "https://example.com/"));
+        assert!(!split_eligible("web", false, true, "https://example.com/"));
+        assert!(!split_eligible("web", false, false, ""));
+        assert!(!split_eligible("web", false, false, "about:blank"));
+        assert!(!split_eligible("web", false, false, "ftp://example.com/"));
+        assert!(!split_eligible("web", false, false, "javascript:alert(1)"));
+        assert!(!split_eligible("files", false, false, "https://example.com/"));
+        assert!(!split_eligible("git", false, false, "https://example.com/"));
+        assert!(!split_eligible("settings", false, false, "hermes://settings"));
+    }
+
+    #[test]
+    fn split_shortcut_uses_shift_alt_n() {
+        assert_eq!(pv_key_shortcut(0x4e, 57, HQ_MOD_SHIFT | HQ_MOD_ALT), Some(PvShortcut::SplitView));
+        assert_eq!(pv_key_shortcut(0x6e, 0, HQ_MOD_SHIFT | HQ_MOD_ALT), Some(PvShortcut::SplitView));
+        assert_eq!(pv_key_shortcut(0x01000012, 113, HQ_MOD_ALT), Some(PvShortcut::Back));
     }
 
     #[test]

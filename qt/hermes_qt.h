@@ -13,6 +13,8 @@ typedef struct HqWebView HqWebView;
 typedef struct HqHost HqHost;
 typedef struct HqFindBar HqFindBar;
 typedef struct HqStatusPill HqStatusPill;
+typedef struct HqSplitFrame HqSplitFrame;
+typedef struct HqSplitHint HqSplitHint;
 typedef struct HqDownload HqDownload;
 typedef struct HqPermReq HqPermReq;
 
@@ -60,6 +62,7 @@ typedef struct HqWebCallbacks {
     );
     void (*on_wheel_zoom)(int dir, void *ud);
     void (*on_destroy)(void *ud);
+    void (*on_pointer_down)(void *ud);
 } HqWebCallbacks;
 
 /* Key modifier bitmask shared between C++ and Rust */
@@ -152,6 +155,19 @@ void hq_wv_return_to_host(HqWebView *wv, HqHost *h);
 HqStatusPill *hq_status_create(HqWin *parent);
 void hq_status_reparent(HqStatusPill *p, HqWin *new_parent);
 void hq_status_update(HqStatusPill *p, const char *text, int rtl, int left, int bottom, int visible, int dark);
+void hq_status_update_right(HqStatusPill *p, const char *text, int rtl, int right_px, int bottom_px, int maxw, int visible, int dark);
+void hq_status_set_click_cb(HqStatusPill *p, HqVoidCb cb, void *ud);
+
+HqSplitFrame *hq_split_frame_create(HqWin *parent);
+void hq_split_frame_reparent(HqSplitFrame *f, HqWin *new_parent);
+void hq_split_frame_set_rect(HqSplitFrame *f, int x, int y, int w, int h);
+void hq_split_frame_set_color(HqSplitFrame *f, int r, int g, int b);
+void hq_split_frame_set_visible(HqSplitFrame *f, int visible);
+
+HqSplitHint *hq_split_hint_create(HqWin *parent);
+void hq_split_hint_reparent(HqSplitHint *h, HqWin *new_parent);
+void hq_split_hint_show(HqSplitHint *h, int x, int y, int w, int ht, const char *label, int dark);
+void hq_split_hint_hide(HqSplitHint *h);
 
 HqFindBar *hq_findbar_create(
     HqWin *parent,
@@ -200,6 +216,8 @@ void hq_wv_snapshot_png(HqWebView *wv, int max_w, HqBytesCb cb, void *ud);
 void hq_wv_favicon_png(HqWebView *wv, HqBytesCb cb, void *ud);
 void hq_wv_set_user_styles(HqWebView *wv, const char *css_utf8);
 void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js);
+void hq_identity_set_config(const char *json_utf8);
+void hq_wv_set_identity_script(HqWebView *wv, const char *js);
 void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect */
 
 void hq_perm_reply(HqPermReq *req, int allow);
