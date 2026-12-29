@@ -3587,7 +3587,20 @@ fn mime_for(path: &str) -> &'static str {
         "ogv" => "video/ogg",
         "avi" => "video/x-msvideo",
         "html" | "htm" => "text/html; charset=utf-8",
+        "xhtml" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "wasm" => "application/wasm",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
         "txt" => "text/plain; charset=utf-8",
+        "md" | "markdown" | "csv" | "log" | "ini" | "yaml" | "yml" | "toml" => {
+            "text/plain; charset=utf-8"
+        }
         _ => "application/octet-stream",
     }
 }
@@ -4021,6 +4034,150 @@ fn local_path_from_nav(raw: &str) -> Option<PathBuf> {
     None
 }
 
+/// Only `.html`, `.htm` and `.xhtml` files that actually exist on disk.
+fn is_webpage_file(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(ext.as_str(), "html" | "htm" | "xhtml") && path.is_file()
+}
+
+/// Lower-case hex of `bytes` random bytes (16 chars for 8 bytes), used as capability tokens.
+fn random_hex_token(bytes: usize) -> String {
+    let mut raw = vec![0u8; bytes];
+    let filled = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut raw))
+        .is_ok();
+    if !filled {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let mut x = nanos ^ (std::process::id() as u64).wrapping_mul(0x9e3779b97f4a7c15);
+        for b in raw.iter_mut() {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *b = (x >> 33) as u8;
+        }
+    }
+    raw.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn site_roots_path() -> PathBuf {
+    home().join(".cache/hermes-lite/site-roots.json")
+}
+
+static SITE_ROOTS: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+
+fn site_roots() -> &'static Mutex<HashMap<String, PathBuf>> {
+    SITE_ROOTS.get_or_init(|| {
+        let map = std::fs::read_to_string(site_roots_path())
+            .ok()
+            .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+            .map(|m| m.into_iter().map(|(k, v)| (k, PathBuf::from(v))).collect())
+            .unwrap_or_default();
+        Mutex::new(map)
+    })
+}
+
+fn save_site_roots(map: &HashMap<String, PathBuf>) {
+    let path = site_roots_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let entries: HashMap<String, String> = map
+        .iter()
+        .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
+        .collect();
+    if let Ok(body) = serde_json::to_string(&entries) {
+        let tmp = path.with_file_name(format!(".site-roots.json.tmp.{}", std::process::id()));
+        if std::fs::write(&tmp, body).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+/// Stable 16-char lower-case hex token for one absolute site root. The `token -> root` mapping
+/// is cached in memory and persisted atomically to `~/.cache/hermes-lite/site-roots.json`, so
+/// `/site/…` serves only roots this process registered and never a caller-supplied path.
+fn site_root_token(dir: &Path) -> String {
+    let root = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(dir)
+    };
+    let root = std::fs::canonicalize(&root).unwrap_or(root);
+    let mut map = site_roots()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((token, _)) = map.iter().find(|(_, p)| **p == root) {
+        return token.clone();
+    }
+    // Another process may have registered roots since we loaded the cache; keep its entries.
+    if let Ok(raw) = std::fs::read_to_string(site_roots_path()) {
+        if let Ok(disk) = serde_json::from_str::<HashMap<String, String>>(&raw) {
+            for (token, root_s) in disk {
+                map.entry(token).or_insert_with(|| PathBuf::from(root_s));
+            }
+        }
+        if let Some((token, _)) = map.iter().find(|(_, p)| **p == root) {
+            return token.clone();
+        }
+    }
+    let token = loop {
+        let token = random_hex_token(8);
+        if !map.contains_key(&token) {
+            break token;
+        }
+    };
+    map.insert(token.clone(), root);
+    save_site_roots(&map);
+    token
+}
+
+/// Percent-encode one URL path segment for `/site/…` (space is `%20`, `/` is `%2F`).
+fn site_pct_encode(s: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            _ => {
+                out.push('%');
+                out.push(HEX[(b >> 4) as usize] as char);
+                out.push(HEX[(b & 0x0f) as usize] as char);
+            }
+        }
+    }
+    out
+}
+
+/// `http://127.0.0.1:{port}/site/{root-token}/{pct(filename)}`: the file's parent folder is the
+/// site root and its per-root token is looked up/registered in `site-roots.json`. The global
+/// loopback token never appears in a site URL, so a served page cannot reach `/f` or other roots.
+fn site_url_for_file(path: &Path) -> String {
+    let (port, _) = file_server();
+    let root = path.parent().unwrap_or_else(|| Path::new(""));
+    let name = path
+        .file_name()
+        .map(|n| site_pct_encode(&n.to_string_lossy()))
+        .unwrap_or_default();
+    format!("http://127.0.0.1:{port}/site/{}/{name}", site_root_token(root))
+}
+
+/// If `raw` is a local path / `file://` URL naming an existing webpage file, return its loopback
+/// site URL; otherwise `None` (folders, other files, missing paths, http/https, plain text).
+fn local_site_url(raw: &str) -> Option<String> {
+    let path = local_path_from_nav(raw)?;
+    if !is_webpage_file(&path) {
+        return None;
+    }
+    Some(site_url_for_file(&path))
+}
+
 const FILES_MAX_ENTRIES: usize = 500;
 
 /// Directory listing for the preview pane's file browser (read-only). Hidden entries stay
@@ -4146,21 +4303,63 @@ fn pct_decode(s: &str) -> String {
 
 static FILE_SRV: OnceLock<(u16, String)> = OnceLock::new();
 
+/// Validate the persisted loopback-server config: port 1-65535 and a non-empty lower-case hex
+/// token. Anything else counts as missing, so a fresh port/token is generated.
+fn parse_file_server_cfg(raw: &str) -> Option<(u16, String)> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let port = v.get("port")?.as_u64()?;
+    if port == 0 || port > u16::MAX as u64 {
+        return None;
+    }
+    let token = v.get("token")?.as_str()?;
+    if token.is_empty() || !token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    Some((port as u16, token.to_string()))
+}
+
+fn write_file_server_cfg(cfg_path: &Path, port: u16, token: &str) {
+    if let Some(dir) = cfg_path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = cfg_path.with_file_name(format!(".file-server.json.tmp.{}", std::process::id()));
+    let body = json!({ "port": port, "token": token }).to_string();
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, cfg_path);
+    }
+}
+
 /// Loopback HTTP server (random port + token) that serves local files (with byte ranges) and
 /// the embedded viewer assets. Started on first use, lives for the process lifetime.
 fn file_server() -> &'static (u16, String) {
     FILE_SRV.get_or_init(|| {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind preview file server");
+        let cfg_path = home().join(".cache/hermes-lite/file-server.json");
+        let saved = std::fs::read_to_string(&cfg_path)
+            .ok()
+            .and_then(|s| parse_file_server_cfg(&s));
+        let mut listener: Option<std::net::TcpListener> = None;
+        let mut reused_token: Option<String> = None;
+        if let Some((port, token)) = &saved {
+            if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", *port)) {
+                listener = Some(l);
+                reused_token = Some(token.clone());
+            }
+        }
+        let listener = listener.unwrap_or_else(|| {
+            std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind preview file server")
+        });
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let token = format!(
-            "{:x}{:x}",
-            (nanos as u64) ^ (std::process::id() as u64).wrapping_mul(0x9e3779b97f4a7c15),
-            (nanos >> 64) as u64
-        );
+        let token = if let Some(token) = reused_token {
+            token
+        } else {
+            let token = random_hex_token(16);
+            // A valid config whose port was taken by another process stays untouched; only a
+            // missing/invalid file is (re)written.
+            if saved.is_none() {
+                write_file_server_cfg(&cfg_path, port, &token);
+            }
+            token
+        };
         let tok = token.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -4917,6 +5116,178 @@ fn handle_http(mut stream: std::net::TcpStream, token: &str) {
             return http_404(&mut stream);
         }
         return http_fonts(&mut stream, path_part, &q, head_only);
+    }
+    if let Some(rest) = path_part.strip_prefix("/site/") {
+        let Some((root_tok, rel)) = rest.split_once('/') else {
+            return http_404(&mut stream);
+        };
+        let root = {
+            let map = site_roots()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            map.get(root_tok).cloned()
+        };
+        let Some(root) = root else {
+            return http_404(&mut stream);
+        };
+        if !root.is_absolute() || !root.is_dir() {
+            return http_404(&mut stream);
+        }
+        let rel_ends_slash = path_part.ends_with('/');
+        let mut rel_path = PathBuf::new();
+        let mut rel_decoded: Vec<String> = Vec::new();
+        for seg in rel.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            let dec = pct_decode(seg);
+            if dec == "."
+                || dec == ".."
+                || dec.as_bytes().contains(&0)
+                || dec.contains('/')
+                || dec.contains('\\')
+            {
+                return http_404(&mut stream);
+            }
+            rel_path.push(&dec);
+            rel_decoded.push(dec);
+        }
+        let target = root.join(&rel_path);
+        let Ok(canon_root) = std::fs::canonicalize(&root) else {
+            return http_404(&mut stream);
+        };
+        let Ok(canon_target) = std::fs::canonicalize(&target) else {
+            return http_404(&mut stream);
+        };
+        if !canon_target.starts_with(&canon_root) {
+            return http_404(&mut stream);
+        }
+        if target.is_dir() {
+            if !rel_ends_slash {
+                let hdr = format!(
+                    "HTTP/1.1 301 Moved Permanently\r\nLocation: {path_part}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                return;
+            }
+            let Ok(rd) = std::fs::read_dir(&target) else {
+                return http_404(&mut stream);
+            };
+            let mut entries: Vec<(bool, String)> = Vec::new();
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name == "." || name == ".." {
+                    continue;
+                }
+                let is_dir = e.metadata().map(|m| m.is_dir()).unwrap_or(false);
+                entries.push((is_dir, name));
+            }
+            entries.sort_by_key(|(is_dir, name)| (!*is_dir, name.to_lowercase()));
+            let mut rel_title = rel_decoded.join("/");
+            if !rel_title.is_empty() && rel_ends_slash {
+                rel_title.push('/');
+            }
+            let esc = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+            };
+            let mut body = format!(
+                "<!doctype html><meta charset=\"utf-8\"><title>Index of /{}</title><h1>Index of /{}</h1><ul>",
+                esc(&rel_title),
+                esc(&rel_title)
+            );
+            for (is_dir, name) in entries {
+                body.push_str(&format!(
+                    "<li><a href=\"{}{}\">{}</a></li>",
+                    site_pct_encode(&name),
+                    if is_dir { "/" } else { "" },
+                    esc(&name)
+                ));
+            }
+            body.push_str("</ul>");
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(hdr.as_bytes());
+            if !head_only {
+                let _ = stream.write_all(body.as_bytes());
+            }
+            return;
+        }
+        if target.is_file() {
+            let Ok(mut f) = std::fs::File::open(&target) else {
+                return http_404(&mut stream);
+            };
+            let Ok(meta) = f.metadata() else {
+                return http_404(&mut stream);
+            };
+            if !meta.is_file() {
+                return http_404(&mut stream);
+            }
+            let size = meta.len();
+            let (mut start, mut end) = (0u64, size.saturating_sub(1));
+            let mut status = "200 OK";
+            let mut extra = String::new();
+            if let Some(spec) = range.strip_prefix("bytes=") {
+                if let Some((a, b)) = spec.split_once('-') {
+                    let parsed = if a.is_empty() {
+                        b.parse::<u64>()
+                            .ok()
+                            .map(|suf| (size.saturating_sub(suf), size.saturating_sub(1)))
+                    } else {
+                        let s = a.parse::<u64>().unwrap_or(size);
+                        let e = if b.is_empty() {
+                            size.saturating_sub(1)
+                        } else {
+                            b.parse::<u64>().unwrap_or(size.saturating_sub(1)).min(size.saturating_sub(1))
+                        };
+                        Some((s, e))
+                    };
+                    if let Some((s, e)) = parsed {
+                        if s <= e && s < size {
+                            start = s;
+                            end = e;
+                            status = "206 Partial Content";
+                            extra = format!("Content-Range: bytes {start}-{end}/{size}\r\n");
+                        }
+                    }
+                }
+            }
+            let len = if size == 0 || end < start { 0 } else { end - start + 1 };
+            let hdr = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\n{extra}Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+                mime_for(&target.to_string_lossy())
+            );
+            if stream.write_all(hdr.as_bytes()).is_err() {
+                return;
+            }
+            if head_only {
+                return;
+            }
+            if f.seek(SeekFrom::Start(start)).is_err() {
+                return;
+            }
+            let mut left = len;
+            let mut chunk = [0u8; 65536];
+            while left > 0 {
+                let want = left.min(chunk.len() as u64) as usize;
+                match f.read(&mut chunk[..want]) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if stream.write_all(&chunk[..n]).is_err() {
+                            break;
+                        }
+                        left -= n as u64;
+                    }
+                    Err(_) => break,
+                }
+            }
+            return;
+        }
+        return http_404(&mut stream);
     }
     if path_part == "/f" {
         if q.get("t").copied().unwrap_or("") != token {
@@ -8039,6 +8410,17 @@ impl PreviewCtl {
             "pv_open_file" => {
                 let raw = msg["path"].as_str().unwrap_or("").trim();
                 if !raw.is_empty() {
+                    if let Some(site) = local_site_url(raw) {
+                        if msg["new_tab"].as_bool().unwrap_or(false) {
+                            self.open_url(&site, true);
+                        } else if let Some(id) = self.active_id() {
+                            self.load_tab(id, &site);
+                            self.show();
+                        } else {
+                            self.open_url(&site, true);
+                        }
+                        return true;
+                    }
                     let p = local_path_from_nav(raw).unwrap_or_else(|| PathBuf::from(raw));
                     let _ = self.open_local_path(&p);
                 }
@@ -8052,6 +8434,17 @@ impl PreviewCtl {
                 if raw.eq_ignore_ascii_case("hermes://files") {
                     self.st.borrow_mut().files_open = None;
                     let _ = self.open_kind_tab("files");
+                    return true;
+                }
+                if let Some(site) = local_site_url(raw) {
+                    if msg["new_tab"].as_bool().unwrap_or(false) {
+                        self.open_url(&site, true);
+                    } else if let Some(id) = self.active_id() {
+                        self.load_tab(id, &site);
+                        self.show();
+                    } else {
+                        self.open_url(&site, true);
+                    }
                     return true;
                 }
                 if let Some(local_path) = local_path_from_nav(raw) {
@@ -9032,6 +9425,16 @@ impl PreviewCtl {
                 let text = msg["text"].as_str().unwrap_or("");
                 qt_ffi::clipboard_set_text(text);
             }
+            "clipboard_text" => {
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let text = qt_ffi::clipboard_read_text().unwrap_or_default();
+                let js = format!(
+                    "window.__clipboardText && window.__clipboardText({}, {})",
+                    id,
+                    serde_json::to_string(&text).unwrap()
+                );
+                eval(&js);
+            }
             "pv_thumb" => {
                 let url = msg["url"].as_str().unwrap_or("");
                 let data = thumbnail_data_url(url);
@@ -9452,6 +9855,10 @@ impl PreviewCtl {
             "bookmarks" => { let _ = self.open_internal_tab("bookmarks", if url.is_empty() { "hermes://bookmarks" } else { &url }); }
             "history" => { let _ = self.open_internal_tab("history", if url.is_empty() { "hermes://history" } else { &url }); }
             _ if !url.is_empty() => {
+                if let Some(site) = local_site_url(&url) {
+                    let _ = self.open_url(&site, true);
+                    return;
+                }
                 if let Some(local_path) = local_path_from_nav(&url) {
                     let _ = self.open_local_path(&local_path);
                     return;
@@ -11458,6 +11865,13 @@ impl PreviewCtl {
                         let nid = self.add_tab_kind(&canonical, ikind);
                         self.set_tab_session(nid, ts);
                         nid
+                    } else if let Some(site) = local_site_url(url) {
+                        let cid = t["container"].as_u64().unwrap_or(0);
+                        let cid = if cid != 0 && self.st.borrow().containers.iter().any(|c| c.id == cid) { cid } else { 0 };
+                        // Restore old file:// tabs as live web tabs on the loopback site server.
+                        let nid = self.add_tab_lazy(&site, title, fv, cid);
+                        self.set_tab_session(nid, ts);
+                        nid
                     } else if let Some(local_path) = local_path_from_nav(url) {
                         let is_dir = local_path.is_dir() || !local_path.exists();
                         let p_str = local_path.to_string_lossy().into_owned();
@@ -12453,12 +12867,15 @@ impl PreviewCtl {
         let Some((wv, kind, was_unloaded, url, tab_session)) = info else { return };
         self.host.set_active_webview(&wv);
         if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
-            if let Some(local_path) = local_path_from_nav(&url) {
+            if let Some(site) = local_site_url(&url) {
+                self.load_tab(id, &site);
+            } else if let Some(local_path) = local_path_from_nav(&url) {
                 self.remove_tab_quiet(id);
                 let _ = self.open_local_path(&local_path);
                 return;
+            } else {
+                self.load_tab(id, &url);
             }
-            self.load_tab(id, &url);
         }
         // Do NOT clear `overlay` here: with accelerated page compositing the page must stay
         // unmapped while an HTML overlay/panel is open. JS owns closing HTML overlays on tab
@@ -12792,6 +13209,10 @@ impl PreviewCtl {
             let ctl_nav = self.clone();
             h.on_nav_request = Some(Box::new(move |uri, _is_main| {
                 if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
+                    if let Some(site) = local_site_url(uri) {
+                        let _ = ctl_nav.open_url(&site, false);
+                        return false;
+                    }
                     if let Some(local_path) = local_path_from_nav(uri) {
                         let _ = ctl_nav.open_local_path(&local_path);
                         return false;
@@ -13168,6 +13589,8 @@ impl PreviewCtl {
             let _ = self.open_internal_tab(kind, &canonical);
             return;
         }
+        let site = local_site_url(url);
+        let url = site.as_deref().unwrap_or(url);
         if let Some(local_path) = local_path_from_nav(url) {
             let _ = self.open_local_path(&local_path);
             return;
@@ -13321,6 +13744,8 @@ impl PreviewCtl {
         if let Some((kind, canonical)) = parse_internal_page_url(url) {
             return self.open_internal_tab(kind, &canonical);
         }
+        let site = local_site_url(url);
+        let url = site.as_deref().unwrap_or(url);
         if let Some(local_path) = local_path_from_nav(url) {
             return self.open_local_path(&local_path);
         }
@@ -14072,6 +14497,7 @@ fn main() {
         pvctl.set_side(init_cfg["lang"].as_str() == Some("fa"));
         pvctl.init_adblock();
         pvctl.apply_identity(&init_cfg);
+        let _ = file_server();
         let restored_dock = pvctl.restore_session();
 
         {
@@ -14621,7 +15047,9 @@ fn main() {
                     }
                     "open_url" => {
                         if let Some(url) = msg["url"].as_str() {
-                            if let Some(local_path) = local_path_from_nav(url) {
+                            if let Some(site) = local_site_url(url) {
+                                let _ = pv_ipc.open_url(&site, true);
+                            } else if let Some(local_path) = local_path_from_nav(url) {
                                 let _ = pv_ipc.open_local_path(&local_path);
                             } else if url.starts_with("http://") || url.starts_with("https://") {
                                 let _ = Command::new("xdg-open").arg(url).spawn();
@@ -14956,6 +15384,10 @@ fn main() {
             // Popup windows (window.open / target=_blank / middle-click / Ctrl+Click) open as new preview tabs.
             let popup_urls: Vec<(String, bool, u64, bool)> = popup_rx.borrow_mut().try_iter().collect();
             for (u, private, container, bg) in popup_urls {
+                if let Some(site) = local_site_url(&u) {
+                    pv_br.open_url(&site, true);
+                    continue;
+                }
                 if let Some(local_path) = local_path_from_nav(&u) {
                     let _ = pv_br.open_local_path(&local_path);
                     continue;
@@ -14979,6 +15411,18 @@ fn main() {
                         let url = params["url"].as_str().unwrap_or("").to_string();
                         if url.is_empty() {
                             let _ = reply.send(err("url is required"));
+                            continue;
+                        }
+                        if let Some(site) = local_site_url(&url) {
+                            let id = pv_br.open_url(&site, params["new_tab"].as_bool().unwrap_or(false));
+                            if params["undock"].as_bool().unwrap_or(false) {
+                                if pv_br.undock.borrow().is_none() {
+                                    pv_br.undock();
+                                } else if let Some(u) = &*pv_br.undock.borrow() {
+                                    u.win.present();
+                                }
+                            }
+                            let _ = reply.send(ok(json!({ "success": true, "url": site, "tab": id, "label": params["label"] })));
                             continue;
                         }
                         if let Some(local_path) = local_path_from_nav(&url) {
@@ -15082,6 +15526,11 @@ fn main() {
                                     }
                                 }
                             }
+                        }
+                        if let Some(site) = local_site_url(raw) {
+                            let id = pv_br.open_url(&site, true);
+                            let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": normalize_url(raw) })));
+                            continue;
                         }
                         if let Some(local_path) = local_path_from_nav(raw) {
                             let id = pv_br.open_local_path(&local_path);
@@ -15936,6 +16385,167 @@ mod tests {
         s3.read_to_string(&mut denied).unwrap();
         assert!(denied.starts_with("HTTP/1.1 404"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn local_html_sites_are_served_over_loopback() {
+        use std::io::{Read, Write};
+        let pid = std::process::id();
+        let base = std::env::temp_dir().join(format!("hl-site-test-{pid}"));
+        let _ = std::fs::remove_dir_all(&base);
+        let site_dir = base.join(format!("site-{pid}"));
+        let sub_dir = site_dir.join("sub");
+        std::fs::create_dir_all(&sub_dir).unwrap();
+        let index_path = site_dir.join("index.html");
+        let index_html = "<h1 id=\"x\">سلام</h1>";
+        std::fs::write(&index_path, index_html).unwrap();
+        std::fs::write(site_dir.join("app.js"), "1;").unwrap();
+        std::fs::write(sub_dir.join("page.html"), "<p>sub</p>").unwrap();
+        let persian_path = site_dir.join("سلام.html");
+        std::fs::write(&persian_path, "<p>سلام</p>").unwrap();
+        let secret = base.join(format!("secret-{pid}.txt"));
+        std::fs::write(&secret, "TOP SECRET").unwrap();
+        // A symlink inside the root that points outside it must never be served.
+        let leak = site_dir.join("leak.txt");
+        std::os::unix::fs::symlink(&secret, &leak).unwrap();
+
+        let (port, global_tok) = file_server();
+        let url = local_site_url(&index_path.to_string_lossy()).expect("absolute html path");
+        let prefix = format!("http://127.0.0.1:{port}/site/");
+        assert!(url.starts_with(&prefix), "{url}");
+        assert!(!url.contains(global_tok), "site URL leaked the global token: {url}");
+        let (root_tok, rel) = url.strip_prefix(&prefix).unwrap().split_once('/').unwrap();
+        assert_eq!(rel, "index.html", "{url}");
+        assert_eq!(root_tok.len(), 16, "{url}");
+        assert!(
+            root_tok.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "{url}"
+        );
+        let file_url = format!("file://{}", index_path.display());
+        assert_eq!(local_site_url(&file_url), Some(url.clone()));
+        assert_eq!(local_site_url(&site_dir.to_string_lossy()), None);
+        assert_eq!(local_site_url(&secret.to_string_lossy()), None);
+        let sub_url = local_site_url(&sub_dir.join("page.html").to_string_lossy()).expect("subpage");
+        let (sub_tok, sub_rel) = sub_url.strip_prefix(&prefix).unwrap().split_once('/').unwrap();
+        assert_eq!(sub_rel, "page.html", "{sub_url}");
+        assert_eq!(sub_tok.len(), 16, "{sub_url}");
+        assert_ne!(sub_tok, root_tok, "{sub_url}");
+        let persian_url = local_site_url(&persian_path.to_string_lossy()).expect("persian name");
+        assert!(persian_url.contains(&site_pct_encode("سلام.html")), "{persian_url}");
+        assert!(persian_url.contains("%D8%B3"), "{persian_url}");
+
+        // The per-root token mapping is persisted and points at the absolute root.
+        let roots_cfg = home().join(".cache/hermes-lite/site-roots.json");
+        let roots: Value = serde_json::from_str(
+            &std::fs::read_to_string(&roots_cfg).expect("site-roots.json exists"),
+        )
+        .expect("site-roots.json parses");
+        let abs_site = std::fs::canonicalize(&site_dir).unwrap().to_string_lossy().into_owned();
+        assert_eq!(roots.get(root_tok).and_then(|v| v.as_str()), Some(abs_site.as_str()), "{roots}");
+        let abs_sub = std::fs::canonicalize(&sub_dir).unwrap().to_string_lossy().into_owned();
+        assert_eq!(roots.get(sub_tok).and_then(|v| v.as_str()), Some(abs_sub.as_str()), "{roots}");
+
+        let request = |method: &str, path: &str, extra: &str| -> String {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", *port)).unwrap();
+            let req = format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{extra}\r\n");
+            s.write_all(req.as_bytes()).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        };
+        let get = |path: &str| request("GET", path, "");
+
+        let site_base = format!("/site/{root_tok}");
+        let resp = get(&format!("{site_base}/index.html"));
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains("Content-Type: text/html; charset=utf-8"), "{resp}");
+        let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+        assert_eq!(body, index_html, "{resp}");
+
+        let resp = get(&format!("{site_base}/app.js"));
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains("Content-Type: text/javascript; charset=utf-8"), "{resp}");
+        assert!(resp.ends_with("\r\n\r\n1;"), "{resp}");
+
+        let resp = get(&format!("{site_base}/sub/"));
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains("page.html"), "{resp}");
+
+        let resp = get(&format!("{site_base}/sub"));
+        assert!(resp.starts_with("HTTP/1.1 301"), "{resp}");
+        assert!(
+            resp.lines()
+                .any(|l| l.to_ascii_lowercase().starts_with("location:") && l.ends_with("sub/")),
+            "{resp}"
+        );
+
+        let bad_tok = if root_tok == "0".repeat(16) { "1".repeat(16) } else { "0".repeat(16) };
+        let resp = get(&format!("/site/{bad_tok}/index.html"));
+        assert!(resp.starts_with("HTTP/1.1 404"), "{resp}");
+
+        let resp = get(&format!("{site_base}/%2e%2e/secret-{pid}.txt"));
+        assert!(resp.starts_with("HTTP/1.1 404"), "{resp}");
+        assert!(!resp.contains("TOP SECRET"), "{resp}");
+
+        // Encoded slash inside one segment (decodes to `sub/../index.html`) is rejected outright.
+        let resp = get(&format!("{site_base}/sub%2F..%2Findex.html"));
+        assert!(resp.starts_with("HTTP/1.1 404"), "{resp}");
+
+        // A symlink inside the root pointing outside is refused by the canonical containment check.
+        let resp = get(&format!("{site_base}/leak.txt"));
+        assert!(resp.starts_with("HTTP/1.1 404"), "{resp}");
+        assert!(!resp.contains("TOP SECRET"), "{resp}");
+
+        let resp = request("HEAD", &format!("{site_base}/index.html"), "");
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains("Content-Type: text/html; charset=utf-8"), "{resp}");
+        assert!(resp.contains(&format!("Content-Length: {}", index_html.len())), "{resp}");
+        assert_eq!(resp.split_once("\r\n\r\n").map(|(_, b)| b), Some(""), "{resp}");
+
+        let resp = request("GET", &format!("{site_base}/index.html"), "Range: bytes=1-3\r\n");
+        assert!(resp.starts_with("HTTP/1.1 206"), "{resp}");
+        assert!(resp.contains(&format!("Content-Range: bytes 1-3/{}", index_html.len())), "{resp}");
+        assert!(resp.contains("Accept-Ranges: bytes"), "{resp}");
+        assert!(resp.ends_with("h1 "), "{resp}");
+
+        let server_cfg = home().join(".cache/hermes-lite/file-server.json");
+        let saved_raw = std::fs::read_to_string(&server_cfg).expect("file-server.json exists");
+        let saved = parse_file_server_cfg(&saved_raw).expect("file-server.json parses");
+        if saved.0 == *port {
+            assert_eq!(saved.1, *global_tok, "file-server.json token matches the live server");
+        } else {
+            // 2-5: a valid config whose port belongs to another process (the running app) must
+            // stay untouched; this process falls back to a temporary port and token.
+            assert!(
+                std::net::TcpListener::bind(("127.0.0.1", saved.0)).is_err(),
+                "saved port {} is free, so it should have been reused",
+                saved.0
+            );
+            assert_ne!(saved.1, *global_tok, "temporary token must not overwrite file-server.json");
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_file_server_cfg_accepts_only_valid_config() {
+        assert_eq!(
+            parse_file_server_cfg(r#"{"port":51234,"token":"abcdef0123456789"}"#),
+            Some((51234, "abcdef0123456789".to_string()))
+        );
+        for bad in [
+            "{not json",
+            r#"{"port":0,"token":"abc"}"#,
+            r#"{"port":65536,"token":"abc"}"#,
+            r#"{"port":51234,"token":""}"#,
+            r#"{"port":51234,"token":"abc/def"}"#,
+            r#"{"port":51234,"token":"abc?def"}"#,
+            r#"{"port":51234,"token":"ABC"}"#,
+            r#"{"port":51234}"#,
+            r#"{"token":"abc"}"#,
+        ] {
+            assert_eq!(parse_file_server_cfg(bad), None, "{bad}");
+        }
     }
 
     #[test]

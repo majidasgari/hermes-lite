@@ -60,7 +60,6 @@ Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/about;
 StartupWMClass=ac.najm.hermes-lite-browser
-NoDisplay=true
 EOF
 
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true

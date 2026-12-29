@@ -2730,6 +2730,15 @@ void hq_clipboard_read_uris(HqStrListCb cb, void *ud) {
     cb(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size(), ud);
 }
 
+void hq_clipboard_read_text(HqStrCb cb, void *ud) {
+    if (!cb) return;
+    if (!g_app) { cb(nullptr, ud); return; }
+    auto *clip = QGuiApplication::clipboard();
+    QString t = clip ? clip->text() : QString();
+    QByteArray buf = t.toUtf8();
+    cb(buf.isEmpty() ? nullptr : buf.constData(), ud);
+}
+
 void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud) {
     if (!cb) return;
     if (!g_app || !icon_name || icon_name[0] == '\0') { cb(nullptr, 0, ud); return; }

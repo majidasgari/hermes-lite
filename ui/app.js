@@ -53,7 +53,8 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', newTab: 'New tab', newPrivateTab: 'New private tab', privateTab: 'Private', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab',
+      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', newTab: 'New tab', newPrivateTab: 'New private tab', privateTab: 'Private', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab', pasteGo: 'Paste and go',
+      ctxUndo: 'Undo', ctxRedo: 'Redo', ctxCut: 'Cut', ctxCopy: 'Copy', ctxPaste: 'Paste', ctxDelete: 'Delete', ctxSelectAll: 'Select all',
       fillWindow: 'Fill the window', restorePane: 'Restore the side pane', fullscreen: 'Fullscreen',
       bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
       pinTab: 'Pin tab', unpinTab: 'Unpin tab', verticalTabs: 'Vertical tabs', savedPasswords: 'Saved passwords',
@@ -344,7 +345,8 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', newTab: 'زبانهٔ جدید', newPrivateTab: 'زبانهٔ ناشناس جدید', privateTab: 'ناشناس', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه',
+      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', newTab: 'زبانهٔ جدید', newPrivateTab: 'زبانهٔ ناشناس جدید', privateTab: 'ناشناس', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه', pasteGo: 'چسباندن و رفتن',
+      ctxUndo: 'واگرد', ctxRedo: 'از نو', ctxCut: 'برش', ctxCopy: 'کپی', ctxPaste: 'چسباندن', ctxDelete: 'حذف', ctxSelectAll: 'انتخاب همه',
       fillWindow: 'گرفتن تمام پنجره', restorePane: 'بازگشت به پنل کنار', fullscreen: 'تمام صفحه',
       bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
       pinTab: 'سنجاق کردن زبانه', unpinTab: 'برداشتن سنجاق', verticalTabs: 'زبانه‌های عمودی', savedPasswords: 'رمزهای ذخیره‌شده',
@@ -7775,6 +7777,7 @@
   }
   // Chrome-style address bar suggestions: action row, live engine suggestions, local matches.
   let pvSuggests = [], pvSuggestIdx = -1, pvHistSeq = 0, pvHistTimer = 0, pvSuggestShown = false;
+  let pvClipSeq = 0;
   let pvSuggestQuery = '', pvSuggestLocal = [], pvSuggestRemote = [];
   const PV_ICO_SEARCH = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
   const PV_ICO_GLOBE = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 8h10.8M8 2.4c3.4 3.2 3.4 8 0 11.2M8 2.4c-3.4 3.2-3.4 8 0 11.2" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
@@ -12390,6 +12393,7 @@
     };
   }
   $('#pv-urlwrap').addEventListener('mousedown', (e) => {
+    if (e.target.closest && e.target.closest('#pv-pastego')) return;
     const addr = $('#pv-address');
     if (e.target === addr) return;
     e.preventDefault();
@@ -12445,6 +12449,77 @@
       $('#pv-address').blur();
     }
   });
+  $('#pv-pastego').addEventListener('click', () => {
+    send({ cmd: 'clipboard_text', id: ++pvClipSeq });
+  });
+  let addrCtxSel = { s: 0, e: 0 }, pvClipMode = 'go';
+  function addrCtxRange() {
+    const a = $('#pv-address');
+    return { s: a.selectionStart || 0, e: a.selectionEnd || 0 };
+  }
+  // فوکوس روی ورودی، بدون قربانی‌کردن بازهٔ انتخاب: هندلر focus موجود کل متن را select می‌کند.
+  function addrCtxFocus() {
+    const a = $('#pv-address');
+    if (document.activeElement !== a) a.focus();
+    a.setSelectionRange(addrCtxSel.s, addrCtxSel.e);
+    return a;
+  }
+  function addrCtxSync() {
+    $('#pv-address').dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function openAddrCtxMenu(ev) {
+    const a = $('#pv-address');
+    addrCtxSel = addrCtxRange();
+    const hasSel = addrCtxSel.s !== addrCtxSel.e;
+    const items = [
+      { label: t('ctxUndo'), kbd: 'Ctrl+Z', onClick: () => { addrCtxFocus(); document.execCommand('undo'); addrCtxSync(); } },
+      { label: t('ctxRedo'), kbd: 'Ctrl+Shift+Z', onClick: () => { addrCtxFocus(); document.execCommand('redo'); addrCtxSync(); } },
+      { sep: true },
+      { label: t('ctxCut'), kbd: 'Ctrl+X', disabled: !hasSel, onClick: () => {
+          const s = a.value.slice(addrCtxSel.s, addrCtxSel.e);
+          if (!s) return;
+          send({ cmd: 'copy', text: s });
+          addrCtxFocus(); document.execCommand('delete'); addrCtxSync();
+        } },
+      { label: t('ctxCopy'), kbd: 'Ctrl+C', disabled: !hasSel, onClick: () => {
+          const s = a.value.slice(addrCtxSel.s, addrCtxSel.e);
+          if (s) send({ cmd: 'copy', text: s });
+        } },
+      { label: t('ctxPaste'), kbd: 'Ctrl+V', onClick: () => { pvClipMode = 'insert'; addrCtxFocus(); send({ cmd: 'clipboard_text', id: ++pvClipSeq }); } },
+      { label: t('pasteGo'), onClick: () => { pvClipMode = 'go'; addrCtxFocus(); send({ cmd: 'clipboard_text', id: ++pvClipSeq }); } },
+      { label: t('ctxDelete'), disabled: !hasSel, onClick: () => { addrCtxFocus(); document.execCommand('delete'); addrCtxSync(); } },
+      { sep: true },
+      { label: t('ctxSelectAll'), kbd: 'Ctrl+A', disabled: !a.value, onClick: () => { const x = addrCtxFocus(); x.setSelectionRange(0, x.value.length); } },
+    ];
+    openPvNativeMenu({ left: ev.clientX, top: ev.clientY, width: 1, height: 1 }, items, { ev });
+  }
+  $('#pv-urlwrap').addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openAddrCtxMenu(e);
+  });
+  window.__clipboardText = (id, text) => {
+    if (id !== pvClipSeq) return;
+    const addr = $('#pv-address');
+    if (pvClipMode === 'insert') {
+      pvClipMode = 'go';
+      const raw = String(text || '');
+      if (!raw) return;
+      addrCtxFocus();
+      document.execCommand('insertText', false, raw);
+      addrCtxSync();
+      return;
+    }
+    pvClipMode = 'go';
+    const raw = String(text || '').trim();
+    if (!raw) { addr.focus(); return; }
+    addr.value = raw;
+    setAddressView(raw);
+    if (pvRunSpecial(raw)) return;            // خودش closeSuggest + blur می‌کند
+    const url = omniboxUrlLike(raw) ? omniboxNormalizeUrl(raw) : pvSearchUrl(raw);
+    send({ cmd: 'pv_navigate', url });
+    closeSuggest();
+    addr.blur();
+  };
   {
     const rz = $('#preview-resizer');
     rz.addEventListener('mousedown', (e) => {

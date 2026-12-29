@@ -256,6 +256,7 @@ void hq_clipboard_set_text(const char *text);
 int hq_clipboard_has_image(void);
 void hq_clipboard_read_image_png(HqBytesCb cb, void *ud);
 void hq_clipboard_read_uris(HqStrListCb cb, void *ud);
+void hq_clipboard_read_text(HqStrCb cb, void *ud);
 void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud);
 
 #ifdef __cplusplus

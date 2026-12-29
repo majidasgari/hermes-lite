@@ -254,6 +254,7 @@ extern "C" {
     fn hq_clipboard_has_image() -> c_int;
     fn hq_clipboard_read_image_png(cb: HqBytesCb, ud: *mut c_void);
     fn hq_clipboard_read_uris(cb: HqStrListCb, ud: *mut c_void);
+    fn hq_clipboard_read_text(cb: HqStrCb, ud: *mut c_void);
     fn hq_icon_theme_png(icon_name: *const c_char, size: c_int, cb: HqBytesCb, ud: *mut c_void);
 }
 
@@ -1244,6 +1245,18 @@ pub fn clipboard_read_uris() -> Vec<String> {
         }
     }
     unsafe { hq_clipboard_read_uris(tramp, &mut out as *mut _ as *mut c_void) };
+    out
+}
+
+pub fn clipboard_read_text() -> Option<String> {
+    let mut out: Option<String> = None;
+    extern "C" fn tramp(s: *const c_char, ud: *mut c_void) {
+        if !s.is_null() {
+            let slot = unsafe { &mut *(ud as *mut Option<String>) };
+            *slot = Some(unsafe { from_cstr(s) });
+        }
+    }
+    unsafe { hq_clipboard_read_text(tramp, &mut out as *mut _ as *mut c_void) };
     out
 }
 
