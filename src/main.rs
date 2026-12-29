@@ -16549,6 +16549,21 @@ mod tests {
     }
 
     #[test]
+    fn local_html_site_server_starts_before_restore_session() {
+        // The loopback server must be listening before restore_session() loads saved
+        // /site/… tabs, otherwise the very first restored web page can hit connection refused.
+        let src = include_str!("main.rs");
+        let server = src.find("let _ = file_server();").expect("file_server startup line");
+        let restore = src
+            .find("let restored_dock = pvctl.restore_session();")
+            .expect("restore_session call");
+        assert!(
+            server < restore,
+            "file_server() must start before restore_session()"
+        );
+    }
+
+    #[test]
     fn video_prepare_makes_a_playable_mp4() {
         if Command::new("ffmpeg").arg("-version").output().map(|o| !o.status.success()).unwrap_or(true) {
             return;
