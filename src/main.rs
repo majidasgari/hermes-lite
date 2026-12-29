@@ -5359,6 +5359,9 @@ struct PvState {
     sessions: Vec<PvSession>,
     active_session: u64,
     session_next: u64,
+    /// Flat "all sessions" view: every session's tabs in one strip with no session labels.
+    /// Not persisted in session.json.
+    all_view: bool,
     /// Auto-create/switch sessions per Hermes Lite project (config `pvAutoProjectSession`).
     auto_project_session: bool,
     /// Hibernated groups (raw JSON records like entries) and the next id to allocate.
@@ -8678,6 +8681,16 @@ impl PreviewCtl {
                     self.session_switch(sid);
                 }
             }
+            "pv_all_view" => {
+                let on = msg["on"].as_bool().unwrap_or(false);
+                let changed = {
+                    let mut s = self.st.borrow_mut();
+                    let c = s.all_view != on;
+                    s.all_view = on;
+                    c
+                };
+                if changed { self.push_state(); }
+            }
             "pv_session_update" => {
                 let sid = msg["session"].as_u64().unwrap_or(0);
                 let payload = match self.session_update(sid, msg["name"].as_str(), msg["color"].as_str()) {
@@ -9585,7 +9598,11 @@ impl PreviewCtl {
             PvShortcut::NextTab | PvShortcut::PrevTab => {
                 let target = {
                     let s = self.st.borrow();
-                    let order = tab_display_order_for_session(&s.tabs, s.active_session);
+                    let order = if s.all_view {
+                        tab_display_order(&s.tabs)
+                    } else {
+                        tab_display_order_for_session(&s.tabs, s.active_session)
+                    };
                     if order.len() < 2 { None } else {
                         let pos = order.iter().position(|&id| id == s.active).unwrap_or(0);
                         let next = if sc == PvShortcut::NextTab {
@@ -9602,7 +9619,12 @@ impl PreviewCtl {
             PvShortcut::TabIndex(i) => {
                 let target = {
                     let s = self.st.borrow();
-                    tab_display_order_for_session(&s.tabs, s.active_session).get(i).copied()
+                    let order = if s.all_view {
+                        tab_display_order(&s.tabs)
+                    } else {
+                        tab_display_order_for_session(&s.tabs, s.active_session)
+                    };
+                    order.get(i).copied()
                 };
                 if let Some(id) = target { self.select(id); }
                 true
@@ -9610,7 +9632,12 @@ impl PreviewCtl {
             PvShortcut::TabLast => {
                 let target = {
                     let s = self.st.borrow();
-                    tab_display_order_for_session(&s.tabs, s.active_session).last().copied()
+                    let order = if s.all_view {
+                        tab_display_order(&s.tabs)
+                    } else {
+                        tab_display_order_for_session(&s.tabs, s.active_session)
+                    };
+                    order.last().copied()
                 };
                 if let Some(id) = target { self.select(id); }
                 true
@@ -9859,6 +9886,7 @@ impl PreviewCtl {
                 }
             }
             s.active_session = sid;
+            s.all_view = false;
             let saved_tab = s.sessions.iter().find(|x| x.id == sid).map(|x| x.active_tab).unwrap_or(0);
             let target = if saved_tab != 0 && s.tabs.iter().any(|t| t.id == saved_tab && t.session == sid) {
                 Some(saved_tab)
@@ -9965,6 +9993,7 @@ impl PreviewCtl {
             prune_groups_in(&mut s);
             let sel = if was_active {
                 s.active_session = dst;
+                s.all_view = false;
                 if prev_active_moved {
                     if let Some(d) = s.sessions.iter_mut().find(|x| x.id == dst) {
                         d.active_tab = prev_active;
@@ -10001,6 +10030,7 @@ impl PreviewCtl {
             s.sessions.retain(|x| x.id != sid);
             if was_active {
                 s.active_session = next_sid;
+                s.all_view = false;
             }
             prune_groups_in(&mut s);
             (rem, None)
@@ -10187,6 +10217,7 @@ impl PreviewCtl {
         };
         let payload = {
             let s = self.st.borrow();
+            let in_all = s.all_view;
             let pip_tab = match self.pip.borrow().as_ref() {
                 Some(p) => match (&p.kind, p.source) {
                     (PipKind::Reparent { .. }, PipSource::Web(id)) => Some(id),
@@ -10201,7 +10232,7 @@ impl PreviewCtl {
                 .map(|c| json!({ "id": c.id, "name": c.name, "color": c.color }))
                 .collect();
             let groups: Vec<Value> = s.groups.iter()
-                .filter(|g| g.session == s.active_session)
+                .filter(|g| in_all || g.session == s.active_session)
                 .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
                 .collect();
             let sessions: Vec<Value> = s.sessions.iter().map(|sess| {
@@ -10215,7 +10246,7 @@ impl PreviewCtl {
                     "id": sess.id,
                     "name": sess.name,
                     "color": sess.color,
-                    "active": sess.id == s.active_session,
+                    "active": !in_all && sess.id == s.active_session,
                     "isDefault": is_default_session_id(sess.id, &s.sessions),
                     "tabCount": tab_count,
                     "contentTabCount": content_tab_count,
@@ -10286,7 +10317,11 @@ impl PreviewCtl {
                 })
             };
             let all_tabs: Vec<Value> = s.tabs.iter().map(&tab_json).collect();
-            let tabs: Vec<Value> = all_tabs.iter().filter(|v| v["session"] == json!(s.active_session)).cloned().collect();
+            let tabs: Vec<Value> = if in_all {
+                all_tabs.clone()
+            } else {
+                all_tabs.iter().filter(|v| v["session"] == json!(s.active_session)).cloned().collect()
+            };
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
                 + (if s.pending_cred.is_some() { 30 } else { 0 })
                 + (if split_narrow { SPLIT_BAR_H } else { 0 });
@@ -10316,6 +10351,7 @@ impl PreviewCtl {
                 "sessions": sessions,
                 "tabs": tabs,
                 "allTabs": all_tabs,
+                "allView": in_all,
                 "containers": containers,
                 "groups": groups,
                 "hibernated": hibernated,
@@ -13960,6 +13996,7 @@ fn main() {
             sessions: vec![default_session()],
             active_session: 1,
             session_next: 2,
+            all_view: false,
             auto_project_session: init_cfg["pvAutoProjectSession"].as_bool().unwrap_or(true),
             hib_groups,
             hib_next,

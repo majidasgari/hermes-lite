@@ -314,12 +314,17 @@ async function sheetAllSessionsTest(lang) {
     out.rowNames = rows.map((r) => r.querySelector('.pv-sess-row-name').textContent);
     out.rowIds = rows.map((r) => r.dataset.sessionId);
 
-    // Click "All" -> session popover closes, tab sheet opens in all-sessions mode.
-    first.click();
+    // The header button opens the grouped all-sessions card sheet; a second click closes it.
+    document.getElementById('pv-session-btn').click();
     out.popHidden = pop.hidden;
+    const allBtn = document.getElementById('pv-all-btn');
+    out.allBtnInRow = !!(allBtn && allBtn.parentElement && allBtn.parentElement.id === 'pv-tabs-row');
+    out.allBtnAfterVertical = !!(allBtn && allBtn.previousElementSibling && allBtn.previousElementSibling.id === 'pv-vertical-btn');
     const sheet = document.getElementById('pv-tabsheet');
+    allBtn.click();
     out.sheetHidden = sheet.hidden;
     out.sheetDisplay = getComputedStyle(sheet).display;
+    out.allBtnOn = allBtn.classList.contains('on');
     const sessBar = document.getElementById('pv-sheet-sessions');
     const allChip = sessBar.querySelector('.pv-sheet-schip-all');
     out.allChipActive = !!allChip && allChip.classList.contains('active');
@@ -346,6 +351,12 @@ async function sheetAllSessionsTest(lang) {
     out.sectionCount = sheetList.querySelectorAll('.pv-sheet-sess-sec').length;
     out.totalCards = sheetList.querySelectorAll('.pv-sheet-tab').length;
 
+    allBtn.click();
+    out.allBtnClosed = sheet.hidden;
+    out.allBtnOff = !allBtn.classList.contains('on');
+    allBtn.click();
+    out.allBtnReopened = !sheet.hidden && allBtn.classList.contains('on');
+
     // Clicking the active session chip returns to the normal (single-session) view.
     window.__sent = [];
     const activeChip = Array.from(sessBar.querySelectorAll('.pv-sheet-schip:not(.pv-sheet-schip-all)'))
@@ -369,9 +380,8 @@ async function sheetAllSessionsTest(lang) {
     out.narrowOtherChipSwitch = msgs().find((m) => m.cmd === 'pv_session_switch') || null;
     out.narrowOtherChipHidden = sheet.hidden;
 
-    // Reopen the all view from the popover, then click a card belonging to another session.
-    document.getElementById('pv-session-btn').click();
-    pop.querySelector('.pv-sess-all').click();
+    // Reopen the all view from the header button, then click a card belonging to another session.
+    document.getElementById('pv-all-btn').click();
     out.reopenedAllCount = document.getElementById('pv-sheet-count').textContent;
     out.reopenedAllChipActive = !!sessBar.querySelector('.pv-sheet-schip-all.active');
     window.__sent = [];
@@ -400,8 +410,7 @@ async function sheetAllSessionsTest(lang) {
 
     // Missing allTabs: the All view falls back to the active session's tabs.
     window.__previewState(baseState());
-    document.getElementById('pv-session-btn').click();
-    pop.querySelector('.pv-sess-all').click();
+    document.getElementById('pv-all-btn').click();
     out.noAllTabsHidden = document.getElementById('pv-tabsheet').hidden;
     out.noAllTabsCount = document.getElementById('pv-sheet-count').textContent;
     out.noAllTabsSecCount = sheetList.querySelectorAll('.pv-sheet-sess-sec').length;
@@ -432,8 +441,7 @@ async function sheetAllSessionsTest(lang) {
       hibTabs: 3,
     });
     window.__previewState(hibState());
-    document.getElementById('pv-session-btn').click();
-    pop.querySelector('.pv-sess-all').click();
+    document.getElementById('pv-all-btn').click();
     out.hibAllHibCount = sheetList.querySelectorAll('.pv-sheet-hib').length;
     out.hibAllSecCount = sheetList.querySelectorAll('.pv-sheet-sec').length;
     out.hibAllSessionSecCount = sheetList.querySelectorAll('.pv-sheet-sess-sec').length;
@@ -477,8 +485,7 @@ async function sheetAllSessionsTest(lang) {
     document.getElementById('pv-session-btn').click();
 
     // Closing the sheet resets pvSheetAll; reopening from #pv-tabcount shows normal view.
-    document.getElementById('pv-session-btn').click();
-    pop.querySelector('.pv-sess-all').click();
+    document.getElementById('pv-all-btn').click();
     out.resetAllChipActiveBefore = !!sessBar.querySelector('.pv-sheet-schip-all.active');
     document.getElementById('pv-sheet-close-btn').click();
     out.resetClosedHidden = document.getElementById('pv-tabsheet').hidden;
@@ -505,8 +512,7 @@ async function sheetAllSessionsTest(lang) {
     const wideChrome = document.getElementById('pv-chrome');
     out.wideNarrowBefore = wideChrome.classList.contains('narrow');
     window.__sent = [];
-    document.getElementById('pv-session-btn').click();
-    pop.querySelector('.pv-sess-all').click();
+    document.getElementById('pv-all-btn').click();
     out.wideSheetHiddenAfterAll = document.getElementById('pv-tabsheet').hidden;
     window.__previewState(wideState());
     const wideSheet = document.getElementById('pv-tabsheet');
@@ -524,6 +530,109 @@ async function sheetAllSessionsTest(lang) {
     wideActiveChip.click();
     out.wideSheetHiddenAfterChip = wideSheet.hidden;
     out.wideSwitchAfterChip = msgs().filter((m) => m.cmd === 'pv_session_switch').length;
+    out.ok = true;
+  } catch (e) {
+    out.ok = false;
+    out.error = String(e && e.stack || e);
+  }
+  document.getElementById('test-result').textContent = JSON.stringify(out);
+}
+
+function flatAllSessionsTest(lang) {
+  const out = {};
+  try {
+    window.__boot({ config: { lang, theme: 'light' }, browserWindow: true, osTheme: 'light' });
+    window.__sent = [];
+    const msgs = () => (window.__sent || []).map((r) => { try { return JSON.parse(r); } catch (_) { return null; } }).filter(Boolean);
+    const allTabs = [
+      { id: 10, session: 1, kind: 'web', url: 'https://one.example.com', title: 'One', active: false },
+      { id: 11, session: 2, kind: 'web', url: 'https://two-a.example.com', title: 'Two A', active: true },
+      { id: 12, session: 2, kind: 'web', url: 'https://two-b.example.com', title: 'Two B', active: false },
+      { id: 13, session: 3, kind: 'web', url: 'https://three.example.com', title: 'Three', active: false },
+    ];
+    const sessions = [
+      { id: 1, name: '', color: 'blue', active: false, tabCount: 1, pinnedCount: 0, playingAudio: false, projectId: '' },
+      { id: 2, name: 'AI', color: 'purple', active: false, tabCount: 2, pinnedCount: 0, playingAudio: false, projectId: '' },
+      { id: 3, name: 'Camera', color: 'teal', active: false, tabCount: 1, pinnedCount: 0, playingAudio: true, projectId: '' },
+    ];
+    const flatState = (width) => ({
+      open: true, undocked: true, width,
+      activeSession: 2,
+      allView: true,
+      sessions,
+      tabs: allTabs,
+      allTabs,
+      groups: [],
+    });
+
+    // Wide layout: flat strip lists every session's tabs and the chrome says "All".
+    window.__previewState(flatState(1400));
+    out.wideNarrow = document.getElementById('pv-chrome').classList.contains('narrow');
+    out.sessionName = document.getElementById('pv-session-name').textContent;
+    const pills = Array.from(document.querySelectorAll('#pv-tabs .pv-tab'));
+    out.pillCount = pills.length;
+    out.pillTitles = pills.map((p) => (p.querySelector('.pv-tab-label') || {}).textContent || '');
+    window.__sent = [];
+    const otherPill = pills.find((p) => p.dataset.tabId === '10');
+    otherPill.click();
+    out.pillSelect = msgs().find((m) => m.cmd === 'pv_select_tab') || null;
+
+    // All row in the popover is active with a checkmark; no real session row is active.
+    const pop = document.getElementById('pv-sessions-pop');
+    document.getElementById('pv-session-btn').click();
+    const allRow = pop.querySelector('.pv-sess-all');
+    out.popAllActive = !!allRow && allRow.classList.contains('active');
+    out.popAllCheck = !!(allRow && allRow.querySelector('.pv-sess-check'));
+    out.popSessionActiveCount = pop.querySelectorAll('.pv-sess-row:not(.pv-sess-all).active').length;
+    document.getElementById('pv-session-btn').click();
+
+    // Narrow layout: the tab sheet is a flat card list with the All chip active.
+    window.__previewState(flatState(400));
+    out.narrow = document.getElementById('pv-chrome').classList.contains('narrow');
+    document.getElementById('pv-tabcount').click();
+    const sheet = document.getElementById('pv-tabsheet');
+    out.sheetHidden = sheet.hidden;
+    const sheetList = document.getElementById('pv-sheet-list');
+    out.flatCards = Array.from(sheetList.querySelectorAll('.pv-sheet-tab'))
+      .map((c) => (c.querySelector('.pv-sheet-title') || {}).textContent || '');
+    out.flatSecCount = sheetList.querySelectorAll('.pv-sheet-sess-sec').length;
+    const sessBar = document.getElementById('pv-sheet-sessions');
+    out.flatAllChipActive = !!sessBar.querySelector('.pv-sheet-schip-all.active');
+    window.__sent = [];
+    const cameraChip = Array.from(sessBar.querySelectorAll('.pv-sheet-schip:not(.pv-sheet-schip-all)'))
+      .find((c) => c.querySelector('span') && c.querySelector('span').textContent === 'Camera');
+    cameraChip.click();
+    out.flatSwitchMsg = msgs().find((m) => m.cmd === 'pv_session_switch') || null;
+    document.getElementById('pv-sheet-close-btn').click();
+    out.sheetClosed = sheet.hidden;
+
+    // Normal (non-all) popover: the All row is not active; clicking it requests the flat
+    // view and closes the popover instead of opening the card sheet.
+    const normalSessions = [
+      { id: 1, name: '', color: 'blue', active: false, tabCount: 1, pinnedCount: 0, playingAudio: false, projectId: '' },
+      { id: 2, name: 'AI', color: 'purple', active: true, tabCount: 2, pinnedCount: 0, playingAudio: false, projectId: '' },
+      { id: 3, name: 'Camera', color: 'teal', active: false, tabCount: 1, pinnedCount: 0, playingAudio: true, projectId: '' },
+    ];
+    window.__previewState({
+      open: true, undocked: true, width: 1400,
+      activeSession: 2,
+      allView: false,
+      sessions: normalSessions,
+      tabs: allTabs.filter((t) => t.session === 2),
+      allTabs,
+      groups: [],
+    });
+    window.__sent = [];
+    const pop2 = document.getElementById('pv-sessions-pop');
+    document.getElementById('pv-session-btn').click();
+    const normalAllRow = pop2.querySelector('.pv-sess-all');
+    out.normalAllActive = !!normalAllRow && normalAllRow.classList.contains('active');
+    out.normalAllCheck = !!(normalAllRow && normalAllRow.querySelector('.pv-sess-check'));
+    window.__sent = [];
+    normalAllRow.click();
+    out.allViewMsg = msgs().find((m) => m.cmd === 'pv_all_view') || null;
+    out.popClosedAfterAll = pop2.hidden;
+    out.sheetHiddenAfterAll = document.getElementById('pv-tabsheet').hidden;
     out.ok = true;
   } catch (e) {
     out.ok = false;
@@ -598,6 +707,8 @@ try {
     assert.strictEqual(ar.firstIsAllRow, true, 'sheet-all ' + lang + ': first row is the All row');
     assert.strictEqual(ar.allName, allLabel, 'sheet-all ' + lang + ': All row label');
     assert.strictEqual(ar.allSub, tabsLabel(4), 'sheet-all ' + lang + ': All row tab count');
+    assert.strictEqual(ar.allBtnInRow, true, 'sheet-all ' + lang + ': All button lives in the tab row');
+    assert.strictEqual(ar.allBtnAfterVertical, true, 'sheet-all ' + lang + ': All button follows vertical button');
     assert.strictEqual(ar.secondIsSep, true, 'sheet-all ' + lang + ': separator follows the All row');
     assert.strictEqual(ar.sepIndex, 1, 'sheet-all ' + lang + ': separator is second child');
     assert.strictEqual(ar.firstRowIndex, 2, 'sheet-all ' + lang + ': session rows follow the separator');
@@ -606,6 +717,7 @@ try {
     assert.strictEqual(ar.popHidden, true, 'sheet-all ' + lang + ': popover closes');
     assert.strictEqual(ar.sheetHidden, false, 'sheet-all ' + lang + ': tab sheet opens');
     assert.notStrictEqual(ar.sheetDisplay, 'none', 'sheet-all ' + lang + ': tab sheet visible');
+    assert.strictEqual(ar.allBtnOn, true, 'sheet-all ' + lang + ': All button is on while the sheet is open');
     assert.strictEqual(ar.countAll, '4', 'sheet-all ' + lang + ': all tabs count');
     assert.strictEqual(ar.allChipActive, true, 'sheet-all ' + lang + ': All chip active');
     assert.strictEqual(ar.allChipLabel, allLabel, 'sheet-all ' + lang + ': All chip label');
@@ -618,6 +730,9 @@ try {
       { name: 'Camera', count: tabsLabel(1), cards: ['Three'] },
     ], 'sheet-all ' + lang + ': cards grouped under their session header');
     assert.strictEqual(ar.totalCards, 4, 'sheet-all ' + lang + ': four cards total');
+    assert.strictEqual(ar.allBtnClosed, true, 'sheet-all ' + lang + ': second All button click closes the sheet');
+    assert.strictEqual(ar.allBtnOff, true, 'sheet-all ' + lang + ': All button off after closing');
+    assert.strictEqual(ar.allBtnReopened, true, 'sheet-all ' + lang + ': All button reopens the sheet');
     assert.deepStrictEqual(ar.normalActiveChips, ['AI'], 'sheet-all ' + lang + ': active session chip after switching back');
     assert.strictEqual(ar.normalAllActive, false, 'sheet-all ' + lang + ': All chip no longer active');
     assert.strictEqual(ar.normalSecCount, 0, 'sheet-all ' + lang + ': no session headers in normal view');
@@ -677,6 +792,32 @@ try {
     assert.deepStrictEqual(ar.wideSecNamesAfterState, [defLabel, 'AI', 'Camera'], 'sheet-all ' + lang + ': wide All headers keep session order');
     assert.strictEqual(ar.wideSheetHiddenAfterChip, true, 'sheet-all ' + lang + ': wide session chip closes the sheet');
     assert.strictEqual(ar.wideSwitchAfterChip, 0, 'sheet-all ' + lang + ': wide active chip sends no switch');
+  }
+  for (const lang of ['en', 'fa']) {
+    const fFn = new Function('return (' + flatAllSessionsTest.toString() + ')(' + JSON.stringify(lang) + ')');
+    const fr = runDom(buildPage(fFn, false), 'flat-all-' + lang);
+    assert(fr.ok, 'flat-all ' + lang + ': ' + fr.error);
+    const allLabel = lang === 'fa' ? 'همه' : 'All';
+    assert.strictEqual(fr.wideNarrow, false, 'flat-all ' + lang + ': wide layout is not narrow');
+    assert.strictEqual(fr.sessionName, allLabel, 'flat-all ' + lang + ': session chrome says All');
+    assert.strictEqual(fr.pillCount, 4, 'flat-all ' + lang + ': flat strip lists every session tab');
+    assert.deepStrictEqual(fr.pillTitles, ['One', 'Two A', 'Two B', 'Three'], 'flat-all ' + lang + ': flat pill titles');
+    assert.deepStrictEqual(fr.pillSelect, { cmd: 'pv_select_tab', tab: 10 }, 'flat-all ' + lang + ': flat pill selects its tab');
+    assert.strictEqual(fr.popAllActive, true, 'flat-all ' + lang + ': popover All row is active in flat view');
+    assert.strictEqual(fr.popAllCheck, true, 'flat-all ' + lang + ': popover All row shows a checkmark');
+    assert.strictEqual(fr.popSessionActiveCount, 0, 'flat-all ' + lang + ': no session row active in flat view');
+    assert.strictEqual(fr.narrow, true, 'flat-all ' + lang + ': 400px layout is narrow');
+    assert.strictEqual(fr.sheetHidden, false, 'flat-all ' + lang + ': tab sheet opens in narrow layout');
+    assert.deepStrictEqual(fr.flatCards, ['One', 'Two A', 'Two B', 'Three'], 'flat-all ' + lang + ': tab sheet lists every tab flat');
+    assert.strictEqual(fr.flatSecCount, 0, 'flat-all ' + lang + ': no session headers in flat tab sheet');
+    assert.strictEqual(fr.flatAllChipActive, true, 'flat-all ' + lang + ': All chip active in flat view');
+    assert.deepStrictEqual(fr.flatSwitchMsg, { cmd: 'pv_session_switch', session: 3 }, 'flat-all ' + lang + ': session chip requests switch');
+    assert.strictEqual(fr.sheetClosed, true, 'flat-all ' + lang + ': sheet closes');
+    assert.strictEqual(fr.normalAllActive, false, 'flat-all ' + lang + ': normal All row not active');
+    assert.strictEqual(fr.normalAllCheck, false, 'flat-all ' + lang + ': normal All row has no checkmark');
+    assert.deepStrictEqual(fr.allViewMsg, { cmd: 'pv_all_view', on: true }, 'flat-all ' + lang + ': All row requests the flat view');
+    assert.strictEqual(fr.popClosedAfterAll, true, 'flat-all ' + lang + ': All row closes the popover');
+    assert.strictEqual(fr.sheetHiddenAfterAll, true, 'flat-all ' + lang + ': All row does not open the card sheet');
   }
   console.log('sessions ok');
 } finally {

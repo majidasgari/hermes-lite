@@ -82,7 +82,7 @@
       containerErr_empty: 'Enter a container name.', containerErr_duplicate: 'That name is already used.',
       containerErr_too_long: 'Name is too long (max 40 characters).', containerErr_too_many: 'Too many containers.',
       containerErr_default: 'Could not save the container.',
-      sessionsTitle: 'Sessions', sessionAll: 'All', sessionDefault: 'Default', sessionAdd: 'New session',
+      sessionsTitle: 'Sessions', sessionAll: 'All', allSessionsBtn: 'All sessions', sessionDefault: 'Default', sessionAdd: 'New session',
       sessionNamePh: 'e.g. Social Media, AI, Shopping…', sessionCreate: 'Create',
       sessionEdit: 'Edit session', sessionDelete: 'Delete session',
       sessionDeleteConfirm: 'Delete “{name}” ({n} tabs)?',
@@ -373,7 +373,7 @@
       containerErr_empty: 'نام کانتینر را بنویسید.', containerErr_duplicate: 'این نام قبلاً استفاده شده.',
       containerErr_too_long: 'نام کوتاه‌تر بنویس (حداکثر ۴۰ نویسه).', containerErr_too_many: 'تعداد کانتینرها به سقف رسیده.',
       containerErr_default: 'ذخیره نشد.',
-      sessionsTitle: 'سشن‌ها', sessionAll: 'همه', sessionDefault: 'پیش‌فرض', sessionAdd: 'سشن جدید',
+      sessionsTitle: 'سشن‌ها', sessionAll: 'همه', allSessionsBtn: 'همهٔ سشن‌ها', sessionDefault: 'پیش‌فرض', sessionAdd: 'سشن جدید',
       sessionNamePh: 'مثلاً: شبکه‌ی اجتماعی، هوش مصنوعی، خرید دوربین…', sessionCreate: 'ساختن',
       sessionEdit: 'ویرایش سشن', sessionDelete: 'حذف سشن',
       sessionDeleteConfirm: 'سشن «{name}» ({n} زبانه) حذف شود؟',
@@ -5161,7 +5161,12 @@
       allMeta.appendChild(el('div', 'pv-sess-row-name', t('sessionAll')));
       allMeta.appendChild(el('div', 'pv-sess-row-sub', t('grpTabsCount').replace('{n}', String(totalTabs))));
       allRow.appendChild(allMeta);
-      allRow.onclick = () => { closeSessionsPopover(); openAllTabsSheet(); };
+      allRow.classList.toggle('active', !!pvState.allView);
+      if (pvState.allView) allRow.appendChild(el('span', 'pv-sess-check', '✓'));
+      allRow.onclick = () => {
+        if (!pvState.allView) send({ cmd: 'pv_all_view', on: true });
+        closeSessionsPopover();
+      };
       listBox.appendChild(allRow);
       listBox.appendChild(el('div', 'pv-sp-sep'));
       for (const s of list) {
@@ -5419,8 +5424,9 @@
   function renderPvSessionUI() {
     const list = pvSessions();
     const cur = pvActiveSession();
-    const hex = pvSessionHex(cur);
-    const lbl = pvSessionLabel(cur);
+    const allView = !!pvState.allView;
+    const hex = allView ? '#8b8f96' : pvSessionHex(cur);
+    const lbl = allView ? t('sessionAll') : pvSessionLabel(cur);
     const chrome = $('#pv-chrome');
     if (chrome) chrome.style.setProperty('--sess-color', hex);
     const nameEl = $('#pv-session-name');
@@ -7315,7 +7321,7 @@
   }
   /// In vertical-tab mode the tab row holds no tabs, so its buttons (and detached window
   /// controls) move into #pv-head-row while the tab row hides.
-  const PV_VERT_BTNS = ['pv-session-btn', 'pv-vertical-btn', 'pv-fill', 'pv-undock', 'pv-hib-btn', 'pv-winctl'];
+  const PV_VERT_BTNS = ['pv-session-btn', 'pv-vertical-btn', 'pv-all-btn', 'pv-fill', 'pv-undock', 'pv-hib-btn', 'pv-winctl'];
   function layoutPvVertical(vertical) {
     $('#pv-chrome').classList.toggle('vertical', !!vertical);
     const vbtn = $('#pv-vertical-btn');
@@ -8907,6 +8913,7 @@
     if (!pvSheetOpen) return;
     pvSheetOpen = false;
     pvSheetAll = false;
+    syncPvAllBtn();
     const sh = $('#pv-tabsheet');
     if (sh) sh.hidden = true;
     const tc = $('#pv-tabcount');
@@ -8914,6 +8921,10 @@
     const pa = $('#pv-tab-active');
     if (pa) pa.classList.remove('on');
     syncOverlay();
+  }
+  function syncPvAllBtn() {
+    const b = $('#pv-all-btn');
+    if (b) b.classList.toggle('on', pvSheetAll && pvSheetOpen);
   }
   function pvSheetCard(tab) {
     const card = el('div', 'pv-sheet-tab pv-thumb-card' + (tab.active ? ' active' : '') + (tab.private ? ' private' : ''));
@@ -9002,7 +9013,8 @@
       sessBar.textContent = '';
       if (allSessions.length > 1) {
         sessBar.hidden = false;
-        const allChip = el('button', 'pv-sheet-schip pv-sheet-schip-all' + (allView ? ' active' : ''));
+        const allChipOn = (pvSheetAll && !!allTabs) || !!pvState.allView;
+        const allChip = el('button', 'pv-sheet-schip pv-sheet-schip-all' + (allChipOn ? ' active' : ''));
         allChip.type = 'button';
         allChip.append(el('span', '', t('sessionAll')),
           el('span', 'pv-sheet-scount', String(totalAllTabs)));
@@ -9098,6 +9110,7 @@
         footBar.hidden = true;
       }
     }
+    syncPvAllBtn();
   }
   // Tab-strip right-click menu + unified reopen-closed-tab stack (owned in Rust).
   let pvCtxOpen = false, pvHistOpen = false, pvDlOpen = false, pvSettingsMode = false, pvDownloadsMode = false, pvBookmarksMode = false, pvHistoryMode = false, pvBsetOpen = false, pvAboutOpen = false, pvHistReq = 0, pvHistData = null;
@@ -12040,6 +12053,10 @@
   $('#pv-fill').onclick = () => send({ cmd: 'pv_fill' });
   $('#pv-undock').onclick = () => send({ cmd: 'pv_undock' });
   $('#pv-zoom-btn').onclick = () => send({ cmd: 'pv_zoom', dir: 0 });
+  $('#pv-all-btn').onclick = () => {
+    if (pvSheetAll && pvSheetOpen) closeTabSheet();
+    else openAllTabsSheet();
+  };
   window.addEventListener('resize', () => {
     closeSplitPicker();
     if (!pvState.open || pvState.fill) { applyPvWidth(); return; }

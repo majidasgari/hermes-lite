@@ -2570,7 +2570,7 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-path:focus { border-color: var(--text); box-shadow: 0 0 0 2px var(--hover); color: var(--text); }
 #pv-path[readonly] { cursor: default; }
 #pv-pane-close, #pv-split-btn, #pv-newtab, #pv-files-btn, #pv-back, #pv-forward, #pv-reload, #pv-history-btn, #pv-dl-btn, #pv-tabcount, #pv-star, #pv-undock, #pv-hib-btn,
-#pv-creds-btn, #pv-adblock-btn, #pv-vertical-btn, #pv-fill, #pv-fs, #pv-menu-btn,
+#pv-creds-btn, #pv-adblock-btn, #pv-vertical-btn, #pv-all-btn, #pv-fill, #pv-fs, #pv-menu-btn,
 #pf-v-details, #pf-v-thumbs, #pf-v-columns, #ph-close, #ph-clear-btn, #pc-close, #pd-close, #pb-close {
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--pv-ico, var(--side-text)); font-size: 16px; cursor: pointer; line-height: 1;
@@ -2579,6 +2579,7 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-pane-close:hover, #pv-split-btn:hover, #pv-split-btn.on, #pv-newtab:hover, #pv-files-btn:hover, #pv-files-btn.on, #pv-back:hover:not(:disabled), #pv-forward:hover:not(:disabled),
 #pv-reload:hover, #pv-history-btn:hover, #pv-history-btn.on, #pv-dl-btn:hover, #pv-dl-btn.on, #pv-tabcount:hover, #pv-tabcount.on, #pv-star:hover, #pv-undock:hover, #pv-hib-btn:hover, #pv-hib-btn.on,
 #pv-creds-btn:hover, #pv-creds-btn.on, #pv-adblock-btn:hover, #pv-vertical-btn:hover, #pv-vertical-btn.on,
+#pv-all-btn:hover, #pv-all-btn.on,
 #pv-fill:hover, #pv-fill.on, #pv-fs:hover, #pv-menu-btn:hover,
 #pf-v-details:hover, #pf-v-thumbs:hover, #pf-v-columns:hover, #ph-close:hover, #ph-clear-btn:hover, #pc-close:hover, #pd-close:hover, #pb-close:hover { background: var(--pv-hover, var(--hover)); color: var(--pv-ink, var(--text)); }
 #pv-fill.on { background: var(--btn); color: var(--text); }
