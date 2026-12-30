@@ -18,6 +18,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     WebEngineCore
     WebEngineWidgets
     PrintSupport
+    Multimedia
 )
 
 add_library(hermes_qt STATIC
@@ -39,4 +40,5 @@ target_link_libraries(hermes_qt PUBLIC
     Qt6::WebEngineCore
     Qt6::WebEngineWidgets
     Qt6::PrintSupport
+    Qt6::Multimedia
 )

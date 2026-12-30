@@ -49,6 +49,7 @@ fn build_qt() {
         "Qt6WebEngineCore",
         "Qt6WebChannel",
         "Qt6PrintSupport",
+        "Qt6Multimedia",
         "Qt6Widgets",
         "Qt6Gui",
         "Qt6WaylandClient",

@@ -27,6 +27,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMediaCaptureSession>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -42,6 +43,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScreenCapture>
 #include <QShowEvent>
 #include <QStackedWidget>
 #include <QStyleHints>
@@ -62,6 +64,8 @@
 #include <QWebEngineContextMenuRequest>
 #include <QWebEngineCookieStore>
 #include <QWebEngineDownloadRequest>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <QWebEngineDesktopMediaRequest>
 #include <QWebEngineFindTextResult>
 #include <QWebEngineFullScreenRequest>
@@ -117,6 +121,13 @@ static void copy_str_to_buf(const QString &s, char *buf, size_t cap) {
     if (n >= cap) n = cap - 1;
     memcpy(buf, utf8.constData(), n);
     buf[n] = '\0';
+}
+
+static QString js_string_literal(const QString &s) {
+    QJsonArray arr;
+    arr.append(s);
+    const QByteArray b = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(b.mid(1, b.size() - 2));
 }
 
 static uint32_t qt_mods_to_hq(Qt::KeyboardModifiers m) {
@@ -458,6 +469,120 @@ static QString make_ipc_shim_script() {
 )JS");
 }
 
+static QString make_screen_share_fallback_script() {
+    // On Wayland with a QtWebEngine build that lacks the WebRTC PipeWire capturer,
+    // QWebEngineDesktopMediaRequest has no source models. Bridge getDisplayMedia to the
+    // QtMultimedia ScreenCast portal capture and feed frames through a canvas stream.
+    return QStringLiteral(R"JS(
+;(function(){
+  if (window.__hlScreenShareInstalled) return;
+  window.__hlScreenShareInstalled = true;
+  var st = { pending: null, active: false, canvas: null, ctx: null, drawing: false, pendingFrame: null, timeout: 0, track: null };
+  function send(obj) { try { window.ipc && window.ipc.postMessage(JSON.stringify(obj)); } catch (e) {} }
+  function fail(msg) {
+    var p = st.pending;
+    st.pending = null;
+    if (st.timeout) { clearTimeout(st.timeout); st.timeout = 0; }
+    if (st.active) { st.active = false; send({ cmd: 'screen_share_stop' }); }
+    if (p) { p.reject(new DOMException(String(msg || 'Screen sharing failed'), 'NotAllowedError')); }
+  }
+  window.__hlScreenShareFail = function(msg) { fail(msg); };
+  function drawFrame(dataUrl) {
+    if (!st.active || !st.ctx) return;
+    if (st.drawing) { st.pendingFrame = dataUrl; return; }
+    st.drawing = true;
+    var img = new Image();
+    img.onload = function() {
+      try { if (st.active) st.ctx.drawImage(img, 0, 0, st.canvas.width, st.canvas.height); if (st.track && st.track.requestFrame) st.track.requestFrame(); } catch (e) {}
+      st.drawing = false;
+      if (st.pendingFrame) { var f = st.pendingFrame; st.pendingFrame = null; drawFrame(f); }
+    };
+    img.onerror = function() {
+      st.drawing = false;
+      if (st.pendingFrame) { var f = st.pendingFrame; st.pendingFrame = null; drawFrame(f); }
+    };
+    img.src = dataUrl;
+  }
+  window.__hlScreenShareFrame = function(dataUrl) {
+    if (typeof dataUrl === 'string') drawFrame(dataUrl);
+  };
+  window.__hlScreenShareReady = function(meta) {
+    meta = meta || {};
+    var sw = Math.max(1, Math.round(meta.width || 1280));
+    var sh = Math.max(1, Math.round(meta.height || 720));
+    var sc = Math.min(1, 1280 / sw);
+    var w = Math.max(1, Math.round(sw * sc));
+    var h = Math.max(1, Math.round(sh * sc));
+    var c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    st.canvas = c;
+    st.ctx = c.getContext('2d');
+    try { st.ctx.fillStyle = '#000'; st.ctx.fillRect(0, 0, w, h); } catch (e) {}
+    var stream = c.captureStream(0);
+    var track = stream.getVideoTracks()[0];
+    st.track = track;
+    st.active = true;
+    try { Object.defineProperty(track, 'label', { value: 'screen', configurable: true }); } catch (e) {}
+    try {
+      Object.defineProperty(track, 'getSettings', { value: function() {
+        return { width: w, height: h, frameRate: 10, displaySurface: 'monitor' };
+      }, configurable: true });
+      Object.defineProperty(track, 'getCapabilities', { value: function() {
+        return { width: { max: 4096 }, height: { max: 4096 }, frameRate: { max: 30 } };
+      }, configurable: true });
+    } catch (e) {}
+    function stopShare() {
+      if (st.active) {
+        st.active = false;
+        send({ cmd: 'screen_share_stop' });
+      }
+    }
+    var origStop = track.stop ? track.stop.bind(track) : null;
+    try {
+      Object.defineProperty(track, 'stop', { value: function() {
+        try { if (origStop) origStop(); } catch (e) {}
+        stopShare();
+      }, configurable: true });
+    } catch (e) {
+      try { track.stop = function() { try { if (origStop) origStop(); } catch (e) {} stopShare(); }; } catch (e2) {}
+    }
+    var p = st.pending;
+    st.pending = null;
+    if (st.timeout) { clearTimeout(st.timeout); st.timeout = 0; }
+    if (p) {
+      p.resolve(new MediaStream([track]));
+    } else {
+      stopShare();
+    }
+    if (st.pendingFrame) { var f = st.pendingFrame; st.pendingFrame = null; drawFrame(f); }
+  };
+  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+    navigator.mediaDevices.getDisplayMedia = function(constraints) {
+      if (st.pending) return Promise.reject(new DOMException('A screen share request is already pending', 'InvalidStateError'));
+      if (!window.ipc) return Promise.reject(new DOMException('Screen sharing unavailable', 'NotSupportedError'));
+      return new Promise(function(resolve, reject) {
+        st.pending = { resolve: resolve, reject: reject };
+        send({ cmd: 'screen_share_start' });
+        st.timeout = setTimeout(function() {
+          if (st.pending) {
+            st.pending = null;
+            st.timeout = 0;
+            send({ cmd: 'screen_share_stop' });
+            reject(new DOMException('Screen sharing request timed out', 'AbortError'));
+          }
+        }, 45000);
+      });
+    };
+  }
+  window.addEventListener('pagehide', function() {
+    if (st.active) { st.active = false; send({ cmd: 'screen_share_stop' }); }
+    if (st.pending) fail('Screen sharing cancelled');
+  });
+})();
+)JS");
+}
+
 static QString make_cosmetic_adblock_script() {
     std::shared_lock<std::shared_mutex> lk(g_adblock_mutex);
     if (!g_adblock_enabled.load(std::memory_order_relaxed) || g_adblock_cosmetic_css.isEmpty()) {
@@ -601,6 +726,11 @@ struct HqWebViewImpl {
     QPointer<QWebEngineView> devtools_view;
     QPointer<QObject> pointer_filter;
     bool desk_media_connected = false;
+    QPointer<QMediaCaptureSession> screen_session;
+    QPointer<QScreenCapture> screen_capture;
+    QPointer<QVideoSink> screen_sink;
+    qint64 screen_last_ms = 0;
+    bool screen_ready = false;
 };
 
 struct HqWebView {
@@ -2092,6 +2222,20 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
         }
     }
 
+    // On Wayland, QtWebEngine's built-in WebRTC desktop capturer may be unavailable
+    // (no PipeWire support in the distro build). Use the ScreenCast portal via
+    // QtMultimedia in that case; the injected shim replaces getDisplayMedia.
+    if (is_web_tab && on_ipc
+        && QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive)) {
+        QWebEngineScript s;
+        s.setName(QStringLiteral("hl-screen-share-fallback"));
+        s.setSourceCode(make_screen_share_fallback_script());
+        s.setInjectionPoint(QWebEngineScript::DocumentCreation);
+        s.setWorldId(QWebEngineScript::MainWorld);
+        s.setRunsOnSubFrames(false);
+        wv->impl.page->scripts().insert(s);
+    }
+
     return wv;
 }
 
@@ -2248,10 +2392,89 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     }
 }
 
+static void hq_screen_share_stop_impl(HqWebViewImpl *impl) {
+    if (!impl) return;
+    impl->screen_ready = false;
+    impl->screen_last_ms = 0;
+    if (impl->screen_sink) {
+        QObject::disconnect(impl->screen_sink, nullptr, nullptr, nullptr);
+    }
+    if (impl->screen_capture) {
+        impl->screen_capture->stop();
+    }
+    QMediaCaptureSession *sess = impl->screen_session;
+    impl->screen_session = nullptr;
+    impl->screen_capture = nullptr;
+    impl->screen_sink = nullptr;
+    if (sess) sess->deleteLater();
+}
+
+void hq_wv_screen_share_start(HqWebView *wv) {
+    if (!wv || !wv->impl.page || !wv->impl.view) return;
+    HqWebViewImpl *impl = &wv->impl;
+    QWebEnginePage *page = impl->page;
+    hq_screen_share_stop_impl(impl);
+
+    auto *sess = new QMediaCaptureSession(page);
+    auto *cap = new QScreenCapture(sess);
+    auto *sink = new QVideoSink(sess);
+    sess->setScreenCapture(cap);
+    sess->setVideoSink(sink);
+    impl->screen_session = sess;
+    impl->screen_capture = cap;
+    impl->screen_sink = sink;
+    impl->screen_ready = false;
+    impl->screen_last_ms = 0;
+
+    QObject::connect(sink, &QVideoSink::videoFrameChanged, page, [impl, page](const QVideoFrame &frame) {
+        if (!frame.isValid()) return;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (!impl->screen_ready) {
+            impl->screen_ready = true;
+            impl->screen_last_ms = now;
+            const QSize sz = frame.size();
+            QJsonObject meta;
+            meta.insert(QStringLiteral("width"), sz.width() > 0 ? sz.width() : 1280);
+            meta.insert(QStringLiteral("height"), sz.height() > 0 ? sz.height() : 720);
+            meta.insert(QStringLiteral("label"), QStringLiteral("screen"));
+            const QByteArray obj = QJsonDocument(meta).toJson(QJsonDocument::Compact);
+            page->runJavaScript(QStringLiteral("window.__hlScreenShareReady && window.__hlScreenShareReady(%1);")
+                                    .arg(QString::fromUtf8(obj)));
+        } else {
+            if (now - impl->screen_last_ms < 100) return;
+            impl->screen_last_ms = now;
+        }
+        QImage img = frame.toImage();
+        if (img.isNull()) return;
+        if (img.width() > 1280)
+            img = img.scaledToWidth(1280, Qt::SmoothTransformation);
+        QByteArray jpg;
+        QBuffer buf(&jpg);
+        if (!buf.open(QIODevice::WriteOnly)) return;
+        if (!img.save(&buf, "JPG", 70)) return;
+        buf.close();
+        const QByteArray b64 = jpg.toBase64();
+        page->runJavaScript(QStringLiteral("window.__hlScreenShareFrame && window.__hlScreenShareFrame('data:image/jpeg;base64,")
+                                + QString::fromLatin1(b64) + QStringLiteral("');"));
+    });
+    QObject::connect(cap, &QScreenCapture::errorOccurred, page, [page](QScreenCapture::Error, const QString &msg) {
+        const QString text = msg.isEmpty() ? QStringLiteral("capture failed") : msg;
+        page->runJavaScript(QStringLiteral("window.__hlScreenShareFail && window.__hlScreenShareFail(%1);")
+                                .arg(js_string_literal(text)));
+    });
+    cap->start();
+}
+
+void hq_wv_screen_share_stop(HqWebView *wv) {
+    if (!wv) return;
+    hq_screen_share_stop_impl(&wv->impl);
+}
+
 void hq_wv_destroy(HqWebView *wv) {
     if (!wv) return;
     auto on_d = wv->impl.cbs.on_destroy;
     auto ud = wv->impl.cb_ud;
+    hq_screen_share_stop_impl(&wv->impl);
     if (wv->impl.devtools_win) wv->impl.devtools_win->close();
     if (wv->impl.pointer_filter) {
         auto *f = wv->impl.pointer_filter.data();

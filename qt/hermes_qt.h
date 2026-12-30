@@ -233,6 +233,8 @@ void hq_deskreq_pick(
     int rtl
 );
 void hq_deskreq_cancel(HqDeskReq *req);
+void hq_wv_screen_share_start(HqWebView *wv);
+void hq_wv_screen_share_stop(HqWebView *wv);
 
 /* ---- Native Dialogs, Popup Menus, Clipboard, Icons ---- */
 void hq_file_dialog(

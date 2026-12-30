@@ -758,6 +758,51 @@
             <span class="pbs-note" data-i18n="vaultNotesNote">Select text on a page → the "Save to Vault" pill; a shield button on every chat answer; "Save chat to Vault" in the chat context menu.</span>
           </div>
         </div>
+        <div class="pbs-card">
+          <div class="pbs-card-title" data-i18n="vaultSyncTitle">Auto sync</div>
+          <label class="pbs-row">
+            <span data-i18n="vaultSyncBrowser">Browser history &amp; bookmarks</span>
+            <input id="pbs-sync-browser" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="vaultSyncChats">Hermes chats</span>
+            <input id="pbs-sync-chats" type="checkbox">
+          </label>
+          <div class="pbs-row">
+            <span data-i18n="vaultSyncInterval">Sync interval</span>
+            <select id="pbs-sync-interval" class="id-select">
+              <option value="15" data-i18n="vaultSyncMin15">Every 15 minutes</option>
+              <option value="30" data-i18n="vaultSyncMin30">Every 30 minutes</option>
+              <option value="60" data-i18n="vaultSyncHour1">Every hour</option>
+              <option value="180" data-i18n="vaultSyncHour3">Every 3 hours</option>
+              <option value="360" data-i18n="vaultSyncHour6">Every 6 hours</option>
+              <option value="720" data-i18n="vaultSyncHour12">Every 12 hours</option>
+              <option value="1440" data-i18n="vaultSyncDaily">Daily</option>
+            </select>
+          </div>
+          <label class="pbs-row">
+            <span data-i18n="vaultSyncTrigger">Run the vault's own sync after each send</span>
+            <input id="pbs-sync-trigger" type="checkbox" checked>
+          </label>
+          <div class="pbs-row pbs-note-row">
+            <span class="pbs-note" data-i18n="vaultSyncTriggerNote">Off = only write to the vault; it reaches other devices the next time the vault syncs.</span>
+          </div>
+          <label class="pbs-row">
+            <span data-i18n="vaultSyncThinking">Include thinking in chats</span>
+            <input id="pbs-sync-thinking" type="checkbox">
+          </label>
+          <div class="pbs-row pbs-note-row">
+            <span class="pbs-note" data-i18n="vaultSyncThinkingNote">Off by default: only your messages and the assistant answers are stored. On = the model's reasoning text is stored and synced too.</span>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="vaultSyncLast">Last sync</span>
+            <span class="muted" id="pbs-sync-last">—</span>
+          </div>
+          <div class="pbs-row">
+            <span data-i18n="vaultSyncNowLabel">Now</span>
+            <button class="pb-btn" id="pbs-sync-now" type="button" data-i18n="vaultSyncNow">Sync now</button>
+          </div>
+        </div>
       </div>
       <div class="pbs-pane" id="pbs-pane-identity" hidden>
         <p class="id-lead" data-i18n="idLead">Change the timezone, location, browser and OS that websites see. When the switch below is off, everything stays real.</p>

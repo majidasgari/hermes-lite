@@ -225,6 +225,8 @@ extern "C" {
     fn hq_perm_reply(req: *mut HqPermReqRaw, allow: c_int);
     fn hq_deskreq_pick(req: *mut HqDeskReqRaw, title: *const c_char, screens_label: *const c_char, windows_label: *const c_char, share_label: *const c_char, cancel_label: *const c_char, rtl: c_int);
     fn hq_deskreq_cancel(req: *mut HqDeskReqRaw);
+    fn hq_wv_screen_share_start(wv: *mut HqWebViewRaw);
+    fn hq_wv_screen_share_stop(wv: *mut HqWebViewRaw);
 
     fn hq_file_dialog(
         parent: *mut HqWinRaw,
@@ -1112,6 +1114,8 @@ impl HqWebView {
         }
     }
     pub fn open_devtools(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_open_devtools(p) }; } }
+    pub fn screen_share_start(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_screen_share_start(p) }; } }
+    pub fn screen_share_stop(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_screen_share_stop(p) }; } }
     pub fn snapshot_png(&self, max_w: i32) -> Option<Vec<u8>> {
         let p = self.ptr();
         if p.is_null() { return None; }

@@ -122,6 +122,20 @@
       vaultErrLocked: 'Vault is locked; unlock it in the app.', vaultErrMissing: 'This version of Secure Vault has no browser bridge; update the app.',
       vaultSaveChat: 'Save chat to Vault', vaultSaveMsg: 'Save to Vault',
       vaultManagerActiveHint: "Hermes' built-in password manager is off; passwords are filled from Secure Vault.",
+      vaultSyncTitle: 'Auto sync', vaultSyncBrowser: 'Browser history & bookmarks', vaultSyncChats: 'Hermes chats',
+      vaultSyncInterval: 'Sync interval', vaultSyncMin15: 'Every 15 minutes', vaultSyncMin30: 'Every 30 minutes',
+      vaultSyncHour1: 'Every hour', vaultSyncHour3: 'Every 3 hours', vaultSyncHour6: 'Every 6 hours',
+      vaultSyncHour12: 'Every 12 hours', vaultSyncDaily: 'Daily',
+      vaultSyncTrigger: "Run the vault's own sync after each send",
+      vaultSyncTriggerNote: 'Off = only write to the vault; it reaches other devices the next time the vault syncs.',
+      vaultSyncThinking: 'Include thinking in chats',
+      vaultSyncThinkingNote: "Off by default: only your messages and the assistant answers are stored. On = the model's reasoning text is stored and synced too.",
+      vaultSyncLast: 'Last sync', vaultSyncNowLabel: 'Now', vaultSyncNow: 'Sync now',
+      vaultSyncNever: 'Never', vaultSyncRunning: 'Syncing…',
+      vaultSyncSummary: '{b} bookmarks, {h} visits, {c} chats',
+      vaultSyncAgoMin: '{n} min ago', vaultSyncAgoHour: '{n} hours ago', vaultSyncAgoDay: '{n} days ago',
+      vaultSyncDown: 'Secure Vault is not running', vaultSyncLocked: 'Vault is locked',
+      vaultSyncMissing: 'This version of Secure Vault does not support this feature',
       webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
       webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
       openBtn: 'Open', usHint: 'Custom CSS styles and JS scripts injected on matching sites.',
@@ -433,6 +447,20 @@
       vaultErrLocked: 'گاوصندوق قفل است؛ در برنامه بازش کن.', vaultErrMissing: 'این نسخهٔ گاوصندوق پل مرورگر را ندارد؛ برنامه را به‌روز کن.',
       vaultSaveChat: 'ذخیرهٔ چت در گاوصندوق', vaultSaveMsg: 'ذخیره در گاوصندوق',
       vaultManagerActiveHint: 'مدیر رمز داخلی هرمس خاموش است؛ رمزها از گاوصندوق پر می‌شوند.',
+      vaultSyncTitle: 'همگام‌سازی خودکار', vaultSyncBrowser: 'تاریخچه و بوک‌مارک‌های مرورگر', vaultSyncChats: 'گفتگوهای هرمس',
+      vaultSyncInterval: 'بازهٔ همگام‌سازی', vaultSyncMin15: 'هر ۱۵ دقیقه', vaultSyncMin30: 'هر ۳۰ دقیقه',
+      vaultSyncHour1: 'هر ساعت', vaultSyncHour3: 'هر ۳ ساعت', vaultSyncHour6: 'هر ۶ ساعت',
+      vaultSyncHour12: 'هر ۱۲ ساعت', vaultSyncDaily: 'روزانه',
+      vaultSyncTrigger: 'همگام‌سازی خود گاوصندوق هم بعد از هر ارسال انجام شود',
+      vaultSyncTriggerNote: 'خاموش = فقط نوشتن در گاوصندوق؛ دفعهٔ بعد که گاوصندوق سینک کرد به دستگاه‌های دیگر می‌رسد.',
+      vaultSyncThinking: 'ثبت thinking در گفتگوها',
+      vaultSyncThinkingNote: 'پیش‌فرض خاموش است: فقط پیام‌های تو و جواب‌های دستیار نوشته می‌شود. روشن = متن استدلال مدل هم نوشته و همگام می‌شود.',
+      vaultSyncLast: 'آخرین همگام‌سازی', vaultSyncNowLabel: 'همین حالا', vaultSyncNow: 'اکنون همگام‌سازی کن',
+      vaultSyncNever: 'هنوز انجام نشده', vaultSyncRunning: 'در حال همگام‌سازی…',
+      vaultSyncSummary: '{b} بوک‌مارک، {h} بازدید، {c} گفتگو',
+      vaultSyncAgoMin: '{n} دقیقه پیش', vaultSyncAgoHour: '{n} ساعت پیش', vaultSyncAgoDay: '{n} روز پیش',
+      vaultSyncDown: 'گاوصندوق در حال اجرا نیست', vaultSyncLocked: 'گاوصندوق قفل است',
+      vaultSyncMissing: 'این نسخهٔ گاوصندوق این قابلیت را ندارد',
       webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
       webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
       openBtn: 'باز کردن', usHint: 'استایل‌های CSS و اسکریپت‌های JS دلخواه برای تزریق روی سایت‌های مشخص.',
@@ -715,6 +743,7 @@
     renderPvChrome();
     if (idTzFilled) identityPopulateTimezones();
     if (vaultStatusData) renderVaultStatus(vaultStatusData);
+    if (vaultSyncStatusData) renderVaultSyncStatus(vaultSyncStatusData);
     if (pvHistOpen || pvHistoryMode) renderHistoryPanel();
     if (pvDownloadsMode || pvDlOpen) renderDownloadsPanel();
     if (pvBookmarksMode || pvNewTabMode) renderBookmarksPanel();
@@ -5000,7 +5029,7 @@
   window.__boot = (data) => {
     osTheme = data.osTheme === 'dark' ? 'dark' : 'light';
     previewMcp = data.previewMcp || null;
-    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvSplitDrag: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6, idEnabled: false, idScope: 'proxy', idTz: '', idLat: '', idLon: '', idBrowser: 'chrome', idOs: 'linux', idMacEnabled: true, idMacSeed: '', vaultEnabled: false, vaultNotes: false, vaultRecentFolders: [], vaultLearnLast: false }, data.config || {});
+    config = Object.assign({ font: 'Noto Sans Arabic', latinFont: 'Inter', mono: 'JetBrains Mono', size: 15, zoom: 1, theme: 'light', showArchived: false, autoCollapseThinking: false, steerWhileBusy: false, turbo: false, groupByProject: false, snow: true, showProjects: true, dotRing: true, showProvider: true, readAloud: false, lang: 'en', msgWidth: 'comfortable', wakeWord: true, wakeEngine: 'hermes', wakeModel: 'hey_jarvis', proxyOn: true, proxyUpstream: '', proxyIran: true, proxyDirect: '', sshProxyHost: '', searchEngine: 'google', adBlock: true, showBookmarksBar: false, showStatusBar: true, pvAccel: true, pvVertical: false, pvVtabCollapsed: false, pvVtabWidth: 240, pvVtabAutoExpand: true, pvSplitDrag: true, pvDashEnabled: false, pvDashPrompt: '', pvDashIntervalHours: 6, idEnabled: false, idScope: 'proxy', idTz: '', idLat: '', idLon: '', idBrowser: 'chrome', idOs: 'linux', idMacEnabled: true, idMacSeed: '', vaultEnabled: false, vaultNotes: false, vaultRecentFolders: [], vaultLearnLast: false, vaultSyncBrowser: false, vaultSyncChats: false, vaultSyncInterval: 30, vaultSyncTrigger: true, vaultSyncThinking: false }, data.config || {});
     tzCoords = (data.tzCoords && typeof data.tzCoords === 'object' && !Array.isArray(data.tzCoords)) ? data.tzCoords : {};
     window.__tzCoords = tzCoords;
     if (config.effect == null) config.effect = config.snow === false ? 'none' : 'snow'; // old configs only had boolean snow
@@ -10482,6 +10511,7 @@
     return identityMacFor(config.idMacSeed, host);
   }
   let vaultStatusData = null;
+  let vaultSyncStatusData = null;
   let vaultPollTimer = 0;
   function vaultErrText(err) {
     if (!err) return '';
@@ -10526,13 +10556,49 @@
     const pane = $('#pbs-pane-vault');
     return !!(pane && !pane.hidden);
   }
+  function renderVaultSyncStatus(st) {
+    vaultSyncStatusData = st && typeof st === 'object' ? st : { state: 'off' };
+    const node = $('#pbs-sync-last');
+    if (!node) return;
+    const state = String(vaultSyncStatusData.state || 'off');
+    if (state === 'off') { node.textContent = '—'; return; }
+    if (vaultSyncStatusData.running) { node.textContent = t('vaultSyncRunning'); return; }
+    if (state === 'locked') { node.textContent = t('vaultSyncLocked'); return; }
+    if (state === 'down') { node.textContent = t('vaultSyncDown'); return; }
+    if (state === 'bridge_missing') { node.textContent = t('vaultSyncMissing'); return; }
+    const last = Number(vaultSyncStatusData.last) || 0;
+    if (last > 0) {
+      const sent = vaultSyncStatusData.sent && typeof vaultSyncStatusData.sent === 'object' ? vaultSyncStatusData.sent : {};
+      const mins = Math.max(0, Math.floor((Date.now() - last) / 60000));
+      let ago;
+      if (mins < 60) ago = t('vaultSyncAgoMin', { n: mins });
+      else if (mins < 1440) ago = t('vaultSyncAgoHour', { n: Math.floor(mins / 60) });
+      else ago = t('vaultSyncAgoDay', { n: Math.floor(mins / 1440) });
+      const summary = t('vaultSyncSummary', {
+        b: Number(sent.bookmarks) || 0,
+        h: Number(sent.history) || 0,
+        c: Number(sent.chats) || 0,
+      });
+      node.textContent = ago + ' · ' + summary;
+    } else {
+      node.textContent = t('vaultSyncNever');
+    }
+  }
   function refreshVaultStatusNow() {
     if (!vaultPaneActive()) return;
     if (!config.vaultEnabled && !config.vaultNotes) {
       renderVaultStatus({ state: 'off', port: null, notesAvailable: false });
-      return;
+    } else {
+      send({ cmd: 'vault_status' });
     }
-    send({ cmd: 'vault_status' });
+    if (!config.vaultSyncBrowser && !config.vaultSyncChats) {
+      renderVaultSyncStatus({
+        state: 'off', running: false, last: 0,
+        sent: { bookmarks: 0, history: 0, chats: 0 }, error: '',
+      });
+    } else {
+      send({ cmd: 'vault_sync_status' });
+    }
   }
   function stopVaultStatusPolling() {
     if (vaultPollTimer) { clearInterval(vaultPollTimer); vaultPollTimer = 0; }
@@ -10546,6 +10612,9 @@
   }
   window.__vaultStatus = (st) => {
     renderVaultStatus(st);
+  };
+  window.__vaultSyncStatus = (st) => {
+    renderVaultSyncStatus(st);
   };
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
@@ -10574,6 +10643,19 @@
     if (ve) ve.checked = !!config.vaultEnabled;
     const vn = $('#pbs-vault-notes');
     if (vn) vn.checked = !!config.vaultNotes;
+    const vsb = $('#pbs-sync-browser');
+    if (vsb) vsb.checked = !!config.vaultSyncBrowser;
+    const vsc = $('#pbs-sync-chats');
+    if (vsc) vsc.checked = !!config.vaultSyncChats;
+    const vsi = $('#pbs-sync-interval');
+    if (vsi) {
+      const iv = Number(config.vaultSyncInterval);
+      vsi.value = [15, 30, 60, 180, 360, 720, 1440].includes(iv) ? String(iv) : '30';
+    }
+    const vst = $('#pbs-sync-trigger');
+    if (vst) vst.checked = config.vaultSyncTrigger !== false;
+    const vsth = $('#pbs-sync-thinking');
+    if (vsth) vsth.checked = !!config.vaultSyncThinking;
     const pcVaultHint = $('#pc-vault-hint');
     if (pcVaultHint) pcVaultHint.hidden = !config.vaultEnabled;
     identityPopulateTimezones();
@@ -11013,6 +11095,38 @@
     };
     const vo = $('#pbs-vault-open');
     if (vo) vo.onclick = () => send({ cmd: 'vault_open_app' });
+  }
+  {
+    const vsb = $('#pbs-sync-browser');
+    if (vsb) vsb.onchange = (e) => {
+      config.vaultSyncBrowser = !!e.target.checked;
+      send({ cmd: 'pv_set_config_key', key: 'vaultSyncBrowser', value: !!config.vaultSyncBrowser });
+      refreshVaultStatusNow();
+    };
+    const vsc = $('#pbs-sync-chats');
+    if (vsc) vsc.onchange = (e) => {
+      config.vaultSyncChats = !!e.target.checked;
+      send({ cmd: 'pv_set_config_key', key: 'vaultSyncChats', value: !!config.vaultSyncChats });
+      refreshVaultStatusNow();
+    };
+    const vsi = $('#pbs-sync-interval');
+    if (vsi) vsi.onchange = (e) => {
+      const interval = Number(e.target.value);
+      config.vaultSyncInterval = interval;
+      send({ cmd: 'pv_set_config_key', key: 'vaultSyncInterval', value: interval });
+    };
+    const vst = $('#pbs-sync-trigger');
+    if (vst) vst.onchange = (e) => {
+      config.vaultSyncTrigger = !!e.target.checked;
+      send({ cmd: 'pv_set_config_key', key: 'vaultSyncTrigger', value: !!config.vaultSyncTrigger });
+    };
+    const vsth = $('#pbs-sync-thinking');
+    if (vsth) vsth.onchange = (e) => {
+      config.vaultSyncThinking = !!e.target.checked;
+      send({ cmd: 'pv_set_config_key', key: 'vaultSyncThinking', value: !!config.vaultSyncThinking });
+    };
+    const vsn = $('#pbs-sync-now');
+    if (vsn) vsn.onclick = () => send({ cmd: 'vault_sync_now' });
   }
   {
     const idSave = () => { syncBrowserSettingsControls(); saveConfig(); };
@@ -11475,6 +11589,9 @@
       const vn = $('#pbs-vault-notes');
       if (vn) vn.checked = !!config.vaultNotes;
       refreshVaultStatusNow();
+    }
+    if ('vaultSyncBrowser' in patch || 'vaultSyncChats' in patch) {
+      if (vaultPaneActive()) refreshVaultStatusNow();
     }
   };
 

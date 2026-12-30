@@ -104,7 +104,7 @@ async function main() {
   }
   const pkg = cp.spawnSync('pkg-config', [
     '--cflags', '--libs',
-    'Qt6WebEngineWidgets', 'Qt6WebEngineCore', 'Qt6WebChannel', 'Qt6PrintSupport',
+    'Qt6WebEngineWidgets', 'Qt6WebEngineCore', 'Qt6WebChannel', 'Qt6PrintSupport', 'Qt6Multimedia',
     'Qt6Widgets', 'Qt6Gui', 'Qt6WaylandClient', 'Qt6Network', 'Qt6Core', 'Qt6Test',
   ], { encoding: 'utf8' });
   if (pkg.status !== 0) {
