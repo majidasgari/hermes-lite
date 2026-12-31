@@ -999,6 +999,13 @@ struct HqWebViewImpl {
     bool is_web_tab = false;
     bool owned_by_layout = false;
     bool last_load_failed = false;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    uint64_t load_gen = 0;
+    bool pending_http_err = false;
+    uint64_t http_err_gen = 0;
+    QUrl pending_http_url;
+    int pending_http_code = 0;
+    QString pending_http_msg;
     QPointer<QWidget> devtools_win;
     QPointer<QWebEngineView> devtools_view;
     QPointer<QObject> pointer_filter;
@@ -3406,6 +3413,29 @@ static bool is_chrome_error_url(const QUrl &u) {
     return u.scheme().compare(QLatin1String("chrome-error"), Qt::CaseInsensitive) == 0;
 }
 
+static void emit_pending_http_error(HqWebViewImpl *impl, bool emit_load_phase) {
+    if (!impl || impl->http_err_gen == 0) return;
+    impl->pending_http_err = false;
+    impl->http_err_gen = 0;
+    impl->load_gen++;
+    impl->last_load_failed = true;
+    QByteArray u = impl->pending_http_url.toString().toUtf8();
+    QByteArray msg = impl->pending_http_msg.toUtf8();
+    int code = impl->pending_http_code;
+    if (impl->cbs.on_load_error) {
+        impl->cbs.on_load_error(
+            u.constData(),
+            static_cast<int>(QWebEngineLoadingInfo::HttpStatusCodeDomain),
+            code,
+            msg.constData(),
+            impl->cb_ud
+        );
+    }
+    if (emit_load_phase && impl->cbs.on_load) {
+        impl->cbs.on_load(3, u.constData(), impl->cb_ud);
+    }
+}
+
 void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     if (!wv || !cbs || !wv->impl.page || !wv->impl.view) return;
     wv->impl.cbs = *cbs;
@@ -3469,15 +3499,88 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     }
 
     if (cbs->on_load || cbs->on_load_error) {
-        QObject::connect(page, &QWebEnginePage::loadingChanged, view, [impl](const QWebEngineLoadingInfo &info) {
-            if (info.isErrorPage()) return;
+        QObject::connect(page, &QWebEnginePage::loadingChanged, view, [impl, page, view](const QWebEngineLoadingInfo &info) {
+            if (info.isErrorPage()) {
+                if (impl->http_err_gen != 0 && impl->http_err_gen == impl->load_gen) {
+                    emit_pending_http_error(impl, true);
+                }
+                return;
+            }
             const auto st = info.status();
             if (st == QWebEngineLoadingInfo::LoadStartedStatus || st == QWebEngineLoadingInfo::LoadSucceededStatus) {
+                impl->load_gen++;
+                impl->pending_http_err = false;
+                impl->http_err_gen = 0;
                 impl->last_load_failed = false;
                 return;
             }
             if (st == QWebEngineLoadingInfo::LoadFailedStatus) {
                 if (info.isDownload() || info.errorCode() == -3) return;
+                if (info.errorDomain() == QWebEngineLoadingInfo::HttpStatusCodeDomain) {
+                    const uint64_t gen = ++impl->load_gen;
+                    impl->pending_http_err = true;
+                    impl->http_err_gen = gen;
+                    impl->pending_http_url = info.url();
+                    impl->pending_http_code = info.errorCode();
+                    impl->pending_http_msg = info.errorString();
+                    auto alive = impl->alive;
+                    QPointer<QWebEngineView> vptr(view);
+                    QPointer<QWebEnginePage> pptr(page);
+                    QTimer::singleShot(0, view, [impl, alive, vptr, pptr, gen]() {
+                        if (!*alive || !vptr || !pptr) return;
+                        if (!impl->pending_http_err || impl->load_gen != gen) return;
+                        QUrl cur = vptr->url();
+                        if (is_chrome_error_url(cur)) {
+                            emit_pending_http_error(impl, true);
+                            return;
+                        }
+                        // If the URL did not even commit to the target origin/path, treat as failed load.
+                        const QUrl &target = impl->pending_http_url;
+                        bool same_target = cur.scheme().compare(target.scheme(), Qt::CaseInsensitive) == 0
+                            && cur.host().compare(target.host(), Qt::CaseInsensitive) == 0
+                            && cur.port() == target.port()
+                            && cur.path() == target.path();
+                        if (!same_target) {
+                            emit_pending_http_error(impl, true);
+                            return;
+                        }
+                        static const QString kHasRealPageJs = QStringLiteral(
+                            "(() => {"
+                            "  try {"
+                            "    if ((location.protocol || '').toLowerCase() === 'chrome-error:') return false;"
+                            "    const b = document.body;"
+                            "    if (b && b.classList && b.classList.contains('neterror')) return false;"
+                            "    if (document.getElementById('main-frame-error')) return false;"
+                            "    const hasBody = !!(b && (b.children.length > 0 || (b.innerText || '').trim().length > 0));"
+                            "    const hasHead = !!(document.head && document.head.children.length > 0);"
+                            "    return hasBody || hasHead;"
+                            "  } catch (_) { return false; }"
+                            "})()"
+                        );
+                        pptr->runJavaScript(
+                            kHasRealPageJs,
+                            QWebEngineScript::ApplicationWorld,
+                            [impl, alive, vptr, gen](const QVariant &res) {
+                                if (!*alive || !vptr) return;
+                                if (!impl->pending_http_err || impl->load_gen != gen) return;
+                                if (res.toBool()) {
+                                    // Real server HTML/text/JSON rendered (e.g. Cloudflare 403 challenge or custom 404).
+                                    // Keep http_err_gen == load_gen until next navigation so a late isErrorPage() still promotes.
+                                    impl->pending_http_err = false;
+                                    impl->last_load_failed = false;
+                                    QByteArray u = vptr->url().toString().toUtf8();
+                                    if (impl->cbs.on_load) impl->cbs.on_load(2, u.constData(), impl->cb_ud);
+                                } else {
+                                    emit_pending_http_error(impl, true);
+                                }
+                            }
+                        );
+                    });
+                    return;
+                }
+                impl->load_gen++;
+                impl->pending_http_err = false;
+                impl->http_err_gen = 0;
                 impl->last_load_failed = true;
                 if (impl->cbs.on_load_error) {
                     QByteArray u = info.url().toString().toUtf8();
@@ -3494,6 +3597,9 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
         });
         QObject::connect(page, &QWebEnginePage::renderProcessTerminated, view, [impl, view](QWebEnginePage::RenderProcessTerminationStatus st, int exit_code) {
             if (st == QWebEnginePage::NormalTerminationStatus) return;
+            impl->load_gen++;
+            impl->pending_http_err = false;
+            impl->http_err_gen = 0;
             impl->last_load_failed = true;
             if (impl->cbs.on_load_error) {
                 QByteArray u = view->url().toString().toUtf8();
@@ -3519,6 +3625,7 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
             if (impl->cbs.on_load) impl->cbs.on_load(1, u.constData(), impl->cb_ud);
         });
         QObject::connect(view, &QWebEngineView::loadFinished, view, [impl, view](bool ok) {
+            if (impl->pending_http_err) return;
             QUrl cur = view->url();
             QByteArray u = cur.toString().toUtf8();
             int phase = (is_chrome_error_url(cur) || !ok || impl->last_load_failed) ? 3 : 2;
@@ -3721,6 +3828,7 @@ void hq_wv_screen_share_stop(HqWebView *wv) {
 
 void hq_wv_destroy(HqWebView *wv) {
     if (!wv) return;
+    if (wv->impl.alive) *wv->impl.alive = false;
     auto on_d = wv->impl.cbs.on_destroy;
     auto ud = wv->impl.cb_ud;
     hq_screen_share_stop_impl(&wv->impl);
@@ -3751,6 +3859,9 @@ void hq_wv_load_url(HqWebView *wv, const char *url) {
     bool missing_host = (scheme == QLatin1String("http") || scheme == QLatin1String("https"))
         && qurl.host().trimmed().isEmpty();
     if (!qurl.isValid() || missing_host) {
+        wv->impl.load_gen++;
+        wv->impl.pending_http_err = false;
+        wv->impl.http_err_gen = 0;
         wv->impl.last_load_failed = true;
         if (wv->impl.cbs.on_load_error) {
             QByteArray u = raw.toUtf8();
@@ -3758,6 +3869,9 @@ void hq_wv_load_url(HqWebView *wv, const char *url) {
         }
         return;
     }
+    wv->impl.load_gen++;
+    wv->impl.pending_http_err = false;
+    wv->impl.http_err_gen = 0;
     wv->impl.last_load_failed = false;
     wv->impl.view->setUrl(qurl);
 }

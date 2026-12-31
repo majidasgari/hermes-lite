@@ -37,6 +37,8 @@ assert(qtCpp.includes('QWebEnginePage::renderProcessTerminated'), 'qt shim conne
 assert(qtCpp.includes('info.isErrorPage()'), 'qt shim ignores internal error-page commits');
 assert(qtCpp.includes('info.isDownload()'), 'qt shim ignores aborted downloads');
 assert(qtCpp.includes('ERR_INVALID_URL'), 'qt shim reports invalid URLs');
+assert(qtCpp.includes('QWebEngineLoadingInfo::HttpStatusCodeDomain'),
+  'qt shim defers HttpStatusCodeDomain so server HTML (e.g. Cloudflare 403) renders');
 assert(mainRs.includes('fn classify_load_error('), 'main.rs defines classify_load_error');
 assert(mainRs.includes('"pv_error_search" =>'), 'main.rs handles pv_error_search');
 assert(mainRs.includes('t.error.borrow().is_none()'), 'sync_content hides native host on error');
