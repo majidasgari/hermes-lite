@@ -2196,6 +2196,20 @@ void hq_download_cancel(HqDownload *dl) {
     dl->req->cancel();
 }
 
+void hq_download_pause(HqDownload *dl) {
+    if (!dl || !dl->req) return;
+    dl->req->pause();
+}
+
+void hq_download_resume(HqDownload *dl) {
+    if (!dl || !dl->req) return;
+    dl->req->resume();
+}
+
+int hq_download_is_paused(HqDownload *dl) {
+    return (dl && dl->req && dl->req->isPaused()) ? 1 : 0;
+}
+
 void hq_download_set_callbacks(HqDownload *dl, HqDlProgressCb on_prog, HqDlStateCb on_state, void *ud) {
     if (!dl || !dl->req) return;
     QWebEngineDownloadRequest *req = dl->req;
@@ -2215,6 +2229,9 @@ void hq_download_set_callbacks(HqDownload *dl, HqDlProgressCb on_prog, HqDlState
             }
             QByteArray err = req->interruptReasonString().toUtf8();
             on_state(code, err.constData(), ud);
+        });
+        QObject::connect(req, &QWebEngineDownloadRequest::isPausedChanged, req, [req, on_state, ud]() {
+            on_state(req->isPaused() ? 4 : 0, "", ud);
         });
     }
 }
@@ -3468,6 +3485,13 @@ void hq_wv_std_action(HqWebView *wv, int action) {
         case 6: wv->impl.page->triggerAction(QWebEnginePage::SelectAll); break;
         case 7: wv->impl.page->triggerAction(QWebEnginePage::SavePage); break;
         case 8: hq_wv_open_devtools(wv); break;
+        case 9: wv->impl.page->triggerAction(QWebEnginePage::Undo); break;
+        case 10: wv->impl.page->triggerAction(QWebEnginePage::Redo); break;
+        case 11: wv->impl.page->triggerAction(QWebEnginePage::PasteAndMatchStyle); break;
+        case 12: wv->impl.page->triggerAction(QWebEnginePage::DownloadLinkToDisk); break;
+        case 13: wv->impl.page->triggerAction(QWebEnginePage::CopyImageToClipboard); break;
+        case 14: wv->impl.page->triggerAction(QWebEnginePage::DownloadImageToDisk); break;
+        case 15: wv->impl.page->triggerAction(QWebEnginePage::ViewSource); break;
         default: break;
     }
 }

@@ -119,6 +119,9 @@ void hq_cert_parse_data(const uint8_t *data, size_t len, HqStrCb cb, void *ud);
 
 void hq_download_accept(HqDownload *dl, const char *dir, const char *filename);
 void hq_download_cancel(HqDownload *dl);
+void hq_download_pause(HqDownload *dl);
+void hq_download_resume(HqDownload *dl);
+int hq_download_is_paused(HqDownload *dl);
 void hq_download_set_callbacks(HqDownload *dl, HqDlProgressCb on_prog, HqDlStateCb on_state, void *ud);
 void hq_download_free_handle(HqDownload *dl);
 
@@ -242,7 +245,7 @@ void hq_wv_set_user_styles(HqWebView *wv, const char *css_utf8);
 void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js);
 void hq_identity_set_config(const char *json_utf8);
 void hq_wv_set_identity_script(HqWebView *wv, const char *js);
-void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect */
+void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect,9=undo,10=redo,11=paste_plain,12=save_link,13=copy_image,14=save_image,15=view_source */
 
 void hq_perm_reply(HqPermReq *req, int allow);
 void hq_deskreq_pick(

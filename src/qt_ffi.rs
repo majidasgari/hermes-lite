@@ -114,6 +114,9 @@ extern "C" {
 
     fn hq_download_accept(dl: *mut HqDownloadRaw, dir: *const c_char, filename: *const c_char);
     fn hq_download_cancel(dl: *mut HqDownloadRaw);
+    fn hq_download_pause(dl: *mut HqDownloadRaw);
+    fn hq_download_resume(dl: *mut HqDownloadRaw);
+    fn hq_download_is_paused(dl: *mut HqDownloadRaw) -> c_int;
     fn hq_download_set_callbacks(dl: *mut HqDownloadRaw, on_prog: HqDlProgressCb, on_state: HqDlStateCb, ud: *mut c_void);
     fn hq_download_free_handle(dl: *mut HqDownloadRaw);
 
@@ -452,6 +455,15 @@ impl HqDownload {
     }
     pub fn cancel(&self) {
         unsafe { hq_download_cancel(self.raw) };
+    }
+    pub fn pause(&self) {
+        unsafe { hq_download_pause(self.raw) };
+    }
+    pub fn resume(&self) {
+        unsafe { hq_download_resume(self.raw) };
+    }
+    pub fn is_paused(&self) -> bool {
+        unsafe { hq_download_is_paused(self.raw) != 0 }
     }
     pub fn set_callbacks<P, S>(&self, on_prog: P, on_state: S)
     where

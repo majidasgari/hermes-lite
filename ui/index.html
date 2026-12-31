@@ -569,6 +569,17 @@
             <span data-i18n="vtabAutoExpand">Auto-expand collapsed vertical tabs on hover</span>
             <input id="pbs-vtab-autoexpand" type="checkbox">
           </label>
+          <div class="pbs-row">
+            <div>
+              <div data-i18n="downloadDirSetting">Download folder</div>
+              <div class="pbs-note" id="pbs-dl-dir" dir="ltr">~/Downloads</div>
+            </div>
+            <button class="pb-btn" id="pbs-dl-pick" type="button" data-i18n="chooseBtn">Choose…</button>
+          </div>
+          <label class="pbs-row">
+            <span data-i18n="downloadAskWhereSetting">Ask where to save each file before downloading</span>
+            <input id="pbs-dl-ask" type="checkbox">
+          </label>
         </div>
       </div>
       <div class="pbs-pane" id="pbs-pane-appearance" hidden>
@@ -1028,6 +1039,9 @@
           <div class="pbs-krow"><span data-i18n="historyTitle">History</span><kbd>Ctrl+H</kbd></div>
           <div class="pbs-krow"><span data-i18n="downloadsTitle">Downloads</span><kbd>Ctrl+J</kbd></div>
           <div class="pbs-krow"><span data-i18n="printPage">Print / Save PDF</span><kbd>Ctrl+P</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scSavePage">Save page</span><kbd>Ctrl+S</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scViewSource">View page source</span><kbd>Ctrl+U</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scDevTools">Developer Tools</span><kbd>F12 / Ctrl+Shift+I</kbd></div>
           <div class="pbs-krow"><span data-i18n="scSwitchTab">Switch tabs</span><kbd>Ctrl+Tab / 1–9</kbd></div>
           <div class="pbs-krow"><span data-i18n="scBackFwd">Back / Forward</span><kbd>Alt+← / →</kbd></div>
           <div class="pbs-krow"><span data-i18n="fullscreen">Fullscreen</span><kbd>F11</kbd></div>

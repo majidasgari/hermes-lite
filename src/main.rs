@@ -3965,7 +3965,7 @@ fn normalize_url(raw: &str) -> String {
         return String::new();
     }
     let low = v.to_lowercase();
-    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") || low.starts_with("hermes://") {
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") || low.starts_with("about:") || low.starts_with("hermes://") || low.starts_with("view-source:") {
         return v.to_string();
     }
     if v.starts_with('/') || v.starts_with("~/") {
@@ -6079,6 +6079,9 @@ enum PvShortcut {
     Reload,
     ReloadHard,
     Print,
+    SavePage,
+    ViewSource,
+    DevTools,
     Bookmark,
     Bookmarks,
     BookmarksBar,
@@ -6232,6 +6235,10 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
     if key == 0x01000034 && !alt {
         return Some(if ctrl || shift { PvShortcut::ReloadHard } else { PvShortcut::Reload });
     }
+    // Qt::Key_F12 = 0x0100003b
+    if key == 0x0100003b && !alt {
+        return Some(PvShortcut::DevTools);
+    }
     if alt && !ctrl && !shift {
         return match key {
             0x01000012 => Some(PvShortcut::Back),
@@ -6253,6 +6260,8 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             41 => Some(PvShortcut::Find),
             27 => Some(PvShortcut::Reload),
             33 => Some(PvShortcut::Print),
+            39 => Some(PvShortcut::SavePage),
+            30 => Some(PvShortcut::ViewSource),
             40 => Some(PvShortcut::Bookmark),
             43 => Some(PvShortcut::History),
             44 => Some(PvShortcut::Downloads),
@@ -6266,6 +6275,8 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x46 | 0x66 => Some(PvShortcut::Find),
                 0x52 | 0x72 => Some(PvShortcut::Reload),
                 0x50 | 0x70 => Some(PvShortcut::Print),
+                0x53 | 0x73 => Some(PvShortcut::SavePage),
+                0x55 | 0x75 => Some(PvShortcut::ViewSource),
                 0x44 | 0x64 => Some(PvShortcut::Bookmark),
                 0x48 | 0x68 => Some(PvShortcut::History),
                 0x4a | 0x6a => Some(PvShortcut::Downloads),
@@ -6291,6 +6302,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             26 => Some(PvShortcut::ToggleSessions),
             34 => Some(PvShortcut::PrevSession),
             35 => Some(PvShortcut::NextSession),
+            31 => Some(PvShortcut::DevTools),
             _ => match key {
                 0x54 => Some(PvShortcut::ReopenTab),
                 0x4f | 0x6f => Some(PvShortcut::Bookmarks),
@@ -6302,6 +6314,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x45 => Some(PvShortcut::ToggleSessions),
                 0x5b | 0x7b => Some(PvShortcut::PrevSession),
                 0x5d | 0x7d => Some(PvShortcut::NextSession),
+                0x49 | 0x69 => Some(PvShortcut::DevTools),
                 _ => None,
             },
         };
@@ -7117,9 +7130,27 @@ fn download_suggested_name(suggested: &str) -> String {
 }
 
 fn downloads_default_dir() -> PathBuf {
-    let dir = home().join("Downloads");
+    let custom = load_config()["downloadDir"].as_str().unwrap_or("").trim().to_string();
+    let dir = if !custom.is_empty() && Path::new(&custom).is_dir() {
+        PathBuf::from(custom)
+    } else {
+        home().join("Downloads")
+    };
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+fn is_dangerous_download_ext(filename: &str) -> bool {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "sh" | "appimage" | "deb" | "rpm" | "exe" | "msi" | "bat" | "cmd"
+            | "jar" | "scr" | "desktop" | "run" | "bin" | "pkg" | "dmg"
+    )
 }
 
 /// Desktop notification through notify-send (best effort, never blocks the UI).
@@ -12727,6 +12758,8 @@ impl PreviewCtl {
                         | "adBlock"
                         | "blockPopups"
                         | "blockAutoplay"
+                        | "downloadDir"
+                        | "downloadAskWhere"
                         | "showBookmarksBar"
                         | "showStatusBar"
                         | "proxyOn"
@@ -13814,6 +13847,35 @@ impl PreviewCtl {
             "pv_download_cancel" => {
                 if let Some(id) = msg["id"].as_u64() { self.cancel_download(id); }
             }
+            "pv_download_pause" => {
+                if let Some(id) = msg["id"].as_u64() { self.pause_download(id); }
+            }
+            "pv_download_resume" => {
+                if let Some(id) = msg["id"].as_u64() { self.resume_download(id); }
+            }
+            "pv_download_retry" => {
+                if let Some(url) = msg["url"].as_str().filter(|u| !u.is_empty()) {
+                    self.with_tab(self.active_id_in(win_id), |t| {
+                        if t.kind == "web" { t.wv.load_url(url); }
+                    });
+                }
+            }
+            "pv_download_pick_dir" => {
+                let parent = self.parent_window_for(win_id);
+                let cur = downloads_default_dir().to_string_lossy().into_owned();
+                let picked = qt_ffi::file_dialog(&parent, 3, "Download folder", &cur, "", "");
+                if let Some(dir) = picked.into_iter().next() {
+                    let mut cfg = load_config();
+                    if let Some(obj) = cfg.as_object_mut() {
+                        obj.insert("downloadDir".into(), json!(dir));
+                    }
+                    save_config(&cfg);
+                    eval(&format!(
+                        "window.__pvConfigSync && window.__pvConfigSync({})",
+                        json!({ "downloadDir": dir })
+                    ));
+                }
+            }
             "pv_download_open" => {
                 let path = msg["path"].as_str().unwrap_or("").to_string();
                 if !path.is_empty() && Path::new(&path).exists() {
@@ -13994,9 +14056,11 @@ impl PreviewCtl {
         let dl = {
             let mut d = self.downloads.borrow_mut();
             if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
-                if e["state"].as_str() == Some("active") {
+                if matches!(e["state"].as_str(), Some("active") | Some("paused")) {
                     e["state"] = json!("cancelled");
                     e["error"] = json!("");
+                    e["speed"] = json!(0);
+                    e["eta"] = json!(0);
                 }
             }
             d.active.remove(&id)
@@ -14007,6 +14071,30 @@ impl PreviewCtl {
         downloads_save(&self.downloads.borrow().entries);
         self.push_downloads();
         self.push_state();
+    }
+    fn pause_download(&self, id: u64) {
+        let dl = self.downloads.borrow().active.get(&id).cloned();
+        if let Some(dl) = dl {
+            dl.pause();
+            if let Some(e) = self.downloads.borrow_mut().entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                e["state"] = json!("paused");
+                e["speed"] = json!(0);
+                e["eta"] = json!(0);
+            }
+            self.push_downloads();
+            self.push_state();
+        }
+    }
+    fn resume_download(&self, id: u64) {
+        let dl = self.downloads.borrow().active.get(&id).cloned();
+        if let Some(dl) = dl {
+            dl.resume();
+            if let Some(e) = self.downloads.borrow_mut().entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                e["state"] = json!("active");
+            }
+            self.push_downloads();
+            self.push_state();
+        }
     }
     fn remove_download(&self, id: u64) {
         let mut d = self.downloads.borrow_mut();
@@ -14063,15 +14151,34 @@ impl PreviewCtl {
                 dl.accept(&dir, &fname);
                 return;
             }
-            let dir = downloads_default_dir();
-            let fname = download_suggested_name(suggested);
+            let mut dir = downloads_default_dir();
+            let mut fname = download_suggested_name(suggested);
+            let cfg_dl = load_config();
+            let ask_where = cfg_dl["downloadAskWhere"].as_bool().unwrap_or(false);
+            let mut confirmed_by_dialog = false;
+            if ask_where {
+                let fa = cfg_dl["lang"].as_str() == Some("fa");
+                let parent = pv.parent_window_for(0);
+                let title = if fa { "ذخیرهٔ فایل" } else { "Save file" };
+                let picked = qt_ffi::file_dialog(&parent, 2, title, &dir.to_string_lossy(), &fname, "");
+                let Some(full) = picked.into_iter().next() else {
+                    dl.cancel();
+                    return;
+                };
+                let pb = PathBuf::from(full);
+                if let Some(p) = pb.parent() { dir = p.to_path_buf(); }
+                if let Some(n) = pb.file_name().and_then(|s| s.to_str()) { fname = n.to_string(); }
+                confirmed_by_dialog = true;
+            }
             let mut dest = dir.join(&fname);
-            let mut idx = 1u32;
-            while dest.exists() {
-                let stem = Path::new(&fname).file_stem().and_then(|s| s.to_str()).unwrap_or("download");
-                let ext = Path::new(&fname).extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
-                dest = dir.join(format!("{stem} ({idx}){ext}"));
-                idx += 1;
+            if !confirmed_by_dialog {
+                let mut idx = 1u32;
+                while dest.exists() {
+                    let stem = Path::new(&fname).file_stem().and_then(|s| s.to_str()).unwrap_or("download");
+                    let ext = Path::new(&fname).extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+                    dest = dir.join(format!("{stem} ({idx}){ext}"));
+                    idx += 1;
+                }
             }
             let final_name = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| fname.clone());
             let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -14088,6 +14195,8 @@ impl PreviewCtl {
                     "total": total_hint.max(0) as u64,
                     "received": 0u64,
                     "progress": 0.0f64,
+                    "speed": 0u64,
+                    "eta": 0u64,
                     "state": "active",
                     "error": "",
                     "ts": ts,
@@ -14100,15 +14209,19 @@ impl PreviewCtl {
             pv.push_state();
 
             let pv_prog = pv.clone();
-            let last_push = Rc::new(Cell::new(std::time::Instant::now()));
+            let last_push = Rc::new(Cell::new((std::time::Instant::now(), 0u64)));
             let pv_fin = pv.clone();
             dl.set_callbacks(
                 move |received, total| {
                     let now = std::time::Instant::now();
-                    if now.duration_since(last_push.get()) < Duration::from_millis(250) { return; }
-                    last_push.set(now);
+                    let (prev_t, prev_b) = last_push.get();
+                    let dt = now.duration_since(prev_t);
+                    if dt < Duration::from_millis(250) { return; }
                     let r = received.max(0) as u64;
                     let t = total.max(0) as u64;
+                    let speed = ((r.saturating_sub(prev_b)) as f64 / dt.as_secs_f64().max(0.05)) as u64;
+                    let eta = if speed > 0 && t > r { (t - r) / speed } else { 0 };
+                    last_push.set((now, r));
                     let progress = if t > 0 { (r as f64 / t as f64).clamp(0.0, 1.0) } else { 0.0 };
                     {
                         let mut d = pv_prog.downloads.borrow_mut();
@@ -14116,18 +14229,36 @@ impl PreviewCtl {
                             e["received"] = json!(r);
                             e["total"] = json!(t);
                             e["progress"] = json!(progress);
+                            e["speed"] = json!(speed);
+                            e["eta"] = json!(eta);
                         }
                     }
                     pv_prog.push_downloads();
                 },
                 move |state_code, err| {
-                    // QtWebEngine: 1 = Completed, 2 = Cancelled, 3 = Interrupted
+                    // QtWebEngine: 0 = resumed/active, 1 = Completed, 2 = Cancelled, 3 = Interrupted, 4 = paused
+                    if state_code == 4 || state_code == 0 {
+                        let mut d = pv_fin.downloads.borrow_mut();
+                        if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            e["state"] = json!(if state_code == 4 { "paused" } else { "active" });
+                            if state_code == 4 {
+                                e["speed"] = json!(0);
+                                e["eta"] = json!(0);
+                            }
+                        }
+                        drop(d);
+                        pv_fin.push_downloads();
+                        pv_fin.push_state();
+                        return;
+                    }
                     let (state, fname) = {
                         let mut d = pv_fin.downloads.borrow_mut();
                         d.active.remove(&id);
                         let mut out_state = String::new();
                         let mut out_name = String::new();
                         if let Some(e) = d.entries.iter_mut().find(|x| x["id"].as_u64() == Some(id)) {
+                            e["speed"] = json!(0);
+                            e["eta"] = json!(0);
                             if state_code == 1 {
                                 e["state"] = json!("done");
                                 e["progress"] = json!(1.0f64);
@@ -14152,7 +14283,31 @@ impl PreviewCtl {
                     pv_fin.push_state();
                 },
             );
-            dl.accept(&dir, &final_name);
+            if !confirmed_by_dialog && is_dangerous_download_ext(&final_name) {
+                let fa = cfg_dl["lang"].as_str() == Some("fa");
+                let parent = pv.parent_window_for(0);
+                let title = if fa { "هشدار فایل اجرایی" } else { "Potentially dangerous file" };
+                let msg = if fa {
+                    format!("فایل «{final_name}» ممکن است اجرایی یا خطرناک باشد. آیا دانلود آن را ادامه می‌دهید؟")
+                } else {
+                    format!("“{final_name}” can be executable or harmful. Keep and download it anyway?")
+                };
+                let yes = if fa { "نگه‌دار" } else { "Keep" };
+                let no = if fa { "لغو" } else { "Cancel" };
+                let dl_c = dl.clone();
+                let dir_c = dir.clone();
+                let name_c = final_name.clone();
+                let pv_c = pv.clone();
+                qt_ffi::confirm_dialog(&parent, title, &msg, yes, no, move |allow| {
+                    if allow {
+                        dl_c.accept(&dir_c, &name_c);
+                    } else {
+                        pv_c.cancel_download(id);
+                    }
+                });
+            } else {
+                dl.accept(&dir, &final_name);
+            }
         });
     }
     fn update_find_count(&self, idx: u32, total: u32) {
@@ -14582,6 +14737,27 @@ impl PreviewCtl {
                     let parent = self.parent_window_for(win_id);
                     wv.print(&parent);
                 }
+                true
+            }
+            PvShortcut::SavePage => {
+                self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.std_action(7); });
+                true
+            }
+            PvShortcut::ViewSource => {
+                let url = {
+                    let aid = self.active_id_in(win_id);
+                    let s = self.st.borrow();
+                    aid.and_then(|id| s.tabs.iter().find(|t| t.id == id && t.kind == "web").map(|t| t.url.borrow().clone()))
+                };
+                if let Some(u) = url.filter(|u| u.starts_with("http://") || u.starts_with("https://")) {
+                    let vs = format!("view-source:{u}");
+                    let tid = self.add_tab_kind_in_win(win_id, &vs, "web", false, false, 0);
+                    self.select_in(win_id, tid);
+                }
+                true
+            }
+            PvShortcut::DevTools => {
+                self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.open_devtools(); });
                 true
             }
             PvShortcut::Bookmark => {
@@ -19675,6 +19851,7 @@ impl PreviewCtl {
                         };
                         items.push(json!({"id": format!("open_ctx:{}", c.id), "label": lbl}));
                     }
+                    items.push(json!({"id": "save_link", "label": if fa { "ذخیرهٔ پیوند…" } else { "Save link as…" }}));
                     items.push(json!({"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}));
                     items.push(json!({"sep": true}));
                 }
@@ -19687,6 +19864,9 @@ impl PreviewCtl {
                 items.push(json!({"id": "reload", "label": if fa { "بارگذاری مجدد" } else { "Reload" }}));
                 items.push(json!({"sep": true}));
                 if media_type == 1 && !media.is_empty() {
+                    items.push(json!({"id": "open_img", "label": if fa { "باز کردن تصویر در تب جدید" } else { "Open image in new tab" }}));
+                    items.push(json!({"id": "save_img", "label": if fa { "ذخیرهٔ تصویر…" } else { "Save image as…" }}));
+                    items.push(json!({"id": "copy_img_data", "label": if fa { "کپی تصویر" } else { "Copy image" }}));
                     items.push(json!({"id": "copy_img", "label": if fa { "کپی نشانی تصویر" } else { "Copy image address" }}));
                 }
                 if media_type == 2 || (media_type == 3 && !media.is_empty()) {
@@ -19704,12 +19884,22 @@ impl PreviewCtl {
                     items.push(json!({"id": "ask_page", "label": if fa { "از هرمس درباره این صفحه بپرس" } else { "Ask Hermes about this page" }}));
                 }
                 if editable {
+                    items.push(json!({"id": "undo", "label": if fa { "واگرد" } else { "Undo" }}));
+                    items.push(json!({"id": "redo", "label": if fa { "ازنو" } else { "Redo" }}));
+                    if has_sel {
+                        items.push(json!({"id": "cut", "label": if fa { "برش" } else { "Cut" }}));
+                    }
                     items.push(json!({"id": "paste", "label": if fa { "چسباندن" } else { "Paste" }}));
+                    items.push(json!({"id": "paste_plain", "label": if fa { "چسباندن بدون قالب" } else { "Paste as plain text" }}));
+                    items.push(json!({"id": "select_all", "label": if fa { "انتخاب همه" } else { "Select all" }}));
                     if qt_ffi::clipboard_has_image() {
                         items.push(json!({"id": "paste_img", "label": if fa { "چسباندن تصویر" } else { "Paste image" }}));
                     }
                 }
                 items.push(json!({"sep": true}));
+                items.push(json!({"id": "save_page", "label": if fa { "ذخیرهٔ صفحه…" } else { "Save page as…" }}));
+                items.push(json!({"id": "print", "label": if fa { "چاپ…" } else { "Print…" }}));
+                items.push(json!({"id": "view_source", "label": if fa { "مشاهدهٔ کد صفحه" } else { "View page source" }}));
                 items.push(json!({"id": "devtools", "label": if fa { "بررسی عنصر (DevTools)" } else { "Inspect (DevTools)" }}));
 
                 let wid_cm = ctl_cm.tab_window_id(id).unwrap_or(0);
@@ -19760,10 +19950,37 @@ impl PreviewCtl {
                         "back" => wv_a.back(),
                         "forward" => wv_a.forward(),
                         "reload" => wv_a.reload(),
+                        "save_link" => wv_a.std_action(12),
                         "copy_link" => qt_ffi::clipboard_set_text(&link_o),
+                        "open_img" => {
+                            let tid = ctl_a.add_tab_kind_in_win(cur_wid, &media_o, "web", private, false, if private { 0 } else { container });
+                            ctl_a.select_in(cur_wid, tid);
+                            if cur_wid == 0 { ctl_a.show(); }
+                        }
+                        "save_img" => wv_a.std_action(14),
+                        "copy_img_data" => wv_a.std_action(13),
                         "copy_img" => qt_ffi::clipboard_set_text(&media_o),
+                        "undo" => wv_a.std_action(9),
+                        "redo" => wv_a.std_action(10),
+                        "cut" => wv_a.std_action(4),
                         "copy" => wv_a.std_action(3),
                         "paste" => wv_a.std_action(5),
+                        "paste_plain" => wv_a.std_action(11),
+                        "select_all" => wv_a.std_action(6),
+                        "save_page" => wv_a.std_action(7),
+                        "print" => {
+                            let parent = ctl_a.parent_window_for(cur_wid);
+                            wv_a.print(&parent);
+                        }
+                        "view_source" => {
+                            let cur_u = wv_a.url();
+                            if cur_u.starts_with("http://") || cur_u.starts_with("https://") {
+                                let vs = format!("view-source:{cur_u}");
+                                let tid = ctl_a.add_tab_kind_in_win(cur_wid, &vs, "web", private, false, if private { 0 } else { container });
+                                ctl_a.select_in(cur_wid, tid);
+                                if cur_wid == 0 { ctl_a.show(); }
+                            }
+                        }
                         "paste_img" => {
                             let imgs = read_clipboard_images();
                             if !imgs.is_empty() { wv_a.eval(&clipboard_image_paste_js(&imgs)); }
@@ -26022,5 +26239,20 @@ Match host foo
         assert_eq!(classify_external_scheme("view-source:https://example.com"), None);
         assert_eq!(classify_external_scheme("hermes://settings"), None);
         assert_eq!(classify_external_scheme("not-a-scheme"), None);
+    }
+
+    #[test]
+    fn dangerous_download_ext_and_new_shortcuts() {
+        assert!(is_dangerous_download_ext("installer.sh"));
+        assert!(is_dangerous_download_ext("app.AppImage"));
+        assert!(is_dangerous_download_ext("setup.EXE"));
+        assert!(!is_dangerous_download_ext("report.pdf"));
+        assert!(!is_dangerous_download_ext("photo.png"));
+
+        assert_eq!(pv_key_shortcut(0x53, 39, HQ_MOD_CTRL), Some(PvShortcut::SavePage));
+        assert_eq!(pv_key_shortcut(0x55, 30, HQ_MOD_CTRL), Some(PvShortcut::ViewSource));
+        assert_eq!(pv_key_shortcut(0x0100003b, 0, 0), Some(PvShortcut::DevTools));
+        assert_eq!(pv_key_shortcut(0x49, 31, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::DevTools));
+        assert_eq!(normalize_url("view-source:https://example.com"), "view-source:https://example.com");
     }
 }

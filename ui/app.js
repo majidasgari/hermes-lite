@@ -186,6 +186,9 @@
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
+      downloadDirSetting: 'Download folder', downloadAskWhereSetting: 'Ask where to save each file before downloading',
+      chooseBtn: 'Choose…', dlPause: 'Pause', dlResume: 'Resume', dlRetry: 'Retry', dlPaused: 'Paused',
+      scSavePage: 'Save page', scViewSource: 'View page source', scDevTools: 'Developer Tools',
       bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
       siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
       siSecureTitle: 'Connection is secure', siSecureSub: 'Your information is private when sent to this site.',
@@ -554,6 +557,9 @@
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
+      downloadDirSetting: 'پوشهٔ دانلودها', downloadAskWhereSetting: 'پیش از ذخیرهٔ هر فایل مکان آن را بپرس',
+      chooseBtn: 'انتخاب…', dlPause: 'توقف موقت', dlResume: 'ادامه', dlRetry: 'تلاش دوباره', dlPaused: 'متوقف',
+      scSavePage: 'ذخیرهٔ صفحه', scViewSource: 'مشاهدهٔ کد صفحه', scDevTools: 'ابزار توسعه‌دهنده',
       bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
       siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
       siSecureTitle: 'اتصال امن است', siSecureSub: 'اطلاعات شما هنگام ارسال به این سایت رمزنگاری می‌شود.',
@@ -10866,6 +10872,10 @@
     if (bp) bp.checked = config.blockPopups !== false;
     const ba = $('#pbs-block-autoplay');
     if (ba) ba.checked = config.blockAutoplay !== false;
+    const dla = $('#pbs-dl-ask');
+    if (dla) dla.checked = !!config.downloadAskWhere;
+    const dld = $('#pbs-dl-dir');
+    if (dld) dld.textContent = config.downloadDir || '~/Downloads';
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.checked = !!config.vaultEnabled;
     const vn = $('#pbs-vault-notes');
@@ -11314,6 +11324,10 @@
   if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });
   const baEl = $('#pbs-block-autoplay');
   if (baEl) baEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockAutoplay', value: e.target.checked });
+  const dlaEl = $('#pbs-dl-ask');
+  if (dlaEl) dlaEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'downloadAskWhere', value: e.target.checked });
+  const dlPickEl = $('#pbs-dl-pick');
+  if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
   {
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.onchange = (e) => {
@@ -11588,8 +11602,15 @@
       nm.dir = 'auto';
       const meta = el('div', 'pd-meta');
       if (st === 'active') {
-        if (d.total > 0) meta.append(dlNum(fmtBytes(d.received) + ' / ' + fmtBytes(d.total)));
-        else meta.append(dlNum(fmtBytes(d.received)), ' · ' + t('dlActive'));
+        const parts = [];
+        if (d.total > 0) parts.push(fmtBytes(d.received) + ' / ' + fmtBytes(d.total));
+        else parts.push(fmtBytes(d.received));
+        if (d.speed > 0) parts.push(fmtBytes(d.speed) + '/s');
+        if (d.eta > 0) parts.push(d.eta + 's');
+        meta.append(dlNum(parts.join(' · ')));
+      } else if (st === 'paused') {
+        if (d.total > 0) meta.append(dlNum(fmtBytes(d.received) + ' / ' + fmtBytes(d.total)), ' · ' + (t('dlPaused') || 'Paused'));
+        else meta.append(dlNum(fmtBytes(d.received)), ' · ' + (t('dlPaused') || 'Paused'));
       } else if (st === 'done') {
         if (d.total > 0) meta.append(dlNum(fmtBytes(d.total)), ' · ' + t('dlDone'));
         else meta.textContent = t('dlDone');
@@ -11606,7 +11627,7 @@
         dirEl.title = folder;
         info.appendChild(dirEl);
       }
-      if (st === 'active') {
+      if (st === 'active' || st === 'paused') {
         const bar = el('div', 'pd-bar');
         const fill = el('div', 'pd-fill');
         const pct = Math.max(4, Math.min(100, Math.round((Number(d.progress) || 0) * 100)));
@@ -11637,10 +11658,25 @@
         acts.appendChild(fb);
       }
       if (st === 'active') {
+        const pb = dlIconBtn('pause', t('dlPause') || 'Pause', '⏸');
+        pb.onclick = () => send({ cmd: 'pv_download_pause', id: d.id });
+        acts.appendChild(pb);
+        const c = dlIconBtn('cancel', t('dlCancel'), X_SVG);
+        c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
+        acts.appendChild(c);
+      } else if (st === 'paused') {
+        const rb = dlIconBtn('resume', t('dlResume') || 'Resume', '▶');
+        rb.onclick = () => send({ cmd: 'pv_download_resume', id: d.id });
+        acts.appendChild(rb);
         const c = dlIconBtn('cancel', t('dlCancel'), X_SVG);
         c.onclick = () => send({ cmd: 'pv_download_cancel', id: d.id });
         acts.appendChild(c);
       } else {
+        if ((st === 'failed' || st === 'cancelled') && d.url) {
+          const rt = dlIconBtn('retry', t('dlRetry') || 'Retry', '↻');
+          rt.onclick = () => send({ cmd: 'pv_download_retry', url: d.url });
+          acts.appendChild(rt);
+        }
         const rm = dlIconBtn('remove', t('dlRemove'), X_SVG);
         rm.onclick = () => send({ cmd: 'pv_download_remove', id: d.id });
         acts.appendChild(rm);
@@ -11764,6 +11800,10 @@
   window.__pvConfigSync = (patch) => {
     if (!patch || typeof patch !== 'object') return;
     Object.assign(config, patch);
+    if ('downloadDir' in patch) {
+      const dld = $('#pbs-dl-dir');
+      if (dld) dld.textContent = patch.downloadDir || '~/Downloads';
+    }
     const idPatchKeys = ['idEnabled', 'idScope', 'idTz', 'idLat', 'idLon', 'idBrowser', 'idOs', 'idMacEnabled', 'idMacSeed'];
     if (idPatchKeys.some((k) => k in patch)) {
       for (const k of idPatchKeys) if (k in patch) config[k] = patch[k];
