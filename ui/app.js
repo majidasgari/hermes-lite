@@ -182,7 +182,8 @@
       permAsk: 'Ask (default)', permReset: 'Reset', permsSearchPh: 'Filter sites or permissions…', permsNoMatch: 'No matching sites or permissions.',
       perm_mic: 'Microphone', perm_camera: 'Camera', perm_screen: 'Screen sharing', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
-      perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts',
+      perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts', perm_popups: 'Pop-ups & redirects',
+      blockPopupsSetting: 'Block unrequested pop-up windows',
       bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
       siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
       siSecureTitle: 'Connection is secure', siSecureSub: 'Your information is private when sent to this site.',
@@ -547,7 +548,8 @@
       permAsk: 'پرسیدن (پیش‌فرض)', permReset: 'بازنشانی', permsSearchPh: 'فیلتر سایت یا مجوز…', permsNoMatch: 'موردی پیدا نشد.',
       perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_screen: 'اشتراک صفحه', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
-      perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی',
+      perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی', perm_popups: 'پنجره‌های بازشو',
+      blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
       siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
       siSecureTitle: 'اتصال امن است', siSecureSub: 'اطلاعات شما هنگام ارسال به این سایت رمزنگاری می‌شود.',
@@ -10856,6 +10858,8 @@
     if (fd) fd.checked = !!pvState.webForceDark;
     const ab = $('#pbs-adblock');
     if (ab) ab.checked = pvState.adblock !== false;
+    const bp = $('#pbs-block-popups');
+    if (bp) bp.checked = config.blockPopups !== false;
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.checked = !!config.vaultEnabled;
     const vn = $('#pbs-vault-notes');
@@ -11300,6 +11304,8 @@
   $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
+  const bpEl = $('#pbs-block-popups');
+  if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });
   {
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.onchange = (e) => {
@@ -14440,7 +14446,7 @@
   const SI_TUNE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="5.5" cy="5" r="1.6" fill="var(--bg, #fff)"/><circle cx="10.5" cy="11" r="1.6" fill="var(--bg, #fff)"/></svg>';
   const SI_WARN_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 13H2L8 2.2z"/><path d="M8 6.4v3.2M8 11.4h.01"/></svg>';
   const SI_INFO_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v3.6M8 5.2h.01"/></svg>';
-  const SI_PERM_ORDER = ['camera', 'mic', 'geolocation', 'notifications', 'screen', 'clipboard', 'pointer_lock', 'local_fonts'];
+  const SI_PERM_ORDER = ['camera', 'mic', 'geolocation', 'notifications', 'screen', 'clipboard', 'pointer_lock', 'local_fonts', 'popups'];
 
   function pvActiveWebTab() {
     return (pvState.tabs || []).find((x) => x.active) || null;

@@ -5764,7 +5764,15 @@ const KNOWN_PERM_KINDS: &[&str] = &[
     "pointer_lock",
     "clipboard",
     "local_fonts",
+    "popups",
 ];
+
+fn js_popups_allowed(block_popups: bool, site_perm: Option<bool>) -> bool {
+    match site_perm {
+        Some(allow) => allow,
+        None => !block_popups,
+    }
+}
 
 fn sync_profile_permissions(profile: &HqProfile) {
     for p in browser_db::perm_list() {
@@ -12148,6 +12156,50 @@ impl PreviewCtl {
             p.set_permission(&https_origin, kind, state);
             p.set_permission(&http_origin, kind, state);
         }
+        if kind == "popups" {
+            self.sync_popups_all_tabs();
+        }
+    }
+    fn sync_popups_all_tabs(&self) {
+        let block = load_config()["blockPopups"].as_bool().unwrap_or(true);
+        let tabs: Vec<(HqWebView, String)> = self
+            .st
+            .borrow()
+            .tabs
+            .iter()
+            .filter(|t| t.kind == "web")
+            .map(|t| (t.wv.clone(), t.url.borrow().clone()))
+            .collect();
+        for (wv, u) in tabs {
+            let host = origin_host(&u);
+            let perm = if host.is_empty() { None } else { browser_db::perm_get(&host, "popups") };
+            wv.set_js_popups(js_popups_allowed(block, perm));
+        }
+    }
+    fn create_linked_tab_in_win(&self, win_id: u64, private: bool, container: u64, win_type: i32) -> Option<HqWebView> {
+        let target_win = if win_type == 2 && win_id >= 1 {
+            win_id
+        } else {
+            win_id
+        };
+        let bg = win_type == 1;
+        let tid = self.add_tab_kind_in_win(target_win, "about:blank", "web", private, false, if private { 0 } else { container });
+        let child_wv = self
+            .st
+            .borrow()
+            .tabs
+            .iter()
+            .find(|t| t.id == tid)
+            .map(|t| t.wv.clone())?;
+        if !bg {
+            self.select_in(target_win, tid);
+            if target_win == 0 {
+                self.show();
+            }
+        } else {
+            self.push_state_soon();
+        }
+        Some(child_wv)
     }
     fn emit_cert_manager_data(&self, eval: &dyn Fn(&str)) {
         let exceptions = browser_db::cert_exception_list();
@@ -12617,6 +12669,7 @@ impl PreviewCtl {
                         | "pvVtabWidth"
                         | "pvVtabAutoExpand"
                         | "adBlock"
+                        | "blockPopups"
                         | "showBookmarksBar"
                         | "showStatusBar"
                         | "proxyOn"
@@ -12666,6 +12719,7 @@ impl PreviewCtl {
                         "pvVtabCollapsed" => self.set_vtab_collapsed(val.as_bool().unwrap_or(false)),
                         "pvVtabWidth" => self.set_vtab_width(val.as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32),
                         "adBlock" => self.set_adblock(val.as_bool().unwrap_or(true), false),
+                        "blockPopups" => self.sync_popups_all_tabs(),
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
                         "showStatusBar" => self.set_statusbar(val.as_bool().unwrap_or(true), false),
                         "proxyOn" => {
@@ -19401,6 +19455,20 @@ impl PreviewCtl {
                 let _ = popups.send((u.to_string(), private, if private { 0 } else { container }, bg, PopupOrigin::Tab(id)));
             }));
 
+            let ctl_cw = self.clone();
+            h.on_create_window = Some(Box::new(move |win_type| {
+                let wid = ctl_cw.tab_window_id(id).unwrap_or(0);
+                ctl_cw.create_linked_tab_in_win(wid, private, container, win_type)
+            }));
+
+            let ctl_wc = self.clone();
+            h.on_window_close_requested = Some(Box::new(move || {
+                let ctl_d = ctl_wc.clone();
+                qt_ffi::post_idle(move || {
+                    ctl_d.close_tab(id);
+                });
+            }));
+
             let ctl_nav = self.clone();
             h.on_nav_request = Some(Box::new(move |uri, _is_main| {
                 if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
@@ -19679,6 +19747,12 @@ impl PreviewCtl {
                 if (wv_l.zoom() - z).abs() > 1e-4 {
                     wv_l.set_zoom(z);
                     ctl_l.push_zoom(id, z);
+                }
+                if phase == 1 || phase == 2 {
+                    let block = load_config()["blockPopups"].as_bool().unwrap_or(true);
+                    let host = origin_host(u);
+                    let perm = if host.is_empty() { None } else { browser_db::perm_get(&host, "popups") };
+                    wv_l.set_js_popups(js_popups_allowed(block, perm));
                 }
             }
             let next = match phase {
@@ -25814,5 +25888,13 @@ Match host foo
             .all(|c| c.messages.iter().all(|m| m.thinking.is_none())));
         drop(chats);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn js_popups_policy_respects_global_and_site_override() {
+        assert!(!js_popups_allowed(true, None));
+        assert!(js_popups_allowed(false, None));
+        assert!(js_popups_allowed(true, Some(true)));
+        assert!(!js_popups_allowed(false, Some(false)));
     }
 }

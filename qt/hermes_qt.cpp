@@ -1066,6 +1066,21 @@ protected:
 };
 
 QWebEnginePage *HqWebPage::createWindow(WebWindowType type) {
+    if (owner && owner->cbs.on_create_window) {
+        int wt = 0;
+        switch (type) {
+            case QWebEnginePage::WebBrowserTab: wt = 0; break;
+            case QWebEnginePage::WebBrowserBackgroundTab: wt = 1; break;
+            case QWebEnginePage::WebBrowserWindow: wt = 2; break;
+            case QWebEnginePage::WebDialog: wt = 3; break;
+            default: wt = 0; break;
+        }
+        HqWebView *child = owner->cbs.on_create_window(wt, owner->cb_ud);
+        if (child && child->impl.page) {
+            return child->impl.page;
+        }
+        return nullptr;
+    }
     if (!owner || !owner->cbs.on_new_window) {
         return nullptr;
     }
@@ -2593,6 +2608,7 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
 
     auto *settings = wv->impl.page->settings();
     settings->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
+    settings->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
     settings->setAttribute(QWebEngineSettings::JavascriptCanAccessClipboard, true);
     settings->setAttribute(QWebEngineSettings::JavascriptCanPaste, true);
     settings->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
@@ -2672,6 +2688,14 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
         impl->pointer_filter = filter;
         view->installEventFilter(filter);
         if (QWidget *fp = view->focusProxy()) fp->installEventFilter(filter);
+    }
+
+    if (cbs->on_window_close_requested) {
+        QObject::connect(page, &QWebEnginePage::windowCloseRequested, view, [impl]() {
+            if (impl->cbs.on_window_close_requested) {
+                impl->cbs.on_window_close_requested(impl->cb_ud);
+            }
+        });
     }
 
     if (cbs->on_load || cbs->on_load_error) {
@@ -3038,6 +3062,11 @@ int hq_wv_is_muted(HqWebView *wv) {
 }
 void hq_wv_set_muted(HqWebView *wv, int muted) {
     if (wv && wv->impl.page) wv->impl.page->setAudioMuted(muted != 0);
+}
+void hq_wv_set_js_popups(HqWebView *wv, int allow) {
+    if (wv && wv->impl.page) {
+        wv->impl.page->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, allow != 0);
+    }
 }
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a) {
     if (wv && wv->impl.page) wv->impl.page->setBackgroundColor(QColor(r, g, b, a));

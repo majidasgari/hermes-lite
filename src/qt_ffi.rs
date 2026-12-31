@@ -64,6 +64,8 @@ pub struct HqWebCallbacksRaw {
     pub on_fullscreen: Option<extern "C" fn(c_int, *mut c_void)>,
     pub on_find_result: Option<extern "C" fn(u32, u32, *mut c_void)>,
     pub on_new_window: Option<extern "C" fn(*const c_char, c_int, *mut c_void)>,
+    pub on_create_window: Option<extern "C" fn(c_int, *mut c_void) -> *mut HqWebViewRaw>,
+    pub on_window_close_requested: Option<extern "C" fn(*mut c_void)>,
     pub on_nav_request: Option<extern "C" fn(*const c_char, c_int, *mut c_void) -> c_int>,
     pub on_permission: Option<extern "C" fn(*const c_char, *const c_char, *mut HqPermReqRaw, *mut c_void)>,
     pub on_context_menu: Option<extern "C" fn(c_int, c_int, *const c_char, *const c_char, c_int, c_int, c_int, *mut c_void)>,
@@ -217,6 +219,7 @@ extern "C" {
     fn hq_wv_is_playing_audio(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_is_muted(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_set_muted(wv: *mut HqWebViewRaw, muted: c_int);
+    fn hq_wv_set_js_popups(wv: *mut HqWebViewRaw, allow: c_int);
     fn hq_wv_set_bg(wv: *mut HqWebViewRaw, r: c_int, g: c_int, b: c_int, a: c_int);
     fn hq_wv_focus(wv: *mut HqWebViewRaw);
     fn hq_wv_find(wv: *mut HqWebViewRaw, q: *const c_char, forward: c_int);
@@ -916,6 +919,8 @@ pub struct HqWebHandlers {
     pub on_fullscreen: Option<Box<dyn Fn(bool)>>,
     pub on_find_result: Option<Box<dyn Fn(u32, u32)>>,
     pub on_new_window: Option<Box<dyn Fn(&str, bool)>>,
+    pub on_create_window: Option<Box<dyn Fn(i32) -> Option<HqWebView>>>,
+    pub on_window_close_requested: Option<Box<dyn Fn()>>,
     pub on_nav_request: Option<Box<dyn Fn(&str, bool) -> bool>>,
     pub on_permission: Option<Box<dyn Fn(&str, &str, HqPermReq)>>,
     pub on_desktop_media: Option<Box<dyn Fn(&str, HqDeskReq)>>,
@@ -1005,6 +1010,17 @@ impl HqWebView {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             if let Some(f) = &h.on_new_window { f(unsafe { &from_cstr(u) }, bg != 0); }
         }
+        extern "C" fn cw_t(win_type: c_int, ud: *mut c_void) -> *mut HqWebViewRaw {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            match &h.on_create_window {
+                Some(f) => f(win_type).map(|wv| wv.ptr()).unwrap_or(ptr::null_mut()),
+                None => ptr::null_mut(),
+            }
+        }
+        extern "C" fn wclose_t(ud: *mut c_void) {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            if let Some(f) = &h.on_window_close_requested { f(); }
+        }
         extern "C" fn nav_t(u: *const c_char, main: c_int, ud: *mut c_void) -> c_int {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             match &h.on_nav_request {
@@ -1081,6 +1097,8 @@ impl HqWebView {
             on_fullscreen: h.on_fullscreen.as_ref().map(|_| fs_t as _),
             on_find_result: h.on_find_result.as_ref().map(|_| find_t as _),
             on_new_window: h.on_new_window.as_ref().map(|_| nw_t as _),
+            on_create_window: h.on_create_window.as_ref().map(|_| cw_t as _),
+            on_window_close_requested: h.on_window_close_requested.as_ref().map(|_| wclose_t as _),
             on_nav_request: h.on_nav_request.as_ref().map(|_| nav_t as _),
             on_permission: h.on_permission.as_ref().map(|_| perm_t as _),
             on_desktop_media: h.on_desktop_media.as_ref().map(|_| dm_t as _),
@@ -1169,6 +1187,7 @@ impl HqWebView {
     pub fn is_playing_audio(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_playing_audio(p) != 0 } }
     pub fn is_muted(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_muted(p) != 0 } }
     pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }
+    pub fn set_js_popups(&self, allow: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_js_popups(p, if allow { 1 } else { 0 }) }; } }
     pub fn set_bg(&self, r: u8, g: u8, b: u8, a: u8) {
         let p = self.ptr();
         if !p.is_null() {

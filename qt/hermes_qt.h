@@ -50,6 +50,8 @@ typedef struct HqWebCallbacks {
     void (*on_fullscreen)(int enter, void *ud);
     void (*on_find_result)(uint32_t active_match, uint32_t total_matches, void *ud);
     void (*on_new_window)(const char *url, int background, void *ud);
+    HqWebView *(*on_create_window)(int win_type, void *ud); /* 0=tab, 1=bg_tab, 2=window, 3=dialog */
+    void (*on_window_close_requested)(void *ud);
     int (*on_nav_request)(const char *url, int is_main_frame, void *ud); /* return 0 to block */
     void (*on_permission)(const char *host, const char *kind, HqPermReq *req, void *ud);
     void (*on_context_menu)(
@@ -225,6 +227,7 @@ void hq_wv_set_zoom(HqWebView *wv, double zoom);
 int hq_wv_is_playing_audio(HqWebView *wv);
 int hq_wv_is_muted(HqWebView *wv);
 void hq_wv_set_muted(HqWebView *wv, int muted);
+void hq_wv_set_js_popups(HqWebView *wv, int allow);
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);
 void hq_wv_focus(HqWebView *wv);
 void hq_wv_find(HqWebView *wv, const char *q, int forward);
