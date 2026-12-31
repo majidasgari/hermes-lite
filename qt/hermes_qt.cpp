@@ -85,6 +85,7 @@
 #include <QWebEngineFullScreenRequest>
 #include <QWebEngineHistory>
 #include <QWebEngineLoadingInfo>
+#include <QWebEngineNotification>
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineRegisterProtocolHandlerRequest>
@@ -1749,9 +1750,6 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
     g_widevine_path = detect_widevine_path();
     if (qEnvironmentVariableIsEmpty("QTWEBENGINE_CHROMIUM_FLAGS")) {
         QStringList flags;
-        if (proxy_url && proxy_url[0] != '\0') {
-            flags << QStringLiteral("--proxy-server=%1").arg(QString::fromUtf8(proxy_url));
-        }
         if (proxy_bypass && proxy_bypass[0] != '\0') {
             flags << QStringLiteral("--proxy-bypass-list=%1").arg(QString::fromUtf8(proxy_bypass));
         }
@@ -1794,6 +1792,21 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
     }
     QCoreApplication::setApplicationName(QStringLiteral("hermes-lite"));
     QApplication::setQuitOnLastWindowClosed(false);
+    if (proxy_url && proxy_url[0] != '\0') {
+        const QUrl pu(QString::fromUtf8(proxy_url));
+        if (!pu.host().isEmpty() && pu.port() > 0) {
+            hq_set_proxy(pu.host().toUtf8().constData(), pu.port());
+        }
+    }
+}
+
+void hq_set_proxy(const char *host, int port) {
+    if (host && host[0] != '\0' && port > 0 && port <= 65535) {
+        QNetworkProxy proxy(QNetworkProxy::HttpProxy, QString::fromUtf8(host), static_cast<quint16>(port));
+        QNetworkProxy::setApplicationProxy(proxy);
+    } else {
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+    }
 }
 
 void hq_register_ui_html(const char *host, const char *html_utf8, size_t len) {
@@ -2206,6 +2219,31 @@ void hq_profile_set_block_3p_cookies(HqProfile *p, int block) {
             }
         );
     }
+}
+
+void hq_profile_set_notification_cb(HqProfile *p, HqNotifyCb cb, void *ud) {
+    if (!p || !p->profile || !cb) return;
+    p->profile->setNotificationPresenter([cb, ud](std::unique_ptr<QWebEngineNotification> notif) {
+        if (!notif) return;
+        const QByteArray origin = notif->origin().host().toUtf8();
+        const QByteArray title = notif->title().toUtf8();
+        const QByteArray msg = notif->message().toUtf8();
+        QByteArray iconPng;
+        const QImage img = notif->icon();
+        if (!img.isNull()) {
+            iconPng = image_to_png_bytes(img.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+        notif->show();
+        cb(
+            origin.constData(),
+            title.constData(),
+            msg.constData(),
+            iconPng.isEmpty() ? nullptr : reinterpret_cast<const uint8_t *>(iconPng.constData()),
+            static_cast<size_t>(iconPng.size()),
+            ud
+        );
+        notif->close();
+    });
 }
 
 void hq_certs_set_custom_cas(const char *pem_bundle_utf8, size_t len) {
@@ -3964,6 +4002,12 @@ void hq_wv_std_action(HqWebView *wv, int action) {
         case 14: wv->impl.page->triggerAction(QWebEnginePage::DownloadImageToDisk); break;
         case 15: wv->impl.page->triggerAction(QWebEnginePage::ViewSource); break;
         default: break;
+    }
+}
+
+void hq_wv_request_close(HqWebView *wv) {
+    if (wv && wv->impl.page) {
+        wv->impl.page->triggerAction(QWebEnginePage::RequestClose);
     }
 }
 

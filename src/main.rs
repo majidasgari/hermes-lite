@@ -6161,8 +6161,41 @@ fn sync_profile_spellcheck(profile: &HqProfile) {
     profile.set_spellcheck(enabled, langs);
 }
 
+fn attach_notifications(profile: &HqProfile) {
+    profile.set_notification_cb(|origin, title, msg, icon_png| {
+        let origin = origin.to_string();
+        let title = if title.trim().is_empty() { origin.clone() } else { title.to_string() };
+        let body = if !origin.is_empty() && title != origin {
+            if msg.is_empty() { origin.clone() } else { format!("{msg}\n— {origin}") }
+        } else {
+            msg.to_string()
+        };
+        let icon = if icon_png.is_empty() { None } else { Some(icon_png.to_vec()) };
+        std::thread::spawn(move || {
+            let mut cmd = Command::new("notify-send");
+            cmd.args(["-a", "Hermes Browser"]);
+            let icon_path = icon.and_then(|bytes| {
+                let dir = cookie_runtime_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let p = dir.join(format!("notif-{}.png", unix_secs_now()));
+                std::fs::write(&p, &bytes).ok()?;
+                Some(p)
+            });
+            if let Some(ref p) = icon_path {
+                cmd.args(["-i", &p.to_string_lossy()]);
+            }
+            cmd.arg(&title).arg(&body);
+            let _ = cmd.status();
+            if let Some(ref p) = icon_path {
+                let _ = std::fs::remove_file(p);
+            }
+        });
+    });
+}
+
 fn sync_profile_permissions(profile: &HqProfile) {
     sync_profile_spellcheck(profile);
+    attach_notifications(profile);
     let cfg = load_config();
     profile.set_block_3p_cookies(cfg["blockThirdPartyCookies"].as_bool().unwrap_or(true));
     for p in browser_db::perm_list() {
@@ -12511,12 +12544,21 @@ impl PreviewCtl {
         self.apply_identity(&cfg);
         let cfg2 = cfg.clone();
         let tx = self.js_tx.clone();
+        if next {
+            if proxy_port_reachable() {
+                qt_ffi::set_proxy("127.0.0.1", PROXY_PORT);
+            }
+        } else {
+            qt_ffi::set_proxy("", 0);
+        }
         std::thread::spawn(move || {
             if let Err(e) = apply_proxy(&cfg2) {
                 let _ = tx.send(format!(
                     "window.__proxyError && window.__proxyError({})",
                     serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
                 ));
+            } else if next && proxy_port_reachable() {
+                let _ = tx.send("window.__pvProxyReady && window.__pvProxyReady(true)".into());
             }
         });
         self.eval_chrome(&format!(
@@ -13090,6 +13132,43 @@ impl PreviewCtl {
                 let next = !self.st.borrow().adblock;
                 self.set_adblock(next, true);
             }
+            "pv_default_browser_status" => {
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let cur = Command::new("xdg-settings")
+                        .args(["get", "default-web-browser"])
+                        .output()
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .unwrap_or_default();
+                    let is_def = cur == "ac.najm.hermes-lite-browser.desktop";
+                    let _ = tx.send(format!(
+                        "window.__pvDefaultBrowser && window.__pvDefaultBrowser({})",
+                        json!({ "isDefault": is_def, "current": cur })
+                    ));
+                });
+            }
+            "pv_set_default_browser" => {
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let desktop = "ac.najm.hermes-lite-browser.desktop";
+                    let _ = Command::new("xdg-settings").args(["set", "default-web-browser", desktop]).status();
+                    let _ = Command::new("xdg-mime")
+                        .args(["default", desktop, "x-scheme-handler/http", "x-scheme-handler/https", "text/html"])
+                        .status();
+                    let cur = Command::new("xdg-settings")
+                        .args(["get", "default-web-browser"])
+                        .output()
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .unwrap_or_default();
+                    let is_def = cur == desktop;
+                    let _ = tx.send(format!(
+                        "window.__pvDefaultBrowser && window.__pvDefaultBrowser({})",
+                        json!({ "isDefault": is_def, "current": cur })
+                    ));
+                });
+            }
             "pv_https_allow_http" => {
                 let tid = msg["tabId"].as_u64().or_else(|| self.active_id_in(win_id));
                 let target_url = if let Some(u) = msg["url"].as_str().filter(|s| !s.is_empty()) {
@@ -13477,6 +13556,14 @@ impl PreviewCtl {
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
                         "showStatusBar" => self.set_statusbar(val.as_bool().unwrap_or(true), false),
                         "proxyOn" => {
+                            let on = val.as_bool().unwrap_or(true);
+                            if on {
+                                if proxy_port_reachable() {
+                                    qt_ffi::set_proxy("127.0.0.1", PROXY_PORT);
+                                }
+                            } else {
+                                qt_ffi::set_proxy("", 0);
+                            }
                             let cfg2 = cfg.clone();
                             let tx = self.js_tx.clone();
                             std::thread::spawn(move || {
@@ -20573,7 +20660,7 @@ impl PreviewCtl {
             h.on_window_close_requested = Some(Box::new(move || {
                 let ctl_d = ctl_wc.clone();
                 qt_ffi::post_idle(move || {
-                    ctl_d.close_tab(id);
+                    ctl_d.close_tab_inner(id, true);
                 });
             }));
 
@@ -21119,10 +21206,14 @@ impl PreviewCtl {
                 *title_e.borrow_mut() = tab_caption(&err.url);
             }
             *status_e.borrow_mut() = "failed".to_string();
+            let is_crash = err.category == "crashed";
             *error_e.borrow_mut() = Some(err);
             let wid = ctl_e.tab_window_id(id).unwrap_or(0);
             ctl_e.sync_content_in(wid);
             ctl_e.push_state();
+            if is_crash {
+                ctl_e.save_session();
+            }
         }));
 
         if kind == "web" {
@@ -21302,6 +21393,29 @@ impl PreviewCtl {
         }
     }
     fn close_tab(&self, id: u64) {
+        self.close_tab_inner(id, false);
+    }
+    fn close_tab_inner(&self, id: u64, force: bool) {
+        if !force {
+            let ask_before_unload = {
+                let s = self.st.borrow();
+                s.tabs.iter().find(|x| x.id == id).and_then(|t| {
+                    if t.kind != "web" || t.unloaded.get() || t.discarded.get() || t.error.borrow().is_some() {
+                        return None;
+                    }
+                    let u = t.url.borrow();
+                    if u.starts_with("http://") || u.starts_with("https://") {
+                        Some(t.wv.clone())
+                    } else {
+                        None
+                    }
+                })
+            };
+            if let Some(wv) = ask_before_unload {
+                wv.request_close();
+                return;
+            }
+        }
         self.vault.login_clear(id);
         let split_partner_id = self.split_partner(id);
         let had_split = split_partner_id.is_some();
@@ -21993,36 +22107,63 @@ fn main() {
     let bridge_rx = Rc::new(RefCell::new(bridge_rx));
     let bridge_started = Rc::new(RefCell::new(false));
 
-    let spawned = Command::new("hermes")
-        .args(["acp", "--accept-hooks"])
-        .env("HERMES_LITE_DIALOGS", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let boot_error = match &spawned {
-        Ok(_) => None,
-        Err(e) => Some(format!("could not start hermes acp: {e}")),
-    };
-    let mut child = spawned.ok();
-    let child_in = child.as_mut().and_then(|c| c.stdin.take()).map(|s| Arc::new(Mutex::new(s)));
-
     let (js_tx, js_rx) = mpsc::channel::<String>();
     let js_rx = Rc::new(RefCell::new(js_rx));
 
-    // ACP stdout -> JS, one line at a time.
-    if let Some(child_out) = child.as_mut().and_then(|c| c.stdout.take()) {
-        let js_tx = js_tx.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(child_out).lines() {
-                let Ok(line) = line else { break };
-                let js = format!("window.__acpLine({})", serde_json::to_string(&line).unwrap());
-                if js_tx.send(js).is_err() {
-                    break;
+    // Lazy ACP launcher: standalone --browser mode skips spawning `hermes acp` until
+    // the user actually opens the chat window or sends an ACP command.
+    struct AcpHandle {
+        started: bool,
+        child: Option<std::process::Child>,
+        child_in: Option<Arc<Mutex<std::process::ChildStdin>>>,
+        boot_error: Option<String>,
+        js_tx: mpsc::Sender<String>,
+    }
+    impl AcpHandle {
+        fn ensure_started(&mut self) {
+            if self.started { return; }
+            self.started = true;
+            let spawned = Command::new("hermes")
+                .args(["acp", "--accept-hooks"])
+                .env("HERMES_LITE_DIALOGS", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            match spawned {
+                Ok(mut child) => {
+                    self.child_in = child.stdin.take().map(|s| Arc::new(Mutex::new(s)));
+                    if let Some(child_out) = child.stdout.take() {
+                        let js_tx = self.js_tx.clone();
+                        std::thread::spawn(move || {
+                            for line in BufReader::new(child_out).lines() {
+                                let Ok(line) = line else { break };
+                                let js = format!("window.__acpLine({})", serde_json::to_string(&line).unwrap());
+                                if js_tx.send(js).is_err() {
+                                    break;
+                                }
+                            }
+                            let _ = js_tx.send("window.__acpExit && window.__acpExit()".into());
+                        });
+                    }
+                    self.boot_error = None;
+                    self.child = Some(child);
+                }
+                Err(e) => {
+                    self.boot_error = Some(format!("could not start hermes acp: {e}"));
                 }
             }
-            let _ = js_tx.send("window.__acpExit && window.__acpExit()".into());
-        });
+        }
+    }
+    let acp_handle = Rc::new(RefCell::new(AcpHandle {
+        started: false,
+        child: None,
+        child_in: None,
+        boot_error: None,
+        js_tx: js_tx.clone(),
+    }));
+    if !browser_mode {
+        acp_handle.borrow_mut().ensure_started();
     }
 
     let html = HTML
@@ -22259,8 +22400,7 @@ fn main() {
         let ipc_view = webview.clone();
         let pv_ipc = pvctl.clone();
         let pv_pump = pvctl.clone();
-        let child_in = child_in.clone();
-        let boot_error = boot_error.clone();
+        let acp_ipc = acp_handle.clone();
         let win = window.clone();
         let js_tx_ui = js_tx_ui.clone();
         let preview_mcp = preview_mcp.clone();
@@ -22324,7 +22464,9 @@ fn main() {
                         });
                     }
                     "acp" => {
-                        if let Some(child_in) = &child_in {
+                        let mut acp = acp_ipc.borrow_mut();
+                        acp.ensure_started();
+                        if let Some(child_in) = &acp.child_in {
                             let line = msg["line"].as_str().unwrap_or("");
                             let mut stdin = child_in.lock().unwrap();
                             let _ = writeln!(stdin, "{}", line);
@@ -22839,7 +22981,7 @@ fn main() {
                             "sessions": sessions(),
                             "home": home(),
                             "previewMcp": preview_mcp.clone(),
-                            "error": boot_error.clone(),
+                            "error": acp_ipc.borrow().boot_error.clone(),
                             "tzCoords": identity_tz_coords(),
                         });
                         eval(&format!("window.__boot && window.__boot({})", data));
@@ -22850,6 +22992,7 @@ fn main() {
                     }
                     "win" => match msg["action"].as_str().unwrap_or("") {
                         "show" => {
+                            acp_ipc.borrow_mut().ensure_started();
                             win.show();
                             win.present();
                         }
@@ -23789,7 +23932,7 @@ fn main() {
     }
 
     let _ = qt_ffi::app_run();
-    if let Some(c) = child.as_mut() {
+    if let Some(c) = acp_handle.borrow_mut().child.as_mut() {
         let _ = c.kill();
     }
     browser_db::close_db();

@@ -31,6 +31,7 @@ typedef void (*HqStrCb)(const char *s, void *ud);
 typedef void (*HqBytesCb)(const uint8_t *data, size_t len, void *ud);
 typedef void (*HqStrListCb)(const char *const *items, size_t count, void *ud);
 typedef void (*HqBoolCb)(int ok, void *ud);
+typedef void (*HqNotifyCb)(const char *origin, const char *title, const char *message, const uint8_t *icon_png, size_t icon_len, void *ud);
 
 typedef void (*HqDownloadCb)(HqDownload *dl, const char *url, const char *suggested_name, const char *mime, int64_t total_bytes, void *ud);
 typedef void (*HqDlProgressCb)(int64_t received, int64_t total, void *ud);
@@ -87,6 +88,7 @@ typedef struct HqWebCallbacks {
 /* ---- App & Event Loop ---- */
 void hq_app_set_extra_flags(const char *flags_utf8);
 void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_bypass, int disable_gpu);
+void hq_set_proxy(const char *host, int port);
 void hq_register_ui_html(const char *host, const char *html_utf8, size_t len);
 int hq_app_run(void);
 void hq_app_quit(void);
@@ -114,6 +116,7 @@ void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache);
 void hq_profile_clear_site_cookies(HqProfile *p, const char *host);
 void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char *kind, int state); /* 1=grant, 0=deny, -1=reset */
 void hq_profile_set_block_3p_cookies(HqProfile *p, int block);
+void hq_profile_set_notification_cb(HqProfile *p, HqNotifyCb cb, void *ud);
 void hq_profile_set_spellcheck(HqProfile *p, int enabled, const char *langs_csv);
 void hq_spellcheck_available_langs(HqStrCb cb, void *ud);
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path);
@@ -265,6 +268,7 @@ void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js);
 void hq_identity_set_config(const char *json_utf8);
 void hq_wv_set_identity_script(HqWebView *wv, const char *js);
 void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=copy,4=cut,5=paste,6=select_all,7=save_page,8=inspect,9=undo,10=redo,11=paste_plain,12=save_link,13=copy_image,14=save_image,15=view_source */
+void hq_wv_request_close(HqWebView *wv);
 
 void hq_perm_reply(HqPermReq *req, int allow);
 void hq_deskreq_pick(

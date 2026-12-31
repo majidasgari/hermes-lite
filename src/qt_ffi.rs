@@ -45,6 +45,7 @@ pub type HqStrCb = extern "C" fn(*const c_char, *mut c_void);
 pub type HqBytesCb = extern "C" fn(*const u8, usize, *mut c_void);
 pub type HqStrListCb = extern "C" fn(*const *const c_char, usize, *mut c_void);
 pub type HqBoolCb = extern "C" fn(c_int, *mut c_void);
+pub type HqNotifyCb = extern "C" fn(*const c_char, *const c_char, *const c_char, *const u8, usize, *mut c_void);
 pub type HqDownloadCb = extern "C" fn(*mut HqDownloadRaw, *const c_char, *const c_char, *const c_char, i64, *mut c_void);
 pub type HqDlProgressCb = extern "C" fn(i64, i64, *mut c_void);
 pub type HqDlStateCb = extern "C" fn(c_int, *const c_char, *mut c_void);
@@ -87,6 +88,7 @@ pub const HQ_WORLD_APP: u32 = 1;
 extern "C" {
     fn hq_app_set_extra_flags(flags_utf8: *const c_char);
     fn hq_app_init(app_id: *const c_char, proxy_url: *const c_char, proxy_bypass: *const c_char, disable_gpu: c_int);
+    fn hq_set_proxy(host: *const c_char, port: c_int);
     fn hq_register_ui_html(host: *const c_char, html_utf8: *const c_char, len: usize);
     fn hq_app_run() -> c_int;
     fn hq_app_quit();
@@ -113,6 +115,7 @@ extern "C" {
     fn hq_profile_clear_site_cookies(p: *mut HqProfileRaw, host: *const c_char);
     fn hq_profile_set_permission(p: *mut HqProfileRaw, origin_url: *const c_char, kind: *const c_char, state: c_int);
     fn hq_profile_set_block_3p_cookies(p: *mut HqProfileRaw, block: c_int);
+    fn hq_profile_set_notification_cb(p: *mut HqProfileRaw, cb: HqNotifyCb, ud: *mut c_void);
     fn hq_profile_set_spellcheck(p: *mut HqProfileRaw, enabled: c_int, langs_csv: *const c_char);
     fn hq_spellcheck_available_langs(cb: HqStrCb, ud: *mut c_void);
     fn hq_profile_import_netscape_cookies(p: *mut HqProfileRaw, jar_path: *const c_char) -> c_int;
@@ -259,6 +262,7 @@ extern "C" {
     fn hq_wv_set_pip_script(wv: *mut HqWebViewRaw, pip_js: *const c_char);
     fn hq_wv_set_identity_script(wv: *mut HqWebViewRaw, js: *const c_char);
     fn hq_wv_std_action(wv: *mut HqWebViewRaw, action: c_int);
+    fn hq_wv_request_close(wv: *mut HqWebViewRaw);
 
     fn hq_perm_reply(req: *mut HqPermReqRaw, allow: c_int);
     fn hq_deskreq_pick(req: *mut HqDeskReqRaw, title: *const c_char, screens_label: *const c_char, windows_label: *const c_char, share_label: *const c_char, cancel_label: *const c_char, rtl: c_int);
@@ -343,6 +347,11 @@ pub fn app_init(app_id: &str, proxy_url: &str, proxy_bypass: &str, disable_gpu: 
     let p = cstr(proxy_url);
     let b = cstr(proxy_bypass);
     unsafe { hq_app_init(a.as_ptr(), p.as_ptr(), b.as_ptr(), if disable_gpu { 1 } else { 0 }) };
+}
+
+pub fn set_proxy(host: &str, port: u16) {
+    let h = cstr(host);
+    unsafe { hq_set_proxy(h.as_ptr(), port as c_int) };
 }
 
 pub fn register_ui_html(host: &str, html: &str) {
@@ -590,6 +599,32 @@ impl HqProfile {
     }
     pub fn set_block_3p_cookies(&self, block: bool) {
         unsafe { hq_profile_set_block_3p_cookies(self.raw, if block { 1 } else { 0 }) };
+    }
+    pub fn set_notification_cb<F>(&self, f: F)
+    where
+        F: Fn(&str, &str, &str, &[u8]) + 'static,
+    {
+        extern "C" fn tramp(
+            origin: *const c_char,
+            title: *const c_char,
+            msg: *const c_char,
+            icon: *const u8,
+            icon_len: usize,
+            ud: *mut c_void,
+        ) {
+            let f = unsafe { &*(ud as *const Box<dyn Fn(&str, &str, &str, &[u8])>) };
+            let o = unsafe { from_cstr(origin) };
+            let t = unsafe { from_cstr(title) };
+            let m = unsafe { from_cstr(msg) };
+            let slice = if !icon.is_null() && icon_len > 0 {
+                unsafe { std::slice::from_raw_parts(icon, icon_len) }
+            } else {
+                &[]
+            };
+            f(&o, &t, &m, slice);
+        }
+        let b: Box<Box<dyn Fn(&str, &str, &str, &[u8])>> = Box::new(Box::new(f));
+        unsafe { hq_profile_set_notification_cb(self.raw, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn set_spellcheck(&self, enabled: bool, langs_csv: &str) {
         let l = cstr(langs_csv);
@@ -1397,6 +1432,12 @@ impl HqWebView {
         let p = self.ptr();
         if !p.is_null() {
             unsafe { hq_wv_std_action(p, action) };
+        }
+    }
+    pub fn request_close(&self) {
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_wv_request_close(p) };
         }
     }
 }

@@ -186,6 +186,10 @@
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
+      defaultBrowserTitle: 'Default browser',
+      setDefaultBrowser: 'Set as default',
+      isDefaultBrowser: 'Hermes Browser is your default browser.',
+      notDefaultBrowser: 'Hermes Browser is not your default browser.',
       httpsFirstSetting: 'HTTPS-First mode (upgrade HTTP to HTTPS)',
       block3pCookiesSetting: 'Block third-party cookies',
       webrtcProtectSetting: 'Protect WebRTC local IP leaks',
@@ -593,6 +597,10 @@
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
+      defaultBrowserTitle: 'مرورگر پیش‌فرض',
+      setDefaultBrowser: 'تنظیم به‌عنوان پیش‌فرض',
+      isDefaultBrowser: 'مرورگر هرمس مرورگر پیش‌فرض سیستم شماست.',
+      notDefaultBrowser: 'مرورگر هرمس مرورگر پیش‌فرض شما نیست.',
       httpsFirstSetting: 'حالت اولویت HTTPS (ارتقای HTTP به HTTPS)',
       block3pCookiesSetting: 'مسدودسازی کوکی‌های شخص ثالث',
       webrtcProtectSetting: 'جلوگیری از نشت IP محلی در WebRTC',
@@ -11022,6 +11030,7 @@
     if (bp) bp.checked = config.blockPopups !== false;
     const ba = $('#pbs-block-autoplay');
     if (ba) ba.checked = config.blockAutoplay !== false;
+    send({ cmd: 'pv_default_browser_status' });
     const hf = $('#pbs-https-first');
     if (hf) hf.checked = config.httpsFirst !== false;
     const b3p = $('#pbs-block-3p-cookies');
@@ -11550,6 +11559,20 @@
   };
   const dlPickEl = $('#pbs-dl-pick');
   if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
+  const defBrBtn = $('#pbs-default-browser-btn');
+  if (defBrBtn) defBrBtn.onclick = () => send({ cmd: 'pv_set_default_browser' });
+  window.__pvDefaultBrowser = (res) => {
+    const st = $('#pbs-default-browser-status');
+    const btn = $('#pbs-default-browser-btn');
+    if (!st || !res) return;
+    if (res.isDefault) {
+      st.textContent = t('isDefaultBrowser');
+      if (btn) btn.hidden = true;
+    } else {
+      st.textContent = t('notDefaultBrowser') + (res.current ? ` (${res.current})` : '');
+      if (btn) btn.hidden = false;
+    }
+  };
   const abUpdEl = $('#pbs-ab-update');
   if (abUpdEl) abUpdEl.onclick = () => {
     const st = $('#pbs-ab-status');
