@@ -13565,7 +13565,7 @@
     };
   }
   $('#pv-urlwrap').addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('#pv-pastego, #pv-siteinfo-btn, #pv-split-btn, #pv-ctx-chip')) return;
+    if (e.target.closest && e.target.closest('#pv-url-actions, #pv-reader-btn, #pv-translate-btn, #pv-pastego, #pv-siteinfo-btn, #pv-split-btn, #pv-ctx-chip')) return;
     const addr = $('#pv-address');
     if (e.target === addr) return;
     e.preventDefault();

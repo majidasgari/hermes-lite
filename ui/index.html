@@ -122,15 +122,17 @@
       <button id="pv-ctx-chip" class="pv-ctx-chip" hidden title=""><i></i><span id="pv-ctx-chip-name"></span></button>
       <div id="pv-urlview"></div>
       <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
-      <button id="pv-reader-btn" type="button" title="Reader mode (Alt+R)" data-i18n-title="readerModeTitle">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h4.2a2 2 0 0 1 1.3.5 2 2 0 0 1 1.3-.5h4.2v9H9.3a2 2 0 0 0-1.3.5 2 2 0 0 0-1.3-.5H2.5z"/><path d="M8 4v9"/></svg>
-      </button>
-      <button id="pv-translate-btn" type="button" title="Translate page" data-i18n-title="translatePageTitle">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6M5.5 2.5V4M3.5 4c.4 2.4 1.6 4.4 3.5 5.6M7.2 4c-.5 2.4-1.8 4.4-3.7 5.6"/><path d="M8.8 13.5l2.4-6 2.3 6M9.6 11.4h3.1"/></svg>
-      </button>
-      <button id="pv-pastego" title="Paste and go" data-i18n-title="pasteGo">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="2.6" width="9.6" height="11.4" rx="1.6"/><path d="M6 2.6v1.6h4V2.6"/><path d="M5.6 8.2h4.8M5.6 10.7h3.2"/></svg>
-      </button>
+      <div id="pv-url-actions" dir="ltr">
+        <button id="pv-reader-btn" type="button" title="Reader mode (Alt+R)" data-i18n-title="readerModeTitle">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h4.2a2 2 0 0 1 1.3.5 2 2 0 0 1 1.3-.5h4.2v9H9.3a2 2 0 0 0-1.3.5 2 2 0 0 0-1.3-.5H2.5z"/><path d="M8 4v9"/></svg>
+        </button>
+        <button id="pv-translate-btn" type="button" title="Translate page" data-i18n-title="translatePageTitle">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6M5.5 2.5V4M3.5 4c.4 2.4 1.6 4.4 3.5 5.6M7.2 4c-.5 2.4-1.8 4.4-3.7 5.6"/><path d="M8.8 13.5l2.4-6 2.3 6M9.6 11.4h3.1"/></svg>
+        </button>
+        <button id="pv-pastego" title="Paste and go" data-i18n-title="pasteGo">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="2.6" width="9.6" height="11.4" rx="1.6"/><path d="M6 2.6v1.6h4V2.6"/><path d="M5.6 8.2h4.8M5.6 10.7h3.2"/></svg>
+        </button>
+      </div>
     </div>
     <div id="pv-bmbar" hidden></div>
     <input id="pv-path" type="text" spellcheck="false" autocomplete="off" hidden dir="ltr">

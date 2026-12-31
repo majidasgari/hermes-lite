@@ -39,13 +39,39 @@ const chromeHtml = indexHtml
     tb.click();
     out.readerIpc = msgs().some(m => m.cmd === 'pv_reader_toggle');
     out.transIpc = msgs().some(m => m.cmd === 'pv_translate_page' && m.lang === 'en');
+
+    function checkRightSide(lang, tab) {
+      window.__boot({ config: { lang }, browserWindow: true, osTheme: 'light' });
+      window.__previewState({ open: true, undocked: true, width: 1200, active: 0, tabs: [tab] });
+      const wrap = document.querySelector('#pv-urlwrap');
+      const wrapRect = wrap.getBoundingClientRect();
+      const siRect = document.querySelector('#pv-siteinfo-btn').getBoundingClientRect();
+      const mid = wrapRect.left + wrapRect.width / 2;
+      const btns = ['#pv-reader-btn', '#pv-translate-btn', '#pv-pastego'].map((s) => {
+        const b = document.querySelector(s);
+        const r = b.getBoundingClientRect();
+        const cs = getComputedStyle(b);
+        return {
+          s,
+          w: cs.width,
+          h: cs.height,
+          onRight: r.left > mid && r.right <= wrapRect.right + 1,
+          noOverlapSi: r.left >= siRect.right - 1,
+        };
+      });
+      return { dir: document.documentElement.dir, wrapW: wrapRect.width, btns };
+    }
+    out.geomFaBlank = checkRightSide('fa', { id: 1, kind: 'web', url: 'about:blank', title: 'New', active: true });
+    out.geomFaView = checkRightSide('fa', { id: 1, kind: 'web', url: 'https://example.com/page', title: 'Ex', active: true });
+    out.geomEnBlank = checkRightSide('en', { id: 1, kind: 'web', url: 'about:blank', title: 'New', active: true });
+    out.geomEnView = checkRightSide('en', { id: 1, kind: 'web', url: 'https://example.com/page', title: 'Ex', active: true });
     document.querySelector('#test-result').textContent = JSON.stringify(out);
   })();</script></body>`);
 
 const f1 = path.join(tmp, 'chrome.html');
 fs.writeFileSync(f1, chromeHtml);
 const dom1 = cp.execFileSync(CHROME, [
-  '--headless=new', '--no-sandbox', '--disable-gpu',
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=1280,860',
   '--virtual-time-budget=3000', '--dump-dom', 'file://' + f1,
 ], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 const m1 = dom1.match(/<pre id="test-result"[^>]*>([\s\S]*?)<\/pre>/);
@@ -55,6 +81,16 @@ assert.strictEqual(r1.readerBtn, true);
 assert.strictEqual(r1.transBtn, true);
 assert.strictEqual(r1.readerIpc, true);
 assert.strictEqual(r1.transIpc, true);
+for (const key of ['geomFaBlank', 'geomFaView', 'geomEnBlank', 'geomEnView']) {
+  const g = r1[key];
+  assert.ok(g && g.wrapW > 200, key + ' wrap width');
+  for (const b of g.btns) {
+    assert.strictEqual(b.w, '22px', key + ' ' + b.s + ' width');
+    assert.strictEqual(b.h, '22px', key + ' ' + b.s + ' height');
+    assert.strictEqual(b.onRight, true, key + ' ' + b.s + ' should be on right side');
+    assert.strictEqual(b.noOverlapSi, true, key + ' ' + b.s + ' should not overlap siteinfo');
+  }
+}
 
 // 2. Check reader.js opens ShadowRoot overlay, switches theme, closes on toggle + translate.js batches & restores
 const pageHtml = `<!doctype html><html><head><title>Sample Article</title></head><body>

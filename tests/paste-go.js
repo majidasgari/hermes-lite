@@ -131,7 +131,7 @@ try {
   assert.strictEqual(r.styleWidth, '22px', 'button width 22px');
   assert.strictEqual(r.styleHeight, '22px', 'button height 22px');
   assert.strictEqual(r.styleDisplay, 'flex', 'button display flex');
-  assert.strictEqual(r.addrPadRight, '36px', 'address padding-right 36px');
+  assert.strictEqual(r.addrPadRight, '84px', 'address padding-right reserves space for url actions');
   assert(r.id1 > 0, 'click sends clipboard_text with id');
   assert.deepStrictEqual(r.nav1, { cmd: 'pv_navigate', url: 'https://example.org/x' }, 'url paste navigates');
   assert.strictEqual(r.addrAfterNav1, 'https://example.org/x', 'address value holds pasted text');
