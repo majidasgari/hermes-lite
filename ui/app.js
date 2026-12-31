@@ -133,6 +133,7 @@
       vaultSyncLast: 'Last sync', vaultSyncNowLabel: 'Now', vaultSyncNow: 'Sync now',
       vaultSyncNever: 'Never', vaultSyncRunning: 'Syncing…',
       vaultSyncSummary: '{b} bookmarks, {h} visits, {c} chats',
+      vaultSyncPulledSummary: '↓ {b} bookmarks, {h} visits, {c} chats',
       vaultSyncAgoMin: '{n} min ago', vaultSyncAgoHour: '{n} hours ago', vaultSyncAgoDay: '{n} days ago',
       vaultSyncDown: 'Secure Vault is not running', vaultSyncLocked: 'Vault is locked',
       vaultSyncMissing: 'This version of Secure Vault does not support this feature',
@@ -558,6 +559,7 @@
       vaultSyncLast: 'آخرین همگام‌سازی', vaultSyncNowLabel: 'همین حالا', vaultSyncNow: 'اکنون همگام‌سازی کن',
       vaultSyncNever: 'هنوز انجام نشده', vaultSyncRunning: 'در حال همگام‌سازی…',
       vaultSyncSummary: '{b} بوک‌مارک، {h} بازدید، {c} گفتگو',
+      vaultSyncPulledSummary: '↓ {b} بوک‌مارک، {h} بازدید، {c} گفتگو',
       vaultSyncAgoMin: '{n} دقیقه پیش', vaultSyncAgoHour: '{n} ساعت پیش', vaultSyncAgoDay: '{n} روز پیش',
       vaultSyncDown: 'گاوصندوق در حال اجرا نیست', vaultSyncLocked: 'گاوصندوق قفل است',
       vaultSyncMissing: 'این نسخهٔ گاوصندوق این قابلیت را ندارد',
@@ -10947,7 +10949,15 @@
         h: Number(sent.history) || 0,
         c: Number(sent.chats) || 0,
       });
-      node.textContent = ago + ' · ' + summary;
+      const pulled = vaultSyncStatusData.pulled && typeof vaultSyncStatusData.pulled === 'object' ? vaultSyncStatusData.pulled : {};
+      const pb = Number(pulled.bookmarks) || 0;
+      const ph = Number(pulled.history) || 0;
+      const pc = Number(pulled.chats) || 0;
+      const parts = [ago, summary];
+      if (pb > 0 || ph > 0 || pc > 0) {
+        parts.push(t('vaultSyncPulledSummary', { b: pb, h: ph, c: pc }));
+      }
+      node.textContent = parts.join(' · ');
     } else {
       node.textContent = t('vaultSyncNever');
     }

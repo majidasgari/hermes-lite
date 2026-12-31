@@ -167,6 +167,178 @@ fn migrate_legacy_json(conn: &Connection, dir: &Path) {
     }
 }
 
+pub fn open_db_at(path: &Path) -> rusqlite::Result<Connection> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let conn = Connection::open(path)?;
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let _ = conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA synchronous=NORMAL;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA cache_size=-8000;",
+    );
+    init_schema(&conn)?;
+    Ok(conn)
+}
+
+pub fn history_sync_merge_in(
+    conn: &Connection,
+    url: &str,
+    title: &str,
+    host: &str,
+    last_visit: i64,
+    visit_count: i64,
+) -> bool {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" || last_visit <= 0 {
+        return false;
+    }
+    let visit_count = visit_count.max(1);
+    let incoming_title = title.trim();
+    let existing: Option<(String, i64, i64)> = conn
+        .query_row(
+            "SELECT title, visit_count, last_visit FROM history WHERE url = ?1",
+            params![url],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+    match existing {
+        None => conn
+            .execute(
+                "INSERT INTO history (url, title, host, visit_count, last_visit)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![url, incoming_title, host, visit_count, last_visit],
+            )
+            .is_ok(),
+        Some((cur_title, cur_visit_count, cur_last_visit)) => {
+            let new_visit_count = cur_visit_count.max(visit_count);
+            let new_last_visit = cur_last_visit.max(last_visit);
+            let new_title = if (last_visit > cur_last_visit && !incoming_title.is_empty())
+                || (cur_title.is_empty() && !incoming_title.is_empty())
+            {
+                incoming_title
+            } else {
+                cur_title.as_str()
+            };
+            if new_title == cur_title
+                && new_visit_count == cur_visit_count
+                && new_last_visit == cur_last_visit
+            {
+                return false;
+            }
+            conn.execute(
+                "UPDATE history SET title = ?1, visit_count = ?2, last_visit = ?3,
+                 host = CASE WHEN ?4 != '' THEN ?4 ELSE host END
+                 WHERE url = ?5",
+                params![new_title, new_visit_count, new_last_visit, host, url],
+            )
+            .map(|n| n > 0)
+            .unwrap_or(false)
+        }
+    }
+}
+
+pub fn history_sync_merge_batch_at(path: &Path, items: &[(String, String, i64, i64)]) -> usize {
+    if items.is_empty() {
+        return 0;
+    }
+    let Ok(mut conn) = open_db_at(path) else {
+        return 0;
+    };
+    let Ok(tx) = conn.transaction() else {
+        return 0;
+    };
+    let mut changed = 0usize;
+    for (url, title, last_visit, visit_count) in items {
+        let host = crate::url_host(url);
+        if history_sync_merge_in(&tx, url, title, &host, *last_visit, *visit_count) {
+            changed += 1;
+        }
+    }
+    let _ = tx.commit();
+    changed
+}
+
+pub fn bookmarks_sync_upsert_in(
+    conn: &Connection,
+    url: &str,
+    title: &str,
+    folder: &str,
+    created_at: i64,
+) -> bool {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return false;
+    }
+    let t = if title.trim().is_empty() {
+        url
+    } else {
+        title.trim()
+    };
+    let f = folder.trim();
+    let ts = if created_at > 0 { created_at } else { now_secs() };
+    let existing: Option<(String, String)> = conn
+        .query_row(
+            "SELECT title, folder FROM bookmarks WHERE url = ?1",
+            params![url],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    match existing {
+        None => {
+            let on_bar = if f.is_empty() { 1 } else { 0 };
+            conn.execute(
+                "INSERT INTO bookmarks (url, title, folder, on_bar, pos, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+                params![url, t, f, on_bar, ts],
+            )
+            .is_ok()
+        }
+        Some((cur_title, cur_folder)) => {
+            if cur_title == t && cur_folder == f {
+                return false;
+            }
+            conn.execute(
+                "UPDATE bookmarks SET title = ?1, folder = ?2 WHERE url = ?3",
+                params![t, f, url],
+            )
+            .map(|n| n > 0)
+            .unwrap_or(false)
+        }
+    }
+}
+
+pub fn bookmarks_sync_apply_at(
+    path: &Path,
+    upserts: &[(String, String, String, i64)],
+    removes: &[String],
+) -> usize {
+    if upserts.is_empty() && removes.is_empty() {
+        return 0;
+    }
+    let Ok(mut conn) = open_db_at(path) else {
+        return 0;
+    };
+    let Ok(tx) = conn.transaction() else {
+        return 0;
+    };
+    let mut changed = 0usize;
+    for (url, title, folder, created_at) in upserts {
+        if bookmarks_sync_upsert_in(&tx, url, title, folder, *created_at) {
+            changed += 1;
+        }
+    }
+    for url in removes {
+        if let Ok(n) = tx.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]) {
+            changed += n;
+        }
+    }
+    let _ = tx.commit();
+    changed
+}
+
 pub fn open_db() -> rusqlite::Result<Connection> {
     static INIT: OnceLock<()> = OnceLock::new();
     let dir = data_dir();
@@ -2072,5 +2244,51 @@ mod tests {
         let page2 = history_page_in(&c, "example", 0, 10);
         assert_eq!(page2["items"][0]["visits"], json!(7));
         assert_eq!(page2["items"][0]["title"], json!("Example Updated"));
+    }
+
+    #[test]
+    fn history_sync_merge_inserts_maxes_and_skips_older() {
+        let c = mem_db();
+        assert!(history_sync_merge_in(&c, "https://a.example/", "A1", "a.example", 100, 2));
+        // Identical or older entry is a no-op
+        assert!(!history_sync_merge_in(&c, "https://a.example/", "Old", "a.example", 90, 1));
+        assert!(!history_sync_merge_in(&c, "https://a.example/", "A1", "a.example", 100, 2));
+        // Higher visit_count alone updates
+        assert!(history_sync_merge_in(&c, "https://a.example/", "Old", "a.example", 95, 5));
+        let p = history_page_in(&c, "a.example", 0, 5);
+        assert_eq!(p["items"][0]["title"], json!("A1"));
+        assert_eq!(p["items"][0]["visits"], json!(5));
+        assert_eq!(p["items"][0]["ts"], json!(100));
+        // Newer timestamp updates title and last_visit
+        assert!(history_sync_merge_in(&c, "https://a.example/", "A2", "a.example", 200, 3));
+        let p2 = history_page_in(&c, "a.example", 0, 5);
+        assert_eq!(p2["items"][0]["title"], json!("A2"));
+        assert_eq!(p2["items"][0]["visits"], json!(5));
+        assert_eq!(p2["items"][0]["ts"], json!(200));
+        // Blank / invalid rejected
+        assert!(!history_sync_merge_in(&c, "about:blank", "X", "", 100, 1));
+        assert!(!history_sync_merge_in(&c, "https://b.example/", "B", "b.example", 0, 1));
+    }
+
+    #[test]
+    fn bookmarks_sync_upsert_sets_on_bar_and_preserves_on_update() {
+        let c = mem_db();
+        assert!(bookmarks_sync_upsert_in(&c, "https://root.example/", "Root", "", 100));
+        assert!(bookmarks_sync_upsert_in(&c, "https://sub.example/", "Sub", "Work", 101));
+        let list = bookmarks_list_in(&c);
+        let items = list["items"].as_array().unwrap();
+        let root = items.iter().find(|i| i["url"] == "https://root.example/").unwrap();
+        let sub = items.iter().find(|i| i["url"] == "https://sub.example/").unwrap();
+        assert_eq!(root["on_bar"], json!(true));
+        assert_eq!(sub["on_bar"], json!(false));
+        // Identical upsert is a no-op
+        assert!(!bookmarks_sync_upsert_in(&c, "https://root.example/", "Root", "", 200));
+        // Update changes title/folder while preserving on_bar
+        assert!(bookmarks_sync_upsert_in(&c, "https://root.example/", "Root New", "Moved", 200));
+        let list2 = bookmarks_list_in(&c);
+        let root2 = list2["items"].as_array().unwrap().iter().find(|i| i["url"] == "https://root.example/").unwrap();
+        assert_eq!(root2["title"], json!("Root New"));
+        assert_eq!(root2["folder"], json!("Moved"));
+        assert_eq!(root2["on_bar"], json!(true));
     }
 }

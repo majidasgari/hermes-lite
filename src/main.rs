@@ -9251,6 +9251,7 @@ const VAULT_SYNC_REQUEST_SECS: u64 = 120;
 static VAULT_SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
 static VAULT_SYNC_FORCE: AtomicBool = AtomicBool::new(false);
 static VAULT_SYNC_STATUS_BUSY: AtomicBool = AtomicBool::new(false);
+static VAULT_SYNC_BROWSER_DIRTY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug, Default)]
 struct VaultHistoryRow {
@@ -9302,6 +9303,7 @@ fn vault_sync_state_default() -> Value {
         "last_ok_ms": 0,
         "last_error": "",
         "last_sent": { "bookmarks": 0, "history": 0, "chats": 0 },
+        "last_pulled": { "bookmarks": 0, "history": 0, "chats": 0 },
         "history": {},
         "bookmarks": {},
         "chats": {},
@@ -9322,13 +9324,15 @@ fn vault_sync_state_load() -> Value {
     if !state.get("last_error").map(|v| v.is_string()).unwrap_or(false) {
         state["last_error"] = json!("");
     }
-    if !state.get("last_sent").map(|v| v.is_object()).unwrap_or(false) {
-        state["last_sent"] = json!({ "bookmarks": 0, "history": 0, "chats": 0 });
-    }
-    if let Some(sent) = state.get_mut("last_sent").and_then(|v| v.as_object_mut()) {
-        for key in ["bookmarks", "history", "chats"] {
-            if !sent.get(key).map(|v| v.is_u64()).unwrap_or(false) {
-                sent.insert(key.to_string(), json!(0));
+    for map_key in ["last_sent", "last_pulled"] {
+        if !state.get(map_key).map(|v| v.is_object()).unwrap_or(false) {
+            state[map_key] = json!({ "bookmarks": 0, "history": 0, "chats": 0 });
+        }
+        if let Some(m) = state.get_mut(map_key).and_then(|v| v.as_object_mut()) {
+            for key in ["bookmarks", "history", "chats"] {
+                if !m.get(key).map(|v| v.is_u64()).unwrap_or(false) {
+                    m.insert(key.to_string(), json!(0));
+                }
             }
         }
     }
@@ -9979,7 +9983,711 @@ fn vault_sync_commit_success(
     state["last_error"] = json!("");
 }
 
-fn vault_sync_tick(shared: &VaultShared, force: bool) {
+fn vault_sync_commit_pulled(
+    state: &mut Value,
+    now: u64,
+    pulled_history: u64,
+    pulled_bookmarks: u64,
+    pulled_chats: u64,
+) {
+    if pulled_history == 0 && pulled_bookmarks == 0 && pulled_chats == 0 {
+        return;
+    }
+    state["last_pulled"] = json!({
+        "bookmarks": pulled_bookmarks,
+        "history": pulled_history,
+        "chats": pulled_chats,
+    });
+    state["last_ok_ms"] = json!(now);
+    state["last_error"] = json!("");
+}
+
+fn vault_sync_pull_history(
+    shared: &VaultShared,
+    browser_db: &Path,
+    state: &mut Value,
+) -> Result<u64, VaultErr> {
+    let mut offset = 0usize;
+    let limit = 500usize;
+    let mut to_merge: Vec<(String, String, i64, i64)> = Vec::new();
+    loop {
+        let path = format!("/api/sync/history?limit={limit}&offset={offset}");
+        let res = match shared.vault_call_timeout("GET", &path, None, VAULT_SYNC_REQUEST_SECS) {
+            Ok(v) => v,
+            Err(e) if e.code == "BRIDGE_MISSING" => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let total = res.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let entries = res
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let fetched = entries.len();
+        for item in entries {
+            let Some(url) = item.get("url").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !vault_sync_http_url(url) {
+                continue;
+            }
+            let title = item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let visited_ms = item
+                .get("visited_at")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let last_visit = visited_ms / 1000;
+            if last_visit <= 0 {
+                continue;
+            }
+            let visit_count = item
+                .get("visit_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1)
+                .max(1);
+            to_merge.push((url.to_string(), title, last_visit, visit_count));
+        }
+        offset += fetched;
+        if fetched == 0 || offset >= total {
+            break;
+        }
+    }
+    if to_merge.is_empty() {
+        return Ok(0);
+    }
+    let changed = browser_db::history_sync_merge_batch_at(browser_db, &to_merge) as u64;
+    if !state.get("history").map(|v| v.is_object()).unwrap_or(false) {
+        state["history"] = json!({});
+    }
+    if let Some(obj) = state.get_mut("history").and_then(|v| v.as_object_mut()) {
+        for (url, _, last_visit, _) in &to_merge {
+            let prev = obj.get(url).and_then(|v| v.as_i64()).unwrap_or(0);
+            if *last_visit > prev {
+                obj.insert(url.clone(), json!(*last_visit));
+            }
+        }
+    }
+    // Keep checkpoints aligned with any higher local last_visit so next push doesn't churn
+    let local_rows = vault_sync_read_history(browser_db);
+    if let Some(obj) = state.get_mut("history").and_then(|v| v.as_object_mut()) {
+        for row in local_rows {
+            if obj.contains_key(&row.url) {
+                let prev = obj.get(&row.url).and_then(|v| v.as_i64()).unwrap_or(0);
+                if row.last_visit > prev {
+                    obj.insert(row.url, json!(row.last_visit));
+                }
+            }
+        }
+    }
+    Ok(changed)
+}
+
+fn vault_sync_reconcile_bookmarks(
+    local_rows: &[VaultBookmarkRow],
+    remote_rows: &[(String, String, String, i64)],
+    state: &Value,
+) -> (
+    Vec<(String, String, String, i64)>,
+    Vec<String>,
+    Vec<(String, String)>,
+    Vec<String>,
+) {
+    let local_map: HashMap<&str, &VaultBookmarkRow> =
+        local_rows.iter().map(|r| (r.url.as_str(), r)).collect();
+    let cp_map = state.get("bookmarks").and_then(|v| v.as_object());
+    let mut remote_urls: HashSet<&str> = HashSet::new();
+    let mut upserts: Vec<(String, String, String, i64)> = Vec::new();
+    let mut cp_updates: Vec<(String, String)> = Vec::new();
+
+    for (url, title, category, created_at) in remote_rows {
+        let norm_cat = category.trim().to_string();
+        let remote_val = format!("{title}\u{0}{norm_cat}");
+        remote_urls.insert(url.as_str());
+        match local_map.get(url.as_str()) {
+            None => {
+                upserts.push((url.clone(), title.clone(), norm_cat, *created_at));
+                cp_updates.push((url.clone(), remote_val));
+            }
+            Some(local) => {
+                let local_val = vault_sync_bookmark_value(local);
+                let cp_val = cp_map.and_then(|m| m.get(url)).and_then(|v| v.as_str());
+                if local_val != remote_val && cp_val == Some(local_val.as_str()) {
+                    upserts.push((url.clone(), title.clone(), norm_cat, *created_at));
+                    cp_updates.push((url.clone(), remote_val));
+                } else if local_val == remote_val {
+                    cp_updates.push((url.clone(), remote_val));
+                }
+            }
+        }
+    }
+
+    let mut removes: Vec<String> = Vec::new();
+    let mut cp_removes: Vec<String> = Vec::new();
+    if let Some(cp_map) = cp_map {
+        for (url, cp_v) in cp_map {
+            if remote_urls.contains(url.as_str()) {
+                continue;
+            }
+            let Some(cp_str) = cp_v.as_str() else {
+                cp_removes.push(url.clone());
+                continue;
+            };
+            match local_map.get(url.as_str()) {
+                Some(local) => {
+                    if vault_sync_bookmark_value(local) == cp_str {
+                        removes.push(url.clone());
+                        cp_removes.push(url.clone());
+                    }
+                }
+                None => {
+                    cp_removes.push(url.clone());
+                }
+            }
+        }
+    }
+    removes.sort();
+    cp_removes.sort();
+    (upserts, removes, cp_updates, cp_removes)
+}
+
+fn vault_sync_pull_bookmarks(
+    shared: &VaultShared,
+    browser_db: &Path,
+    state: &mut Value,
+) -> Result<u64, VaultErr> {
+    let mut offset = 0usize;
+    let limit = 500usize;
+    // url -> (title, category, created_at_secs, updated_at_ms)
+    let mut remote_by_url: HashMap<String, (String, String, i64, i64)> = HashMap::new();
+    loop {
+        let path = format!("/api/sync/bookmarks?limit={limit}&offset={offset}");
+        let res = match shared.vault_call_timeout("GET", &path, None, VAULT_SYNC_REQUEST_SECS) {
+            Ok(v) => v,
+            Err(e) if e.code == "BRIDGE_MISSING" => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let total = res.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let bookmarks = res
+            .get("bookmarks")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let fetched = bookmarks.len();
+        for item in bookmarks {
+            let Some(url) = item.get("url").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !vault_sync_http_url(url) {
+                continue;
+            }
+            let title = item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let category = item
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let created_secs = item
+                .get("created_at")
+                .and_then(|v| v.as_i64())
+                .map(|ms| ms / 1000)
+                .unwrap_or(0);
+            let updated_ms = item
+                .get("updated_at")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let replace = match remote_by_url.get(url) {
+                None => true,
+                Some((_, _, _, prev_u)) => updated_ms >= *prev_u,
+            };
+            if replace {
+                remote_by_url.insert(url.to_string(), (title, category, created_secs, updated_ms));
+            }
+        }
+        offset += fetched;
+        if fetched == 0 || offset >= total {
+            break;
+        }
+    }
+    let remote_rows: Vec<(String, String, String, i64)> = remote_by_url
+        .into_iter()
+        .map(|(url, (title, cat, created_secs, _))| (url, title, cat, created_secs))
+        .collect();
+    let local_rows = vault_sync_read_bookmarks(browser_db);
+    let (upserts, removes, cp_updates, cp_removes) =
+        vault_sync_reconcile_bookmarks(&local_rows, &remote_rows, state);
+    let changed = browser_db::bookmarks_sync_apply_at(browser_db, &upserts, &removes) as u64;
+    if !state.get("bookmarks").map(|v| v.is_object()).unwrap_or(false) {
+        state["bookmarks"] = json!({});
+    }
+    if let Some(obj) = state.get_mut("bookmarks").and_then(|v| v.as_object_mut()) {
+        for (url, val) in cp_updates {
+            obj.insert(url, json!(val));
+        }
+        for url in cp_removes {
+            obj.remove(&url);
+        }
+    }
+    Ok(changed)
+}
+
+fn vault_sync_source_from_tags(tags: &[String]) -> &'static str {
+    for t in tags {
+        match t.as_str() {
+            "تلگرام" => return "telegram",
+            "ACP" => return "acp",
+            "CLI" => return "cli",
+            _ => {}
+        }
+    }
+    "desktop"
+}
+
+fn vault_sync_local_sid(chat_id: &str) -> &str {
+    chat_id.strip_prefix("hermes-").unwrap_or(chat_id)
+}
+
+fn vault_sync_state_db_ready(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let Some(conn) = vault_sync_open_ro(path) else {
+        return false;
+    };
+    let has_sessions: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sessions'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let has_messages: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='messages'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    has_sessions > 0 && has_messages > 0
+}
+
+fn vault_sync_deterministic_uid(sid: &str, idx: usize, role: &str, ts_ms: u64) -> String {
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0x84222325cbf29ce4;
+    for b in sid.bytes().chain(std::iter::once(0)).chain(role.bytes()) {
+        h1 ^= b as u64;
+        h1 = h1.wrapping_mul(0x100000001b3);
+        h2 ^= (b as u64).rotate_left(7);
+        h2 = h2.wrapping_mul(0x9e3779b97f4a7c15);
+    }
+    h1 ^= idx as u64;
+    h1 = h1.wrapping_mul(0x100000001b3);
+    h2 ^= ts_ms;
+    h2 = h2.wrapping_mul(0x9e3779b97f4a7c15);
+    format!("{h1:016x}{h2:016x}")
+}
+
+fn vault_sync_merge_chat_into_state_db(
+    path: &Path,
+    chat: &VaultChat,
+    include_thinking: bool,
+    busy_ids: &HashSet<String>,
+) -> Result<bool, String> {
+    if chat.messages.is_empty() {
+        return Ok(false);
+    }
+    let sid = vault_sync_local_sid(&chat.id);
+    if sid.is_empty() || busy_ids.contains(sid) {
+        return Ok(false);
+    }
+    let mut conn = rusqlite::Connection::open(path).map_err(|e| e.to_string())?;
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    let existing_title: Option<String> = tx
+        .query_row(
+            "SELECT COALESCE(title, '') FROM sessions WHERE id = ?1",
+            rusqlite::params![sid],
+            |r| r.get(0),
+        )
+        .ok();
+
+    let started_secs = if chat.chat_time > 0 {
+        (chat.chat_time as f64) / 1000.0
+    } else {
+        (vault_sync_now_ms() as f64) / 1000.0
+    };
+    let clean_title = chat.title.trim();
+
+    match existing_title {
+        None => {
+            let source = vault_sync_source_from_tags(&chat.tags);
+            let last_ts_secs = chat
+                .messages
+                .last()
+                .map(|m| m.timestamp_ms)
+                .filter(|&ms| ms > 0)
+                .map(|ms| (ms as f64) / 1000.0)
+                .unwrap_or(started_secs);
+            let model_opt: Option<&str> = if chat.model.trim().is_empty() {
+                None
+            } else {
+                Some(chat.model.trim())
+            };
+            let title_opt: Option<&str> = if clean_title.is_empty() {
+                None
+            } else {
+                Some(clean_title)
+            };
+            let msg_count = chat.messages.len() as i64;
+            tx.execute(
+                "INSERT INTO sessions (id, source, title, title_source, started_at, last_activity_at, model, message_count, archived, hidden, pinned)
+                 VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7, 0, 0, 0)",
+                rusqlite::params![sid, source, title_opt, started_secs, last_ts_secs, model_opt, msg_count],
+            )
+            .map_err(|e| e.to_string())?;
+            for (idx, msg) in chat.messages.iter().enumerate() {
+                let ts_secs = if msg.timestamp_ms > 0 {
+                    (msg.timestamp_ms as f64) / 1000.0
+                } else {
+                    started_secs + (idx as f64) * 0.01
+                };
+                let reasoning: Option<&str> = if include_thinking && msg.role == "assistant" {
+                    msg.thinking.as_deref().filter(|s| !s.is_empty())
+                } else {
+                    None
+                };
+                let finish: Option<&str> = if msg.role == "assistant" {
+                    Some("stop")
+                } else {
+                    None
+                };
+                let uid = vault_sync_deterministic_uid(sid, idx, &msg.role, msg.timestamp_ms);
+                tx.execute(
+                    "INSERT INTO messages (session_id, role, content, timestamp, reasoning, message_uid, active, compacted, finish_reason)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+                    rusqlite::params![sid, msg.role, msg.content, ts_secs, reasoning, uid, finish],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            let _ = tx.execute(
+                "UPDATE messages SET display_order = id WHERE session_id = ?1 AND display_order IS NULL",
+                rusqlite::params![sid],
+            );
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        Some(local_title) => {
+            let local_count: usize = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT role, content, display_kind, timestamp, reasoning FROM messages
+                         WHERE session_id = ?1 AND role IN ('user','assistant') ORDER BY id ASC",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map(rusqlite::params![sid], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, Option<String>>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                            r.get::<_, Option<f64>>(3)?,
+                            r.get::<_, Option<String>>(4)?,
+                        ))
+                    })
+                    .map_err(|e| e.to_string())?;
+                let mut count = 0usize;
+                for row in rows.filter_map(Result::ok) {
+                    if vault_sync_message(
+                        &row.0,
+                        row.1.as_deref(),
+                        row.2.as_deref(),
+                        row.3,
+                        row.4.as_deref(),
+                        include_thinking,
+                    )
+                    .is_some()
+                    {
+                        count += 1;
+                    }
+                }
+                count
+            };
+            if chat.messages.len() > local_count {
+                let mut last_ts_secs = started_secs;
+                for (idx, msg) in chat.messages.iter().enumerate().skip(local_count) {
+                    let ts_secs = if msg.timestamp_ms > 0 {
+                        (msg.timestamp_ms as f64) / 1000.0
+                    } else {
+                        started_secs + (idx as f64) * 0.01
+                    };
+                    if ts_secs > last_ts_secs {
+                        last_ts_secs = ts_secs;
+                    }
+                    let reasoning: Option<&str> = if include_thinking && msg.role == "assistant" {
+                        msg.thinking.as_deref().filter(|s| !s.is_empty())
+                    } else {
+                        None
+                    };
+                    let finish: Option<&str> = if msg.role == "assistant" {
+                        Some("stop")
+                    } else {
+                        None
+                    };
+                    let uid = vault_sync_deterministic_uid(sid, idx, &msg.role, msg.timestamp_ms);
+                    tx.execute(
+                        "INSERT INTO messages (session_id, role, content, timestamp, reasoning, message_uid, active, compacted, finish_reason)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+                        rusqlite::params![sid, msg.role, msg.content, ts_secs, reasoning, uid, finish],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                let _ = tx.execute(
+                    "UPDATE messages SET display_order = id WHERE session_id = ?1 AND display_order IS NULL",
+                    rusqlite::params![sid],
+                );
+                let _ = tx.execute(
+                    "UPDATE sessions SET
+                       message_count = (SELECT COUNT(*) FROM messages WHERE session_id = ?1),
+                       last_activity_at = MAX(COALESCE(last_activity_at, 0), ?2),
+                       title = CASE WHEN COALESCE(title, '') = '' AND ?3 != '' THEN ?3 ELSE title END,
+                       title_source = CASE WHEN COALESCE(title, '') = '' AND ?3 != '' THEN 'user' ELSE title_source END
+                     WHERE id = ?1",
+                    rusqlite::params![sid, last_ts_secs, clean_title],
+                );
+                tx.commit().map_err(|e| e.to_string())?;
+                Ok(true)
+            } else if local_title.trim().is_empty() && !clean_title.is_empty() {
+                tx.execute(
+                    "UPDATE sessions SET title = ?2, title_source = 'user' WHERE id = ?1 AND COALESCE(title, '') = ''",
+                    rusqlite::params![sid, clean_title],
+                )
+                .map_err(|e| e.to_string())?;
+                tx.commit().map_err(|e| e.to_string())?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+    }
+}
+
+fn vault_sync_parse_fetched_chat(v: &Value, include_thinking: bool) -> Option<VaultChat> {
+    let id = v.get("id").and_then(|x| x.as_str())?.trim().to_string();
+    if id.is_empty() {
+        return None;
+    }
+    let title = v
+        .get("title")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let chat_time = v.get("chat_time").and_then(|x| x.as_u64()).unwrap_or(0);
+    let project = v
+        .get("project")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let model = v
+        .get("model")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let tags: Vec<String> = v
+        .get("tags")
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let messages: Vec<VaultSyncMessage> = v
+        .get("messages")
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| {
+                    let role = m.get("role").and_then(|x| x.as_str())?;
+                    if role != "user" && role != "assistant" {
+                        return None;
+                    }
+                    let content = m.get("content").and_then(|x| x.as_str())?.trim().to_string();
+                    if content.is_empty() {
+                        return None;
+                    }
+                    let timestamp_ms = m.get("timestamp").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let thinking = if include_thinking && role == "assistant" {
+                        m.get("thinking")
+                            .and_then(|x| x.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
+                    Some(VaultSyncMessage {
+                        role: role.to_string(),
+                        content,
+                        timestamp_ms,
+                        thinking,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if messages.is_empty() {
+        return None;
+    }
+    Some(VaultChat {
+        id,
+        title,
+        chat_time,
+        project,
+        model,
+        tags,
+        messages,
+    })
+}
+
+fn vault_sync_pull_chats(
+    shared: &VaultShared,
+    state_db: &Path,
+    state: &mut Value,
+    include_thinking: bool,
+) -> Result<u64, VaultErr> {
+    if !vault_sync_state_db_ready(state_db) {
+        return Ok(0);
+    }
+    let mut offset = 0usize;
+    let limit = 200usize;
+    let mut remote_summaries: Vec<(String, usize, String)> = Vec::new();
+    loop {
+        let path = format!("/api/sync/chats?limit={limit}&offset={offset}");
+        let res = match shared.vault_call_timeout("GET", &path, None, VAULT_SYNC_REQUEST_SECS) {
+            Ok(v) => v,
+            Err(e) if e.code == "BRIDGE_MISSING" => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let total = res.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let chats = res
+            .get("chats")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let fetched = chats.len();
+        for item in chats {
+            let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let msg_count = item
+                .get("message_count")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let title = item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            remote_summaries.push((id.to_string(), msg_count, title));
+        }
+        offset += fetched;
+        if fetched == 0 || offset >= total {
+            break;
+        }
+    }
+    if remote_summaries.is_empty() {
+        return Ok(0);
+    }
+    let busy_ids: HashSet<String> = vault_sync_open_ro(state_db)
+        .map(|conn| busy_sessions(&conn).into_iter().collect())
+        .unwrap_or_default();
+    let local_chats = vault_sync_build_chats_at(state_db, include_thinking);
+    let local_map: HashMap<String, (usize, bool)> = local_chats
+        .into_iter()
+        .map(|c| {
+            let empty_title = c.title.trim().is_empty() || c.title == "چت هرمس";
+            (c.id, (c.messages.len(), empty_title))
+        })
+        .collect();
+
+    let mut ids_to_fetch: Vec<String> = Vec::new();
+    for (id, remote_count, remote_title) in remote_summaries {
+        let sid = vault_sync_local_sid(&id);
+        if busy_ids.contains(sid) {
+            continue;
+        }
+        match local_map.get(&id) {
+            None => ids_to_fetch.push(id),
+            Some(&(local_count, local_title_empty)) => {
+                if remote_count > local_count
+                    || (local_title_empty && !remote_title.is_empty())
+                {
+                    ids_to_fetch.push(id);
+                }
+            }
+        }
+    }
+    if ids_to_fetch.is_empty() {
+        return Ok(0);
+    }
+
+    let mut pulled = 0u64;
+    for chunk in ids_to_fetch.chunks(VAULT_SYNC_CHAT_BATCH) {
+        let body = json!({
+            "ids": chunk,
+            "include_thinking": include_thinking,
+        });
+        let res = match shared.vault_call_timeout(
+            "POST",
+            "/api/sync/chats/fetch",
+            Some(&body),
+            VAULT_SYNC_REQUEST_SECS,
+        ) {
+            Ok(v) => v,
+            Err(e) if e.code == "BRIDGE_MISSING" => return Ok(pulled),
+            Err(e) => return Err(e),
+        };
+        let fetched = res
+            .get("chats")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut batch_changed = false;
+        for raw in fetched {
+            let Some(chat) = vault_sync_parse_fetched_chat(&raw, include_thinking) else {
+                continue;
+            };
+            match vault_sync_merge_chat_into_state_db(state_db, &chat, include_thinking, &busy_ids) {
+                Ok(changed) => {
+                    if changed {
+                        pulled += 1;
+                        batch_changed = true;
+                    }
+                    let sig = vault_sync_chat_signature(&chat, include_thinking);
+                    vault_sync_set_state_value(state, "chats", &chat.id, json!(sig));
+                }
+                Err(_) => {}
+            }
+        }
+        if batch_changed || !chunk.is_empty() {
+            vault_sync_state_save(state);
+        }
+    }
+    Ok(pulled)
+}
+
+fn vault_sync_tick(shared: &VaultShared, js_tx: Option<&mpsc::Sender<String>>, force: bool) {
     let cfg = load_config();
     let sync_browser = cfg["vaultSyncBrowser"].as_bool().unwrap_or(false);
     let sync_chats = cfg["vaultSyncChats"].as_bool().unwrap_or(false);
@@ -10021,12 +10729,16 @@ fn vault_sync_tick(shared: &VaultShared, force: bool) {
     let mut sent_history: u64 = 0;
     let mut sent_bookmarks: u64 = 0;
     let mut sent_chats: u64 = 0;
+    let mut pulled_history: u64 = 0;
+    let mut pulled_bookmarks: u64 = 0;
+    let mut pulled_chats: u64 = 0;
     let mut wrote_any = false;
     let mut chat_too_large = false;
 
     let mut history_batches: Vec<Vec<VaultHistoryRow>> = Vec::new();
     let mut bookmark_work: Vec<(Vec<VaultBookmarkRow>, Vec<String>)> = Vec::new();
     let browser_db = home().join(".local/share/hermes-lite/browser.db");
+    let state_db = home().join(".hermes/state.db");
     if sync_browser {
         let history_rows = vault_sync_read_history(&browser_db);
         let changes = vault_sync_history_changes(&history_rows, &state);
@@ -10051,21 +10763,13 @@ fn vault_sync_tick(shared: &VaultShared, force: bool) {
     let mut chat_pending: Vec<VaultChatPending> = Vec::new();
     let mut chat_chars: Vec<usize> = Vec::new();
     if sync_chats {
-        let chats =
-            vault_sync_build_chats_at(&home().join(".hermes/state.db"), include_thinking);
+        let chats = vault_sync_build_chats_at(&state_db, include_thinking);
         chat_pending = vault_sync_changed_chats(chats, &state, include_thinking);
         chat_chars = chat_pending
             .iter()
             .map(|pending| vault_sync_chat_chars(&pending.chat))
             .collect();
         chat_too_large = vault_sync_chat_oversized(&chat_chars);
-    }
-
-    if history_batches.is_empty() && bookmark_work.is_empty() && chat_pending.is_empty() {
-        state["last_ok_ms"] = json!(now);
-        state["last_error"] = json!("");
-        vault_sync_state_save(&state);
-        return;
     }
 
     let mut failure: Option<String> = None;
@@ -10198,7 +10902,54 @@ fn vault_sync_tick(shared: &VaultShared, force: bool) {
         }
     }
 
-    if wrote_any && trigger {
+    if failure.is_none() && sync_browser {
+        match vault_sync_pull_history(shared, &browser_db, &mut state) {
+            Ok(n) => {
+                pulled_history = n;
+                vault_sync_state_save(&state);
+            }
+            Err(e) => {
+                failure = Some(e.code);
+            }
+        }
+    }
+
+    if failure.is_none() && sync_browser {
+        match vault_sync_pull_bookmarks(shared, &browser_db, &mut state) {
+            Ok(n) => {
+                pulled_bookmarks = n;
+                vault_sync_state_save(&state);
+            }
+            Err(e) => {
+                failure = Some(e.code);
+            }
+        }
+    }
+
+    if failure.is_none() && sync_chats {
+        match vault_sync_pull_chats(shared, &state_db, &mut state, include_thinking) {
+            Ok(n) => {
+                pulled_chats = n;
+            }
+            Err(e) => {
+                failure = Some(e.code);
+            }
+        }
+    }
+
+    if pulled_history > 0 || pulled_bookmarks > 0 {
+        VAULT_SYNC_BROWSER_DIRTY.store(true, Ordering::Release);
+    }
+    if pulled_chats > 0 {
+        if let Some(tx) = js_tx {
+            let _ = tx.send(format!(
+                "window.__sessionsLoaded && window.__sessionsLoaded({})",
+                sessions()
+            ));
+        }
+    }
+
+    if (wrote_any || force) && trigger && failure.is_none() {
         let _ = shared.vault_call("POST", "/api/sync/vault-now", Some(&json!({})));
     }
 
@@ -10216,22 +10967,32 @@ fn vault_sync_tick(shared: &VaultShared, force: bool) {
                 sent_bookmarks,
                 sent_chats,
             );
-            if chat_too_large {
-                state["last_error"] = json!(VAULT_SYNC_CHAT_TOO_LARGE_CODE);
-            }
+            vault_sync_commit_pulled(
+                &mut state,
+                now,
+                pulled_history,
+                pulled_bookmarks,
+                pulled_chats,
+            );
+            state["last_ok_ms"] = json!(now);
+            state["last_error"] = if chat_too_large {
+                json!(VAULT_SYNC_CHAT_TOO_LARGE_CODE)
+            } else {
+                json!("")
+            };
             vault_sync_state_save(&state);
         }
     }
 }
 
-fn vault_sync_loop(shared: VaultShared) {
+fn vault_sync_loop(shared: VaultShared, js_tx: mpsc::Sender<String>) {
     std::thread::spawn(move || loop {
-        vault_sync_tick(&shared, false);
+        vault_sync_tick(&shared, Some(&js_tx), false);
         std::thread::sleep(Duration::from_secs(20));
     });
 }
 
-fn vault_sync_spawn_now(shared: VaultShared) {
+fn vault_sync_spawn_now(shared: VaultShared, js_tx: mpsc::Sender<String>) {
     let cfg = load_config();
     if !cfg["vaultSyncBrowser"].as_bool().unwrap_or(false)
         && !cfg["vaultSyncChats"].as_bool().unwrap_or(false)
@@ -10240,7 +11001,7 @@ fn vault_sync_spawn_now(shared: VaultShared) {
     }
     VAULT_SYNC_FORCE.store(true, Ordering::Relaxed);
     std::thread::spawn(move || {
-        vault_sync_tick(&shared, true);
+        vault_sync_tick(&shared, Some(&js_tx), true);
     });
 }
 
@@ -10249,6 +11010,7 @@ fn vault_sync_status_payload(shared: &VaultShared, cfg: &Value) -> Value {
     let running = VAULT_SYNC_RUNNING.load(Ordering::Relaxed);
     let last = state["last_ok_ms"].as_u64().unwrap_or(0);
     let sent = state["last_sent"].clone();
+    let pulled = state["last_pulled"].clone();
     let error = state["last_error"].as_str().unwrap_or("").to_string();
     let sync_browser = cfg["vaultSyncBrowser"].as_bool().unwrap_or(false);
     let sync_chats = cfg["vaultSyncChats"].as_bool().unwrap_or(false);
@@ -10291,6 +11053,7 @@ fn vault_sync_status_payload(shared: &VaultShared, cfg: &Value) -> Value {
         "running": running,
         "last": last,
         "sent": sent,
+        "pulled": pulled,
         "error": error,
     })
 }
@@ -19949,7 +20712,7 @@ impl PreviewCtl {
                 vault_spawn_sync_status(self.js_tx.clone(), self.vault.clone(), load_config());
             }
             "vault_sync_now" => {
-                vault_sync_spawn_now(self.vault.clone());
+                vault_sync_spawn_now(self.vault.clone(), self.js_tx.clone());
             }
             "vault_folders" => {
                 vault_spawn_folders(
@@ -20305,7 +21068,7 @@ impl PreviewCtl {
                 vault_spawn_sync_status(self.js_tx.clone(), self.vault.clone(), load_config());
             }
             "vault_sync_now" => {
-                vault_sync_spawn_now(self.vault.clone());
+                vault_sync_spawn_now(self.vault.clone(), self.js_tx.clone());
             }
             "vault_folders" => {
                 vault_spawn_folders(
@@ -23349,7 +24112,7 @@ fn main() {
                         );
                     }
                     "vault_sync_now" => {
-                        vault_sync_spawn_now(pv_ipc.vault.clone());
+                        vault_sync_spawn_now(pv_ipc.vault.clone(), js_tx_ui.clone());
                     }
                     "vault_folders" => {
                         vault_spawn_folders(
@@ -23983,13 +24746,17 @@ fn main() {
         start_wake_listener(js_tx_shortcut);
         watch_os_theme(js_tx.clone());
         dashboard::start_scheduler(js_tx.clone(), load_config, os_theme, file_server);
-        vault_sync_loop(pvctl.vault.clone());
+        vault_sync_loop(pvctl.vault.clone(), js_tx.clone());
 
         // Preview bridge: the unix-socket shim (scripts/preview_mcp.py) drives any tab.
         let pv_br = pvctl.clone();
         let popup_rx = Rc::new(RefCell::new(popup_rx));
         let bridge_rx = bridge_rx.clone();
         qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
+            if VAULT_SYNC_BROWSER_DIRTY.swap(false, Ordering::AcqRel) {
+                pv_br.bump_meta();
+                pv_br.push_state();
+            }
             // Popup windows (window.open / target=_blank / middle-click / Ctrl+Click) open in their originating window.
             let popup_urls: Vec<(String, bool, u64, bool, PopupOrigin)> = popup_rx.borrow_mut().try_iter().collect();
             for (u, private, container, bg, origin) in popup_urls {
@@ -28141,6 +28908,154 @@ Match host foo
             .all(|c| c.messages.iter().all(|m| m.thinking.is_none())));
         drop(chats);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vault_sync_reconcile_bookmarks_three_way() {
+        let local = vec![
+            // untouched locally, edited remotely -> update
+            VaultBookmarkRow { url: "https://edited-remote.example/".into(), title: "Old".into(), category: "".into() },
+            // untouched locally, deleted remotely -> remove
+            VaultBookmarkRow { url: "https://deleted-remote.example/".into(), title: "Gone".into(), category: "cat".into() },
+            // edited locally since checkpoint -> local wins even if remote differs
+            VaultBookmarkRow { url: "https://edited-local.example/".into(), title: "LocalNew".into(), category: "".into() },
+        ];
+        let remote = vec![
+            ("https://added-remote.example/".into(), "Added".into(), "News".into(), 100),
+            ("https://edited-remote.example/".into(), "RemoteNew".into(), "Work".into(), 101),
+            ("https://edited-local.example/".into(), "Old".into(), "".into(), 102),
+        ];
+        let state = json!({
+            "bookmarks": {
+                "https://edited-remote.example/": "Old\u{0}",
+                "https://deleted-remote.example/": "Gone\u{0}cat",
+                "https://edited-local.example/": "Old\u{0}",
+            }
+        });
+        let (upserts, removes, cp_updates, cp_removes) =
+            vault_sync_reconcile_bookmarks(&local, &remote, &state);
+        assert_eq!(upserts.len(), 2);
+        assert!(upserts.iter().any(|u| u.0 == "https://added-remote.example/" && u.2 == "News"));
+        assert!(upserts.iter().any(|u| u.0 == "https://edited-remote.example/" && u.1 == "RemoteNew"));
+        assert_eq!(removes, vec!["https://deleted-remote.example/".to_string()]);
+        assert_eq!(cp_removes, vec!["https://deleted-remote.example/".to_string()]);
+        assert!(cp_updates.iter().any(|(u, v)| u == "https://edited-remote.example/" && v == "RemoteNew\u{0}Work"));
+    }
+
+    #[test]
+    fn vault_sync_merge_chat_into_state_db_inserts_appends_and_respects_busy() {
+        let dir = std::env::temp_dir().join(format!(
+            "hl-sync-merge-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let db = dir.join("state.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                title TEXT,
+                title_source TEXT,
+                started_at REAL NOT NULL,
+                last_activity_at REAL,
+                model TEXT,
+                cwd TEXT,
+                message_count INTEGER DEFAULT 0,
+                archived INTEGER DEFAULT 0,
+                hidden INTEGER DEFAULT 0,
+                pinned INTEGER DEFAULT 0
+             );
+             CREATE TABLE messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT,
+                tool_calls TEXT,
+                tool_name TEXT,
+                tool_call_id TEXT,
+                timestamp REAL NOT NULL,
+                reasoning TEXT,
+                reasoning_content TEXT,
+                display_kind TEXT,
+                display_order INTEGER,
+                message_uid TEXT,
+                active INTEGER DEFAULT 1,
+                compacted INTEGER DEFAULT 0,
+                finish_reason TEXT
+             );",
+        )
+        .unwrap();
+        drop(conn);
+
+        assert!(vault_sync_state_db_ready(&db));
+        let busy = HashSet::new();
+        let remote_new = VaultChat {
+            id: "hermes-r1".into(),
+            title: "Remote Chat".into(),
+            chat_time: 2_000_000,
+            project: String::new(),
+            model: "m1".into(),
+            tags: vec!["تلگرام".into()],
+            messages: vec![
+                VaultSyncMessage { role: "user".into(), content: "hi".into(), timestamp_ms: 2_000_100, thinking: None },
+                VaultSyncMessage { role: "assistant".into(), content: "hello".into(), timestamp_ms: 2_000_200, thinking: Some("hmm".into()) },
+            ],
+        };
+        assert_eq!(vault_sync_merge_chat_into_state_db(&db, &remote_new, true, &busy), Ok(true));
+        let rows = tail_rows_at(&db, "r1", None, None, 10);
+        assert_eq!(rows["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(rows["rows"][1]["reasoning"], json!("hmm"));
+
+        // Re-running same chat is a no-op
+        assert_eq!(vault_sync_merge_chat_into_state_db(&db, &remote_new, true, &busy), Ok(false));
+
+        // Insert an interleaved tool row and verify appending keeps it untouched
+        {
+            let c = rusqlite::Connection::open(&db).unwrap();
+            c.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('r1', 'tool', 'ok', 2000.15)",
+                [],
+            ).unwrap();
+        }
+        let mut remote_more = remote_new.clone();
+        remote_more.messages.push(VaultSyncMessage {
+            role: "user".into(),
+            content: "follow up".into(),
+            timestamp_ms: 2_001_000,
+            thinking: None,
+        });
+        assert_eq!(vault_sync_merge_chat_into_state_db(&db, &remote_more, true, &busy), Ok(true));
+        let rows2 = tail_rows_at(&db, "r1", None, None, 10);
+        assert_eq!(rows2["rows"].as_array().unwrap().len(), 4);
+        assert!(rows2["rows"].as_array().unwrap().iter().any(|r| r["role"] == "tool"));
+        assert_eq!(rows2["rows"][3]["content"], json!("follow up"));
+
+        // Busy session is skipped
+        let mut busy_set = HashSet::new();
+        busy_set.insert("r1".to_string());
+        remote_more.messages.push(VaultSyncMessage {
+            role: "assistant".into(),
+            content: "blocked".into(),
+            timestamp_ms: 2_002_000,
+            thinking: None,
+        });
+        assert_eq!(vault_sync_merge_chat_into_state_db(&db, &remote_more, true, &busy_set), Ok(false));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vault_sync_commit_pulled_updates_state() {
+        let mut state = vault_sync_state_default();
+        vault_sync_commit_pulled(&mut state, 500, 0, 0, 0);
+        assert_eq!(state["last_ok_ms"], json!(0));
+        vault_sync_commit_pulled(&mut state, 500, 2, 3, 4);
+        assert_eq!(state["last_ok_ms"], json!(500));
+        assert_eq!(state["last_pulled"], json!({ "bookmarks": 3, "history": 2, "chats": 4 }));
     }
 
     #[test]

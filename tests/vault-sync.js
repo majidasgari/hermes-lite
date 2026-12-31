@@ -142,6 +142,20 @@ async function vaultSyncTest() {
     const fiveMinAgo = Date.now() - 5 * 60 * 1000;
     window.__vaultSyncStatus({ state: 'ok', running: false, last: fiveMinAgo, sent: { bookmarks: 3, history: 4, chats: 5 }, error: '' });
     out.minText = text('#pbs-sync-last');
+    window.__vaultSyncStatus({
+      state: 'ok', running: false, last: fiveMinAgo,
+      sent: { bookmarks: 3, history: 4, chats: 5 },
+      pulled: { bookmarks: 2, history: 6, chats: 1 },
+      error: '',
+    });
+    out.pulledText = text('#pbs-sync-last');
+    window.__vaultSyncStatus({
+      state: 'ok', running: false, last: fiveMinAgo,
+      sent: { bookmarks: 3, history: 4, chats: 5 },
+      pulled: { bookmarks: 0, history: 0, chats: 0 },
+      error: '',
+    });
+    out.pulledZeroText = text('#pbs-sync-last');
     const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
     window.__vaultSyncStatus({ state: 'ok', running: false, last: twoHoursAgo, sent: { bookmarks: 3, history: 4, chats: 5 }, error: '' });
     out.hourText = text('#pbs-sync-last');
@@ -198,6 +212,8 @@ try {
   assert.strictEqual(r.neverText, 'هنوز انجام نشده', 'never synced text');
   assert(r.minText.includes('5 دقیقه پیش'), 'minute ago text: ' + r.minText);
   assert(r.minText.includes('3 بوک‌مارک') && r.minText.includes('4 بازدید') && r.minText.includes('5 گفتگو'), 'summary text: ' + r.minText);
+  assert(r.pulledText.includes('↓ 2 بوک‌مارک') && r.pulledText.includes('6 بازدید') && r.pulledText.includes('1 گفتگو'), 'pulled summary text: ' + r.pulledText);
+  assert(!r.pulledZeroText.includes('↓'), 'zero pulled omitted: ' + r.pulledZeroText);
   assert(r.hourText.includes('2 ساعت پیش'), 'hour ago text: ' + r.hourText);
   assert(r.dayText.includes('3 روز پیش'), 'day ago text: ' + r.dayText);
   assert.strictEqual(r.runningText, 'در حال همگام‌سازی…', 'running text');
