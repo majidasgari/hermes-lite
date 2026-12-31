@@ -2775,47 +2775,6 @@ body[data-window="browser"] #pv-winctl {
 #preview-resizer:hover::before, body.pv-dragging #preview-resizer::before { background: var(--muted); }
 body.pv-dragging { cursor: ew-resize; user-select: none; }
 
-/* Placeholder card for a web tab that currently plays inside the floating PiP window.
-   Position/size are set from Rust's native page-host rectangle in device pixels; `zoom`
-   undoes the chat webview zoom just like the other preview overlays. */
-#pv-pip-card {
-  position: fixed;
-  z-index: 43;
-  zoom: var(--pv-inv, 1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  background: var(--card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 0 0 12px 12px;
-  overflow: hidden;
-}
-#pv-pip-card[hidden] { display: none; }
-.pv-pip-card-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  max-width: 300px;
-  padding: 18px;
-  text-align: center;
-}
-.pv-pip-card-box svg { color: var(--muted); flex: 0 0 auto; }
-.pv-pip-card-title { color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.5; }
-#pv-pip-card-back {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--btn);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-#pv-pip-card-back:hover { background: var(--hover); border-color: var(--muted); }
-
 /* ---------- preview pane file browser & git changes (panel tabs; drawn here, WebKit tab hidden) ---------- */
 #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error {
   position: fixed;
@@ -4539,7 +4498,7 @@ body.pv-fill:not(.pv-vertical) #pv-history, body.pv-fill:not(.pv-vertical) #pv-c
 body.pv-fill:not(.pv-vertical) #pv-bsettings, body.pv-fill:not(.pv-vertical) #pv-about, body.pv-fill:not(.pv-vertical) #pv-error { top: calc(114px + var(--pv-extra, 0px)); }
 /* Detached browser window: its own webview paints only the browser chrome over the page. */
 body[data-window="browser"] { background: transparent; }
-body[data-window="browser"] > :not(#pv-chrome):not(#pv-divider):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-split-picker):not(#pv-hib):not(#pv-sessions-pop):not(#pv-siteinfo-pop):not(#pv-cert-modal):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-error):not(#pv-credsave):not(#pv-pip-card) { display: none !important; }
+body[data-window="browser"] > :not(#pv-chrome):not(#pv-divider):not(#pv-vtabs):not(#pv-statusbar):not(#pv-suggest):not(#pv-ctx):not(#pv-split-picker):not(#pv-hib):not(#pv-sessions-pop):not(#pv-siteinfo-pop):not(#pv-cert-modal):not(#pv-tabsheet):not(#pv-bookmarks):not(#pv-files):not(#pv-git):not(#pv-history):not(#pv-creds):not(#pv-downloads):not(#pv-bsettings):not(#pv-about):not(#pv-error):not(#pv-credsave) { display: none !important; }
 body[data-window="browser"] #pv-chrome {
   left: 0; right: 0; top: 0; width: auto;
   border-radius: 12px 12px 0 0; border-inline: 0; border-top: 0;

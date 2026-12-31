@@ -139,6 +139,7 @@
       vaultSyncMissing: 'This version of Secure Vault does not support this feature',
       webPersianFontSetting: 'Apply Persian font on websites', webPersianFontNote: 'Uses your configured Persian font while keeping code and icon fonts intact.',
       webForceDarkSetting: 'Force dark mode on light websites', webForceDarkNote: 'Smart invert filter that keeps photos and videos in normal colors.',
+      pipPlaceholderSetting: 'Show dark placeholder over page video in PiP', pipPlaceholderNote: 'Covers only the video area on the page while Picture-in-Picture is active; turn off to keep the page video visible.',
       openBtn: 'Open', usHint: 'Custom CSS styles and JS scripts injected on matching sites.',
       usAdd: '+ Add rule', usNamePh: 'Rule name', usMatchPh: '*.example.com or *', usEmpty: 'No custom scripts or styles yet.',
       muteTab: 'Mute tab', unmuteTab: 'Unmute tab', tabPlayingAudio: 'Playing audio — click to mute', tabMuted: 'Muted — click to unmute',
@@ -565,6 +566,7 @@
       vaultSyncMissing: 'این نسخهٔ گاوصندوق این قابلیت را ندارد',
       webPersianFontSetting: 'اعمال فونت فارسی روی وب‌سایت‌ها', webPersianFontNote: 'فونت فارسی شما را روی سایت‌ها اعمال می‌کند و فونت کدها و آیکون‌ها را دست‌نخورده نگه می‌دارد.',
       webForceDarkSetting: 'حالت تیرهٔ اجباری روی سایت‌های روشن', webForceDarkNote: 'فیلتر هوشمند که رنگ عکس‌ها و ویدیوها را طبیعی نگه می‌دارد.',
+      pipPlaceholderSetting: 'نمایش جایگزین تیره روی ویدیوی صفحه در تصویر در تصویر', pipPlaceholderNote: 'در حالت تصویر در تصویر فقط کادر ویدیو در صفحه تیره می‌شود؛ با خاموش‌کردن، ویدیو در صفحه نیز نمایش داده می‌شود.',
       openBtn: 'باز کردن', usHint: 'استایل‌های CSS و اسکریپت‌های JS دلخواه برای تزریق روی سایت‌های مشخص.',
       usAdd: '+ افزودن قانون', usNamePh: 'نام قانون', usMatchPh: '*.example.com یا *', usEmpty: 'هنوز هیچ اسکریپت یا استایلی ثبت نشده است.',
       muteTab: 'بی‌صدا کردن تب', unmuteTab: 'پخش صدای تب', tabPlayingAudio: 'در حال پخش صدا — کلیک برای بی‌صدا کردن', tabMuted: 'بی‌صدا — کلیک برای پخش صدا',
@@ -11068,6 +11070,8 @@
     if (pf) pf.checked = !!pvState.webPersianFont;
     const fd = $('#pbs-force-dark');
     if (fd) fd.checked = !!pvState.webForceDark;
+    const pipPh = $('#pbs-pip-placeholder');
+    if (pipPh) pipPh.checked = config.pipPlaceholder !== false;
     const afChk = $('#pbs-form-autofill');
     if (afChk) afChk.checked = config.formAutofill !== false;
     send({ cmd: 'pv_autofill_list' });
@@ -11545,6 +11549,11 @@
   if (apsEl) apsEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvAutoProjectSession', value: e.target.checked });
   $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
+  const pipPhEl = $('#pbs-pip-placeholder');
+  if (pipPhEl) pipPhEl.onchange = (e) => {
+    config.pipPlaceholder = e.target.checked;
+    send({ cmd: 'pv_set_config_key', key: 'pipPlaceholder', value: e.target.checked });
+  };
   const tlEl = $('#pbs-translate-lang');
   if (tlEl) tlEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'translateLang', value: e.target.value });
   const afChkEl = $('#pbs-form-autofill');
@@ -13258,71 +13267,7 @@
     }
   };
   window.__pvFullscreen = (on) => document.body.classList.toggle('pv-htmlfs', !!on);
-  // When the live web page is moved into the floating PiP window, the main browser pane is
-  // empty; draw a themed card (same rect as the hidden native page host) instead of a bare
-  // white rectangle. Coordinates come from Rust in device px and `zoom` compensates for the
-  // chat webview zoom, exactly like the HTML browser chrome/panels.
-  let pvHostRect = null;
-  let pvPipCard = null;
-  function ensurePipCard() {
-    if (pvPipCard) return pvPipCard;
-    const card = document.createElement('div');
-    card.id = 'pv-pip-card';
-    card.hidden = true;
-    const box = document.createElement('div');
-    box.className = 'pv-pip-card-box';
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('width', '30');
-    icon.setAttribute('height', '30');
-    icon.setAttribute('viewBox', '0 0 24 24');
-    icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', 'currentColor');
-    icon.setAttribute('stroke-width', '1.4');
-    icon.setAttribute('stroke-linejoin', 'round');
-    icon.setAttribute('aria-hidden', 'true');
-    const r1 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    r1.setAttribute('x', '2'); r1.setAttribute('y', '4'); r1.setAttribute('width', '20'); r1.setAttribute('height', '14'); r1.setAttribute('rx', '2.5');
-    const r2 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    r2.setAttribute('x', '12'); r2.setAttribute('y', '11'); r2.setAttribute('width', '8'); r2.setAttribute('height', '5.5'); r2.setAttribute('rx', '1.3');
-    r2.setAttribute('fill', 'currentColor'); r2.setAttribute('stroke', 'none');
-    icon.append(r1, r2);
-    const title = document.createElement('div');
-    title.className = 'pv-pip-card-title';
-    title.dataset.i18n = 'pipPlaying';
-    title.textContent = t('pipPlaying');
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.id = 'pv-pip-card-back';
-    back.dataset.i18n = 'pipBackToTab';
-    back.textContent = t('pipBackToTab');
-    back.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const pip = pvState && pvState.pip;
-      if (pip && pip.tab != null) send({ cmd: 'pv_select_tab', tab: pip.tab });
-    });
-    box.append(icon, title, back);
-    card.appendChild(box);
-    document.body.appendChild(card);
-    pvPipCard = card;
-    return card;
-  }
-  function renderPipCard() {
-    const card = ensurePipCard();
-    const pip = pvState && pvState.pip;
-    const open = browserWin() || (pvState && pvState.open);
-    const show = !!(pip && pip.web && pip.active && open && pvHostRect);
-    card.hidden = !show;
-    if (!show) return;
-    card.style.left = pvHostRect.x + 'px';
-    card.style.top = pvHostRect.y + 'px';
-    card.style.width = pvHostRect.w + 'px';
-    card.style.height = pvHostRect.h + 'px';
-  }
-  window.__previewHostRect = (x, y, w, h) => {
-    pvHostRect = { x: x, y: y, w: w, h: h };
-    renderPipCard();
-  };
+  window.__previewHostRect = () => {};
   window.__previewState = (state) => {
     const metaSkipped = !!(state && state.metaSkipped && pvMetaRendered);
     if (state && state.metaSkipped && pvState) {
@@ -13337,12 +13282,10 @@
       if (pvIsDetachedWin) document.body.dataset.detachedWin = '1';
       else delete document.body.dataset.detachedWin;
     }
-    if (state && state.hostRect) pvHostRect = state.hostRect;
     if ('overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
     renderPvChrome(!metaSkipped);
     renderSplitPicker();
-    renderPipCard();
     if (!metaSkipped) pvMetaRendered = true;
     syncOverlay();
   };

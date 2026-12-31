@@ -2913,6 +2913,10 @@ void hq_win_add_resize_handles(HqWin *win) {
         win->w->resize_handles.append(hw);
     }
     win->w->update_resize_handles_geometry();
+    if (g_app) {
+        g_app->removeEventFilter(win->w);
+        g_app->installEventFilter(win->w);
+    }
 }
 
 void hq_win_raise_overlays(HqWin *win) {

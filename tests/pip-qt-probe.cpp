@@ -1,255 +1,272 @@
-// Real QtWebEngine probe for the PiP page-attach contract.
+// Real QtWebEngine probe for the live captureStream() PiP mirror contract.
 //
 // Usage: pip-qt-probe <path/to/ui/pip.js> <path/to/page.html>
-// Prints one line `PIP_QT_RESULT {...}` with measurements from a real QWebEngineView:
-//   - pre-attach page state (scrolled)
-//   - after window.__hlPipPageAttach
-//   - after JS scrollTo / scrollTop attempts
-//   - after real QWheelEvent + PageDown
-//   - after resizing the host window/view
-//   - after re-parenting the live QWebEngineView into a second top-level window
-//   - after window.__hlPipPageDetach (styles/scroll/controls restored)
-//   - after the temporary restore timers, a scrollTo works again
-//   - after reloading the live view and re-running attach on load-finished (new document
-//     has no toolbar/attached state until the app's on_load handler runs it)
-//
-// The page used by tests/pip-qt.js lives inside an open shadow root with transformed
-// ancestors and a scrolling document, i.e. the combination that broke before the fix.
+// Prints one line `PIP_QT_RESULT {...}` with measurements from a real QWebEngineView
+// under QT_QUICK_BACKEND=software:
+//   - creates a brand-new QWebEngineView inside a second frameless always-on-top window
+//     via QWebEnginePage::createWindow() (matching src/main.rs PipKind::Mirror)
+//   - runs window.__hlPipMirrorOpen() in ApplicationWorld
+//   - verifies real rendered colorful pixels in the PiP window (both visible and when
+//     the source tab is switched to the background!)
+//   - verifies the source HTML page is completely untouched and still scrollable
+//   - verifies play/pause control and clean close without reloading the source video
+
 #include <QApplication>
-#include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QKeyEvent>
-#include <QScreen>
+#include <QPointer>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWebEnginePage>
+#include <QWebEngineProfile>
+#include <QWebEngineScript>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <QWidget>
-#include <QWheelEvent>
-
 #include <cstdio>
 
-static void waitMs(int ms) {
+static QVariant runJs(QWebEnginePage *p, const QString &js, quint32 world = QWebEngineScript::ApplicationWorld, int ms = 5000) {
+    QEventLoop loop;
+    QVariant res;
+    QTimer t;
+    t.setSingleShot(true);
+    QObject::connect(&t, &QTimer::timeout, &loop, &QEventLoop::quit);
+    p->runJavaScript(js, world, [&](const QVariant &v) {
+        res = v;
+        loop.quit();
+    });
+    t.start(ms);
+    loop.exec();
+    return res;
+}
+
+static void pump(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
     loop.exec();
 }
 
-static QString runJs(QWebEngineView *view, const QString &code, int timeoutMs = 8000) {
-    QString out;
-    bool done = false;
-    QEventLoop loop;
-    view->page()->runJavaScript(code, [&](const QVariant &v) {
-        if (v.isNull() || !v.isValid()) out = QStringLiteral("null");
-        else out = v.toString();
-        done = true;
-        loop.quit();
-    });
-    QTimer::singleShot(timeoutMs, &loop, [&]() { if (!done) loop.quit(); });
-    if (!done) loop.exec();
-    return out;
-}
-
-static bool waitForJsTrue(QWebEngineView *view, const QString &expr, int timeoutMs) {
-    for (int elapsed = 0; elapsed < timeoutMs; elapsed += 100) {
-        if (runJs(view, expr, 1000) == QStringLiteral("true")) return true;
-        waitMs(100);
+static int countColorfulPixels(const QImage &img) {
+    int n = 0;
+    for (int y = 0; y < img.height(); y += 4) {
+        for (int x = 0; x < img.width(); x += 4) {
+            QRgb c = img.pixel(x, y);
+            int r = qRed(c), g = qGreen(c), b = qBlue(c);
+            if (qAbs(r - g) > 25 || qAbs(g - b) > 25 || qAbs(r - b) > 25) n++;
+        }
     }
-    return false;
+    return n;
 }
 
-static QJsonObject metrics(QWebEngineView *view) {
-    const QString code = QStringLiteral(R"JS((function(){
-      var v = window.__v;
-      if (!v) return JSON.stringify({ missing: true });
-      var r = v.getBoundingClientRect();
-      var style = function(el) { return el ? getComputedStyle(el) : null; };
-      return JSON.stringify({
-        iw: innerWidth, ih: innerHeight,
-        rect: { x: r.x, y: r.y, w: r.width, h: r.height },
-        sx: scrollX, sy: scrollY,
-        dt: document.documentElement.scrollTop,
-        bt: document.body ? document.body.scrollTop : 0,
-        htmlO: getComputedStyle(document.documentElement).overflowY,
-        bodyO: document.body ? getComputedStyle(document.body).overflowY : null,
-        vPos: getComputedStyle(v).position,
-        vStyle: v.getAttribute('style'),
-        htmlStyle: document.documentElement.getAttribute('style'),
-        bodyStyle: document.body ? document.body.getAttribute('style') : null,
-        wrapStyle: window.__wrap ? window.__wrap.getAttribute('style') : null,
-        hostStyle: window.__host ? window.__host.getAttribute('style') : null,
-        wrapTransform: window.__wrap ? getComputedStyle(window.__wrap).transform : null,
-        hostTransform: window.__host ? getComputedStyle(window.__host).transform : null,
-        sibVis: window.__sib ? getComputedStyle(window.__sib).visibility : null,
-        sibOpacity: window.__sib ? getComputedStyle(window.__sib).opacity : null,
-        controls: v.controls,
-        attached: !!window.__hlPipAttached,
-        time: v.currentTime, paused: v.paused, ready: v.readyState,
-        vw: v.videoWidth, vh: v.videoHeight,
-        loadstarts: window.__loadstarts || 0,
-        emptied: window.__emptied || 0,
-        docId: window.__docId || '',
-        sameVideo: window.__v0 === v,
-        ui: !!document.getElementById('hl-pip-ui'),
-        styleTag: !!document.getElementById('hl-pip-style'),
-        activeAttr: v.getAttribute('data-hl-pip-active'),
-        wrapAnc: window.__wrap ? window.__wrap.getAttribute('data-hl-pip-anc') : null,
-        hostAnc: window.__host ? window.__host.getAttribute('data-hl-pip-anc') : null,
-        ancCount: document.querySelectorAll('[data-hl-pip-anc]').length,
-        othersHidden: window.__sib ? getComputedStyle(window.__sib).visibility : '',
-      });
-    })())JS");
-    const QString raw = runJs(view, code);
-    QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
-    return doc.isObject() ? doc.object() : QJsonObject{{QStringLiteral("parseError"), raw}};
+class PipMirrorPage final : public QWebEnginePage {
+public:
+    QWebEnginePage *pendingPip = nullptr;
+    using QWebEnginePage::QWebEnginePage;
+protected:
+    QWebEnginePage *createWindow(WebWindowType) override {
+        if (pendingPip) {
+            auto *p = pendingPip;
+            pendingPip = nullptr;
+            return p;
+        }
+        return nullptr;
+    }
+};
+
+static QJsonObject srcMetrics(QWebEnginePage *page) {
+    const QString js = QStringLiteral(R"JS(
+        JSON.stringify((function(){
+          const host = document.getElementById('host');
+          const sr = host ? host.shadowRoot : null;
+          const wrap = sr ? sr.querySelector('#w') : null;
+          const sib = sr ? sr.querySelector('#sib') : null;
+          const v = sr ? sr.querySelector('#v') : null;
+          return {
+            docId: document.documentElement.getAttribute('data-doc-id') || '',
+            sy: Math.round(window.scrollY),
+            keepText: (document.getElementById('keep') || {}).textContent || '',
+            htmlStyle: document.documentElement.getAttribute('style'),
+            bodyStyle: document.body.getAttribute('style'),
+            sibVis: sib ? getComputedStyle(sib).visibility : '',
+            hostTransform: host ? getComputedStyle(host).transform : '',
+            wrapTransform: wrap ? getComputedStyle(wrap).transform : '',
+            controls: v ? !!v.controls : false,
+            paused: v ? !!v.paused : true,
+            time: v ? (v.currentTime || 0) : 0,
+            ready: v ? (v.readyState || 0) : 0,
+            vw: v ? (v.videoWidth || 0) : 0,
+            loadstarts: Number(document.documentElement.getAttribute('data-ls') || '0'),
+            emptied: Number(document.documentElement.getAttribute('data-em') || '0'),
+            attached: !!window.__hlPipAttached,
+            frames: window.__pipFrames || 0,
+            phExists: !!document.getElementById('hl-pip-placeholder'),
+            phDisplay: (function(){ const p = document.getElementById('hl-pip-placeholder'); return p ? p.style.display : ''; })(),
+            phRect: (function(){ const p = document.getElementById('hl-pip-placeholder'); if (!p) return null; const r = p.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+            vRect: (function(){ if (!v) return null; const r = v.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+          };
+        })())
+    )JS");
+    return QJsonDocument::fromJson(runJs(page, js, QWebEngineScript::ApplicationWorld).toString().toUtf8()).object();
+}
+
+static QJsonObject pipMetrics(QWebEnginePage *page) {
+    const QString js = QStringLiteral(R"JS(
+        JSON.stringify((function(){
+          const pv = document.getElementById('pip-video');
+          const r = pv ? pv.getBoundingClientRect() : null;
+          return {
+            iw: window.innerWidth,
+            ih: window.innerHeight,
+            sx: Math.round(window.scrollX),
+            sy: Math.round(window.scrollY),
+            hasVideo: !!pv,
+            hasStream: !!(pv && pv.srcObject),
+            hasUi: !!document.getElementById('hl-pip-ui'),
+            rect: r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null,
+          };
+        })())
+    )JS");
+    return QJsonDocument::fromJson(runJs(page, js, QWebEngineScript::MainWorld).toString().toUtf8()).object();
 }
 
 int main(int argc, char **argv) {
-    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-    QApplication app(argc, argv);
     if (argc < 3) {
         std::fprintf(stderr, "usage: %s pip.js page.html\n", argv[0]);
         return 2;
     }
-    const QString pipPath = QString::fromLocal8Bit(argv[1]);
-    const QString pagePath = QString::fromLocal8Bit(argv[2]);
-    QFile pf(pipPath);
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    QApplication app(argc, argv);
+
+    QFile pf(QString::fromLocal8Bit(argv[1]));
     if (!pf.open(QIODevice::ReadOnly)) {
-        std::fprintf(stderr, "cannot read %s\n", argv[1]);
+        std::fprintf(stderr, "cannot read pip.js\n");
         return 2;
     }
     const QString pipJs = QString::fromUtf8(pf.readAll());
+    const QUrl pageUrl = QUrl::fromLocalFile(QString::fromLocal8Bit(argv[2]));
 
-    QWidget winA;
-    winA.resize(900, 600);
-    auto *layout = new QVBoxLayout(&winA);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto *view = new QWebEngineView(&winA);
-    view->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
-    view->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
-    layout->addWidget(view);
-    winA.show();
+    auto *prof = new QWebEngineProfile(&app);
 
-    view->load(QUrl::fromLocalFile(pagePath));
-    waitForJsTrue(view, QStringLiteral("document.readyState === 'complete' && !!window.__v"), 15000);
-    waitMs(1200);
+    QWidget mainWin;
+    mainWin.resize(900, 700);
+    auto *lay = new QVBoxLayout(&mainWin);
+    auto *stack = new QStackedWidget(&mainWin);
+    lay->addWidget(stack);
 
-    // Start scrolled so Detach's scroll restoration is observable.
-    runJs(view, QStringLiteral("window.scrollTo(0, 240); 'ok'"));
-    waitMs(200);
+    auto *mainView = new QWebEngineView(prof);
+    auto *mainPage = new PipMirrorPage(prof, mainView);
+    mainView->setPage(mainPage);
+    mainPage->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, true);
+    mainPage->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+
+    auto *otherTab = new QWidget();
+    stack->addWidget(mainView);
+    stack->addWidget(otherTab);
+    stack->setCurrentWidget(mainView);
+    mainWin.show();
+
+    QEventLoop loadLoop;
+    QObject::connect(mainView, &QWebEngineView::loadFinished, &loadLoop, &QEventLoop::quit);
+    mainView->load(pageUrl);
+    loadLoop.exec();
+
+    // Wait for real video to start playing.
+    for (int i = 0; i < 40; ++i) {
+        if (runJs(mainPage, "window.__v && window.__v.readyState>=2 && window.__v.currentTime>0.15", QWebEngineScript::MainWorld).toBool()) break;
+        pump(100);
+    }
+    // Pre-scroll source page.
+    runJs(mainPage, "window.scrollTo(0, 240)", QWebEngineScript::ApplicationWorld);
+    pump(150);
+    QJsonObject pre = srcMetrics(mainPage);
+
+    // Create the frameless always-on-top PiP window with a fresh QWebEngineView.
+    auto *pipWin = new QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    pipWin->resize(480, 270);
+    auto *pipView = new QWebEngineView(prof, pipWin);
+    auto *pipPage = new QWebEnginePage(prof, pipView);
+    pipView->setPage(pipPage);
+    pipPage->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+    pipView->setGeometry(0, 0, 480, 270);
+    pipView->show();
+    pipWin->show();
+    mainPage->pendingPip = pipPage;
+
+    const QString openJs = pipJs +
+        QStringLiteral("\n;window.__hlPipMirrorOpen({labels:{back:'B',close:'C',play:'P',pause:'Q'}, width:480, height:270});"
+                       "if(window.__hlPipMirror&&window.__hlPipMirror.pv){"
+                       "  window.__pipFrames=0;"
+                       "  const pv=window.__hlPipMirror.pv;"
+                       "  if(pv.requestVideoFrameCallback){const t=()=>{window.__pipFrames++;if(!window.__hlPipMirror||!window.__hlPipMirror.closed)pv.requestVideoFrameCallback(t);};pv.requestVideoFrameCallback(t);}"
+                       "}");
+    runJs(mainPage, openJs, QWebEngineScript::ApplicationWorld, 6000);
+    pump(700);
+
+    QJsonObject srcAfterOpen = srcMetrics(mainPage);
+    QJsonObject pipAfterOpen = pipMetrics(pipPage);
+    int pxVis = countColorfulPixels(pipWin->grab().toImage());
+
+    // Resize PiP window to 420x300.
+    pipWin->resize(420, 300);
+    pipView->setGeometry(0, 0, 420, 300);
+    pump(250);
+    QJsonObject pipAfterResize = pipMetrics(pipPage);
+
+    // Scroll source video off-screen (verifies source page stays scrollable!).
+    runJs(mainPage, "window.scrollTo(0, 1800)", QWebEngineScript::ApplicationWorld);
+    pump(500);
+    QJsonObject srcAfterScroll = srcMetrics(mainPage);
+
+    // Switch to another tab (background tab!).
+    stack->setCurrentWidget(otherTab);
+    pump(800);
+    QJsonObject srcBg1 = srcMetrics(mainPage);
+    pump(800);
+    QJsonObject srcBg2 = srcMetrics(mainPage);
+    int pxBg = countColorfulPixels(pipWin->grab().toImage());
+
+    // Toggle play/pause via PiP toolbar button.
+    runJs(mainPage, "window.__hlPipMirror.pop.document.getElementById('pip-play').click()", QWebEngineScript::ApplicationWorld);
+    pump(150);
+    QJsonObject srcPaused = srcMetrics(mainPage);
+    runJs(mainPage, "window.__hlPipMirror.pop.document.getElementById('pip-play').click()", QWebEngineScript::ApplicationWorld);
+    pump(150);
+    QJsonObject srcResumed = srcMetrics(mainPage);
+
+    // Toggle placeholder off live and verify it disappears without stopping video.
+    runJs(mainPage, "window.__hlPipSetPlaceholder(false)", QWebEngineScript::ApplicationWorld);
+    pump(150);
+    QJsonObject srcPhOff = srcMetrics(mainPage);
+
+    // Close mirror cleanly.
+    runJs(mainPage, "window.__hlPipMirrorClose()", QWebEngineScript::ApplicationWorld);
+    pump(200);
+    QJsonObject srcAfterClose = srcMetrics(mainPage);
+
+    stack->setCurrentWidget(mainView);
+    delete pipWin;
 
     QJsonObject result;
-    result.insert(QStringLiteral("pre"), metrics(view));
-
-    const QString attach = pipJs +
-        QStringLiteral("\n;window.__hlPipPageAttach({labels:{back:'B',close:'C',play:'P',pause:'Q'}, "
-                       "src:(window.__v.currentSrc || window.__v.src)}); true");
-    runJs(view, attach, 10000);
-    result.insert(QStringLiteral("attachReturned"), QJsonValue(true));
-    const bool attached = waitForJsTrue(view, QStringLiteral("!!window.__hlPipAttached"), 6000);
-    result.insert(QStringLiteral("attached"), attached);
-    waitMs(500);
-    result.insert(QStringLiteral("afterAttach"), metrics(view));
-
-    // 1) programmatic scroll attempts
-    runJs(view, QStringLiteral(
-        "window.scrollTo(0, 800);"
-        "document.documentElement.scrollTop = 600;"
-        "document.body.scrollTop = 600;"
-        "window.scrollBy(0, 400); 'ok'"), 3000);
-    waitMs(250);
-    result.insert(QStringLiteral("afterScrollJs"), metrics(view));
-
-    // 2) real wheel event delivered through Qt to the web engine
-    {
-        const QPointF pos(view->width() / 2.0, view->height() / 2.0);
-        const QPointF global = view->mapToGlobal(pos.toPoint());
-        QWheelEvent wheel(pos, global, QPoint(0, 0), QPoint(0, -720),
-                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-        QCoreApplication::sendEvent(view, &wheel);
-    }
-    waitMs(300);
-    result.insert(QStringLiteral("afterWheel"), metrics(view));
-
-    // 3) real keyboard scroll key
-    view->setFocus();
-    {
-        QKeyEvent press(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
-        QCoreApplication::sendEvent(view, &press);
-        QKeyEvent release(QEvent::KeyRelease, Qt::Key_PageDown, Qt::NoModifier);
-        QCoreApplication::sendEvent(view, &release);
-    }
-    waitMs(300);
-    result.insert(QStringLiteral("afterKey"), metrics(view));
-
-    // 4) resize the host window/view
-    winA.resize(760, 520);
-    waitMs(700);
-    result.insert(QStringLiteral("afterResize"), metrics(view));
-
-    // 5) move the live view into a second top-level window like hq_wv_reparent_to_win
-    auto *winB = new QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-    winB->resize(480, 270);
-    winB->move(40, 40);
-    winB->show();
-    waitMs(150);
-    layout->removeWidget(view);
-    view->setParent(winB);
-    view->setGeometry(0, 0, winB->width(), winB->height());
-    view->show();
-    winB->show();
-    waitMs(1100);
-    result.insert(QStringLiteral("afterReparent"), metrics(view));
-    // Resize the PiP window: HqWindowWidget does the same for its base webview, and the
-    // page-attach isolation must keep filling the new viewport without scrolling.
-    winB->resize(420, 300);
-    view->setGeometry(0, 0, 420, 300);
-    waitMs(600);
-    result.insert(QStringLiteral("afterReparentResize"), metrics(view));
-
-    // 6) detach: styles, controls and scroll must come back
-    runJs(view, QStringLiteral("window.__hlPipPageDetach(); true"), 5000);
-    waitMs(500);
-    result.insert(QStringLiteral("afterDetach"), metrics(view));
-
-    // 7) once the temporary restore timers have expired the page is scrollable again
-    waitMs(1200);
-    runJs(view, QStringLiteral("window.scrollTo(0, 320); 'ok'"), 3000);
-    waitMs(250);
-    result.insert(QStringLiteral("afterDetachScroll"), metrics(view));
-
-    // 8) reload the live view (as a navigation inside PiP does): the fresh document has no
-    // attached state/toolbar until the app's on_load handler re-runs the attach.
-    runJs(view, attach, 10000);
-    waitForJsTrue(view, QStringLiteral("!!window.__hlPipAttached"), 5000);
-    waitMs(300);
-    {
-        QEventLoop loadLoop;
-        QObject::connect(view, &QWebEngineView::loadFinished, &loadLoop, [&](bool) { loadLoop.quit(); });
-        view->reload();
-        QTimer::singleShot(15000, &loadLoop, &QEventLoop::quit);
-        loadLoop.exec();
-    }
-    waitMs(600);
-    result.insert(QStringLiteral("afterReloadBeforeAttach"), metrics(view));
-    runJs(view, attach, 10000);
-    waitForJsTrue(view, QStringLiteral("!!window.__hlPipAttached"), 6000);
-    waitMs(400);
-    result.insert(QStringLiteral("afterReloadReattach"), metrics(view));
+    result.insert("pre", pre);
+    result.insert("srcAfterOpen", srcAfterOpen);
+    result.insert("pipAfterOpen", pipAfterOpen);
+    result.insert("pipAfterResize", pipAfterResize);
+    result.insert("srcAfterScroll", srcAfterScroll);
+    result.insert("srcBg1", srcBg1);
+    result.insert("srcBg2", srcBg2);
+    result.insert("srcPaused", srcPaused);
+    result.insert("srcResumed", srcResumed);
+    result.insert("srcPhOff", srcPhOff);
+    result.insert("srcAfterClose", srcAfterClose);
+    result.insert("pxVis", pxVis);
+    result.insert("pxBg", pxBg);
 
     const QByteArray out = QJsonDocument(result).toJson(QJsonDocument::Compact);
     std::printf("PIP_QT_RESULT %s\n", out.constData());
-    std::fflush(stdout);
-
-    winB->hide();
-    view->setParent(nullptr);
-    view->deleteLater();
-    delete winB;
-    QTimer::singleShot(150, &app, &QCoreApplication::quit);
-    return app.exec();
+    return 0;
 }

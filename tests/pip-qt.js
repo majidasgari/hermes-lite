@@ -1,12 +1,9 @@
-// Real-engine test for the PiP page-attach contract on Qt WebEngine.
+// Real-engine test for the live captureStream() PiP mirror contract on Qt WebEngine.
 //
 //   node tests/pip-qt.js
 //
 // Compiles tests/pip-qt-probe.cpp against the system Qt6 WebEngine and runs it under
-// xvfb-run with an isolated HOME. Unlike tests/pip.js (headless Chrome), this exercises the
-// actual engine used by Hermes Browser: a video inside an open shadow root with transformed
-// ancestors and a scrolling document, then programmatic/wheel/keyboard scroll attempts, a
-// resize, reparenting the live QWebEngineView into a second top-level window, and Detach.
+// xvfb-run + QT_QUICK_BACKEND=software with an isolated HOME.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -20,12 +17,12 @@ const runtime = path.join(tmp, 'run');
 fs.mkdirSync(home, { recursive: true });
 fs.mkdirSync(runtime, { recursive: true, mode: 0o700 });
 
-// A real H.264 clip when ffmpeg is available so playback continuity is also exercised.
+// Generate a colorful testsrc2 H.264 clip so pixel verification proves real video renders.
 let hasVideo = false;
 if (cp.spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0) {
   const gen = cp.spawnSync('ffmpeg', [
     '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc=duration=60:size=640x360:rate=30',
+    '-f', 'lavfi', '-i', 'testsrc2=duration=30:size=640x360:rate=30',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     path.join(tmp, 'test.mp4'),
   ], { stdio: 'ignore' });
@@ -41,6 +38,7 @@ const page = `<!doctype html>
   #tall { height: 3000px; background: linear-gradient(#eef2ff, #fff); }
 </style></head>
 <body>
+<div id="keep">OTHER HTML CONTENT</div>
 <div id="host"></div>
 <div id="tall">long page content</div>
 <script>
@@ -56,11 +54,13 @@ const page = `<!doctype html>
   window.__wrap = sr.querySelector('#w');
   window.__sib = sr.querySelector('#sib');
   window.__v = v;
-  window.__v0 = v;
   window.__loadstarts = 0;
   window.__emptied = 0;
-  v.addEventListener('loadstart', () => { window.__loadstarts++; });
-  v.addEventListener('emptied', () => { window.__emptied++; });
+  document.documentElement.setAttribute('data-doc-id', window.__docId);
+  document.documentElement.setAttribute('data-ls', '0');
+  document.documentElement.setAttribute('data-em', '0');
+  v.addEventListener('loadstart', () => { window.__loadstarts++; document.documentElement.setAttribute('data-ls', String(window.__loadstarts)); });
+  v.addEventListener('emptied', () => { window.__emptied++; document.documentElement.setAttribute('data-em', String(window.__emptied)); });
   window.ipc = { postMessage(s) { (window.__sent = window.__sent || []).push(s); } };
 </script>
 </body></html>`;
@@ -89,6 +89,7 @@ const env = {
   HOME: home,
   XDG_RUNTIME_DIR: runtime,
   QT_QPA_PLATFORM: 'xcb',
+  QT_QUICK_BACKEND: 'software',
   QTWEBENGINE_CHROMIUM_FLAGS: '--disable-gpu --no-sandbox --autoplay-policy=no-user-gesture-required',
   QTWEBENGINE_DISABLE_SANDBOX: '1',
 };
@@ -115,124 +116,66 @@ if (!line) {
   process.exit(1);
 }
 const r = JSON.parse(line.slice('PIP_QT_RESULT '.length));
-if (r.missing) {
-  console.error('probe lost the page/video: ' + JSON.stringify(r));
-  process.exit(1);
-}
-function near(a, b, eps = 1.0) { return Math.abs(a - b) <= eps; }
-function assertFill(m, label) {
-  assert(m && m.rect, label + ': metrics missing');
-  assert(near(m.rect.x, 0), label + ': video x=' + m.rect.x);
-  assert(near(m.rect.y, 0), label + ': video y=' + m.rect.y);
-  assert(near(m.rect.w, m.iw), label + ': video width ' + m.rect.w + ' != viewport ' + m.iw);
-  assert(near(m.rect.h, m.ih), label + ': video height ' + m.rect.h + ' != viewport ' + m.ih);
-  assert.strictEqual(m.sx, 0, label + ': scrollX');
-  assert.strictEqual(m.sy, 0, label + ': scrollY');
-  assert.strictEqual(m.dt, 0, label + ': documentElement.scrollTop');
-  assert.strictEqual(m.bt, 0, label + ': body.scrollTop');
-  assert.strictEqual(m.vPos, 'fixed', label + ': video position');
-  assert.strictEqual(m.htmlO, 'hidden', label + ': html overflow');
-  assert.strictEqual(m.bodyO, 'hidden', label + ': body overflow');
-  assert.strictEqual(m.wrapTransform, 'none', label + ': shadow wrapper transform neutralized');
-  assert.strictEqual(m.hostTransform, 'none', label + ': host transform neutralized');
-  assert.strictEqual(m.sibVis, 'hidden', label + ': shadow sibling hidden');
-  assert.strictEqual(m.sibOpacity, '0', label + ': shadow sibling transparent');
-  assert.strictEqual(m.controls, false, label + ': native controls hidden');
-  assert.strictEqual(m.attached, true, label + ': still attached');
-  assert.strictEqual(m.ui, true, label + ': toolbar preset');
-  assert.strictEqual(m.sameVideo, true, label + ': video element not cloned');
-}
 
-let failed = null;
+function near(a, b, eps = 2.0) { return Math.abs(a - b) <= eps; }
+
 try {
-  assert(r.attached === true, 'attach did not become active');
-  assert.strictEqual(r.pre.sy > 0, true, 'page was not pre-scrolled');
-  assertFill(r.afterAttach, 'afterAttach');
-  // Scroll attempts must not move the page or the video.
-  for (const k of ['afterScrollJs', 'afterWheel', 'afterKey']) {
-    assertFill(r[k], k);
-    assert.deepStrictEqual(r[k].rect, r.afterAttach.rect, k + ': video rect moved');
-  }
-  // Resize keeps filling the viewport.
-  assertFill(r.afterResize, 'afterResize');
-  assert(r.afterResize.ih > 0 && r.afterResize.iw > 0, 'resize metrics');
-  // Reparenting the live view into a second window keeps the same page and fills it.
-  assertFill(r.afterReparent, 'afterReparent');
-  assert(near(r.afterReparent.iw, 480), 'reparented viewport width ' + r.afterReparent.iw);
-  assert(near(r.afterReparent.ih, 270), 'reparented viewport height ' + r.afterReparent.ih);
-  assertFill(r.afterReparentResize, 'afterReparentResize');
-  assert(near(r.afterReparentResize.iw, 420), 'resized PiP viewport width ' + r.afterReparentResize.iw);
-  assert(near(r.afterReparentResize.ih, 300), 'resized PiP viewport height ' + r.afterReparentResize.ih);
-  // Detach restores the exact pre-attach appearance and scroll position.
-  const d = r.afterDetach;
-  assert.strictEqual(d.attached, false, 'detach: attached flag');
-  assert.strictEqual(d.ui, false, 'detach: toolbar removed');
-  assert.strictEqual(d.styleTag, false, 'detach: injected style removed');
-  assert.strictEqual(d.vPos, 'static', 'detach: video position restored');
-  assert.strictEqual(d.vStyle, null, 'detach: video style restored');
-  assert.strictEqual(d.htmlStyle, null, 'detach: html style restored');
-  assert.strictEqual(d.bodyStyle, null, 'detach: body style restored');
-  assert.strictEqual(d.wrapStyle, null, 'detach: shadow wrapper style restored');
-  assert.strictEqual(d.hostStyle, null, 'detach: host style restored');
-  assert.strictEqual(d.wrapTransform, r.pre.wrapTransform, 'detach: shadow wrapper transform restored');
-  assert.strictEqual(d.hostTransform, r.pre.hostTransform, 'detach: host transform restored');
-  assert.strictEqual(d.sibVis, r.pre.sibVis, 'detach: shadow sibling restored');
-  assert.strictEqual(d.controls, r.pre.controls, 'detach: native controls restored');
-  assert.strictEqual(d.sy, r.pre.sy, 'detach: previous scrollY restored');
-  assert.strictEqual(d.sx, 0, 'detach: scrollX stays 0');
-  assert.strictEqual(d.docId, r.pre.docId, 'detach: page was not reloaded');
-  assert.strictEqual(d.sameVideo, true, 'detach: same video element');
-  assert.strictEqual(d.activeAttr, null, 'detach: data-hl-pip-active removed');
-  assert.strictEqual(d.wrapAnc, null, 'detach: data-hl-pip-anc removed from shadow wrapper');
-  assert.strictEqual(d.hostAnc, null, 'detach: data-hl-pip-anc removed from host');
-  assert.strictEqual(d.ancCount, 0, 'detach: no data-hl-pip-anc left');
-  assert.strictEqual(d.loadstarts, r.pre.loadstarts, 'no new loadstart during PiP');
-  assert.strictEqual(d.emptied, r.pre.emptied, 'no new emptied during PiP');
-  assert.strictEqual(r.afterAttach.loadstarts, r.pre.loadstarts, 'attach: no loadstart');
-  assert.strictEqual(r.afterAttach.emptied, r.pre.emptied, 'attach: no emptied');
+  assert.strictEqual(r.srcAfterOpen.attached, true, 'mirror attached');
+  assert.strictEqual(r.pipAfterOpen.hasVideo, true, 'pip has video element');
+  assert.strictEqual(r.pipAfterOpen.hasStream, true, 'pip has captureStream srcObject');
+  assert.strictEqual(r.pipAfterOpen.hasUi, true, 'pip has toolbar');
+  assert(near(r.pipAfterOpen.rect.x, 0) && near(r.pipAfterOpen.rect.y, 0), 'pip video at origin');
+  assert(near(r.pipAfterOpen.rect.w, 480) && near(r.pipAfterOpen.rect.h, 270), 'pip video fills 480x270');
+  assert.strictEqual(r.pipAfterOpen.sx, 0);
+  assert.strictEqual(r.pipAfterOpen.sy, 0);
+
+  // Resized PiP window keeps filling viewport with zero scrollbars.
+  assert(near(r.pipAfterResize.rect.w, 420) && near(r.pipAfterResize.rect.h, 300), 'pip video fills resized 420x300');
+  assert.strictEqual(r.pipAfterResize.sx, 0);
+  assert.strictEqual(r.pipAfterResize.sy, 0);
+
+  // Source HTML page is 100% untouched!
+  assert.strictEqual(r.srcAfterOpen.docId, r.pre.docId, 'same document');
+  assert.strictEqual(r.srcAfterOpen.keepText, 'OTHER HTML CONTENT', 'other HTML content untouched');
+  assert.strictEqual(r.srcAfterOpen.htmlStyle, r.pre.htmlStyle, 'html style untouched');
+  assert.strictEqual(r.srcAfterOpen.bodyStyle, r.pre.bodyStyle, 'body style untouched');
+  assert.strictEqual(r.srcAfterOpen.sibVis, r.pre.sibVis, 'sibling visibility untouched');
+  assert.strictEqual(r.srcAfterOpen.hostTransform, r.pre.hostTransform, 'host transform untouched');
+  assert.strictEqual(r.srcAfterOpen.wrapTransform, r.pre.wrapTransform, 'shadow wrapper transform untouched');
+  assert.strictEqual(r.srcAfterOpen.controls, r.pre.controls, 'native controls untouched');
+  assert.strictEqual(r.srcAfterOpen.sy, r.pre.sy, 'source scrollY untouched');
+  assert.strictEqual(r.srcAfterOpen.phExists, true, 'dark placeholder mounted by default');
+  assert.strictEqual(r.srcAfterOpen.phDisplay, 'flex', 'dark placeholder visible over video');
+  assert.strictEqual(r.srcAfterScroll.sy, 1800, 'source page stays scrollable while PiP is open');
+  assert.strictEqual(r.srcAfterScroll.phDisplay, 'none', 'placeholder hides when video scrolls off-screen');
+  assert.strictEqual(r.srcPhOff.phExists, false, 'live toggle off removes placeholder');
+  assert.strictEqual(r.srcAfterClose.phExists, false, 'close removes placeholder');
+
+  // Zero reloads during PiP.
+  assert.strictEqual(r.srcAfterOpen.loadstarts, r.pre.loadstarts, 'no loadstart on open');
+  assert.strictEqual(r.srcAfterOpen.emptied, r.pre.emptied, 'no emptied on open');
+  assert.strictEqual(r.srcAfterClose.loadstarts, r.pre.loadstarts, 'no loadstart on close');
+  assert.strictEqual(r.srcAfterClose.emptied, r.pre.emptied, 'no emptied on close');
+
+  // Controls toggle source video play/pause.
+  assert.strictEqual(r.srcPaused.paused, true, 'toolbar play button paused source video');
+  assert.strictEqual(r.srcResumed.paused, false, 'toolbar play button resumed source video');
+  assert.strictEqual(r.srcAfterClose.attached, false, 'mirror closed cleanly');
+
   if (hasVideo && r.pre.ready >= 2 && r.pre.vw > 0) {
-    assert.strictEqual(r.pre.paused, false, 'video was playing before PiP');
-    assert.strictEqual(r.afterAttach.paused, false, 'video kept playing in PiP');
-    assert(r.afterAttach.time >= r.pre.time, 'attach did not reset currentTime');
-    assert(r.afterReparent.time >= r.afterAttach.time, 'currentTime advanced after reparent');
-    assert(r.afterDetach.time > r.pre.time, 'currentTime advanced across PiP');
-    assert(r.afterDetach.paused === false || r.afterDetach.time > 0, 'video still alive after detach');
+    assert(r.pxVis > 500, 'PiP window renders real colorful video pixels (got ' + r.pxVis + ')');
+    assert(r.pxBg > 500, 'PiP window keeps rendering video pixels in background tab (got ' + r.pxBg + ')');
+    assert(r.srcBg2.frames > r.srcBg1.frames, 'PiP frames advance in background tab (' + r.srcBg1.frames + ' -> ' + r.srcBg2.frames + ')');
+    assert(r.srcAfterClose.time > r.pre.time, 'currentTime advanced across PiP');
   }
-  // Once Detach's restore timers are over the page must be scrollable again.
-  const ds = r.afterDetachScroll;
-  assert.strictEqual(ds.sy, 320, 'detach: scrollTo works again after detach');
-  assert.strictEqual(ds.sx, 0, 'detach: scrollX stays 0 after detach');
-  // A navigation/reload in the live view creates a fresh document with no attach state;
-  // the load-finished handler must run attach again (mirrored here by re-running attach).
-  const rb = r.afterReloadBeforeAttach;
-  assert.notStrictEqual(rb.docId, r.pre.docId, 'reload: document changed');
-  assert.strictEqual(rb.attached, false, 'reload: fresh document starts unattached');
-  assert.strictEqual(rb.ui, false, 'reload: toolbar absent before reattach');
-  assert.strictEqual(rb.sy, 0, 'reload: fresh document at top');
-  const rr = r.afterReloadReattach;
-  assertFill(rr, 'afterReloadReattach');
-  assert.strictEqual(rr.styleTag, true, 'reload: injected style present after reattach');
+
   console.log('pip-qt ok');
-  console.log('  attached=' + r.attached + ' viewport=' + r.afterAttach.iw + 'x' + r.afterAttach.ih +
-    ' rect=' + JSON.stringify(r.afterAttach.rect));
-  console.log('  scroll attempts: js/wheel/key scrollY=' +
-    [r.afterScrollJs.sy, r.afterWheel.sy, r.afterKey.sy].join('/') +
-    ' rect=' + JSON.stringify(r.afterScrollJs.rect));
-    console.log('  reparent=' + r.afterReparent.iw + 'x' + r.afterReparent.ih +
-      ' resized=' + r.afterReparentResize.iw + 'x' + r.afterReparentResize.ih +
-      ' detach scrollY=' + r.afterDetach.sy + ' videoStyle=' + r.afterDetach.vStyle +
-      ' htmlStyle=' + r.afterDetach.htmlStyle + ' controls=' + r.afterDetach.controls);
-    console.log('  after detach scrollY=' + ds.sy + ' reload docChanged=' + (rb.docId !== r.pre.docId) +
-      ' reattach viewport=' + rr.iw + 'x' + rr.ih + ' ui=' + rr.ui);
-  if (hasVideo) {
-    console.log('  playback time: pre=' + r.pre.time.toFixed(2) + ' attach=' + r.afterAttach.time.toFixed(2) +
-      ' reparent=' + r.afterReparent.time.toFixed(2) + ' detach=' + r.afterDetach.time.toFixed(2));
-  }
+  console.log('  colorfulPx: visible=' + r.pxVis + ' background=' + r.pxBg);
+  console.log('  frames: open=' + r.srcAfterOpen.frames + ' bg1=' + r.srcBg1.frames + ' bg2=' + r.srcBg2.frames);
+  console.log('  source scrollY: pre=' + r.pre.sy + ' afterOpen=' + r.srcAfterOpen.sy + ' afterScroll=' + r.srcAfterScroll.sy);
+  console.log('  time: pre=' + r.pre.time.toFixed(2) + ' close=' + r.srcAfterClose.time.toFixed(2));
 } catch (e) {
-  failed = e;
-}
-if (failed) {
-  console.error('pip-qt failed: ' + failed.message);
+  console.error('pip-qt failed: ' + e.message);
   console.error('probe result: ' + JSON.stringify(r));
   if (err) console.error(err.split('\n').slice(-12).join('\n'));
   process.exit(1);

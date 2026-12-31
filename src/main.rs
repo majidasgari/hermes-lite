@@ -6326,6 +6326,7 @@ struct PvTab {
     /// Browser window owning this tab (0 = main Hermes Browser window, >= 1 = extra detached window).
     window_id: u64,
     ipc_nonce: String,
+    profile: HqProfile,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -6929,6 +6930,7 @@ fn pip_labels(fa: bool) -> Value {
             "close": "بستن",
             "play": "پخش",
             "pause": "توقف",
+            "playing": "در حال پخش در تصویر در تصویر",
         })
     } else {
         json!({
@@ -6937,6 +6939,7 @@ fn pip_labels(fa: bool) -> Value {
             "close": "Close",
             "play": "Play",
             "pause": "Pause",
+            "playing": "Playing in picture in picture",
         })
     }
 }
@@ -6974,6 +6977,7 @@ fn pip_cfg_from_msg(v: &Value) -> Option<Value> {
     let paused = v["paused"].as_bool().unwrap_or(true);
     let vw = v["vw"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
     let vh = v["vh"].as_f64().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 8192.0)).unwrap_or(0.0);
+    let can_capture = v["canCapture"].as_bool().unwrap_or(true);
     let title: String = v["title"].as_str().unwrap_or("")
         .chars().filter(|c| !c.is_control()).take(200).collect();
     let fa = load_config()["lang"].as_str() == Some("fa");
@@ -6989,6 +6993,7 @@ fn pip_cfg_from_msg(v: &Value) -> Option<Value> {
         "vw": vw,
         "vh": vh,
         "title": title,
+        "canCapture": can_capture,
         "labels": pip_labels(fa),
     }))
 }
@@ -7020,11 +7025,15 @@ enum PipSource {
 
 #[allow(dead_code)]
 enum PipKind {
-    /// A live web tab moved into the PiP window without reloading.
-    Reparent {
-        wv: HqWebView,
+    /// Live video mirror opened via `window.open('about:blank', '')` + `captureStream()`.
+    /// The source web tab stays untouched in its browser host.
+    Mirror {
+        pip_wv: HqWebView,
+        source_wv: HqWebView,
+        restore_js_popups: bool,
     },
-    /// The self-contained player for the files tab (direct media URL).
+    /// Self-contained `pip-player.html` (used for the files tab and as a fallback
+    /// for cross-origin non-CORS direct video URLs).
     Player {
         wv: HqWebView,
         time: Rc<Cell<f64>>,
@@ -7038,21 +7047,6 @@ struct PipWin {
     win: HqWin,
     kind: PipKind,
     source: PipSource,
-    /// The page-attach config for a live web tab; re-evaluated after every navigation of
-    /// the hosted tab because a new document loses the attached state and toolbar.
-    attach_cfg: Value,
-}
-
-impl PipWin {
-    fn reattach_script(&self, tab_id: u64) -> Option<String> {
-        match (&self.kind, self.source) {
-            (PipKind::Reparent { .. }, PipSource::Web(id)) if id == tab_id => Some(format!(
-                "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
-                self.attach_cfg
-            )),
-            _ => None,
-        }
-    }
 }
 
 /// Tabbed in-app browser built on Qt 6 + QtWebEngine (Chromium).
@@ -7103,8 +7097,10 @@ struct PreviewCtl {
     find_bar: HqFindBar,
     /// Pending web PDF response URLs mapped to the tab id that should open them in viewer.html.
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
-    /// The single floating Picture-in-Picture window (media player or page mirror).
+    /// The single floating Picture-in-Picture window (live mirror or player fallback).
     pip: Rc<RefCell<Option<PipWin>>>,
+    /// Pending `createWindow()` target while a web tab is opening its PiP mirror popup.
+    pending_pip: Rc<RefCell<Option<(u64, HqWebView)>>>,
     /// Optional Secure Vault bridge state (memory only: port + browser token).
     vault: VaultShared,
     /// Session cache of fetched TLS certificate JSON keyed by lowercase host[:port].
@@ -13073,13 +13069,6 @@ impl PreviewCtl {
         width_device as f64 / zoom < SPLIT_NARROW_W as f64
     }
     fn split_renderable(&self, id: u64) -> bool {
-        let pip_id = match self.pip.borrow().as_ref() {
-            Some(p) => match (&p.kind, p.source) {
-                (PipKind::Reparent { .. }, PipSource::Web(pid)) => Some(pid),
-                _ => None,
-            },
-            None => None,
-        };
         let s = self.st.borrow();
         let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return false; };
         let url = t.url.borrow();
@@ -13090,7 +13079,6 @@ impl PreviewCtl {
             && t.error.borrow().is_none()
             && !t.unloaded.get()
             && !t.private
-            && pip_id != Some(id)
     }
     /// An active tab that may be paired or receive a link in a new split view.
     fn split_active_ready(&self) -> Option<u64> {
@@ -13288,13 +13276,6 @@ impl PreviewCtl {
         if win_id == 0 {
             return self.split_renderable(id);
         }
-        let pip_id = match self.pip.borrow().as_ref() {
-            Some(p) => match (&p.kind, p.source) {
-                (PipKind::Reparent { .. }, PipSource::Web(pid)) => Some(pid),
-                _ => None,
-            },
-            None => None,
-        };
         let s = self.st.borrow();
         let Some(t) = s.tabs.iter().find(|t| t.id == id && t.window_id == win_id) else { return false; };
         let url = t.url.borrow();
@@ -13304,7 +13285,6 @@ impl PreviewCtl {
             && t.error.borrow().is_none()
             && !t.unloaded.get()
             && !t.private
-            && pip_id != Some(id)
     }
     fn split_active_ready_in(&self, win_id: u64) -> Option<u64> {
         if win_id == 0 {
@@ -14624,6 +14604,7 @@ impl PreviewCtl {
                         | "proxyOn"
                         | "webPersianFont"
                         | "webForceDark"
+                        | "pipPlaceholder"
                         | "pvTheme"
                         | "pvAccent"
                         | "pvChromeStyle"
@@ -14721,6 +14702,17 @@ impl PreviewCtl {
                                 cfg["webPersianFont"].as_bool().unwrap_or(false),
                                 cfg["webForceDark"].as_bool().unwrap_or(false),
                             );
+                        }
+                        "pipPlaceholder" => {
+                            let on = val.as_bool().unwrap_or(true);
+                            if let Some(p) = self.pip.borrow().as_ref() {
+                                if let PipKind::Mirror { source_wv, .. } = &p.kind {
+                                    source_wv.eval_app(&format!(
+                                        "window.__hlPipSetPlaceholder && window.__hlPipSetPlaceholder({});",
+                                        if on { "true" } else { "false" }
+                                    ));
+                                }
+                            }
                         }
                         "pvTheme" => {
                             let bt = resolved_browser_theme(&cfg);
@@ -17391,14 +17383,7 @@ impl PreviewCtl {
         let payload = {
             let s = self.st.borrow();
             let in_all = s.all_view;
-            let pip_tab = match self.pip.borrow().as_ref() {
-                Some(p) => match (&p.kind, p.source) {
-                    (PipKind::Reparent { .. }, PipSource::Web(id)) => Some(id),
-                    _ => None,
-                },
-                None => None,
-            };
-            let pip = pip_tab.map(|id| json!({ "web": true, "tab": id, "active": id == s.active }));
+            let pip: Option<Value> = None;
             let host_rect = s.host_rect;
             let pending = s.pending_cred.as_ref().map(|p| json!({ "host": p["host"], "username": p["username"] }));
             let containers: Vec<Value> = s.containers.iter()
@@ -17784,14 +17769,7 @@ impl PreviewCtl {
                     let d_extra = (if s.show_bmbar { 26 } else { 0 })
                         + (if s.pending_cred.is_some() { 30 } else { 0 })
                         + (if d_narrow { SPLIT_BAR_H } else { 0 });
-                    let pip_tab = match self.pip.borrow().as_ref() {
-                        Some(p) => match (&p.kind, p.source) {
-                            (PipKind::Reparent { .. }, PipSource::Web(id)) => Some(id),
-                            _ => None,
-                        },
-                        None => None,
-                    };
-                    let d_pip = pip_tab.map(|id| json!({ "web": true, "tab": id, "active": id == d_aid }));
+                    let d_pip: Option<Value> = None;
                     let mut dp_val = json!({
                         "open": true,
                         "undocked": true,
@@ -19239,12 +19217,7 @@ impl PreviewCtl {
                 s.find_open && !s.html_fullscreen,
             )
         };
-        let hosted = match self.pip.borrow().as_ref() {
-            Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
-                && active.as_ref().map(|a| matches!(p.source, PipSource::Web(pid) if pid == a.0)).unwrap_or(false),
-            None => false,
-        };
-        let active_wv = if hosted { None } else { active.as_ref().map(|a| a.1.clone()) };
+        let active_wv = active.as_ref().map(|a| a.1.clone());
         let web = active.as_ref().map(|a| a.2).unwrap_or(false);
         let det_full = self.undock.borrow().as_ref().map(|u| u.full.get()).unwrap_or(false);
         let host_on = (open || undocked) && web && !overlay && !(undocked && det_full) && active_wv.is_some();
@@ -19425,12 +19398,7 @@ impl PreviewCtl {
                 dw.find_open.get() && !dw.html_fullscreen.get(),
             )
         };
-        let hosted = match self.pip.borrow().as_ref() {
-            Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
-                && active.as_ref().map(|a| matches!(p.source, PipSource::Web(pid) if pid == a.0)).unwrap_or(false),
-            None => false,
-        };
-        let active_wv = if hosted { None } else { active.as_ref().map(|a| a.1.clone()) };
+        let active_wv = active.as_ref().map(|a| a.1.clone());
         let web = active.as_ref().map(|a| a.2).unwrap_or(false);
         let host_on = web && !overlay && !dw.full.get() && active_wv.is_some();
         let active_id = active.as_ref().map(|a| a.0).unwrap_or(0);
@@ -20178,14 +20146,6 @@ impl PreviewCtl {
             return;
         }
         let Some(dw) = self.extra_win(win_id) else { return; };
-        let reopen = match self.pip.borrow().as_ref() {
-            Some(w) => matches!(&w.kind, PipKind::Reparent { .. })
-                && matches!(w.source, PipSource::Web(pid) if pid == id),
-            None => false,
-        };
-        if reopen {
-            self.pip_close(false, false);
-        }
         let split_partner = self.split_partner(id);
         let info = {
             let s = self.st.borrow();
@@ -20640,7 +20600,7 @@ impl PreviewCtl {
                     "idEnabled", "idScope", "idTz", "idLat", "idLon",
                     "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
                     "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
-                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pvSplitDrag",
+                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pipPlaceholder", "pvSplitDrag",
                     "vaultEnabled", "vaultNotes", "vaultRecentFolders", "vaultLearnLast",
                     "vaultSyncBrowser", "vaultSyncChats", "vaultSyncInterval", "vaultSyncTrigger",
                     "vaultSyncThinking",
@@ -20741,24 +20701,63 @@ impl PreviewCtl {
             }
         }
     }
+    fn take_pending_pip(&self, tab_id: u64) -> Option<HqWebView> {
+        let mut slot = self.pending_pip.borrow_mut();
+        if matches!(slot.as_ref(), Some((tid, _)) if *tid == tab_id) {
+            slot.take().map(|(_, wv)| wv)
+        } else {
+            None
+        }
+    }
+
+    fn open_pip_player(&self, source: PipSource, win: HqWin, profile: &HqProfile, cfg: &Value) {
+        let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
+        let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
+        let ctl = self.clone();
+        let time_ipc = time_c.clone();
+        let paused_ipc = paused_c.clone();
+        let player_html = pip_player_html(cfg);
+        let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| {
+            let Ok(m) = serde_json::from_str::<Value>(body) else { return; };
+            if m["cmd"].as_str() == Some("pip_time") {
+                let (t, paused) = pip_time_msg(&m);
+                time_ipc.set(t);
+                paused_ipc.set(paused);
+                return;
+            }
+            ctl.handle_pip_chrome_ipc(&m);
+        });
+        let wv = HqWebView::new(profile, false, false, Some(on_ipc));
+        wv.set_bg(0, 0, 0, 255);
+        wv.load_html(&player_html, "http://127.0.0.1/");
+        win.set_base_webview(&wv);
+        win.raise_overlays();
+        *self.pip.borrow_mut() = Some(PipWin {
+            win: win.clone(),
+            kind: PipKind::Player {
+                wv,
+                time: time_c,
+                paused: paused_c,
+                src: cfg["src"].as_str().unwrap_or("").to_string(),
+            },
+            source,
+        });
+        win.show();
+    }
+
     /// Open the single floating Picture-in-Picture window.
     ///
-    /// Web tabs move their live `wrap` (the webview that is already playing) into the
-    /// window, so the page keeps running with the exact same player, time and no reload.
-    /// The files tab keeps using the self-contained `pip-player.html`.
+    /// Web tabs open an `about:blank` popup via `window.open` + `captureStream()` into a
+    /// brand-new `QWebEngineView` born directly inside the PiP window; the source web tab
+    /// stays untouched in its browser host. Cross-origin non-CORS direct video URLs and
+    /// the files tab use the self-contained `pip-player.html`.
     fn open_pip(&self, source: PipSource, cfg: &Value) {
-        if let PipSource::Web(id) = source {
-            self.split_clear(id);
-            // The active pane may have owned half of the page area; restore the full area so
-            // the PiP placeholder card is not left on the former split half.
-            self.apply_geometry();
-        }
         let web_tab = match source {
             PipSource::Web(id) => {
                 let s = self.st.borrow();
                 s.tabs.iter()
                     .find(|t| t.id == id && t.kind == "web")
-                    .map(|t| t.wv.clone())
+                    .map(|t| (t.wv.clone(), t.profile.clone(), t.url.borrow().clone()))
             }
             PipSource::Files => None,
         };
@@ -20789,65 +20788,85 @@ impl PreviewCtl {
         }
 
         match source {
-            PipSource::Web(_) => {
-                let Some(wv) = web_tab else { return; };
-                // Re-parent the live page: no new webview/context, no URL load, no reload.
-                self.remove_webview_all(&wv);
-                wv.reparent_to_win(&win);
-                win.raise_overlays();
-                let fa = load_config()["lang"].as_str() == Some("fa");
-                let attach_cfg = json!({
-                    "labels": pip_labels(fa),
-                    "src": cfg["src"].as_str().unwrap_or(""),
-                });
-                *self.pip.borrow_mut() = Some(PipWin {
-                    win: win.clone(),
-                    kind: PipKind::Reparent { wv: wv.clone() },
-                    source,
-                    attach_cfg: attach_cfg.clone(),
-                });
-                self.sync_content();
-                win.show();
-                self.push_state();
-                let js = format!(
-                    "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
-                    attach_cfg
-                );
-                wv.eval_app(&js);
-            }
-            PipSource::Files => {
-                let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
-                let paused_c = Rc::new(Cell::new(cfg["paused"].as_bool().unwrap_or(true)));
-                let ctl = self.clone();
-                let time_ipc = time_c.clone();
-                let paused_ipc = paused_c.clone();
-                let player_html = pip_player_html(cfg);
-                let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| {
-                    let Ok(m) = serde_json::from_str::<Value>(body) else { return; };
-                    if m["cmd"].as_str() == Some("pip_time") {
-                        let (t, paused) = pip_time_msg(&m);
-                        time_ipc.set(t);
-                        paused_ipc.set(paused);
-                        return;
+            PipSource::Web(id) => {
+                let Some((source_wv, tab_profile, tab_url)) = web_tab else { return; };
+                let src = cfg["src"].as_str().unwrap_or("");
+                let can_capture = cfg["canCapture"].as_bool().unwrap_or(true);
+                if !can_capture {
+                    if pip_mode(src) == "media" {
+                        self.open_pip_player(source, win, &tab_profile, cfg);
+                    } else {
+                        win.destroy();
                     }
-                    ctl.handle_pip_chrome_ipc(&m);
-                });
-                let wv = HqWebView::new(&self.default_profile, false, false, Some(on_ipc));
-                wv.load_html(&player_html, "http://127.0.0.1/");
-                win.set_base_webview(&wv);
+                    return;
+                }
+                let block = load_config()["blockPopups"].as_bool().unwrap_or(true);
+                let host = origin_host(&tab_url);
+                let perm = if host.is_empty() { None } else { browser_db::perm_get(&host, "popups") };
+                let restore_js_popups = js_popups_allowed(block, perm);
+
+                let pip_wv = HqWebView::new(&tab_profile, false, true, None);
+                pip_wv.set_autoplay_blocked(false);
+                pip_wv.set_bg(0, 0, 0, 255);
+                let mut h = HqWebHandlers::default();
+                h.on_nav_request = Some(Box::new(|uri, _is_main| uri == "about:blank"));
+                let ctl_wc = self.clone();
+                h.on_window_close_requested = Some(Box::new(move || {
+                    let ctl_d = ctl_wc.clone();
+                    qt_ffi::post_idle(move || {
+                        ctl_d.pip_close(true, false);
+                    });
+                }));
+                pip_wv.set_handlers(h);
+
+                win.set_base_webview(&pip_wv);
                 win.raise_overlays();
+                *self.pending_pip.borrow_mut() = Some((id, pip_wv.clone()));
                 *self.pip.borrow_mut() = Some(PipWin {
                     win: win.clone(),
-                    kind: PipKind::Player {
-                        wv,
-                        time: time_c,
-                        paused: paused_c,
-                        src: cfg["src"].as_str().unwrap_or("").to_string(),
+                    kind: PipKind::Mirror {
+                        pip_wv,
+                        source_wv: source_wv.clone(),
+                        restore_js_popups,
                     },
                     source,
-                    attach_cfg: Value::Null,
                 });
+                source_wv.set_js_popups(true);
                 win.show();
+                self.push_state();
+
+                let cur_cfg = load_config();
+                let fa = cur_cfg["lang"].as_str() == Some("fa");
+                let placeholder = cur_cfg["pipPlaceholder"].as_bool().unwrap_or(true);
+                let mirror_cfg = json!({
+                    "labels": pip_labels(fa),
+                    "src": src,
+                    "width": pw,
+                    "height": ph,
+                    "placeholder": placeholder,
+                });
+                let js = format!(
+                    "{PIP_JS}\n;window.__hlPipMirrorOpen && window.__hlPipMirrorOpen({});",
+                    mirror_cfg
+                );
+                source_wv.eval_app(&js);
+
+                // Safety net: if createWindow() never fires (e.g. blocked popup), tear down
+                // the empty PiP window and restore the tab's popup policy.
+                let ctl_t = self.clone();
+                qt_ffi::timeout_once(Duration::from_millis(1500), move || {
+                    let still_pending = matches!(
+                        ctl_t.pending_pip.borrow().as_ref(),
+                        Some((tid, _)) if *tid == id
+                    );
+                    if still_pending {
+                        ctl_t.take_pending_pip(id);
+                        ctl_t.pip_close(false, false);
+                    }
+                });
+            }
+            PipSource::Files => {
+                self.open_pip_player(source, win, &self.default_profile, cfg);
             }
         }
     }
@@ -20872,45 +20891,41 @@ impl PreviewCtl {
         }
     }
 
-    /// Close the PiP window. A moved web tab is returned to `self.host` as-is (its video
-    /// was never paused or seeked); the files player reports its time so the source tab
-    /// can resume it.
+    /// Close the PiP window. A live mirror popup is closed without touching the source
+    /// web tab; the player fallback reports its time so the source tab can resume it.
     fn pip_close(&self, restore: bool, select_source: bool) {
         let Some(p) = self.pip.borrow_mut().take() else { return };
         let source = p.source;
+        if let PipSource::Web(id) = source {
+            self.take_pending_pip(id);
+        }
         match p.kind {
-            PipKind::Reparent { wv } => {
-                // Move the webview back first so Detach runs with the host size when
-                // possible; the page-side resize listener covers the resize that lands
-                // just after it.
-                if let PipSource::Web(id) = source {
-                    let wid = self.tab_window_id(id);
-                    if let Some(w) = wid {
-                        wv.return_to_host(&self.host_for(w));
-                    }
-                    wv.eval_app("window.__hlPipPageDetach && window.__hlPipPageDetach()");
-                    p.win.destroy();
-                    if select_source {
-                        if let Some(w) = wid { self.select_in(w, id); }
-                    } else if let Some(w) = wid {
-                        self.sync_content_in(w);
-                    } else {
-                        self.sync_content();
-                    }
-                    self.push_state();
-                    return;
-                }
-                wv.eval_app("window.__hlPipPageDetach && window.__hlPipPageDetach()");
+            PipKind::Mirror { pip_wv, source_wv, restore_js_popups } => {
+                source_wv.set_js_popups(restore_js_popups);
+                source_wv.eval_app("window.__hlPipMirrorClose && window.__hlPipMirrorClose()");
+                pip_wv.destroy();
                 p.win.destroy();
             }
             PipKind::Player { time, paused, src, wv } => {
                 let t = time.get();
                 let play = !paused.get();
                 if restore {
-                    self.eval_chrome(&format!(
-                        "window.__pipReturn && window.__pipReturn({})",
-                        json!({ "time": t, "play": play, "src": src })
-                    ));
+                    let payload = json!({ "time": t, "play": play, "src": src });
+                    match source {
+                        PipSource::Files => {
+                            self.eval_chrome(&format!(
+                                "window.__pipReturn && window.__pipReturn({})",
+                                payload
+                            ));
+                        }
+                        PipSource::Web(id) => {
+                            let js = format!(
+                                "window.__hlPipReturn && window.__hlPipReturn({})",
+                                payload
+                            );
+                            let _ = self.with_tab(Some(id), |tab| tab.wv.eval_app(&js));
+                        }
+                    }
                 }
                 wv.destroy();
                 p.win.destroy();
@@ -20918,11 +20933,11 @@ impl PreviewCtl {
         }
         if select_source {
             if let PipSource::Web(id) = source {
-                let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
-                if exists { self.select(id); }
+                if let Some(wid) = self.tab_window_id(id) {
+                    self.select_in(wid, id);
+                    self.present_window(wid);
+                }
             }
-        } else {
-            self.sync_content();
         }
         self.push_state();
     }
@@ -20997,7 +21012,7 @@ impl PreviewCtl {
                     "idEnabled", "idScope", "idTz", "idLat", "idLon",
                     "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
                     "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
-                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pvSplitDrag",
+                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pipPlaceholder", "pvSplitDrag",
                     "vaultEnabled", "vaultNotes", "vaultRecentFolders", "vaultLearnLast",
                     "vaultSyncBrowser", "vaultSyncChats", "vaultSyncInterval", "vaultSyncTrigger",
                     "vaultSyncThinking",
@@ -21254,16 +21269,6 @@ impl PreviewCtl {
                 self.present_window(wid);
                 return;
             }
-        }
-        // Clicking the tab that is currently displayed inside the PiP window brings it
-        // back: close the PiP window first, otherwise its webview is not in the host stack.
-        let reopen = match self.pip.borrow().as_ref() {
-            Some(w) => matches!(&w.kind, PipKind::Reparent { .. })
-                && matches!(w.source, PipSource::Web(pid) if pid == id),
-            None => false,
-        };
-        if reopen {
-            self.pip_close(false, false);
         }
         let split_partner = self.split_partner(id);
         let info = {
@@ -21760,6 +21765,30 @@ impl PreviewCtl {
                     ctl_ipc.handle_pip_chrome_ipc(&v);
                     return;
                 }
+                if v["cmd"].as_str() == Some("pip_mirror_failed") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
+                    ctl_ipc.take_pending_pip(id);
+                    let was_mirror_for_tab = match ctl_ipc.pip.borrow().as_ref() {
+                        Some(p) => matches!(&p.kind, PipKind::Mirror { .. })
+                            && matches!(p.source, PipSource::Web(pid) if pid == id),
+                        None => false,
+                    };
+                    if was_mirror_for_tab {
+                        ctl_ipc.pip_close(false, false);
+                    }
+                    let fallback_src = v["fallbackSrc"].as_str().unwrap_or("");
+                    if pip_mode(fallback_src) == "media" {
+                        let fallback_msg = json!({
+                            "src": fallback_src,
+                            "canCapture": false,
+                            "paused": false,
+                        });
+                        if let Some(cfg) = pip_cfg_from_msg(&fallback_msg) {
+                            ctl_ipc.open_pip(PipSource::Web(id), &cfg);
+                        }
+                    }
+                    return;
+                }
                 if private { return; }
                 let tab_host = url_host(&url_ipc.borrow());
                 let claimed = v["host"].as_str().unwrap_or("");
@@ -21926,6 +21955,19 @@ impl PreviewCtl {
 
             let ctl_cw = self.clone();
             h.on_create_window = Some(Box::new(move |win_type| {
+                if let Some(pip_wv) = ctl_cw.take_pending_pip(id) {
+                    let ctl_r = ctl_cw.clone();
+                    qt_ffi::post_idle(move || {
+                        if let Some(p) = ctl_r.pip.borrow().as_ref() {
+                            if let (PipKind::Mirror { source_wv, restore_js_popups, .. }, PipSource::Web(pid)) = (&p.kind, p.source) {
+                                if pid == id {
+                                    source_wv.set_js_popups(*restore_js_popups);
+                                }
+                            }
+                        }
+                    });
+                    return Some(pip_wv);
+                }
                 let wid = ctl_cw.tab_window_id(id).unwrap_or(0);
                 ctl_cw.create_linked_tab_in_win(wid, private, container, win_type)
             }));
@@ -22366,6 +22408,24 @@ impl PreviewCtl {
                     let wid = ctl_l.tab_window_id(id).unwrap_or(0);
                     ctl_l.sync_content_in(wid);
                 }
+                let close_mirror = match ctl_l.pip.borrow().as_ref() {
+                    Some(p) => matches!(&p.kind, PipKind::Mirror { .. })
+                        && matches!(p.source, PipSource::Web(pid) if pid == id),
+                    None => false,
+                };
+                if close_mirror {
+                    let ctl_p = ctl_l.clone();
+                    qt_ffi::post_idle(move || {
+                        let still_same = match ctl_p.pip.borrow().as_ref() {
+                            Some(p) => matches!(&p.kind, PipKind::Mirror { .. })
+                                && matches!(p.source, PipSource::Web(pid) if pid == id),
+                            None => false,
+                        };
+                        if still_same {
+                            ctl_p.pip_close(false, false);
+                        }
+                    });
+                }
             }
             if !u.is_empty() && u != "about:blank" && !u.starts_with("chrome-error://") {
                 *url_l.borrow_mut() = u.to_string();
@@ -22455,14 +22515,6 @@ impl PreviewCtl {
             }
             if phase == 2 {
                 ctl_l.st.borrow_mut().https_upgraded.remove(&id);
-                // A navigation in the tab hosted by PiP (link click, reload, omnibox, ...)
-                // replaces the document, including the attached state and toolbar. Re-run
-                // the page attach once the fresh document has finished loading.
-                let script = {
-                    let pip = ctl_l.pip.borrow();
-                    pip.as_ref().and_then(|p| p.reattach_script(id))
-                };
-                if let Some(js) = script { wv_l.eval_app(&js); }
             }
             {
                 let mut st = status_l.borrow_mut();
@@ -22588,6 +22640,7 @@ impl PreviewCtl {
                 split_ratio: 0.5,
                 window_id: win_id,
                 ipc_nonce: ctx_nonce,
+                profile,
             });
         }
         if kind == "web" && !lazy && !url.is_empty() && url != "about:blank" {
@@ -23796,6 +23849,7 @@ fn main() {
             find_bar,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
+            pending_pip: Rc::new(RefCell::new(None)),
             vault: VaultShared::new(),
             site_certs: Rc::new(RefCell::new(HashMap::new())),
             page_tx: page_tx.clone(),
@@ -27194,34 +27248,11 @@ Match host foo
     }
 
     #[test]
-    fn pip_reattach_script_only_for_hosted_web_tab() {
-        let cfg = json!({
-            "labels": pip_labels(false),
-            "src": "https://example.test/movie.mp4",
-        });
-        let hosted = PipWin {
-            win: HqWin::null_for_test(),
-            kind: PipKind::Reparent { wv: HqWebView::null_for_test() },
-            source: PipSource::Web(7),
-            attach_cfg: cfg.clone(),
-        };
-        let js = hosted.reattach_script(7).expect("hosted PiP tab re-attaches after load");
-        assert!(js.contains("window.__hlPipPageAttach"));
-        assert!(js.contains("https://example.test/movie.mp4"));
-        assert!(hosted.reattach_script(8).is_none(), "other tabs keep normal load handling");
-
-        let player = PipWin {
-            win: HqWin::null_for_test(),
-            kind: PipKind::Player {
-                wv: HqWebView::null_for_test(),
-                time: Rc::new(Cell::new(0.0)),
-                paused: Rc::new(Cell::new(true)),
-                src: "https://example.test/movie.mp4".into(),
-            },
-            source: PipSource::Files,
-            attach_cfg: Value::Null,
-        };
-        assert!(player.reattach_script(7).is_none(), "files player is not a live web tab");
+    fn pip_cfg_from_msg_preserves_can_capture_and_defaults_true() {
+        let c_default = pip_cfg_from_msg(&json!({ "src": "https://x/a.mp4" })).unwrap();
+        assert_eq!(c_default["canCapture"].as_bool(), Some(true));
+        let c_false = pip_cfg_from_msg(&json!({ "src": "https://x/a.mp4", "canCapture": false })).unwrap();
+        assert_eq!(c_false["canCapture"].as_bool(), Some(false));
     }
 
     #[test]
