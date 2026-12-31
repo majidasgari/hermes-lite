@@ -186,6 +186,10 @@
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
+      translateTargetSetting: 'Default translation language',
+      translateTargetNote: 'Used when clicking the translate button in the address bar.',
+      translateAutoUi: 'Auto (UI language)',
+      saveAsPdf: 'Save as PDF…',
       defaultBrowserTitle: 'Default browser',
       setDefaultBrowser: 'Set as default',
       isDefaultBrowser: 'Hermes Browser is your default browser.',
@@ -597,6 +601,10 @@
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
+      translateTargetSetting: 'زبان پیش‌فرض ترجمه صفحات',
+      translateTargetNote: 'هنگام کلیک روی دکمه ترجمه در نوار نشانی استفاده می‌شود.',
+      translateAutoUi: 'خودکار (زبان برنامه)',
+      saveAsPdf: 'ذخیره به‌عنوان PDF…',
       defaultBrowserTitle: 'مرورگر پیش‌فرض',
       setDefaultBrowser: 'تنظیم به‌عنوان پیش‌فرض',
       isDefaultBrowser: 'مرورگر هرمس مرورگر پیش‌فرض سیستم شماست.',
@@ -9951,8 +9959,9 @@
       { sep: true },
       { label: t('findInPage'), kbd: 'Ctrl+F', onClick: () => send({ cmd: 'pv_find_open' }) },
       { label: t('readerMode') || 'Reader mode', kbd: 'Alt+R', onClick: () => send({ cmd: 'pv_reader_toggle' }) },
-      { label: t('translatePage') || 'Translate page', onClick: () => send({ cmd: 'pv_translate_page', lang: config.lang === 'fa' ? 'fa' : 'en' }) },
+      { label: t('translatePage') || 'Translate page', onClick: () => send({ cmd: 'pv_translate_page', lang: config.translateLang || (config.lang === 'fa' ? 'fa' : 'en') }) },
       { label: t('printPage'), kbd: 'Ctrl+P', onClick: () => send({ cmd: 'pv_print' }) },
+      { label: t('saveAsPdf'), onClick: () => send({ cmd: 'pv_save_pdf' }) },
     ];
     items.push({ label: t('filesTab'), onClick: () => { pvFiles.root = ''; send({ cmd: 'pv_files_tab' }); } });
     const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
@@ -10436,7 +10445,7 @@
   const readerBtn = $('#pv-reader-btn');
   if (readerBtn) readerBtn.onclick = () => send({ cmd: 'pv_reader_toggle' });
   const transBtn = $('#pv-translate-btn');
-  if (transBtn) transBtn.onclick = () => send({ cmd: 'pv_translate_page', lang: config.lang === 'fa' ? 'fa' : 'en' });
+  if (transBtn) transBtn.onclick = () => send({ cmd: 'pv_translate_page', lang: config.translateLang || (config.lang === 'fa' ? 'fa' : 'en') });
   $('#pc-close').onclick = () => closeCredsPanel();
   $('#pc-search').oninput = () => { pcQuery = $('#pc-search').value || ''; renderCredsPanel(); };
   $('#pc-add-btn').onclick = () => {
@@ -11024,6 +11033,8 @@
     if (pf) pf.checked = !!pvState.webPersianFont;
     const fd = $('#pbs-force-dark');
     if (fd) fd.checked = !!pvState.webForceDark;
+    const tl = $('#pbs-translate-lang');
+    if (tl) tl.value = config.translateLang || '';
     const ab = $('#pbs-adblock');
     if (ab) ab.checked = pvState.adblock !== false;
     const bp = $('#pbs-block-popups');
@@ -11496,6 +11507,8 @@
   if (apsEl) apsEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'pvAutoProjectSession', value: e.target.checked });
   $('#pbs-persian-font').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webPersianFont', value: e.target.checked });
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
+  const tlEl = $('#pbs-translate-lang');
+  if (tlEl) tlEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'translateLang', value: e.target.value });
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
   const bpEl = $('#pbs-block-popups');
   if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });

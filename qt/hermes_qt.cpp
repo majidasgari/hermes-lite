@@ -43,6 +43,8 @@
 #include <QPainterPath>
 #include <QPalette>
 #include <QPointer>
+#include <QPageLayout>
+#include <QPageSize>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QProxyStyle>
@@ -3847,16 +3849,50 @@ void hq_wv_print(HqWebView *wv, HqWin *parent) {
     auto *dlg = new QPrintDialog(printer, parent ? parent->w : nullptr);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     QPointer<QWebEngineView> vp(wv->impl.view);
-    QObject::connect(dlg, qOverload<>(&QPrintDialog::accepted), dlg, [vp, printer]() {
+    auto owned = std::make_shared<std::atomic<bool>>(false);
+    QObject::connect(dlg, qOverload<>(&QPrintDialog::accepted), dlg, [vp, printer, owned]() {
         if (vp) {
+            if (owned->exchange(true)) return;
+            auto freed = std::make_shared<std::atomic<bool>>(false);
+            auto cleanup = [printer, freed]() {
+                if (!freed->exchange(true)) delete printer;
+            };
+            QObject::connect(vp, &QWebEngineView::printFinished, vp, [cleanup](bool) {
+                cleanup();
+            }, Qt::SingleShotConnection);
+            QObject::connect(vp, &QObject::destroyed, [cleanup]() {
+                cleanup();
+            });
             vp->print(printer);
-            QTimer::singleShot(1000, [printer]() { delete printer; });
         } else {
             delete printer;
         }
     });
-    QObject::connect(dlg, &QPrintDialog::rejected, dlg, [printer]() { delete printer; });
+    QObject::connect(dlg, &QPrintDialog::rejected, dlg, [printer, owned]() {
+        if (!owned->exchange(true)) delete printer;
+    });
     dlg->open();
+}
+
+void hq_wv_print_to_pdf(HqWebView *wv, const char *path, int landscape, HqBoolCb cb, void *ud) {
+    if (!wv || !wv->impl.page || !path || path[0] == '\0') {
+        if (cb) cb(0, ud);
+        return;
+    }
+    const QString outPath = QString::fromUtf8(path);
+    QPageLayout layout(
+        QPageSize(QPageSize::A4),
+        landscape ? QPageLayout::Landscape : QPageLayout::Portrait,
+        QMarginsF(12, 12, 12, 12),
+        QPageLayout::Millimeter
+    );
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    QObject::connect(wv->impl.page, &QWebEnginePage::pdfPrintingFinished, wv->impl.page,
+        [outPath, cb, ud, done](const QString &filePath, bool ok) {
+            if (filePath != outPath || done->exchange(true)) return;
+            if (cb) cb(ok ? 1 : 0, ud);
+        });
+    wv->impl.page->printToPdf(outPath, layout);
 }
 
 void hq_wv_open_devtools(HqWebView *wv) {
@@ -3993,7 +4029,10 @@ void hq_wv_std_action(HqWebView *wv, int action) {
         case 5: wv->impl.page->triggerAction(QWebEnginePage::Paste); break;
         case 6: wv->impl.page->triggerAction(QWebEnginePage::SelectAll); break;
         case 7: wv->impl.page->triggerAction(QWebEnginePage::SavePage); break;
-        case 8: hq_wv_open_devtools(wv); break;
+        case 8:
+            hq_wv_open_devtools(wv);
+            wv->impl.page->triggerAction(QWebEnginePage::InspectElement);
+            break;
         case 9: wv->impl.page->triggerAction(QWebEnginePage::Undo); break;
         case 10: wv->impl.page->triggerAction(QWebEnginePage::Redo); break;
         case 11: wv->impl.page->triggerAction(QWebEnginePage::PasteAndMatchStyle); break;

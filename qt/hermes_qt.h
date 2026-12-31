@@ -260,6 +260,7 @@ void hq_wv_last_ctx_spell(HqWebView *wv, HqStrCb cb, void *ud);
 void hq_wv_history_items(HqWebView *wv, int forward, HqStrCb cb, void *ud);
 void hq_wv_history_go(HqWebView *wv, int offset);
 void hq_wv_print(HqWebView *wv, HqWin *parent);
+void hq_wv_print_to_pdf(HqWebView *wv, const char *path, int landscape, HqBoolCb cb, void *ud);
 void hq_wv_open_devtools(HqWebView *wv);
 void hq_wv_snapshot_png(HqWebView *wv, int max_w, HqBytesCb cb, void *ud);
 void hq_wv_favicon_png(HqWebView *wv, HqBytesCb cb, void *ud);

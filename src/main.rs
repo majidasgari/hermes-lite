@@ -2076,6 +2076,32 @@ fn parse_google_translate_response(raw: &str) -> Option<String> {
     if out.is_empty() { None } else { Some(out) }
 }
 
+fn split_translate_markers(full: &str, count: usize) -> Option<Vec<String>> {
+    if count == 0 { return Some(Vec::new()); }
+    if count == 1 { return Some(vec![full.trim().to_string()]); }
+    let mut out = Vec::with_capacity(count);
+    let mut pos = 0usize;
+    let upper = full.to_ascii_uppercase();
+    for i in 0..count {
+        let marker = format!("<<HL{i}>>");
+        if i == 0 {
+            if let Some(start) = upper[pos..].find(&marker) {
+                pos += start + marker.len();
+            }
+        }
+        if i + 1 < count {
+            let next_m = format!("<<HL{}>>", i + 1);
+            let rel = upper[pos..].find(&next_m)?;
+            let e = pos + rel;
+            out.push(full[pos..e].trim().to_string());
+            pos = e + next_m.len();
+        } else {
+            out.push(full[pos..].trim().to_string());
+        }
+    }
+    if out.len() == count { Some(out) } else { None }
+}
+
 fn identity_ua(browser: &str, os: &str) -> String {
     let os_key = match os {
         "win11" | "win10" | "macos" | "linux" | "android" | "ios" => os,
@@ -13124,6 +13150,53 @@ impl PreviewCtl {
                     wv.print(&parent);
                 }
             }
+            "pv_save_pdf" => {
+                let p = self.parent_window_for(win_id);
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let tab_info = self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        Some((t.wv.clone(), t.title.borrow().clone()))
+                    } else {
+                        None
+                    }
+                }).flatten();
+                if let Some((wv, title)) = tab_info {
+                    let stem: String = title
+                        .chars()
+                        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+                        .collect::<String>()
+                        .trim()
+                        .chars()
+                        .take(64)
+                        .collect();
+                    let default_name = format!("{}.pdf", if stem.is_empty() { "page" } else { &stem });
+                    let dir = downloads_default_dir();
+                    let dlg_title = if fa { "ذخیره به‌عنوان PDF" } else { "Save as PDF" };
+                    let picked = qt_ffi::file_dialog(&p, 2, dlg_title, &dir.to_string_lossy(), &default_name, "PDF (*.pdf)");
+                    if let Some(full) = picked.into_iter().next() {
+                        let out_path = if full.to_ascii_lowercase().ends_with(".pdf") {
+                            PathBuf::from(full)
+                        } else {
+                            PathBuf::from(format!("{full}.pdf"))
+                        };
+                        let tx = self.js_tx.clone();
+                        let fname = out_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        wv.print_to_pdf(&out_path, false, move |ok| {
+                            let msg = if ok {
+                                if fa { format!("PDF ذخیره شد: {fname}") } else { format!("Saved PDF: {fname}") }
+                            } else if fa {
+                                "ذخیره PDF ناموفق بود".to_string()
+                            } else {
+                                "Failed to save PDF".to_string()
+                            };
+                            let _ = tx.send(format!(
+                                "window.__pvToast && window.__pvToast({})",
+                                serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
+                            ));
+                        });
+                    }
+                }
+            }
             "pv_find_open" => self.find_open_in(win_id),
             "pv_find" => self.find_query_in(win_id, msg["query"].as_str().unwrap_or("")),
             "pv_find_step" => self.find_step_in(win_id, msg["next"].as_bool().unwrap_or(true)),
@@ -20429,15 +20502,12 @@ impl PreviewCtl {
                             };
                             let (tx, rx) = mpsc::channel::<Option<String>>();
                             std::thread::spawn(move || {
-                                let sep = "\n[[[HL_SEP]]]\n";
-                                let joined = texts.join(sep);
-                                let q = launcher::percent_encode(&joined);
                                 let tl = launcher::percent_encode(&target_lang);
                                 let url = format!(
-                                    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={tl}&dt=t&q={q}"
+                                    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={tl}&dt=t"
                                 );
-                                let fetch = |use_proxy: bool| -> Option<String> {
-                                    let mut b = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12)));
+                                let post_text = |text: &str, use_proxy: bool| -> Option<String> {
+                                    let mut b = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15)));
                                     if use_proxy {
                                         if let Some(ref pu) = proxy_url {
                                             if let Ok(pr) = ureq::Proxy::new(pu) {
@@ -20447,17 +20517,35 @@ impl PreviewCtl {
                                     } else {
                                         b = b.proxy(None);
                                     }
-                                    let mut resp = b.build().new_agent().get(&url).call().ok()?;
+                                    let body_form = format!("q={}", launcher::percent_encode(text));
+                                    let mut resp = b.build().new_agent()
+                                        .post(&url)
+                                        .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                                        .send(body_form.as_str())
+                                        .ok()?;
                                     let body = resp.body_mut().read_to_string().ok()?;
                                     parse_google_translate_response(&body)
                                 };
-                                let translated = fetch(proxy_url.is_some())
-                                    .or_else(|| if proxy_url.is_some() { fetch(false) } else { None });
-                                let msg = translated.map(|full| {
-                                    let out: Vec<String> = full
-                                        .split("[[[HL_SEP]]]")
-                                        .map(|s| s.trim().to_string())
-                                        .collect();
+                                let translate_one = |text: &str| -> Option<String> {
+                                    post_text(text, proxy_url.is_some())
+                                        .or_else(|| if proxy_url.is_some() { post_text(text, false) } else { None })
+                                };
+                                let joined = texts
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, s)| format!("<<HL{i}>>\n{s}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
+                                let out_vec = translate_one(&joined)
+                                    .and_then(|full| split_translate_markers(&full, texts.len()))
+                                    .or_else(|| {
+                                        let mut each = Vec::with_capacity(texts.len());
+                                        for item in &texts {
+                                            each.push(translate_one(item)?);
+                                        }
+                                        Some(each)
+                                    });
+                                let msg = out_vec.map(|out| {
                                     let id_j = serde_json::to_string(&batch_id).unwrap_or_else(|_| "\"\"".into());
                                     let out_j = serde_json::to_string(&out).unwrap_or_else(|_| "[]".into());
                                     format!("window.__hlTranslateApply && window.__hlTranslateApply({id_j}, {out_j})")
@@ -27462,6 +27550,9 @@ Match host foo
         let sample = r#"[[["سلام دنیا","Hello world",null,null,1],["! ","! ",null,null,1]],null,"en"]"#;
         assert_eq!(parse_google_translate_response(sample).as_deref(), Some("سلام دنیا! "));
         assert_eq!(parse_google_translate_response("not json"), None);
+        let split = split_translate_markers("<<HL0>> سلام\n<<HL1>> دنیا\n<<HL2>> تست", 3).unwrap();
+        assert_eq!(split, vec!["سلام", "دنیا", "تست"]);
+        assert!(split_translate_markers("broken response", 3).is_none());
         assert_eq!(extract_chromium_major("136.0.7103.93"), "136");
         assert_eq!(extract_chromium_major("140.1.0"), "140");
         assert_eq!(extract_chromium_major(""), "134");

@@ -255,6 +255,7 @@ extern "C" {
     fn hq_wv_history_items(wv: *mut HqWebViewRaw, forward: c_int, cb: HqStrCb, ud: *mut c_void);
     fn hq_wv_history_go(wv: *mut HqWebViewRaw, offset: c_int);
     fn hq_wv_print(wv: *mut HqWebViewRaw, parent: *mut HqWinRaw);
+    fn hq_wv_print_to_pdf(wv: *mut HqWebViewRaw, path: *const c_char, landscape: c_int, cb: HqBoolCb, ud: *mut c_void);
     fn hq_wv_open_devtools(wv: *mut HqWebViewRaw);
     fn hq_wv_snapshot_png(wv: *mut HqWebViewRaw, max_w: c_int, cb: HqBytesCb, ud: *mut c_void);
     fn hq_wv_favicon_png(wv: *mut HqWebViewRaw, cb: HqBytesCb, ud: *mut c_void);
@@ -1380,6 +1381,20 @@ impl HqWebView {
         if !p.is_null() && !wp.is_null() {
             unsafe { hq_wv_print(p, wp) };
         }
+    }
+    pub fn print_to_pdf<F: FnOnce(bool) + 'static>(&self, path: &Path, landscape: bool, f: F) {
+        let p = self.ptr();
+        if p.is_null() {
+            f(false);
+            return;
+        }
+        extern "C" fn tramp(ok: c_int, ud: *mut c_void) {
+            let f = unsafe { Box::from_raw(ud as *mut Box<dyn FnOnce(bool)>) };
+            f(ok != 0);
+        }
+        let ps = cstr(&path.to_string_lossy());
+        let b: Box<Box<dyn FnOnce(bool)>> = Box::new(Box::new(f));
+        unsafe { hq_wv_print_to_pdf(p, ps.as_ptr(), if landscape { 1 } else { 0 }, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn open_devtools(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_open_devtools(p) }; } }
     pub fn screen_share_start(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_screen_share_start(p) }; } }
