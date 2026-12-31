@@ -165,6 +165,7 @@ extern "C" {
     fn hq_win_resize(win: *mut HqWinRaw, w: c_int, h: c_int);
     fn hq_win_move(win: *mut HqWinRaw, x: c_int, y: c_int);
     fn hq_win_set_title(win: *mut HqWinRaw, title: *const c_char);
+    fn hq_win_set_icon_png(win: *mut HqWinRaw, png_bytes: *const u8, len: usize);
     fn hq_win_set_backdrop(win: *mut HqWinRaw, enabled: c_int, r: c_double, g: c_double, b: c_double);
     fn hq_win_start_move(win: *mut HqWinRaw);
     fn hq_win_start_resize(win: *mut HqWinRaw, edge: *const c_char);
@@ -803,6 +804,11 @@ impl HqWin {
         if p.is_null() { return; }
         let t = cstr(title);
         unsafe { hq_win_set_title(p, t.as_ptr()) };
+    }
+    pub fn set_icon_png(&self, png: &[u8]) {
+        let p = self.ptr();
+        if p.is_null() || png.is_empty() { return; }
+        unsafe { hq_win_set_icon_png(p, png.as_ptr(), png.len()) };
     }
     pub fn set_backdrop(&self, enabled: bool, r: f64, g: f64, b: f64) {
         let p = self.ptr();

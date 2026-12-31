@@ -4153,6 +4153,14 @@ body[data-app-mode="1"] #pv-tab-active {
   border: none !important;
   box-shadow: none !important;
 }
+body[data-app-mode="1"] #pv-tab-active-label {
+  flex: 0 1 auto;
+}
+body[data-app-mode="1"] #pv-head-row > #pv-zoom-btn {
+  order: 3;
+  flex-shrink: 0;
+  margin-inline-end: 2px;
+}
 body[data-app-mode="1"] #pv-head-row > #pv-media-btn,
 body[data-app-mode="1"] #pv-head-row > #pv-dl-btn,
 body[data-app-mode="1"] #pv-head-row > #pv-menu-btn {

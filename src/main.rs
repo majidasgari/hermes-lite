@@ -13352,7 +13352,8 @@ impl PreviewCtl {
                     let _ = std::fs::create_dir_all(&apps_dir);
                     let desktop_path = apps_dir.join(format!("ac.najm.hermes-pwa-{slug}.desktop"));
                     let exe_path = resolve_hermes_exe();
-                    let body = build_pwa_desktop_entry(&app_name, &url, &exe_path, &icon_name);
+                    let icon_entry = icon_path_str.as_deref().unwrap_or(&icon_name);
+                    let body = build_pwa_desktop_entry(&app_name, &url, &exe_path, icon_entry);
                     let ok = std::fs::write(&desktop_path, body).is_ok();
                     if ok {
                         use std::os::unix::fs::PermissionsExt;
@@ -16933,7 +16934,13 @@ impl PreviewCtl {
                             if ti.trim().is_empty() { tab_caption(&t.url.borrow()) } else { ti }
                         })
                         .unwrap_or_default();
-                    if !d_title.is_empty() && d_title != "New tab" {
+                    if dw.app_mode {
+                        if !d_title.is_empty() && d_title != "New tab" {
+                            dw.win.set_title(&d_title);
+                        } else {
+                            dw.win.set_title(app_label);
+                        }
+                    } else if !d_title.is_empty() && d_title != "New tab" {
                         dw.win.set_title(&format!("{d_title} — {app_label}"));
                     } else {
                         dw.win.set_title(app_label);
@@ -17751,12 +17758,7 @@ impl PreviewCtl {
     /// Push only the zoom factor to the chrome (cheap: Ctrl+wheel fires many steps).
     fn push_zoom(&self, id: u64, zoom: f64) {
         let js = format!("window.__pvZoom && window.__pvZoom({id}, {zoom})");
-        if let Some(chat) = &*self.chat.borrow() {
-            chat.eval(&js);
-        }
-        if let Some(u) = &*self.undock.borrow() {
-            u.chrome.eval(&js);
-        }
+        self.eval_chrome(&js);
     }
     /// Zoom the page of `tab_id` (or the active tab): dir +1/-1 steps the Chrome zoom ladder,
     /// 0 resets to 100%. Saved per host so reloads/restarts keep the site's zoom.
@@ -19063,7 +19065,7 @@ impl PreviewCtl {
         true
     }
     fn create_detached_win(&self, size: Option<(i32, i32)>) -> Rc<DetachedWin> {
-        self.create_detached_win_opts(size, false, None, None)
+        self.create_detached_win_opts(size, false, None, None, None)
     }
     fn create_detached_win_opts(
         &self,
@@ -19071,6 +19073,7 @@ impl PreviewCtl {
         app_mode: bool,
         title_override: Option<&str>,
         icon_override: Option<&str>,
+        desktop_id_override: Option<&str>,
     ) -> Rc<DetachedWin> {
         let win_id = self.win_next.get();
         self.win_next.set(win_id.saturating_add(1));
@@ -19087,6 +19090,10 @@ impl PreviewCtl {
         let icon_ref: Option<&Path> = icon_override_path
             .as_deref()
             .or_else(|| default_icon.as_deref());
+        let desk_id = desktop_id_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ac.najm.hermes-lite-browser");
         let work = qt_ffi::monitor_workarea();
         let (w, h) = match size {
             Some((sw, sh)) => (
@@ -19098,7 +19105,7 @@ impl PreviewCtl {
                 760.min(work.3.max(480)),
             ),
         };
-        let win = HqWin::new(title, w, h, true, false, "ac.najm.hermes-lite-browser", icon_ref, false);
+        let win = HqWin::new(title, w, h, true, false, desk_id, icon_ref, false);
         let (br, bg, bb) = browser_backdrop_rgb(dark);
         win.set_backdrop(true, br, bg, bb);
         let offset = ((win_id % 6) as i32) * 28;
@@ -19513,8 +19520,38 @@ impl PreviewCtl {
         Some(dw.id)
     }
     fn new_app_window(&self, url: &str, title: Option<&str>, icon_path: Option<&str>) -> u64 {
-        let dw = self.create_detached_win_opts(Some((1120, 760)), true, title, icon_path);
         let target_url = url.trim();
+        let desk_id = pwa_desktop_id(target_url);
+        let saved_icon = if icon_path.is_none() {
+            pwa_saved_icon_path(target_url).map(|p| p.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        let eff_icon = icon_path.or(saved_icon.as_deref());
+        let saved_title = if title.is_none() {
+            pwa_saved_app_name(target_url)
+        } else {
+            None
+        };
+        let eff_title = title.or(saved_title.as_deref());
+        // Self-heal legacy .desktop files generated before per-app StartupWMClass.
+        let apps_dir = home().join(".local/share/applications");
+        let desk_file = apps_dir.join(format!("{desk_id}.desktop"));
+        if let Ok(raw) = std::fs::read_to_string(&desk_file) {
+            let legacy = "StartupWMClass=ac.najm.hermes-lite-browser";
+            if raw.contains(legacy) {
+                let updated = raw.replace(legacy, &format!("StartupWMClass={desk_id}"));
+                if std::fs::write(&desk_file, updated).is_ok() {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&desk_file, std::fs::Permissions::from_mode(0o644));
+                    std::thread::spawn(move || {
+                        let _ = Command::new("update-desktop-database").arg(&apps_dir).status();
+                        let _ = Command::new("kbuildsycoca6").arg("--noincremental").status();
+                    });
+                }
+            }
+        }
+        let dw = self.create_detached_win_opts(Some((1120, 760)), true, eff_title, eff_icon, Some(&desk_id));
         let tid = self.add_tab_kind_in_win(dw.id, target_url, "web", false, false, 0);
         dw.active.set(tid);
         dw.win.show();
@@ -21428,6 +21465,14 @@ impl PreviewCtl {
             let url_rc_n = url_rc.clone();
             h.on_icon = Some(Box::new(move |png| {
                 if png.is_empty() { return; }
+                let wid = ctl_fav.tab_window_id(id).unwrap_or(0);
+                if wid >= 1 {
+                    if let Some(dw) = ctl_fav.extra_win(wid) {
+                        if dw.app_mode {
+                            dw.win.set_icon_png(png);
+                        }
+                    }
+                }
                 let d = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
                 let changed = {
                     let mut f = fav_rc_n.borrow_mut();
@@ -22445,8 +22490,9 @@ fn build_pwa_desktop_entry(app_name: &str, url: &str, exe_path: &str, icon_name:
         exe_path.to_string()
     };
     let safe_url = desktop_escape_exec_arg(url);
+    let desk_id = pwa_desktop_id(url);
     format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nExec={safe_exe} --browser --app={safe_url}\nIcon={icon_name}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass=ac.najm.hermes-lite-browser\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nExec={safe_exe} --browser --app={safe_url}\nIcon={icon_name}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass={desk_id}\n"
     )
 }
 
@@ -22455,6 +22501,29 @@ fn pwa_host_slug(url: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
         .collect()
+}
+
+fn pwa_desktop_id(url: &str) -> String {
+    format!("ac.najm.hermes-pwa-{}", pwa_host_slug(url))
+}
+
+fn pwa_saved_icon_path(url: &str) -> Option<PathBuf> {
+    let p = home().join(format!(".local/share/icons/hicolor/128x128/apps/hermes-pwa-{}.png", pwa_host_slug(url)));
+    if p.is_file() { Some(p) } else { None }
+}
+
+fn pwa_saved_app_name(url: &str) -> Option<String> {
+    let p = home().join(format!(".local/share/applications/{}.desktop", pwa_desktop_id(url)));
+    let raw = std::fs::read_to_string(p).ok()?;
+    for line in raw.lines() {
+        if let Some(name) = line.strip_prefix("Name=") {
+            let trimmed = sanitize_desktop_value(name);
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
+        }
+    }
+    None
 }
 
 /// Hand a link to the already-running window over the preview bridge socket (the same path
@@ -28122,6 +28191,8 @@ Match host foo
         assert!(entry.contains("Name=MyApp\n"));
         assert!(entry.contains("Exec=/home/u/.local/bin/hermes-lite --browser --app=https://example.com/p?x=%%2F\n"));
         assert!(entry.contains("Icon=hermes-lite-browser\n"));
+        assert!(entry.contains("StartupWMClass=ac.najm.hermes-pwa-example-com\n"));
+        assert!(!entry.contains("StartupWMClass=ac.najm.hermes-lite-browser"));
         let spaced = build_pwa_desktop_entry(
             "",
             "https://example.com/",

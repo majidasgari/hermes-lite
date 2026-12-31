@@ -2752,6 +2752,19 @@ void hq_win_move(HqWin *win, int x, int y) {
 void hq_win_set_title(HqWin *win, const char *title) {
     if (win && win->w && title) win->w->setWindowTitle(QString::fromUtf8(title));
 }
+void hq_win_set_icon_png(HqWin *win, const uint8_t *png_bytes, size_t len) {
+    if (!win || !win->w || !png_bytes || len == 0) return;
+    QImage img;
+    if (!img.loadFromData(png_bytes, static_cast<int>(len), "PNG") || img.isNull()) return;
+    QIcon icon;
+    QPixmap pm = QPixmap::fromImage(img);
+    icon.addPixmap(pm);
+    if (img.width() < 128 || img.height() < 128) {
+        icon.addPixmap(pm.scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    }
+    win->w->setWindowIcon(icon);
+    apply_wayland_app_id(win->w);
+}
 void hq_win_set_backdrop(HqWin *win, int enabled, double r, double g, double b) {
     if (!win || !win->w) return;
     win->w->backdrop_enabled = (enabled != 0);
