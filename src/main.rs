@@ -50,6 +50,86 @@ const IDENTITY_SPOOF_JS: &str = include_str!("../assets/identity-spoof.js");
 
 // ---------- Phase 1 browser helpers: Ad Blocker, Downloads, Shortcuts, Closed Tabs ----------
 
+fn adblock_lists_dir() -> PathBuf {
+    home().join(".local/share/hermes-lite/adblock-lists")
+}
+
+const ADBLOCK_LIST_CATALOG: &[(&str, &str, &str)] = &[
+    ("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt"),
+    ("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt"),
+    ("peterlowe", "Peter Lowe's Ad & Tracking List", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0"),
+    ("persian", "PersianBlocker", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlocker.txt"),
+];
+
+fn adblock_norm_host(host: &str) -> String {
+    let mut h = host.trim().to_ascii_lowercase();
+    if let Some(rest) = h.strip_prefix("www.") {
+        h = rest.to_string();
+    }
+    h
+}
+
+fn adblock_host_in_allowlist(host: &str, allowlist: &[String]) -> bool {
+    let h = adblock_norm_host(host);
+    if h.is_empty() { return false; }
+    allowlist.iter().any(|entry| {
+        let e = adblock_norm_host(entry);
+        !e.is_empty() && (h == e || h.ends_with(&format!(".{e}")))
+    })
+}
+
+fn adblock_toggle_allowlist(host: &str, mut allowlist: Vec<String>) -> Vec<String> {
+    let h = adblock_norm_host(host);
+    if h.is_empty() { return allowlist; }
+    if let Some(pos) = allowlist.iter().position(|e| adblock_norm_host(e) == h) {
+        allowlist.remove(pos);
+    } else {
+        allowlist.push(h);
+        allowlist.sort();
+        allowlist.dedup();
+    }
+    allowlist
+}
+
+fn adblock_allowlist_from_cfg(cfg: &Value) -> Vec<String> {
+    cfg["adblockAllowlist"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(adblock_norm_host)).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+fn adblock_enabled_lists_from_cfg(cfg: &Value) -> Vec<String> {
+    cfg["adblockLists"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_else(|| vec!["easylist".into(), "easyprivacy".into(), "peterlowe".into(), "persian".into()])
+}
+
+fn adblock_load_all_into_qt(cfg: &Value) {
+    qt_ffi::adblock_set_rules(ADBLOCK_RULES_JSON);
+    let mut combined = String::new();
+    let dir = adblock_lists_dir();
+    let enabled = adblock_enabled_lists_from_cfg(cfg);
+    for (id, _, _) in ADBLOCK_LIST_CATALOG {
+        if !enabled.iter().any(|e| e == id) { continue; }
+        let p = dir.join(format!("{id}.txt"));
+        if let Ok(txt) = std::fs::read_to_string(&p) {
+            combined.push_str(&txt);
+            combined.push('\n');
+        }
+    }
+    if let Some(custom) = cfg["adblockCustomRules"].as_str() {
+        if !custom.trim().is_empty() {
+            combined.push_str(custom);
+            combined.push('\n');
+        }
+    }
+    if !combined.is_empty() {
+        qt_ffi::adblock_set_filter_text(&combined);
+    }
+    qt_ffi::adblock_set_allowlist(&adblock_allowlist_from_cfg(cfg));
+}
+
 fn adblock_store_dir() -> PathBuf {
     home().join(".cache/hermes-lite/adblock-store")
 }
@@ -12611,6 +12691,74 @@ impl PreviewCtl {
                 let next = !self.st.borrow().adblock;
                 self.set_adblock(next, true);
             }
+            "pv_adblock_toggle_site" => {
+                let host = msg["host"].as_str().unwrap_or("");
+                let mut cfg = load_config();
+                let list = adblock_toggle_allowlist(host, adblock_allowlist_from_cfg(&cfg));
+                if let Some(obj) = cfg.as_object_mut() {
+                    obj.insert("adblockAllowlist".into(), json!(list));
+                }
+                save_config(&cfg);
+                qt_ffi::adblock_set_allowlist(&list);
+                let paused = adblock_host_in_allowlist(host, &list);
+                eval(&format!(
+                    "window.__pvConfigSync && window.__pvConfigSync({}); window.__pvAdblockSite && window.__pvAdblockSite({}, {});",
+                    json!({ "adblockAllowlist": list }),
+                    serde_json::to_string(&adblock_norm_host(host)).unwrap_or_else(|_| "\"\"".into()),
+                    if paused { "true" } else { "false" },
+                ));
+                self.push_state();
+            }
+            "pv_adblock_update_lists" => {
+                let cfg = load_config();
+                let enabled = adblock_enabled_lists_from_cfg(&cfg);
+                let proxy = if cfg["proxyOn"].as_bool().unwrap_or(true) {
+                    Some(format!("http://127.0.0.1:{PROXY_PORT}"))
+                } else {
+                    None
+                };
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let dir = adblock_lists_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let mut updated = 0usize;
+                    let mut failed = 0usize;
+                    for (id, _, url) in ADBLOCK_LIST_CATALOG {
+                        if !enabled.iter().any(|e| e == id) { continue; }
+                        let fetch = |px: Option<&str>| -> Option<String> {
+                            let mut b = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15)));
+                            if let Some(p) = px {
+                                b = b.proxy(Some(ureq::Proxy::new(p).ok()?));
+                            }
+                            let agent = b.build().new_agent();
+                            let mut resp = agent.get(*url).header("User-Agent", "HermesBrowser/1.0").call().ok()?;
+                            resp.body_mut().read_to_string().ok()
+                        };
+                        let body = fetch(proxy.as_deref()).or_else(|| if proxy.is_some() { fetch(None) } else { None });
+                        if let Some(txt) = body {
+                            if std::fs::write(dir.join(format!("{id}.txt")), &txt).is_ok() {
+                                updated += 1;
+                                continue;
+                            }
+                        }
+                        failed += 1;
+                    }
+                    let cfg_now = load_config();
+                    let _ = tx.send(format!(
+                        "window.__pvAdblockUpdated && window.__pvAdblockUpdated({})",
+                        json!({ "updated": updated, "failed": failed, "lists": adblock_enabled_lists_from_cfg(&cfg_now) })
+                    ));
+                });
+            }
+            "pv_adblock_reload" => {
+                let cfg = load_config();
+                adblock_load_all_into_qt(&cfg);
+                let rules = qt_ffi::adblock_rule_count();
+                eval(&format!(
+                    "window.__pvAdblockRules && window.__pvAdblockRules({rules});"
+                ));
+                self.push_state();
+            }
             "pv_bmbar_toggle" => {
                 let next = !self.st.borrow().show_bmbar;
                 self.set_bmbar(next, true);
@@ -12756,6 +12904,9 @@ impl PreviewCtl {
                         | "pvVtabWidth"
                         | "pvVtabAutoExpand"
                         | "adBlock"
+                        | "adblockAllowlist"
+                        | "adblockLists"
+                        | "adblockCustomRules"
                         | "blockPopups"
                         | "blockAutoplay"
                         | "downloadDir"
@@ -12809,6 +12960,10 @@ impl PreviewCtl {
                         "pvVtabCollapsed" => self.set_vtab_collapsed(val.as_bool().unwrap_or(false)),
                         "pvVtabWidth" => self.set_vtab_width(val.as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32),
                         "adBlock" => self.set_adblock(val.as_bool().unwrap_or(true), false),
+                        "adblockAllowlist" | "adblockLists" | "adblockCustomRules" => {
+                            adblock_load_all_into_qt(&cfg);
+                            self.push_state();
+                        }
                         "blockPopups" => self.sync_popups_all_tabs(),
                         "blockAutoplay" => self.sync_autoplay_all_tabs(),
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
@@ -13610,6 +13765,10 @@ impl PreviewCtl {
                         })
                     });
                 let cached = self.site_certs.borrow().get(&cache_key).cloned();
+                let ab_cfg = load_config();
+                let ab_list = adblock_allowlist_from_cfg(&ab_cfg);
+                let ab_paused = adblock_host_in_allowlist(&host, &ab_list);
+                let ab_site_blocked = qt_ffi::adblock_host_blocked_count(&host);
                 let payload = json!({
                     "id": req_id,
                     "host": host,
@@ -13619,6 +13778,8 @@ impl PreviewCtl {
                     "exception": exception,
                     "certIssue": issue_val,
                     "certInfo": cached,
+                    "adblockSitePaused": ab_paused,
+                    "adblockSiteBlocked": ab_site_blocked,
                 });
                 eval(&format!(
                     "window.__pvSiteInfo && window.__pvSiteInfo({req_id}, {})",
@@ -14003,7 +14164,8 @@ impl PreviewCtl {
     }
     /// Load adblock rules directly into the QtWebEngine IO-thread request interceptor.
     fn init_adblock(&self) {
-        qt_ffi::adblock_set_rules(ADBLOCK_RULES_JSON);
+        let cfg = load_config();
+        adblock_load_all_into_qt(&cfg);
         qt_ffi::adblock_set_enabled(self.st.borrow().adblock);
     }
     /// Push the fingerprint config to the Qt header interceptor, inject the JS shim into
@@ -26254,5 +26416,16 @@ Match host foo
         assert_eq!(pv_key_shortcut(0x0100003b, 0, 0), Some(PvShortcut::DevTools));
         assert_eq!(pv_key_shortcut(0x49, 31, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::DevTools));
         assert_eq!(normalize_url("view-source:https://example.com"), "view-source:https://example.com");
+    }
+
+    #[test]
+    fn adblock_allowlist_matching_and_toggle() {
+        let list = adblock_toggle_allowlist("www.Example.com", vec![]);
+        assert_eq!(list, vec!["example.com".to_string()]);
+        assert!(adblock_host_in_allowlist("example.com", &list));
+        assert!(adblock_host_in_allowlist("sub.example.com", &list));
+        assert!(!adblock_host_in_allowlist("other.com", &list));
+        let list2 = adblock_toggle_allowlist("example.com", list);
+        assert!(list2.is_empty());
     }
 }

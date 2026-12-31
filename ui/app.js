@@ -189,6 +189,9 @@
       downloadDirSetting: 'Download folder', downloadAskWhereSetting: 'Ask where to save each file before downloading',
       chooseBtn: 'Choose…', dlPause: 'Pause', dlResume: 'Resume', dlRetry: 'Retry', dlPaused: 'Paused',
       scSavePage: 'Save page', scViewSource: 'View page source', scDevTools: 'Developer Tools',
+      adblockListsTitle: 'Filter lists', adblockUpdateBtn: 'Update lists', adblockCustomRulesLabel: 'Custom filter rules (ABP / hosts)',
+      adblockUpdating: 'Updating lists…', adblockUpdatedFmt: 'Updated {u} list(s), {f} failed',
+      siAdblockSite: 'Ad blocker on this site', siAdblockPause: 'Pause', siAdblockResume: 'Resume',
       bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
       siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
       siSecureTitle: 'Connection is secure', siSecureSub: 'Your information is private when sent to this site.',
@@ -560,6 +563,9 @@
       downloadDirSetting: 'پوشهٔ دانلودها', downloadAskWhereSetting: 'پیش از ذخیرهٔ هر فایل مکان آن را بپرس',
       chooseBtn: 'انتخاب…', dlPause: 'توقف موقت', dlResume: 'ادامه', dlRetry: 'تلاش دوباره', dlPaused: 'متوقف',
       scSavePage: 'ذخیرهٔ صفحه', scViewSource: 'مشاهدهٔ کد صفحه', scDevTools: 'ابزار توسعه‌دهنده',
+      adblockListsTitle: 'فهرست‌های فیلتر', adblockUpdateBtn: 'به‌روزرسانی فهرست‌ها', adblockCustomRulesLabel: 'قواعد سفارشی (ABP / hosts)',
+      adblockUpdating: 'در حال به‌روزرسانی…', adblockUpdatedFmt: '{u} فهرست به‌روزرسانی شد، {f} ناموفق',
+      siAdblockSite: 'مسدودساز تبلیغ در این سایت', siAdblockPause: 'توقف', siAdblockResume: 'فعال‌سازی',
       bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
       siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
       siSecureTitle: 'اتصال امن است', siSecureSub: 'اطلاعات شما هنگام ارسال به این سایت رمزنگاری می‌شود.',
@@ -10876,6 +10882,8 @@
     if (dla) dla.checked = !!config.downloadAskWhere;
     const dld = $('#pbs-dl-dir');
     if (dld) dld.textContent = config.downloadDir || '~/Downloads';
+    const abc = $('#pbs-ab-custom');
+    if (abc) abc.value = config.adblockCustomRules || '';
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.checked = !!config.vaultEnabled;
     const vn = $('#pbs-vault-notes');
@@ -11328,6 +11336,32 @@
   if (dlaEl) dlaEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'downloadAskWhere', value: e.target.checked });
   const dlPickEl = $('#pbs-dl-pick');
   if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
+  const abUpdEl = $('#pbs-ab-update');
+  if (abUpdEl) abUpdEl.onclick = () => {
+    const st = $('#pbs-ab-status');
+    if (st) st.textContent = t('adblockUpdating') || 'Updating lists…';
+    send({ cmd: 'pv_adblock_update_lists' });
+  };
+  const abSaveEl = $('#pbs-ab-save');
+  if (abSaveEl) abSaveEl.onclick = () => {
+    const txt = ($('#pbs-ab-custom') && $('#pbs-ab-custom').value) || '';
+    send({ cmd: 'pv_set_config_key', key: 'adblockCustomRules', value: txt });
+  };
+  window.__pvAdblockUpdated = (res) => {
+    const st = $('#pbs-ab-status');
+    if (st && res) {
+      st.textContent = (t('adblockUpdatedFmt') || 'Updated {u} list(s), {f} failed')
+        .replace('{u}', String(res.updated || 0))
+        .replace('{f}', String(res.failed || 0));
+    }
+    send({ cmd: 'pv_adblock_reload' });
+  };
+  window.__pvAdblockSite = (host, paused) => {
+    if (pvSiteInfoData && pvSiteInfoData.host === host) {
+      pvSiteInfoData.adblockSitePaused = !!paused;
+      renderSiteInfoPopover();
+    }
+  };
   {
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.onchange = (e) => {
@@ -14720,6 +14754,21 @@
     }
     const permsBox = $('#pv-si-perms');
     const resetBtn = $('#pv-si-reset-perms');
+    const abRow = $('#pv-si-adblock-row');
+    const abBtn = $('#pv-si-adblock-btn');
+    const abLbl = $('#pv-si-adblock-lbl');
+    if (abRow && abBtn && abLbl) {
+      if (!d.host || (!isHttps && !isHttp)) {
+        abRow.hidden = true;
+      } else {
+        abRow.hidden = false;
+        const paused = !!d.adblockSitePaused;
+        const n = Number(d.adblockSiteBlocked || 0);
+        abLbl.textContent = (t('siAdblockSite') || 'Ad blocker on this site') + (n > 0 ? ' (' + n + ')' : '');
+        abBtn.textContent = paused ? (t('siAdblockResume') || 'Resume') : (t('siAdblockPause') || 'Pause');
+        abBtn.onclick = () => send({ cmd: 'pv_adblock_toggle_site', host: d.host });
+      }
+    }
     if (permsBox) {
       permsBox.textContent = '';
       if (!d.host || (!isHttps && !isHttp)) {

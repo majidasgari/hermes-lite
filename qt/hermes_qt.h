@@ -99,8 +99,12 @@ void hq_monitor_workarea(int *x, int *y, int *w, int *h);
 
 /* ---- Adblock ---- */
 void hq_adblock_set_rules(const char *json_utf8, size_t len);
+void hq_adblock_set_filter_text(const char *text_utf8, size_t len);
+void hq_adblock_set_allowlist(const char *hosts_newline_utf8, size_t len);
 void hq_adblock_set_enabled(int enabled);
 uint64_t hq_adblock_blocked_count(void);
+uint64_t hq_adblock_host_blocked_count(const char *host);
+uint64_t hq_adblock_rule_count(void);
 
 /* ---- Profiles & Downloads ---- */
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral);

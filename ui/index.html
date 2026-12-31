@@ -736,6 +736,20 @@
             <input id="pbs-block-autoplay" type="checkbox">
           </label>
           <div class="pbs-row">
+            <div>
+              <div data-i18n="adblockListsTitle">Filter lists</div>
+              <div class="pbs-note" id="pbs-ab-status">EasyList · EasyPrivacy · Peter Lowe · PersianBlocker</div>
+            </div>
+            <button class="pb-btn" id="pbs-ab-update" type="button" data-i18n="adblockUpdateBtn">Update lists</button>
+          </div>
+          <div class="pbs-row pbs-note-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <span data-i18n="adblockCustomRulesLabel">Custom filter rules (ABP / hosts)</span>
+            <textarea id="pbs-ab-custom" class="pbs-dash-textarea" rows="3" dir="ltr" spellcheck="false" placeholder="||ads.example.com^&#10;@@||trusted.example.com^"></textarea>
+            <div style="display:flex;justify-content:flex-end">
+              <button class="pb-btn" id="pbs-ab-save" type="button" data-i18n="save">Save</button>
+            </div>
+          </div>
+          <div class="pbs-row">
             <span data-i18n="clearBrowsingData">Clear browsing data</span>
             <button class="pb-btn" id="pbs-open-clear" data-i18n="openBtn">Open</button>
           </div>
@@ -1167,6 +1181,10 @@
         <button id="pv-si-reset-perms" type="button" class="pv-si-mini-btn" hidden data-i18n="siResetPerms">Reset permissions</button>
       </div>
       <div id="pv-si-perms"></div>
+      <div id="pv-si-adblock-row" class="pv-si-perm-row" hidden>
+        <span id="pv-si-adblock-lbl" class="pv-si-perm-lbl" data-i18n="siAdblockSite">Ad blocker on this site</span>
+        <button id="pv-si-adblock-btn" type="button" class="pb-btn"></button>
+      </div>
     </div>
     <div class="pv-si-sep"></div>
     <div class="pv-si-foot">

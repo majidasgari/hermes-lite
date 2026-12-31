@@ -95,9 +95,13 @@ extern "C" {
     fn hq_monitor_workarea(x: *mut c_int, y: *mut c_int, w: *mut c_int, h: *mut c_int);
 
     fn hq_adblock_set_rules(json_utf8: *const c_char, len: usize);
+    fn hq_adblock_set_filter_text(text_utf8: *const c_char, len: usize);
+    fn hq_adblock_set_allowlist(hosts_newline_utf8: *const c_char, len: usize);
     fn hq_adblock_set_enabled(enabled: c_int);
     fn hq_identity_set_config(json: *const c_char);
     fn hq_adblock_blocked_count() -> u64;
+    fn hq_adblock_host_blocked_count(host: *const c_char) -> u64;
+    fn hq_adblock_rule_count() -> u64;
 
     fn hq_profile_create(storage_name: *const c_char, data_dir: *const c_char, cache_dir: *const c_char, ephemeral: c_int) -> *mut HqProfileRaw;
     fn hq_profile_set_download_cb(p: *mut HqProfileRaw, cb: HqDownloadCb, ud: *mut c_void);
@@ -365,6 +369,15 @@ pub fn adblock_set_rules(json: &str) {
     unsafe { hq_adblock_set_rules(json.as_ptr() as *const c_char, json.len()) };
 }
 
+pub fn adblock_set_filter_text(text: &str) {
+    unsafe { hq_adblock_set_filter_text(text.as_ptr() as *const c_char, text.len()) };
+}
+
+pub fn adblock_set_allowlist(hosts: &[String]) {
+    let joined = hosts.join("\n");
+    unsafe { hq_adblock_set_allowlist(joined.as_ptr() as *const c_char, joined.len()) };
+}
+
 pub fn adblock_set_enabled(enabled: bool) {
     unsafe { hq_adblock_set_enabled(if enabled { 1 } else { 0 }) };
 }
@@ -376,6 +389,15 @@ pub fn identity_set_config(json: &str) {
 
 pub fn adblock_blocked_count() -> u64 {
     unsafe { hq_adblock_blocked_count() }
+}
+
+pub fn adblock_host_blocked_count(host: &str) -> u64 {
+    let h = cstr(host);
+    unsafe { hq_adblock_host_blocked_count(h.as_ptr()) }
+}
+
+pub fn adblock_rule_count() -> u64 {
+    unsafe { hq_adblock_rule_count() }
 }
 
 pub fn post_idle<F: FnOnce() + 'static>(f: F) {
