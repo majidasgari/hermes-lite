@@ -85,6 +85,7 @@ pub const HQ_WORLD_MAIN: u32 = 0;
 pub const HQ_WORLD_APP: u32 = 1;
 
 extern "C" {
+    fn hq_app_set_extra_flags(flags_utf8: *const c_char);
     fn hq_app_init(app_id: *const c_char, proxy_url: *const c_char, proxy_bypass: *const c_char, disable_gpu: c_int);
     fn hq_register_ui_html(host: *const c_char, html_utf8: *const c_char, len: usize);
     fn hq_app_run() -> c_int;
@@ -111,6 +112,7 @@ extern "C" {
     fn hq_profile_clear_data(p: *mut HqProfileRaw, clear_cookies: c_int, clear_cache: c_int);
     fn hq_profile_clear_site_cookies(p: *mut HqProfileRaw, host: *const c_char);
     fn hq_profile_set_permission(p: *mut HqProfileRaw, origin_url: *const c_char, kind: *const c_char, state: c_int);
+    fn hq_profile_set_block_3p_cookies(p: *mut HqProfileRaw, block: c_int);
     fn hq_profile_set_spellcheck(p: *mut HqProfileRaw, enabled: c_int, langs_csv: *const c_char);
     fn hq_spellcheck_available_langs(cb: HqStrCb, ud: *mut c_void);
     fn hq_profile_import_netscape_cookies(p: *mut HqProfileRaw, jar_path: *const c_char) -> c_int;
@@ -237,6 +239,7 @@ extern "C" {
     fn hq_wv_set_muted(wv: *mut HqWebViewRaw, muted: c_int);
     fn hq_wv_set_js_popups(wv: *mut HqWebViewRaw, allow: c_int);
     fn hq_wv_set_autoplay_blocked(wv: *mut HqWebViewRaw, blocked: c_int);
+    fn hq_wv_set_webrtc_public_only(wv: *mut HqWebViewRaw, enabled: c_int);
     fn hq_wv_set_lifecycle(wv: *mut HqWebViewRaw, state: c_int);
     fn hq_wv_lifecycle(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_set_bg(wv: *mut HqWebViewRaw, r: c_int, g: c_int, b: c_int, a: c_int);
@@ -328,6 +331,11 @@ unsafe fn from_cstr(p: *const c_char) -> String {
     } else {
         CStr::from_ptr(p).to_string_lossy().into_owned()
     }
+}
+
+pub fn app_set_extra_flags(flags: &str) {
+    let f = cstr(flags);
+    unsafe { hq_app_set_extra_flags(f.as_ptr()) };
 }
 
 pub fn app_init(app_id: &str, proxy_url: &str, proxy_bypass: &str, disable_gpu: bool) {
@@ -579,6 +587,9 @@ impl HqProfile {
         let o = cstr(origin_url);
         let k = cstr(kind);
         unsafe { hq_profile_set_permission(self.raw, o.as_ptr(), k.as_ptr(), state) };
+    }
+    pub fn set_block_3p_cookies(&self, block: bool) {
+        unsafe { hq_profile_set_block_3p_cookies(self.raw, if block { 1 } else { 0 }) };
     }
     pub fn set_spellcheck(&self, enabled: bool, langs_csv: &str) {
         let l = cstr(langs_csv);
@@ -1274,6 +1285,7 @@ impl HqWebView {
     pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }
     pub fn set_js_popups(&self, allow: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_js_popups(p, if allow { 1 } else { 0 }) }; } }
     pub fn set_autoplay_blocked(&self, blocked: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_autoplay_blocked(p, if blocked { 1 } else { 0 }) }; } }
+    pub fn set_webrtc_public_only(&self, enabled: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_webrtc_public_only(p, if enabled { 1 } else { 0 }) }; } }
     pub fn set_lifecycle(&self, state: i32) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_lifecycle(p, state) }; } }
     pub fn lifecycle(&self) -> i32 { let p = self.ptr(); if p.is_null() { 0 } else { unsafe { hq_wv_lifecycle(p) } } }
     pub fn set_bg(&self, r: u8, g: u8, b: u8, a: u8) {

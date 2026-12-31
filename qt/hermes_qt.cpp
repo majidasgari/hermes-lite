@@ -135,6 +135,7 @@ QString g_adblock_cosmetic_css;
 static std::shared_mutex g_identity_mutex;
 static QJsonObject g_identity_cfg;
 static QString g_widevine_path;
+static QString g_extra_chromium_flags;
 
 static QString detect_widevine_path() {
     const QByteArray env = qgetenv("HERMES_WIDEVINE_PATH");
@@ -948,6 +949,8 @@ struct HqProfile {
     HqAdblockInterceptor *interceptor = nullptr;
     HqUiSchemeHandler *ui_handler = nullptr;
     bool ephemeral = false;
+    std::shared_ptr<std::atomic<bool>> block_3p_cookies;
+    bool cookie_filter_installed = false;
 };
 
 class HqWebPage;
@@ -1720,6 +1723,14 @@ static int g_dummy_argc = 1;
 
 extern "C" {
 
+void hq_app_set_extra_flags(const char *flags_utf8) {
+    if (!flags_utf8 || flags_utf8[0] == '\0') {
+        g_extra_chromium_flags.clear();
+        return;
+    }
+    g_extra_chromium_flags = QString::fromUtf8(flags_utf8).trimmed();
+}
+
 void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_bypass, int disable_gpu) {
     if (g_app) return;
 
@@ -1754,6 +1765,9 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
         }
         if (!g_widevine_path.isEmpty()) {
             flags << QStringLiteral("--widevine-path=%1").arg(g_widevine_path);
+        }
+        if (!g_extra_chromium_flags.isEmpty()) {
+            flags << g_extra_chromium_flags;
         }
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.join(' ').toUtf8());
     }
@@ -2170,6 +2184,27 @@ void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char 
         if (state > 0) perm.grant();
         else if (state == 0) perm.deny();
         else perm.reset();
+    }
+}
+
+void hq_profile_set_block_3p_cookies(HqProfile *p, int block) {
+    if (!p || !p->profile) return;
+    if (!p->block_3p_cookies) {
+        p->block_3p_cookies = std::make_shared<std::atomic<bool>>(block != 0);
+    } else {
+        p->block_3p_cookies->store(block != 0, std::memory_order_relaxed);
+    }
+    if (!p->cookie_filter_installed && p->profile->cookieStore()) {
+        p->cookie_filter_installed = true;
+        auto flag = p->block_3p_cookies;
+        p->profile->cookieStore()->setCookieFilter(
+            [flag](const QWebEngineCookieStore::FilterRequest &req) {
+                if (flag->load(std::memory_order_relaxed) && req.thirdParty) {
+                    return false;
+                }
+                return true;
+            }
+        );
     }
 }
 
@@ -3673,6 +3708,11 @@ void hq_wv_set_js_popups(HqWebView *wv, int allow) {
 void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked) {
     if (wv && wv->impl.page) {
         wv->impl.page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, blocked != 0);
+    }
+}
+void hq_wv_set_webrtc_public_only(HqWebView *wv, int enabled) {
+    if (wv && wv->impl.page) {
+        wv->impl.page->settings()->setAttribute(QWebEngineSettings::WebRTCPublicInterfacesOnly, enabled != 0);
     }
 }
 void hq_wv_set_lifecycle(HqWebView *wv, int state) {

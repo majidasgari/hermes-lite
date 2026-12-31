@@ -5788,6 +5788,120 @@ struct ContainerCtx {
     downloads_wired: bool,
 }
 
+fn should_upgrade_to_https(url: &str, allowed_http_hosts: &HashSet<String>) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.len() < 8 || !trimmed[..7].eq_ignore_ascii_case("http://") {
+        return None;
+    }
+    let host = origin_host(trimmed);
+    if host.is_empty() || is_local_or_private_host(&host) {
+        return None;
+    }
+    let norm = url_host(trimmed);
+    if allowed_http_hosts.contains(&host) || allowed_http_hosts.contains(&norm) {
+        return None;
+    }
+    Some(format!("https://{}", &trimmed[7..]))
+}
+
+fn safebrowsing_cache_path() -> PathBuf {
+    home().join(".cache/hermes-lite/safebrowsing.txt")
+}
+
+fn safebrowsing_parse_hosts(text: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+            continue;
+        }
+        let host = if line.starts_with("0.0.0.0 ") || line.starts_with("127.0.0.1 ") {
+            line.split_whitespace().nth(1).unwrap_or("")
+        } else if line.contains("://") {
+            let rest = line.split("://").nth(1).unwrap_or("");
+            rest.split(['/', '?', '#']).next().unwrap_or("")
+        } else {
+            line.split_whitespace().next().unwrap_or("")
+        };
+        let h = host.trim().to_ascii_lowercase();
+        let h = h.trim_start_matches("www.");
+        if h.is_empty() || h == "localhost" || !h.contains('.') {
+            continue;
+        }
+        if h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+            out.insert(h.to_string());
+        }
+    }
+    out
+}
+
+static SAFEBROWSING_HOSTS: OnceLock<Mutex<Option<HashSet<String>>>> = OnceLock::new();
+
+fn safebrowsing_set_hosts(hosts: HashSet<String>) {
+    let slot = SAFEBROWSING_HOSTS.get_or_init(|| Mutex::new(None));
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(hosts);
+}
+
+fn safebrowsing_host_count() -> usize {
+    let slot = SAFEBROWSING_HOSTS.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        let text = std::fs::read_to_string(safebrowsing_cache_path()).unwrap_or_default();
+        *guard = Some(safebrowsing_parse_hosts(&text));
+    }
+    guard.as_ref().map(|s| s.len()).unwrap_or(0)
+}
+
+fn safebrowsing_match_host(host_raw: &str, set: &HashSet<String>) -> bool {
+    let mut h = host_raw.trim().to_ascii_lowercase();
+    if let Some(s) = h.strip_prefix("www.") {
+        h = s.to_string();
+    }
+    if h.is_empty() { return false; }
+    if set.contains(&h) { return true; }
+    let mut cur = h.as_str();
+    while let Some(pos) = cur.find('.') {
+        cur = &cur[pos + 1..];
+        if !cur.contains('.') { break; }
+        if set.contains(cur) { return true; }
+    }
+    false
+}
+
+fn safebrowsing_is_threat(url: &str, bypassed: &HashSet<String>) -> bool {
+    let host = url_host(url);
+    if host.is_empty() || is_local_or_private_host(&host) || bypassed.contains(&host) {
+        return false;
+    }
+    let slot = SAFEBROWSING_HOSTS.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        let text = std::fs::read_to_string(safebrowsing_cache_path()).unwrap_or_default();
+        *guard = Some(safebrowsing_parse_hosts(&text));
+    }
+    guard.as_ref().map(|s| safebrowsing_match_host(&host, s)).unwrap_or(false)
+}
+
+fn build_extra_chromium_flags(cfg: &Value) -> String {
+    let mut flags: Vec<String> = Vec::new();
+    if cfg["webrtcProtect"].as_bool().unwrap_or(true) {
+        flags.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string());
+    }
+    let doh_mode = cfg["dohMode"].as_str().unwrap_or("off").trim().to_ascii_lowercase();
+    let tpl = match doh_mode.as_str() {
+        "cloudflare" => "https://cloudflare-dns.com/dns-query",
+        "quad9" => "https://dns.quad9.net/dns-query",
+        "google" => "https://dns.google/dns-query",
+        "custom" => cfg["dohCustomUrl"].as_str().unwrap_or("").trim(),
+        _ => "",
+    };
+    if !tpl.is_empty() && tpl.starts_with("https://") {
+        flags.push("--dns-over-https-mode=secure".to_string());
+        flags.push(format!("--dns-over-https-templates={tpl}"));
+    }
+    flags.join(" ")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PvLoadError {
     url: String,
@@ -5797,6 +5911,7 @@ struct PvLoadError {
     domain: i32,
     raw_error: String,
     is_local: bool,
+    fallback_http_url: String,
 }
 
 fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Option<PvLoadError> {
@@ -5881,6 +5996,7 @@ fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Op
         domain,
         raw_error: raw_error.to_string(),
         is_local,
+        fallback_http_url: String::new(),
     })
 }
 
@@ -6047,6 +6163,8 @@ fn sync_profile_spellcheck(profile: &HqProfile) {
 
 fn sync_profile_permissions(profile: &HqProfile) {
     sync_profile_spellcheck(profile);
+    let cfg = load_config();
+    profile.set_block_3p_cookies(cfg["blockThirdPartyCookies"].as_bool().unwrap_or(true));
     for p in browser_db::perm_list() {
         let Some(host) = p["host"].as_str() else { continue };
         let Some(kind) = p["kind"].as_str() else { continue };
@@ -6213,6 +6331,12 @@ struct PvState {
     split_hint_edge: String,
     /// Extra detached windows parsed during `restore_session`, spawned in `apply_restored_dock_state`.
     pending_extra_wins: Vec<RestoredExtraWin>,
+    /// Tabs currently redirected by HTTPS-First (tab_id -> original http:// URL).
+    https_upgraded: HashMap<u64, String>,
+    /// Hosts explicitly allowed to load over plaintext HTTP for this session.
+    http_fallback_hosts: HashSet<String>,
+    /// Hosts explicitly bypassed on Safe Browsing warnings for this session.
+    safe_browsing_bypass: HashSet<String>,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -12966,6 +13090,90 @@ impl PreviewCtl {
                 let next = !self.st.borrow().adblock;
                 self.set_adblock(next, true);
             }
+            "pv_https_allow_http" => {
+                let tid = msg["tabId"].as_u64().or_else(|| self.active_id_in(win_id));
+                let target_url = if let Some(u) = msg["url"].as_str().filter(|s| !s.is_empty()) {
+                    u.to_string()
+                } else {
+                    self.with_tab(tid, |t| t.error.borrow().as_ref().map(|e| e.fallback_http_url.clone()).unwrap_or_default()).unwrap_or_default()
+                };
+                if !target_url.is_empty() {
+                    let h = url_host(&target_url);
+                    if !h.is_empty() {
+                        self.st.borrow_mut().http_fallback_hosts.insert(h);
+                    }
+                    if let Some(id) = tid {
+                        self.st.borrow_mut().https_upgraded.remove(&id);
+                        self.load_tab(id, &target_url);
+                    }
+                }
+            }
+            "pv_safebrowsing_proceed" => {
+                let tid = msg["tabId"].as_u64().or_else(|| self.active_id_in(win_id));
+                let target_url = if let Some(u) = msg["url"].as_str().filter(|s| !s.is_empty()) {
+                    u.to_string()
+                } else {
+                    self.with_tab(tid, |t| t.error.borrow().as_ref().map(|e| e.url.clone()).unwrap_or_default()).unwrap_or_default()
+                };
+                if !target_url.is_empty() {
+                    let h = url_host(&target_url);
+                    if !h.is_empty() {
+                        self.st.borrow_mut().safe_browsing_bypass.insert(h);
+                    }
+                    if let Some(id) = tid {
+                        self.load_tab(id, &target_url);
+                    }
+                }
+            }
+            "pv_safebrowsing_update" => {
+                let cfg = load_config();
+                let proxy = if cfg["proxyOn"].as_bool().unwrap_or(true) && proxy_port_reachable() {
+                    Some(format!("http://127.0.0.1:{PROXY_PORT}"))
+                } else {
+                    None
+                };
+                let tx = self.js_tx.clone();
+                std::thread::spawn(move || {
+                    let fetch = |use_proxy: bool| -> Result<String, String> {
+                        let mut b = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20)));
+                        if use_proxy {
+                            if let Some(ref pu) = proxy {
+                                if let Ok(pr) = ureq::Proxy::new(pu) {
+                                    b = b.proxy(Some(pr));
+                                }
+                            }
+                        } else {
+                            b = b.proxy(None);
+                        }
+                        let mut resp = b.build().new_agent()
+                            .get("https://urlhaus.abuse.ch/downloads/hostfile/")
+                            .call()
+                            .map_err(|e| e.to_string())?;
+                        resp.body_mut().read_to_string().map_err(|e| e.to_string())
+                    };
+                    let res = fetch(proxy.is_some()).or_else(|_| {
+                        if proxy.is_some() { fetch(false) } else { Err("fetch failed".into()) }
+                    });
+                    let payload = match res {
+                        Ok(body) => {
+                            let hosts = safebrowsing_parse_hosts(&body);
+                            let count = hosts.len();
+                            if count > 0 {
+                                let p = safebrowsing_cache_path();
+                                if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+                                let _ = std::fs::write(&p, &body);
+                                safebrowsing_set_hosts(hosts);
+                            }
+                            json!({ "ok": true, "count": count })
+                        }
+                        Err(e) => json!({ "ok": false, "error": e, "count": safebrowsing_host_count() }),
+                    };
+                    let _ = tx.send(format!(
+                        "window.__pvSafeBrowsingUpdated && window.__pvSafeBrowsingUpdated({})",
+                        payload
+                    ));
+                });
+            }
             "pv_adblock_toggle_site" => {
                 let host = msg["host"].as_str().unwrap_or("");
                 let mut cfg = load_config();
@@ -13247,6 +13455,20 @@ impl PreviewCtl {
                         }
                         "blockPopups" => self.sync_popups_all_tabs(),
                         "blockAutoplay" => self.sync_autoplay_all_tabs(),
+                        "blockThirdPartyCookies" => {
+                            let block = val.as_bool().unwrap_or(true);
+                            for p in self.distinct_profiles() {
+                                p.set_block_3p_cookies(block);
+                            }
+                        }
+                        "webrtcProtect" => {
+                            let on = val.as_bool().unwrap_or(true);
+                            for t in &self.st.borrow().tabs {
+                                if t.kind == "web" {
+                                    t.wv.set_webrtc_public_only(on);
+                                }
+                            }
+                        }
                         "spellCheck" | "spellCheckLangs" => {
                             for p in self.distinct_profiles() {
                                 sync_profile_spellcheck(&p);
@@ -14566,6 +14788,21 @@ impl PreviewCtl {
         let pv = self.clone();
         profile.set_download_cb(move |dl, url, suggested, _mime, total_hint| {
             let url = url.to_string();
+            let sb_on = load_config()["safeBrowsing"].as_bool().unwrap_or(true);
+            if sb_on && safebrowsing_is_threat(&url, &pv.st.borrow().safe_browsing_bypass) {
+                dl.cancel();
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let msg = if fa {
+                    format!("دانلود خطرناک مسدود شد: {}", url_host(&url))
+                } else {
+                    format!("Blocked dangerous download from {}", url_host(&url))
+                };
+                pv.eval_chrome(&format!(
+                    "window.__pvToast && window.__pvToast({})",
+                    serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
+                ));
+                return;
+            }
             let pending_pdf = pv.pending_pdf_tabs.borrow_mut().remove(&url);
             if let Some(pdf_tab_id) = pending_pdf {
                 let cache_path = web_pdf_cache_path(&url);
@@ -15965,6 +16202,7 @@ impl PreviewCtl {
                     "domain": e.domain,
                     "rawError": e.raw_error,
                     "isLocal": e.is_local,
+                    "fallbackHttpUrl": e.fallback_http_url,
                 }));
                 let cert_issue_ref = t.cert_issue.borrow();
                 let cert_state = tab_cert_state(t.kind, &tab_url, cert_issue_ref.as_ref());
@@ -16218,6 +16456,7 @@ impl PreviewCtl {
                             "domain": e.domain,
                             "rawError": e.raw_error,
                             "isLocal": e.is_local,
+                            "fallbackHttpUrl": e.fallback_http_url,
                         }));
                         let cert_issue_ref = t.cert_issue.borrow();
                         let cert_state = tab_cert_state(t.kind, &tab_url, cert_issue_ref.as_ref());
@@ -20304,6 +20543,8 @@ impl PreviewCtl {
         {
             let block_ap = cfg["blockAutoplay"].as_bool().unwrap_or(true);
             wv.set_autoplay_blocked(block_ap);
+            let webrtc_prot = cfg["webrtcProtect"].as_bool().unwrap_or(true);
+            wv.set_webrtc_public_only(webrtc_prot);
             let fa = cfg["lang"].as_str() == Some("fa");
             let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
             let nonce_js = serde_json::to_string(&ctx_nonce).unwrap_or_else(|_| "\"\"".into());
@@ -20338,7 +20579,46 @@ impl PreviewCtl {
 
             let ctl_nav = self.clone();
             let url_nav = url_rc.clone();
-            h.on_nav_request = Some(Box::new(move |uri, _is_main| {
+            let error_nav = error_rc.clone();
+            let status_nav = status_rc.clone();
+            let title_nav = title_rc.clone();
+            h.on_nav_request = Some(Box::new(move |uri, is_main| {
+                if is_main && kind == "web" {
+                    let cfg_n = load_config();
+                    if cfg_n["safeBrowsing"].as_bool().unwrap_or(true)
+                        && safebrowsing_is_threat(uri, &ctl_nav.st.borrow().safe_browsing_bypass)
+                    {
+                        let h = url_host(uri);
+                        *url_nav.borrow_mut() = uri.to_string();
+                        if title_nav.borrow().is_empty() { *title_nav.borrow_mut() = tab_caption(uri); }
+                        *status_nav.borrow_mut() = "failed".to_string();
+                        *error_nav.borrow_mut() = Some(PvLoadError {
+                            url: uri.to_string(),
+                            host: h,
+                            category: "safe_browsing",
+                            code: -20,
+                            domain: 1,
+                            raw_error: "ERR_SAFE_BROWSING_THREAT".to_string(),
+                            is_local: false,
+                            fallback_http_url: String::new(),
+                        });
+                        let wid = ctl_nav.tab_window_id(id).unwrap_or(0);
+                        ctl_nav.sync_content_in(wid);
+                        ctl_nav.push_state();
+                        return false;
+                    }
+                    if cfg_n["httpsFirst"].as_bool().unwrap_or(true) {
+                        let upgraded = should_upgrade_to_https(uri, &ctl_nav.st.borrow().http_fallback_hosts);
+                        if let Some(https_url) = upgraded {
+                            ctl_nav.st.borrow_mut().https_upgraded.insert(id, uri.to_string());
+                            let ctl_u = ctl_nav.clone();
+                            qt_ffi::post_idle(move || {
+                                ctl_u.load_tab(id, &https_url);
+                            });
+                            return false;
+                        }
+                    }
+                }
                 if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
                     if let Some(site) = local_site_url(uri) {
                         let wid = ctl_nav.tab_window_id(id).unwrap_or(0);
@@ -20797,6 +21077,7 @@ impl PreviewCtl {
                 }
             }
             if phase == 2 {
+                ctl_l.st.borrow_mut().https_upgraded.remove(&id);
                 // A navigation in the tab hosted by PiP (link click, reload, omnibox, ...)
                 // replaces the document, including the attached state and toolbar. Re-run
                 // the page attach once the fresh document has finished loading.
@@ -20826,9 +21107,13 @@ impl PreviewCtl {
             } else {
                 u
             };
-            let Some(err) = classify_load_error(target_url, domain, code, raw_err) else {
+            let Some(mut err) = classify_load_error(target_url, domain, code, raw_err) else {
                 return;
             };
+            if let Some(orig_http) = ctl_e.st.borrow_mut().https_upgraded.remove(&id) {
+                err.category = "https_upgrade_failed";
+                err.fallback_http_url = orig_http;
+            }
             *url_e.borrow_mut() = err.url.clone();
             if title_e.borrow().is_empty() {
                 *title_e.borrow_mut() = tab_caption(&err.url);
@@ -21763,6 +22048,7 @@ fn main() {
     let init_bt = resolved_browser_theme(&init_cfg);
     let (proxy_url, proxy_bypass) = resolve_startup_proxy(&init_cfg, proxy_port_reachable());
     let disable_gpu = preview_no_accel(&init_cfg, std::env::var_os("HERMES_LITE_PV_NO_ACCEL").is_some());
+    qt_ffi::app_set_extra_flags(&build_extra_chromium_flags(&init_cfg));
     qt_ffi::app_init("ac.najm.hermes-lite", &proxy_url, &proxy_bypass, disable_gpu);
     qt_ffi::register_ui_html("chat", &html);
     qt_ffi::register_ui_html("browser", &browser_html);
@@ -21874,6 +22160,9 @@ fn main() {
             split_wide: false,
             split_hint_edge: String::new(),
             pending_extra_wins: Vec::new(),
+            https_upgraded: HashMap::new(),
+            http_fallback_hosts: HashSet::new(),
+            safe_browsing_bypass: HashSet::new(),
         }));
         let (page_tx, page_rx) = mpsc::channel::<(u64, String)>();
         let pvctl = PreviewCtl {
@@ -27060,5 +27349,32 @@ Match host foo
         assert!(pu_down.is_empty() && bp_down.is_empty());
         let (pu_on, bp_on) = resolve_startup_proxy(&json!({ "proxyOn": true }), true);
         assert!(pu_on.contains("127.0.0.1:") && !bp_on.is_empty());
+    }
+
+    #[test]
+    fn privacy_helpers_https_safebrowsing_and_flags() {
+        let mut allowed = HashSet::new();
+        assert_eq!(should_upgrade_to_https("http://example.com/a", &allowed).as_deref(), Some("https://example.com/a"));
+        assert!(should_upgrade_to_https("https://example.com", &allowed).is_none());
+        assert!(should_upgrade_to_https("http://localhost:8080/", &allowed).is_none());
+        assert!(should_upgrade_to_https("http://127.0.0.1:3000/", &allowed).is_none());
+        assert!(should_upgrade_to_https("http://192.168.1.5/", &allowed).is_none());
+        allowed.insert("example.com".to_string());
+        assert!(should_upgrade_to_https("http://example.com/a", &allowed).is_none());
+
+        let parsed = safebrowsing_parse_hosts("# comment\n0.0.0.0 evil.example\n127.0.0.1 localhost\nhttps://phish.test/login\n");
+        assert!(parsed.contains("evil.example"));
+        assert!(parsed.contains("phish.test"));
+        assert!(!parsed.contains("localhost"));
+        assert!(safebrowsing_match_host("sub.evil.example", &parsed));
+        assert!(!safebrowsing_match_host("safe.example", &parsed));
+
+        let f_default = build_extra_chromium_flags(&json!({}));
+        assert!(f_default.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+        assert!(!f_default.contains("dns-over-https"));
+        let f_doh = build_extra_chromium_flags(&json!({ "webrtcProtect": false, "dohMode": "cloudflare" }));
+        assert!(!f_doh.contains("webrtc"));
+        assert!(f_doh.contains("--dns-over-https-mode=secure"));
+        assert!(f_doh.contains("cloudflare-dns.com"));
     }
 }

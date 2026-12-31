@@ -777,6 +777,46 @@
             <span data-i18n="blockAutoplaySetting">Block media autoplay</span>
             <input id="pbs-block-autoplay" type="checkbox">
           </label>
+          <label class="pbs-row">
+            <span data-i18n="httpsFirstSetting">HTTPS-First mode (upgrade HTTP to HTTPS)</span>
+            <input id="pbs-https-first" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="block3pCookiesSetting">Block third-party cookies</span>
+            <input id="pbs-block-3p-cookies" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="webrtcProtectSetting">Protect WebRTC local IP leaks</span>
+            <input id="pbs-webrtc-protect" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="safeBrowsingSetting">Safe Browsing (block malware &amp; phishing sites)</span>
+            <input id="pbs-safebrowsing" type="checkbox">
+          </label>
+          <div class="pbs-row">
+            <div>
+              <div data-i18n="safeBrowsingListTitle">Safe Browsing threat list</div>
+              <div class="pbs-note" id="pbs-sb-status">URLHaus malware host list</div>
+            </div>
+            <button class="pb-btn" id="pbs-sb-update" type="button" data-i18n="adblockUpdateBtn">Update lists</button>
+          </div>
+          <label class="pbs-row">
+            <div>
+              <div data-i18n="dohModeSetting">DNS-over-HTTPS (requires restart)</div>
+              <div class="pbs-note" data-i18n="dohModeNote">Encrypts DNS lookups via a trusted resolver.</div>
+            </div>
+            <select id="pbs-doh-mode">
+              <option value="off" data-i18n="dohOff">Off (system DNS)</option>
+              <option value="cloudflare">Cloudflare</option>
+              <option value="quad9">Quad9</option>
+              <option value="google">Google</option>
+              <option value="custom" data-i18n="dohCustom">Custom URL</option>
+            </select>
+          </label>
+          <label class="pbs-row pbs-row-col" id="pbs-doh-custom-row" hidden>
+            <span data-i18n="dohCustomUrlLabel">Custom DoH endpoint (https://…)</span>
+            <input id="pbs-doh-custom" type="text" dir="ltr" placeholder="https://dns.example.com/dns-query">
+          </label>
           <div class="pbs-row">
             <div>
               <div data-i18n="adblockListsTitle">Filter lists</div>

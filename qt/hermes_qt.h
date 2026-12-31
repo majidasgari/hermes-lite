@@ -85,6 +85,7 @@ typedef struct HqWebCallbacks {
 #define HQ_MOD_SUPER  (1u << 3)
 
 /* ---- App & Event Loop ---- */
+void hq_app_set_extra_flags(const char *flags_utf8);
 void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_bypass, int disable_gpu);
 void hq_register_ui_html(const char *host, const char *html_utf8, size_t len);
 int hq_app_run(void);
@@ -112,6 +113,7 @@ void hq_profile_set_download_cb(HqProfile *p, HqDownloadCb cb, void *ud);
 void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache);
 void hq_profile_clear_site_cookies(HqProfile *p, const char *host);
 void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char *kind, int state); /* 1=grant, 0=deny, -1=reset */
+void hq_profile_set_block_3p_cookies(HqProfile *p, int block);
 void hq_profile_set_spellcheck(HqProfile *p, int enabled, const char *langs_csv);
 void hq_spellcheck_available_langs(HqStrCb cb, void *ud);
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path);
@@ -242,6 +244,7 @@ int hq_wv_is_muted(HqWebView *wv);
 void hq_wv_set_muted(HqWebView *wv, int muted);
 void hq_wv_set_js_popups(HqWebView *wv, int allow);
 void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked);
+void hq_wv_set_webrtc_public_only(HqWebView *wv, int enabled);
 void hq_wv_set_lifecycle(HqWebView *wv, int state); /* 0=Active, 1=Frozen, 2=Discarded */
 int hq_wv_lifecycle(HqWebView *wv);
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);

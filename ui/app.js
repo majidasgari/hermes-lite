@@ -186,6 +186,24 @@
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
+      httpsFirstSetting: 'HTTPS-First mode (upgrade HTTP to HTTPS)',
+      block3pCookiesSetting: 'Block third-party cookies',
+      webrtcProtectSetting: 'Protect WebRTC local IP leaks',
+      safeBrowsingSetting: 'Safe Browsing (block malware & phishing sites)',
+      safeBrowsingListTitle: 'Safe Browsing threat list',
+      dohModeSetting: 'DNS-over-HTTPS (requires restart)',
+      dohModeNote: 'Encrypts DNS lookups via a trusted resolver.',
+      dohOff: 'Off (system DNS)',
+      dohCustom: 'Custom URL',
+      dohCustomUrlLabel: 'Custom DoH endpoint (https://…)',
+      pveHttpsFailTitle: 'HTTPS connection unavailable',
+      pveHttpsFailDesc: 'Hermes tried to connect to {host} over HTTPS first, but it did not respond securely.',
+      pveHttpsFailTips: ['You can continue over unencrypted HTTP if you trust this site.', 'On public Wi-Fi, avoid entering passwords over HTTP.'],
+      pveContinueHttp: 'Continue to HTTP (not secure)',
+      pveSbTitle: 'Dangerous site blocked',
+      pveSbDesc: 'Safe Browsing flagged {host} as a potential malware or phishing site.',
+      pveSbTips: ['Going back is strongly recommended.', 'Only proceed if you are completely certain this site is safe.'],
+      pveSbProceed: 'Proceed anyway (unsafe)',
       downloadDirSetting: 'Download folder', downloadAskWhereSetting: 'Ask where to save each file before downloading',
       chooseBtn: 'Choose…', dlPause: 'Pause', dlResume: 'Resume', dlRetry: 'Retry', dlPaused: 'Paused',
       scSavePage: 'Save page', scViewSource: 'View page source', scDevTools: 'Developer Tools', scTabSearch: 'Search open tabs',
@@ -575,6 +593,24 @@
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
+      httpsFirstSetting: 'حالت اولویت HTTPS (ارتقای HTTP به HTTPS)',
+      block3pCookiesSetting: 'مسدودسازی کوکی‌های شخص ثالث',
+      webrtcProtectSetting: 'جلوگیری از نشت IP محلی در WebRTC',
+      safeBrowsingSetting: 'مرور امن (مسدودسازی بدافزار و فیشینگ)',
+      safeBrowsingListTitle: 'فهرست تهدیدات مرور امن',
+      dohModeSetting: 'DNS روی HTTPS (نیازمند راه‌اندازی مجدد)',
+      dohModeNote: 'رمزنگاری پرس‌وجوهای DNS از طریق سرویس‌دهندهٔ امن.',
+      dohOff: 'خاموش (DNS سیستم)',
+      dohCustom: 'نشانی سفارشی',
+      dohCustomUrlLabel: 'نشانی سفارشی DoH (https://…)',
+      pveHttpsFailTitle: 'اتصال امن HTTPS در دسترس نیست',
+      pveHttpsFailDesc: 'هرمس تلاش کرد ابتدا از طریق HTTPS به {host} متصل شود، اما پاسخ امنی دریافت نشد.',
+      pveHttpsFailTips: ['اگر به این سایت اعتماد دارید می‌توانید با HTTP ادامه دهید.', 'در شبکه‌های عمومی از وارد کردن رمز عبور روی HTTP خودداری کنید.'],
+      pveContinueHttp: 'ادامه با HTTP (غیرامن)',
+      pveSbTitle: 'سایت خطرناک مسدود شد',
+      pveSbDesc: 'مرور امن، {host} را به‌عنوان سایت احتمالی بدافزار یا فیشینگ شناسایی کرد.',
+      pveSbTips: ['بازگشت به صفحهٔ قبل توصیه می‌شود.', 'تنها در صورت اطمینان کامل از امنیت سایت ادامه دهید.'],
+      pveSbProceed: 'ادامه با ریسک (ناامن)',
       downloadDirSetting: 'پوشهٔ دانلودها', downloadAskWhereSetting: 'پیش از ذخیرهٔ هر فایل مکان آن را بپرس',
       chooseBtn: 'انتخاب…', dlPause: 'توقف موقت', dlResume: 'ادامه', dlRetry: 'تلاش دوباره', dlPaused: 'متوقف',
       scSavePage: 'ذخیرهٔ صفحه', scViewSource: 'مشاهدهٔ کد صفحه', scDevTools: 'ابزار توسعه‌دهنده', scTabSearch: 'جستجو در زبانه‌های باز',
@@ -9315,6 +9351,8 @@
     timeout: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
     refused: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
     ssl: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M12 8v4M12 16h.01"/></svg>',
+    https_upgrade_failed: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M12 8v4M12 16h.01"/></svg>',
+    safe_browsing: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
     http: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
     blocked: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
     crashed: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 10h.01M16 10h.01M9 16c1.5-1.2 4.5-1.2 6 0"/></svg>',
@@ -9339,6 +9377,8 @@
       timeout: ['pveTimeoutTitle', 'pveTimeoutDesc', 'pveTimeoutTips'],
       refused: ['pveRefusedTitle', err.isLocal ? 'pveRefusedLocalDesc' : 'pveRefusedDesc', err.isLocal ? 'pveRefusedLocalTips' : 'pveRefusedTips'],
       ssl: ['pveSslTitle', 'pveSslDesc', 'pveSslTips'],
+      https_upgrade_failed: ['pveHttpsFailTitle', 'pveHttpsFailDesc', 'pveHttpsFailTips'],
+      safe_browsing: ['pveSbTitle', 'pveSbDesc', 'pveSbTips'],
       http: ['pveHttpTitle', 'pveHttpDesc', 'pveHttpTips'],
       blocked: ['pveBlockedTitle', 'pveBlockedDesc', 'pveBlockedTips'],
       crashed: ['pveCrashedTitle', 'pveCrashedDesc', 'pveCrashedTips'],
@@ -9460,12 +9500,22 @@
     }
     const unsafeRow = $('#pve-unsafe-row');
     const unsafeBtn = $('#pve-proceed-unsafe');
-    const showUnsafe = cat === 'ssl' && !!(ci && ci.overridable);
+    const showUnsafe = (cat === 'ssl' && !!(ci && ci.overridable))
+      || (cat === 'https_upgrade_failed' && !!err.fallbackHttpUrl)
+      || cat === 'safe_browsing';
     if (unsafeRow && unsafeBtn) {
       unsafeRow.hidden = !showUnsafe;
       if (showUnsafe) {
-        unsafeBtn.textContent = t('pveProceedUnsafe').replace('{host}', () => err.host || (ci && ci.host) || '');
-        unsafeBtn.onclick = () => send({ cmd: 'pv_cert_proceed', tabId: tab.id });
+        if (cat === 'https_upgrade_failed') {
+          unsafeBtn.textContent = t('pveContinueHttp');
+          unsafeBtn.onclick = () => send({ cmd: 'pv_https_allow_http', tabId: tab.id, url: err.fallbackHttpUrl });
+        } else if (cat === 'safe_browsing') {
+          unsafeBtn.textContent = t('pveSbProceed');
+          unsafeBtn.onclick = () => send({ cmd: 'pv_safebrowsing_proceed', tabId: tab.id, url: err.url });
+        } else {
+          unsafeBtn.textContent = t('pveProceedUnsafe').replace('{host}', () => err.host || (ci && ci.host) || '');
+          unsafeBtn.onclick = () => send({ cmd: 'pv_cert_proceed', tabId: tab.id });
+        }
       }
     }
     const detailsSum = $('#pve-details-sum');
@@ -10972,6 +11022,20 @@
     if (bp) bp.checked = config.blockPopups !== false;
     const ba = $('#pbs-block-autoplay');
     if (ba) ba.checked = config.blockAutoplay !== false;
+    const hf = $('#pbs-https-first');
+    if (hf) hf.checked = config.httpsFirst !== false;
+    const b3p = $('#pbs-block-3p-cookies');
+    if (b3p) b3p.checked = config.blockThirdPartyCookies !== false;
+    const wr = $('#pbs-webrtc-protect');
+    if (wr) wr.checked = config.webrtcProtect !== false;
+    const sbChk = $('#pbs-safebrowsing');
+    if (sbChk) sbChk.checked = config.safeBrowsing !== false;
+    const doh = $('#pbs-doh-mode');
+    if (doh) doh.value = config.dohMode || 'off';
+    const dohRow = $('#pbs-doh-custom-row');
+    if (dohRow) dohRow.hidden = (config.dohMode || 'off') !== 'custom';
+    const dohCustom = $('#pbs-doh-custom');
+    if (dohCustom) dohCustom.value = config.dohCustomUrl || '';
     const dla = $('#pbs-dl-ask');
     if (dla) dla.checked = !!config.downloadAskWhere;
     const spc = $('#pbs-spellcheck');
@@ -11428,6 +11492,37 @@
   if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });
   const baEl = $('#pbs-block-autoplay');
   if (baEl) baEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockAutoplay', value: e.target.checked });
+  const hfEl = $('#pbs-https-first');
+  if (hfEl) hfEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'httpsFirst', value: e.target.checked });
+  const b3pEl = $('#pbs-block-3p-cookies');
+  if (b3pEl) b3pEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockThirdPartyCookies', value: e.target.checked });
+  const wrEl = $('#pbs-webrtc-protect');
+  if (wrEl) wrEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webrtcProtect', value: e.target.checked });
+  const sbEl = $('#pbs-safebrowsing');
+  if (sbEl) sbEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'safeBrowsing', value: e.target.checked });
+  const sbUpdEl = $('#pbs-sb-update');
+  if (sbUpdEl) sbUpdEl.onclick = () => {
+    const st = $('#pbs-sb-status');
+    if (st) st.textContent = t('adblockUpdating') || 'Updating…';
+    send({ cmd: 'pv_safebrowsing_update' });
+  };
+  window.__pvSafeBrowsingUpdated = (res) => {
+    const st = $('#pbs-sb-status');
+    if (st && res) {
+      st.textContent = res.ok
+        ? `Updated: ${res.count || 0} threat hosts`
+        : `Update failed (${res.count || 0} cached)`;
+    }
+  };
+  const dohEl = $('#pbs-doh-mode');
+  if (dohEl) dohEl.onchange = (e) => {
+    const v = e.target.value || 'off';
+    const row = $('#pbs-doh-custom-row');
+    if (row) row.hidden = v !== 'custom';
+    send({ cmd: 'pv_set_config_key', key: 'dohMode', value: v });
+  };
+  const dohCustomEl = $('#pbs-doh-custom');
+  if (dohCustomEl) dohCustomEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'dohCustomUrl', value: e.target.value.trim() });
   const dlaEl = $('#pbs-dl-ask');
   if (dlaEl) dlaEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'downloadAskWhere', value: e.target.checked });
   const spcEl = $('#pbs-spellcheck');
