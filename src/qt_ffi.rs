@@ -71,6 +71,7 @@ pub struct HqWebCallbacksRaw {
     pub on_destroy: Option<extern "C" fn(*mut c_void)>,
     pub on_pointer_down: Option<extern "C" fn(*mut c_void)>,
     pub on_desktop_media: Option<extern "C" fn(*const c_char, *mut HqDeskReqRaw, *mut c_void)>,
+    pub on_cert_error: Option<extern "C" fn(*const c_char, c_int, *const c_char, c_int, c_int, *const c_char, *mut c_void) -> c_int>,
 }
 
 pub const HQ_MOD_CTRL: u32 = 1 << 0;
@@ -99,7 +100,14 @@ extern "C" {
     fn hq_profile_set_download_cb(p: *mut HqProfileRaw, cb: HqDownloadCb, ud: *mut c_void);
     fn hq_profile_clear_data(p: *mut HqProfileRaw, clear_cookies: c_int, clear_cache: c_int);
     fn hq_profile_clear_site_cookies(p: *mut HqProfileRaw, host: *const c_char);
+    fn hq_profile_set_permission(p: *mut HqProfileRaw, origin_url: *const c_char, kind: *const c_char, state: c_int);
     fn hq_profile_import_netscape_cookies(p: *mut HqProfileRaw, jar_path: *const c_char) -> c_int;
+
+    fn hq_certs_set_custom_cas(pem_bundle_utf8: *const c_char, len: usize);
+    fn hq_cert_fetch(host: *const c_char, port: c_int, proxy_host: *const c_char, proxy_port: c_int, cb: HqStrCb, ud: *mut c_void);
+    fn hq_cert_system_cas(cb: HqStrCb, ud: *mut c_void);
+    fn hq_cert_system_ca_detail(sha256: *const c_char, cb: HqStrCb, ud: *mut c_void);
+    fn hq_cert_parse_data(data: *const u8, len: usize, cb: HqStrCb, ud: *mut c_void);
 
     fn hq_download_accept(dl: *mut HqDownloadRaw, dir: *const c_char, filename: *const c_char);
     fn hq_download_cancel(dl: *mut HqDownloadRaw);
@@ -507,10 +515,52 @@ impl HqProfile {
         let h = cstr(host);
         unsafe { hq_profile_clear_site_cookies(self.raw, h.as_ptr()) };
     }
+    pub fn set_permission(&self, origin_url: &str, kind: &str, state: i32) {
+        let o = cstr(origin_url);
+        let k = cstr(kind);
+        unsafe { hq_profile_set_permission(self.raw, o.as_ptr(), k.as_ptr(), state) };
+    }
     pub fn import_netscape_cookies(&self, jar_path: &Path) -> i32 {
         let p = cstr(&jar_path.to_string_lossy());
         unsafe { hq_profile_import_netscape_cookies(self.raw, p.as_ptr()) }
     }
+}
+
+pub fn certs_set_custom_cas(pem_bundle: &str) {
+    unsafe { hq_certs_set_custom_cas(pem_bundle.as_ptr() as *const c_char, pem_bundle.len()) };
+}
+
+extern "C" fn str_once_tramp(s: *const c_char, ud: *mut c_void) {
+    let f = unsafe { Box::from_raw(ud as *mut Box<dyn FnOnce(&str)>) };
+    let val = unsafe { from_cstr(s) };
+    f(&val);
+}
+
+pub fn cert_fetch<F: FnOnce(&str) + 'static>(host: &str, port: u16, proxy: Option<(&str, u16)>, cb: F) {
+    let h = cstr(host);
+    let (ph_owned, pport) = match proxy {
+        Some((ph, pp)) if !ph.is_empty() && pp > 0 => (Some(cstr(ph)), pp as c_int),
+        _ => (None, 0),
+    };
+    let ph_ptr = ph_owned.as_ref().map(|c| c.as_ptr()).unwrap_or(ptr::null());
+    let boxed: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(cb));
+    unsafe { hq_cert_fetch(h.as_ptr(), port as c_int, ph_ptr, pport, str_once_tramp, Box::into_raw(boxed) as *mut c_void) };
+}
+
+pub fn cert_system_cas<F: FnOnce(&str) + 'static>(cb: F) {
+    let boxed: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(cb));
+    unsafe { hq_cert_system_cas(str_once_tramp, Box::into_raw(boxed) as *mut c_void) };
+}
+
+pub fn cert_system_ca_detail<F: FnOnce(&str) + 'static>(sha256: &str, cb: F) {
+    let fp = cstr(sha256);
+    let boxed: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(cb));
+    unsafe { hq_cert_system_ca_detail(fp.as_ptr(), str_once_tramp, Box::into_raw(boxed) as *mut c_void) };
+}
+
+pub fn cert_parse_data<F: FnOnce(&str) + 'static>(data: &[u8], cb: F) {
+    let boxed: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(cb));
+    unsafe { hq_cert_parse_data(data.as_ptr(), data.len(), str_once_tramp, Box::into_raw(boxed) as *mut c_void) };
 }
 
 #[derive(Clone)]
@@ -872,6 +922,7 @@ pub struct HqWebHandlers {
     pub on_context_menu: Option<Box<dyn Fn(i32, i32, &str, &str, i32, bool, bool)>>,
     pub on_wheel_zoom: Option<Box<dyn Fn(i32)>>,
     pub on_pointer_down: Option<Box<dyn Fn()>>,
+    pub on_cert_error: Option<Box<dyn Fn(&str, i32, &str, bool, bool, &str) -> bool>>,
 }
 
 #[derive(Clone)]
@@ -994,6 +1045,31 @@ impl HqWebView {
                 f();
             }
         }
+        extern "C" fn cert_err_t(
+            url: *const c_char,
+            err_type: c_int,
+            desc: *const c_char,
+            overridable: c_int,
+            is_main_frame: c_int,
+            chain_json: *const c_char,
+            ud: *mut c_void,
+        ) -> c_int {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            match &h.on_cert_error {
+                Some(f) => {
+                    let ok = f(
+                        unsafe { &from_cstr(url) },
+                        err_type,
+                        unsafe { &from_cstr(desc) },
+                        overridable != 0,
+                        is_main_frame != 0,
+                        unsafe { &from_cstr(chain_json) },
+                    );
+                    if ok { 1 } else { 0 }
+                }
+                None => 0,
+            }
+        }
         let raw_cbs = HqWebCallbacksRaw {
             on_load: h.on_load.as_ref().map(|_| load_t as _),
             on_load_error: h.on_load_error.as_ref().map(|_| load_err_t as _),
@@ -1012,6 +1088,7 @@ impl HqWebView {
             on_wheel_zoom: h.on_wheel_zoom.as_ref().map(|_| wheel_t as _),
             on_destroy: Some(destroy_t),
             on_pointer_down: h.on_pointer_down.as_ref().map(|_| pointer_down_t as _),
+            on_cert_error: h.on_cert_error.as_ref().map(|_| cert_err_t as _),
         };
         let ud = Box::into_raw(Box::new(h)) as *mut c_void;
         unsafe { hq_wv_set_callbacks(p, &raw_cbs, ud) };

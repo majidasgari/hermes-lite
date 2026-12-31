@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QClipboard>
 #include <QColor>
+#include <QCryptographicHash>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCursor>
@@ -33,6 +34,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QNetworkCookie>
+#include <QNetworkProxy>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -45,6 +47,13 @@
 #include <QScreen>
 #include <QScreenCapture>
 #include <QShowEvent>
+#include <QSslCertificate>
+#include <QSslCertificateExtension>
+#include <QSslCipher>
+#include <QSslConfiguration>
+#include <QSslError>
+#include <QSslKey>
+#include <QSslSocket>
 #include <QStackedWidget>
 #include <QStyleHints>
 #include <QStyleOptionMenuItem>
@@ -61,6 +70,7 @@
 #include <QtWaylandClient/private/qwaylandshellsurface_p.h>
 
 #include <QWebChannel>
+#include <QWebEngineCertificateError>
 #include <QWebEngineContextMenuRequest>
 #include <QWebEngineCookieStore>
 #include <QWebEngineDownloadRequest>
@@ -74,6 +84,7 @@
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineProfile>
+#include <QWebEngineProfileBuilder>
 #include <QWebEngineScript>
 #include <QWebEngineScriptCollection>
 #include <QWebEngineSettings>
@@ -113,6 +124,186 @@ QString g_adblock_cosmetic_css;
 
 static std::shared_mutex g_identity_mutex;
 static QJsonObject g_identity_cfg;
+
+static std::mutex g_custom_ca_mutex;
+static QList<QSslCertificate> g_custom_cas;
+static std::once_flag g_sys_ca_once;
+static QList<QSslCertificate> g_system_cas;
+
+static QList<QSslCertificate> system_ca_certs() {
+    std::call_once(g_sys_ca_once, []() {
+        g_system_cas = QSslConfiguration::systemCaCertificates();
+    });
+    return g_system_cas;
+}
+
+static QString colon_hex(const QByteArray &raw) {
+    QByteArray hex = raw.toHex().toUpper();
+    QString out;
+    out.reserve(hex.size() + hex.size() / 2);
+    for (int i = 0; i < hex.size(); i += 2) {
+        if (!out.isEmpty()) out.append(QLatin1Char(':'));
+        out.append(QLatin1Char(hex.at(i)));
+        if (i + 1 < hex.size()) out.append(QLatin1Char(hex.at(i + 1)));
+    }
+    return out;
+}
+
+static QString format_variant_value(const QVariant &v, int depth = 0) {
+    if (depth > 4 || !v.isValid() || v.isNull()) return QString();
+    switch (v.typeId()) {
+        case QMetaType::QByteArray: {
+            const QByteArray ba = v.toByteArray();
+            return colon_hex(ba);
+        }
+        case QMetaType::QString:
+            return v.toString();
+        case QMetaType::Bool:
+            return v.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+        case QMetaType::QVariantList: {
+            QStringList parts;
+            for (const QVariant &it : v.toList()) {
+                QString s = format_variant_value(it, depth + 1);
+                if (!s.isEmpty()) parts.append(s);
+            }
+            return parts.join(QStringLiteral("\n"));
+        }
+        case QMetaType::QStringList:
+            return v.toStringList().join(QStringLiteral("\n"));
+        case QMetaType::QVariantMap: {
+            QStringList lines;
+            const QVariantMap m = v.toMap();
+            for (auto it = m.cbegin(); it != m.cend(); ++it) {
+                lines.append(QStringLiteral("%1: %2").arg(it.key(), format_variant_value(it.value(), depth + 1)));
+            }
+            return lines.join(QStringLiteral("\n"));
+        }
+        default:
+            return v.toString();
+    }
+}
+
+static QString ssl_protocol_name(QSsl::SslProtocol p) {
+    switch (p) {
+        case QSsl::TlsV1_3: return QStringLiteral("TLS 1.3");
+        case QSsl::TlsV1_2: return QStringLiteral("TLS 1.2");
+        case QSsl::TlsV1_1: return QStringLiteral("TLS 1.1");
+        case QSsl::TlsV1_0: return QStringLiteral("TLS 1.0");
+        case QSsl::DtlsV1_2: return QStringLiteral("DTLS 1.2");
+        case QSsl::DtlsV1_0: return QStringLiteral("DTLS 1.0");
+        case QSsl::TlsV1_3OrLater: return QStringLiteral("TLS 1.3+");
+        case QSsl::TlsV1_2OrLater: return QStringLiteral("TLS 1.2+");
+        case QSsl::SecureProtocols: return QStringLiteral("TLS");
+        default: return QStringLiteral("Unknown");
+    }
+}
+
+static QString ssl_key_algo_name(QSsl::KeyAlgorithm a) {
+    switch (a) {
+        case QSsl::Rsa: return QStringLiteral("RSA");
+        case QSsl::Dsa: return QStringLiteral("DSA");
+        case QSsl::Ec: return QStringLiteral("EC (Elliptic Curve)");
+        case QSsl::Dh: return QStringLiteral("DH");
+        default: return QStringLiteral("Opaque");
+    }
+}
+
+static QJsonObject cert_info_obj(const QSslCertificate &c, bool is_subject) {
+    auto get = [&](QSslCertificate::SubjectInfo f) -> QString {
+        return (is_subject ? c.subjectInfo(f) : c.issuerInfo(f)).join(QStringLiteral(", "));
+    };
+    QJsonObject o;
+    const QString cn = get(QSslCertificate::CommonName);
+    const QString org = get(QSslCertificate::Organization);
+    const QString ou = get(QSslCertificate::OrganizationalUnitName);
+    const QString l = get(QSslCertificate::LocalityName);
+    const QString st = get(QSslCertificate::StateOrProvinceName);
+    const QString country = get(QSslCertificate::CountryName);
+    const QString email = get(QSslCertificate::EmailAddress);
+    o.insert(QStringLiteral("cn"), cn);
+    o.insert(QStringLiteral("o"), org);
+    o.insert(QStringLiteral("ou"), ou);
+    o.insert(QStringLiteral("l"), l);
+    o.insert(QStringLiteral("st"), st);
+    o.insert(QStringLiteral("c"), country);
+    o.insert(QStringLiteral("email"), email);
+    o.insert(QStringLiteral("displayName"), is_subject ? c.subjectDisplayName() : c.issuerDisplayName());
+    QStringList dn;
+    if (!cn.isEmpty()) dn << QStringLiteral("CN=%1").arg(cn);
+    if (!ou.isEmpty()) dn << QStringLiteral("OU=%1").arg(ou);
+    if (!org.isEmpty()) dn << QStringLiteral("O=%1").arg(org);
+    if (!l.isEmpty()) dn << QStringLiteral("L=%1").arg(l);
+    if (!st.isEmpty()) dn << QStringLiteral("ST=%1").arg(st);
+    if (!country.isEmpty()) dn << QStringLiteral("C=%1").arg(country);
+    if (!email.isEmpty()) dn << QStringLiteral("E=%1").arg(email);
+    o.insert(QStringLiteral("dn"), dn.join(QStringLiteral(", ")));
+    return o;
+}
+
+static QJsonObject cert_to_json(const QSslCertificate &c) {
+    QJsonObject obj;
+    if (c.isNull()) return obj;
+    obj.insert(QStringLiteral("subject"), cert_info_obj(c, true));
+    obj.insert(QStringLiteral("issuer"), cert_info_obj(c, false));
+    obj.insert(QStringLiteral("version"), QString::fromUtf8(c.version()));
+    obj.insert(QStringLiteral("serialNumber"), QString::fromUtf8(c.serialNumber()).toUpper());
+    const QDateTime nb = c.effectiveDate().toUTC();
+    const QDateTime na = c.expiryDate().toUTC();
+    obj.insert(QStringLiteral("notBefore"), nb.toString(Qt::ISODate));
+    obj.insert(QStringLiteral("notAfter"), na.toString(Qt::ISODate));
+    obj.insert(QStringLiteral("notBeforeTs"), static_cast<qint64>(nb.toSecsSinceEpoch()));
+    obj.insert(QStringLiteral("notAfterTs"), static_cast<qint64>(na.toSecsSinceEpoch()));
+    obj.insert(QStringLiteral("isSelfSigned"), c.isSelfSigned());
+    obj.insert(QStringLiteral("isBlacklisted"), c.isBlacklisted());
+    obj.insert(QStringLiteral("sha256"), colon_hex(c.digest(QCryptographicHash::Sha256)));
+    obj.insert(QStringLiteral("sha1"), colon_hex(c.digest(QCryptographicHash::Sha1)));
+
+    const QSslKey pk = c.publicKey();
+    QJsonObject pkObj;
+    pkObj.insert(QStringLiteral("algorithm"), ssl_key_algo_name(pk.algorithm()));
+    pkObj.insert(QStringLiteral("bits"), pk.length());
+    pkObj.insert(QStringLiteral("pem"), QString::fromUtf8(pk.toPem()));
+    obj.insert(QStringLiteral("publicKey"), pkObj);
+
+    QJsonArray sans;
+    const auto altNames = c.subjectAlternativeNames();
+    for (auto it = altNames.cbegin(); it != altNames.cend(); ++it) {
+        QJsonObject s;
+        QString t;
+        switch (it.key()) {
+            case QSsl::DnsEntry: t = QStringLiteral("DNS"); break;
+            case QSsl::EmailEntry: t = QStringLiteral("Email"); break;
+            case QSsl::IpAddressEntry: t = QStringLiteral("IP"); break;
+            default: t = QStringLiteral("Other"); break;
+        }
+        s.insert(QStringLiteral("type"), t);
+        s.insert(QStringLiteral("value"), it.value());
+        sans.append(s);
+    }
+    obj.insert(QStringLiteral("san"), sans);
+
+    QJsonArray exts;
+    for (const QSslCertificateExtension &ext : c.extensions()) {
+        QJsonObject e;
+        e.insert(QStringLiteral("name"), ext.name());
+        e.insert(QStringLiteral("oid"), ext.oid());
+        e.insert(QStringLiteral("critical"), ext.isCritical());
+        e.insert(QStringLiteral("value"), format_variant_value(ext.value()));
+        exts.append(e);
+    }
+    obj.insert(QStringLiteral("extensions"), exts);
+    obj.insert(QStringLiteral("pem"), QString::fromUtf8(c.toPem()));
+    obj.insert(QStringLiteral("text"), c.toText());
+    return obj;
+}
+
+static QJsonArray cert_chain_to_json(const QList<QSslCertificate> &chain) {
+    QJsonArray arr;
+    for (const QSslCertificate &c : chain) {
+        if (!c.isNull()) arr.append(cert_to_json(c));
+    }
+    return arr;
+}
 
 static void copy_str_to_buf(const QString &s, char *buf, size_t cap) {
     if (!buf || cap == 0) return;
@@ -760,8 +951,26 @@ static QString perm_type_key(QWebEnginePermission::PermissionType t) {
         case QWebEnginePermission::PermissionType::Geolocation: return QStringLiteral("geolocation");
         case QWebEnginePermission::PermissionType::Notifications: return QStringLiteral("notifications");
         case QWebEnginePermission::PermissionType::MouseLock: return QStringLiteral("pointer_lock");
+        case QWebEnginePermission::PermissionType::ClipboardReadWrite: return QStringLiteral("clipboard");
+        case QWebEnginePermission::PermissionType::LocalFontsAccess: return QStringLiteral("local_fonts");
         default: return QString();
     }
+}
+
+static QList<QWebEnginePermission::PermissionType> perm_types_for_key(const QString &kind) {
+    if (kind == QLatin1String("mic")) return {QWebEnginePermission::PermissionType::MediaAudioCapture};
+    if (kind == QLatin1String("camera")) return {QWebEnginePermission::PermissionType::MediaVideoCapture};
+    if (kind == QLatin1String("media_av")) return {QWebEnginePermission::PermissionType::MediaAudioVideoCapture};
+    if (kind == QLatin1String("screen")) return {
+        QWebEnginePermission::PermissionType::DesktopVideoCapture,
+        QWebEnginePermission::PermissionType::DesktopAudioVideoCapture
+    };
+    if (kind == QLatin1String("geolocation")) return {QWebEnginePermission::PermissionType::Geolocation};
+    if (kind == QLatin1String("notifications")) return {QWebEnginePermission::PermissionType::Notifications};
+    if (kind == QLatin1String("pointer_lock")) return {QWebEnginePermission::PermissionType::MouseLock};
+    if (kind == QLatin1String("clipboard")) return {QWebEnginePermission::PermissionType::ClipboardReadWrite};
+    if (kind == QLatin1String("local_fonts")) return {QWebEnginePermission::PermissionType::LocalFontsAccess};
+    return {};
 }
 
 void HqQWebEngineView::contextMenuEvent(QContextMenuEvent *ev) {
@@ -1411,21 +1620,35 @@ uint64_t hq_adblock_blocked_count(void) {
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral) {
     auto *p = new HqProfile();
     p->ephemeral = (ephemeral != 0);
+    QString sname = QString::fromUtf8(storage_name ? storage_name : "default");
     if (p->ephemeral) {
         p->profile = new QWebEngineProfile(g_app);
+        p->profile->setPersistentPermissionsPolicy(QWebEngineProfile::PersistentPermissionsPolicy::StoreInMemory);
     } else {
-        p->profile = new QWebEngineProfile(QString::fromUtf8(storage_name ? storage_name : "default"), g_app);
+        QWebEngineProfileBuilder builder;
         if (data_dir && data_dir[0] != '\0') {
             QDir().mkpath(QString::fromUtf8(data_dir));
-            p->profile->setPersistentStoragePath(QString::fromUtf8(data_dir));
+            builder.setPersistentStoragePath(QString::fromUtf8(data_dir));
         }
         if (cache_dir && cache_dir[0] != '\0') {
             QDir().mkpath(QString::fromUtf8(cache_dir));
-            p->profile->setCachePath(QString::fromUtf8(cache_dir));
+            builder.setCachePath(QString::fromUtf8(cache_dir));
         }
-        p->profile->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
-        p->profile->setHttpCacheMaximumSize(512 * 1024 * 1024);
-        p->profile->setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
+        builder.setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+        builder.setHttpCacheMaximumSize(512 * 1024 * 1024);
+        builder.setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
+        builder.setPersistentPermissionsPolicy(QWebEngineProfile::PersistentPermissionsPolicy::StoreInMemory);
+        if (sname != QLatin1String("hermes-ui")) {
+            QList<QSslCertificate> extra_cas;
+            {
+                std::lock_guard<std::mutex> lk(g_custom_ca_mutex);
+                extra_cas = g_custom_cas;
+            }
+            if (!extra_cas.isEmpty()) {
+                builder.setAdditionalTrustedCertificates(extra_cas);
+            }
+        }
+        p->profile = builder.createProfile(sname, g_app);
     }
 
     // Install custom UI scheme handler on every profile
@@ -1433,7 +1656,6 @@ HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, con
     p->profile->installUrlSchemeHandler("hermes-ui", p->ui_handler);
 
     // Install native IO-thread adblock interceptor on browsing profiles
-    QString sname = QString::fromUtf8(storage_name ? storage_name : "");
     if (sname != QLatin1String("hermes-ui")) {
         p->interceptor = new HqAdblockInterceptor(p->profile);
         p->profile->setUrlRequestInterceptor(p->interceptor);
@@ -1481,6 +1703,196 @@ void hq_profile_clear_site_cookies(HqProfile *p, const char *host) {
         });
     QTimer::singleShot(1500, store, [conn]() { QObject::disconnect(*conn); });
     store->loadAllCookies();
+}
+
+void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char *kind, int state) {
+    if (!p || !p->profile || !origin_url || !kind || origin_url[0] == '\0' || kind[0] == '\0') return;
+    const QUrl origin = QUrl::fromUserInput(QString::fromUtf8(origin_url));
+    if (!origin.isValid() || origin.host().isEmpty()) return;
+    const auto types = perm_types_for_key(QString::fromUtf8(kind));
+    for (auto pt : types) {
+        QWebEnginePermission perm = p->profile->queryPermission(origin, pt);
+        if (!perm.isValid()) continue;
+        if (state > 0) perm.grant();
+        else if (state == 0) perm.deny();
+        else perm.reset();
+    }
+}
+
+void hq_certs_set_custom_cas(const char *pem_bundle_utf8, size_t len) {
+    QList<QSslCertificate> parsed;
+    if (pem_bundle_utf8 && len > 0) {
+        parsed = QSslCertificate::fromData(
+            QByteArray(pem_bundle_utf8, static_cast<qsizetype>(len)),
+            QSsl::Pem
+        );
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_custom_ca_mutex);
+        g_custom_cas = parsed;
+    }
+    QList<QSslCertificate> combined = system_ca_certs();
+    combined.append(parsed);
+    QSslConfiguration defCfg = QSslConfiguration::defaultConfiguration();
+    defCfg.setCaCertificates(combined);
+    QSslConfiguration::setDefaultConfiguration(defCfg);
+}
+
+void hq_cert_fetch(const char *host, int port, const char *proxy_host, int proxy_port, HqStrCb cb, void *ud) {
+    if (!cb) return;
+    if (!g_app || !host || host[0] == '\0') {
+        QByteArray out = QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("Invalid host")}
+        }).toJson(QJsonDocument::Compact);
+        cb(out.constData(), ud);
+        return;
+    }
+    const QString hostStr = QString::fromUtf8(host);
+    const quint16 portNum = static_cast<quint16>((port > 0 && port <= 65535) ? port : 443);
+
+    auto *sock = new QSslSocket(g_app);
+    auto done = std::make_shared<bool>(false);
+    auto sslErrs = std::make_shared<QJsonArray>();
+    auto *timer = new QTimer(sock);
+    timer->setSingleShot(true);
+    timer->setInterval(8000);
+
+    auto finish = [sock, done, timer, cb, ud](const QJsonObject &obj) {
+        if (*done) return;
+        *done = true;
+        timer->stop();
+        QObject::disconnect(sock, nullptr, nullptr, nullptr);
+        QByteArray out = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+        cb(out.constData(), ud);
+        sock->abort();
+        sock->deleteLater();
+    };
+
+    if (proxy_host && proxy_host[0] != '\0' && proxy_port > 0 && proxy_port <= 65535) {
+        sock->setProxy(QNetworkProxy(
+            QNetworkProxy::HttpProxy,
+            QString::fromUtf8(proxy_host),
+            static_cast<quint16>(proxy_port)
+        ));
+    }
+
+    QObject::connect(sock, &QSslSocket::sslErrors, sock, [sock, sslErrs](const QList<QSslError> &errors) {
+        for (const QSslError &e : errors) {
+            QJsonObject eo;
+            eo.insert(QStringLiteral("code"), static_cast<int>(e.error()));
+            eo.insert(QStringLiteral("message"), e.errorString());
+            sslErrs->append(eo);
+        }
+        sock->ignoreSslErrors();
+    });
+
+    QObject::connect(sock, &QSslSocket::encrypted, sock, [sock, hostStr, portNum, sslErrs, finish]() {
+        QList<QSslCertificate> chain = sock->peerCertificateChain();
+        if (chain.isEmpty()) {
+            QSslCertificate leaf = sock->peerCertificate();
+            if (!leaf.isNull()) chain.append(leaf);
+        }
+        const QSslCipher cipher = sock->sessionCipher();
+        QJsonObject cipherObj;
+        cipherObj.insert(QStringLiteral("name"), cipher.name());
+        cipherObj.insert(QStringLiteral("usedBits"), cipher.usedBits());
+        cipherObj.insert(QStringLiteral("keyExchange"), cipher.keyExchangeMethod());
+        cipherObj.insert(QStringLiteral("encryption"), cipher.encryptionMethod());
+        cipherObj.insert(QStringLiteral("authentication"), cipher.authenticationMethod());
+
+        QJsonObject obj;
+        obj.insert(QStringLiteral("ok"), true);
+        obj.insert(QStringLiteral("host"), hostStr);
+        obj.insert(QStringLiteral("port"), static_cast<int>(portNum));
+        obj.insert(QStringLiteral("protocol"), ssl_protocol_name(sock->sessionProtocol()));
+        obj.insert(QStringLiteral("cipher"), cipherObj);
+        obj.insert(QStringLiteral("verified"), sslErrs->isEmpty());
+        obj.insert(QStringLiteral("errors"), *sslErrs);
+        obj.insert(QStringLiteral("chain"), cert_chain_to_json(chain));
+        finish(obj);
+    });
+
+    QObject::connect(sock, &QAbstractSocket::errorOccurred, sock, [sock, hostStr, portNum, finish](QAbstractSocket::SocketError) {
+        finish(QJsonObject{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("host"), hostStr},
+            {QStringLiteral("port"), static_cast<int>(portNum)},
+            {QStringLiteral("error"), sock->errorString()}
+        });
+    });
+
+    QObject::connect(timer, &QTimer::timeout, sock, [hostStr, portNum, finish]() {
+        finish(QJsonObject{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("host"), hostStr},
+            {QStringLiteral("port"), static_cast<int>(portNum)},
+            {QStringLiteral("error"), QStringLiteral("Connection timed out")}
+        });
+    });
+
+    timer->start();
+    sock->connectToHostEncrypted(hostStr, portNum);
+}
+
+void hq_cert_system_cas(HqStrCb cb, void *ud) {
+    if (!cb) return;
+    QJsonArray arr;
+    const auto cas = system_ca_certs();
+    for (const QSslCertificate &c : cas) {
+        if (c.isNull()) continue;
+        QJsonObject o;
+        o.insert(QStringLiteral("subjectCn"), c.subjectDisplayName());
+        o.insert(QStringLiteral("subjectOrg"), c.subjectInfo(QSslCertificate::Organization).join(QStringLiteral(", ")));
+        o.insert(QStringLiteral("issuerCn"), c.issuerDisplayName());
+        o.insert(QStringLiteral("notAfter"), c.expiryDate().toUTC().toString(Qt::ISODate));
+        o.insert(QStringLiteral("notAfterTs"), static_cast<qint64>(c.expiryDate().toUTC().toSecsSinceEpoch()));
+        o.insert(QStringLiteral("sha256"), colon_hex(c.digest(QCryptographicHash::Sha256)));
+        arr.append(o);
+    }
+    QByteArray out = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    cb(out.constData(), ud);
+}
+
+void hq_cert_system_ca_detail(const char *sha256, HqStrCb cb, void *ud) {
+    if (!cb) return;
+    const QString target = QString::fromUtf8(sha256 ? sha256 : "").trimmed().toUpper();
+    if (!target.isEmpty()) {
+        for (const QSslCertificate &c : system_ca_certs()) {
+            if (colon_hex(c.digest(QCryptographicHash::Sha256)) == target) {
+                QJsonObject obj;
+                obj.insert(QStringLiteral("ok"), true);
+                obj.insert(QStringLiteral("host"), c.subjectDisplayName());
+                obj.insert(QStringLiteral("verified"), true);
+                obj.insert(QStringLiteral("chain"), QJsonArray{cert_to_json(c)});
+                QByteArray out = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+                cb(out.constData(), ud);
+                return;
+            }
+        }
+    }
+    QByteArray out = QJsonDocument(QJsonObject{
+        {QStringLiteral("ok"), false},
+        {QStringLiteral("error"), QStringLiteral("Certificate not found")}
+    }).toJson(QJsonDocument::Compact);
+    cb(out.constData(), ud);
+}
+
+void hq_cert_parse_data(const uint8_t *data, size_t len, HqStrCb cb, void *ud) {
+    if (!cb) return;
+    QList<QSslCertificate> certs;
+    if (data && len > 0) {
+        QByteArray raw(reinterpret_cast<const char *>(data), static_cast<qsizetype>(len));
+        certs = QSslCertificate::fromData(raw, QSsl::Pem);
+        if (certs.isEmpty()) {
+            certs = QSslCertificate::fromData(raw, QSsl::Der);
+        }
+    }
+    QJsonObject obj;
+    obj.insert(QStringLiteral("ok"), !certs.isEmpty());
+    obj.insert(QStringLiteral("certs"), cert_chain_to_json(certs));
+    QByteArray out = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    cb(out.constData(), ud);
 }
 
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path) {
@@ -1894,9 +2306,11 @@ void hq_wv_return_to_host(HqWebView *wv, HqHost *h) {
 HqStatusPill *hq_status_create(HqWin *parent) {
     auto *p = new HqStatusPill();
     p->box = new QWidget(parent ? parent->w : nullptr);
+    p->box->setObjectName(QStringLiteral("hqStatusPill"));
     auto *lay = new QHBoxLayout(p->box);
     lay->setContentsMargins(8, 3, 8, 3);
     p->label = new QLabel(p->box);
+    p->label->setObjectName(QStringLiteral("hqStatusLabel"));
     lay->addWidget(p->label);
     p->box->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     p->box->hide();
@@ -1927,8 +2341,8 @@ void hq_status_update(HqStatusPill *p, const char *text, int rtl, int left, int 
     p->label->setText(QString::fromUtf8(text));
     p->label->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
     p->box->setStyleSheet(dark
-        ? QStringLiteral("QWidget{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
-        : QStringLiteral("QWidget{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
+        ? QStringLiteral("QWidget#hqStatusPill{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel#hqStatusLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
+        : QStringLiteral("QWidget#hqStatusPill{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel#hqStatusLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
     p->box->adjustSize();
     int pw = p->box->parentWidget() ? p->box->parentWidget()->width() : 800;
     int ph = p->box->parentWidget() ? p->box->parentWidget()->height() : 600;
@@ -1951,8 +2365,8 @@ void hq_status_update_right(HqStatusPill *p, const char *text, int rtl, int righ
     p->label->setText(QFontMetrics(p->label->font()).elidedText(full, Qt::ElideRight, qMax(1, cap - 16)));
     p->label->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
     p->box->setStyleSheet(dark
-        ? QStringLiteral("QWidget{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
-        : QStringLiteral("QWidget{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
+        ? QStringLiteral("QWidget#hqStatusPill{background:rgba(36,36,40,235);border:1px solid rgba(255,255,255,35);border-radius:6px;} QLabel#hqStatusLabel{color:#e8e8ec;font-size:11px;border:none;background:transparent;}")
+        : QStringLiteral("QWidget#hqStatusPill{background:rgba(255,255,255,240);border:1px solid rgba(0,0,0,30);border-radius:6px;} QLabel#hqStatusLabel{color:#1f2328;font-size:11px;border:none;background:transparent;}"));
     p->box->adjustSize();
     const int pw = p->box->parentWidget() ? p->box->parentWidget()->width() : 800;
     const int ph = p->box->parentWidget() ? p->box->parentWidget()->height() : 600;
@@ -2069,12 +2483,14 @@ HqFindBar *hq_findbar_create(
 ) {
     auto *b = new HqFindBar();
     b->box = new QWidget(parent ? parent->w : nullptr);
+    b->box->setObjectName(QStringLiteral("hqFindBar"));
     auto *lay = new QHBoxLayout(b->box);
     lay->setContentsMargins(6, 4, 6, 4);
     lay->setSpacing(4);
     b->entry = new QLineEdit(b->box);
     b->entry->setFixedWidth(185);
     b->count = new QLabel(b->box);
+    b->count->setObjectName(QStringLiteral("hqFindCount"));
     b->prev = new QPushButton(QStringLiteral("▲"), b->box);
     b->next = new QPushButton(QStringLiteral("▼"), b->box);
     b->close_btn = new QPushButton(QStringLiteral("×"), b->box);
@@ -2150,8 +2566,8 @@ void hq_findbar_set_count(HqFindBar *b, const char *text) {
 void hq_findbar_set_dark(HqFindBar *b, int dark) {
     if (!b || !b->box) return;
     b->box->setStyleSheet(dark
-        ? QStringLiteral("QWidget{background:#26262a;border:1px solid #444;border-radius:8px;color:#eee;} QLineEdit{background:#1b1b1e;border:1px solid #3c3c42;border-radius:5px;padding:2px 6px;color:#eee;} QPushButton{background:transparent;border:none;border-radius:4px;color:#ddd;} QPushButton:hover{background:#383840;} QLabel{border:none;background:transparent;font-size:11px;color:#aaa;}")
-        : QStringLiteral("QWidget{background:#ffffff;border:1px solid #d0d7de;border-radius:8px;color:#1f2328;} QLineEdit{background:#f6f8fa;border:1px solid #d0d7de;border-radius:5px;padding:2px 6px;color:#1f2328;} QPushButton{background:transparent;border:none;border-radius:4px;color:#333;} QPushButton:hover{background:#eef1f4;} QLabel{border:none;background:transparent;font-size:11px;color:#57606a;}"));
+        ? QStringLiteral("QWidget#hqFindBar{background:#26262a;border:1px solid #444;border-radius:8px;color:#eee;} QLineEdit{background:#1b1b1e;border:1px solid #3c3c42;border-radius:5px;padding:2px 6px;color:#eee;} QPushButton{background:transparent;border:none;border-radius:4px;color:#ddd;} QPushButton:hover{background:#383840;} QLabel#hqFindCount{border:none;background:transparent;font-size:11px;color:#aaa;}")
+        : QStringLiteral("QWidget#hqFindBar{background:#ffffff;border:1px solid #d0d7de;border-radius:8px;color:#1f2328;} QLineEdit{background:#f6f8fa;border:1px solid #d0d7de;border-radius:5px;padding:2px 6px;color:#1f2328;} QPushButton{background:transparent;border:none;border-radius:4px;color:#333;} QPushButton:hover{background:#eef1f4;} QLabel#hqFindCount{border:none;background:transparent;font-size:11px;color:#57606a;}"));
 }
 
 void hq_findbar_text(HqFindBar *b, char *buf, size_t cap) {
@@ -2171,7 +2587,7 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
 
     if (transparent) {
         wv->impl.view->setAttribute(Qt::WA_TranslucentBackground, true);
-        wv->impl.view->setStyleSheet(QStringLiteral("background:transparent;"));
+        wv->impl.view->setAutoFillBackground(false);
         wv->impl.page->setBackgroundColor(Qt::transparent);
     }
 
@@ -2388,6 +2804,39 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
             d->parent = view->window();
             QByteArray host = view->page()->url().host().toLower().toUtf8();
             impl->cbs.on_desktop_media(host.constData(), d, impl->cb_ud);
+        });
+    }
+    if (cbs->on_cert_error) {
+        QObject::connect(page, &QWebEnginePage::certificateError, view, [impl](const QWebEngineCertificateError &ce) {
+            QWebEngineCertificateError err = ce;
+            const QList<QSslCertificate> chain = err.certificateChain();
+            {
+                std::lock_guard<std::mutex> lk(g_custom_ca_mutex);
+                if (!g_custom_cas.isEmpty() && !chain.isEmpty()) {
+                    const auto errs = QSslCertificate::verify(chain, err.url().host());
+                    if (errs.isEmpty()) {
+                        err.acceptCertificate();
+                        return;
+                    }
+                }
+            }
+            QByteArray url = err.url().toString().toUtf8();
+            QByteArray desc = err.description().toUtf8();
+            QByteArray chainJson = QJsonDocument(cert_chain_to_json(chain)).toJson(QJsonDocument::Compact);
+            int accept = impl->cbs.on_cert_error(
+                url.constData(),
+                static_cast<int>(err.type()),
+                desc.constData(),
+                err.isOverridable() ? 1 : 0,
+                err.isMainFrame() ? 1 : 0,
+                chainJson.constData(),
+                impl->cb_ud
+            );
+            if (accept) {
+                err.acceptCertificate();
+            } else {
+                err.rejectCertificate();
+            }
         });
     }
 }

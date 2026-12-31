@@ -56,6 +56,29 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             allow INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             PRIMARY KEY (host, kind)
+        );
+
+        CREATE TABLE IF NOT EXISTS cert_exceptions (
+            host TEXT PRIMARY KEY,
+            sha256 TEXT NOT NULL,
+            error_type INTEGER NOT NULL DEFAULT 0,
+            error_desc TEXT NOT NULL DEFAULT '',
+            subject_cn TEXT NOT NULL DEFAULT '',
+            issuer_cn TEXT NOT NULL DEFAULT '',
+            not_after TEXT NOT NULL DEFAULT '',
+            pem TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS custom_cas (
+            sha256 TEXT PRIMARY KEY,
+            subject_cn TEXT NOT NULL DEFAULT '',
+            subject_org TEXT NOT NULL DEFAULT '',
+            issuer_cn TEXT NOT NULL DEFAULT '',
+            not_before TEXT NOT NULL DEFAULT '',
+            not_after TEXT NOT NULL DEFAULT '',
+            pem TEXT NOT NULL,
+            added_at INTEGER NOT NULL
         );",
     )
 }
@@ -530,6 +553,300 @@ pub fn perm_delete_in(conn: &Connection, host: &str, kind: &str) -> bool {
 
 pub fn perm_delete(host: &str, kind: &str) -> bool {
     with_db(|c| perm_delete_in(c, host, kind)).unwrap_or(false)
+}
+
+pub fn perm_list_for_host_in(conn: &Connection, host: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() {
+        return out;
+    }
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT host, kind, allow, updated_at FROM permissions WHERE host = ?1 ORDER BY kind ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![h], |r| {
+            Ok(json!({
+                "host": r.get::<_, String>(0)?,
+                "kind": r.get::<_, String>(1)?,
+                "allow": r.get::<_, i64>(2)? != 0,
+                "ts": r.get::<_, i64>(3)?,
+            }))
+        }) {
+            for r in rows.flatten() {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+pub fn perm_list_for_host(host: &str) -> Vec<Value> {
+    with_db(|c| perm_list_for_host_in(c, host)).unwrap_or_default()
+}
+
+pub fn perm_delete_host_in(conn: &Connection, host: &str) -> usize {
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() {
+        return 0;
+    }
+    conn.execute("DELETE FROM permissions WHERE host = ?1", params![h])
+        .unwrap_or(0)
+}
+
+pub fn perm_delete_host(host: &str) -> usize {
+    with_db(|c| perm_delete_host_in(c, host)).unwrap_or(0)
+}
+
+// ---------- Certificate Exceptions ----------
+
+pub fn cert_exception_get_in(conn: &Connection, host: &str) -> Option<Value> {
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() {
+        return None;
+    }
+    conn.query_row(
+        "SELECT host, sha256, error_type, error_desc, subject_cn, issuer_cn, not_after, pem, created_at
+         FROM cert_exceptions WHERE host = ?1",
+        params![h],
+        |r| {
+            Ok(json!({
+                "host": r.get::<_, String>(0)?,
+                "sha256": r.get::<_, String>(1)?,
+                "errorType": r.get::<_, i32>(2)?,
+                "errorDesc": r.get::<_, String>(3)?,
+                "subjectCn": r.get::<_, String>(4)?,
+                "issuerCn": r.get::<_, String>(5)?,
+                "notAfter": r.get::<_, String>(6)?,
+                "pem": r.get::<_, String>(7)?,
+                "createdAt": r.get::<_, i64>(8)?,
+            }))
+        },
+    )
+    .ok()
+}
+
+pub fn cert_exception_get(host: &str) -> Option<Value> {
+    with_db(|c| cert_exception_get_in(c, host)).ok().flatten()
+}
+
+pub fn cert_exception_matches_in(conn: &Connection, host: &str, sha256: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let fp = sha256.trim();
+    if h.is_empty() || fp.is_empty() {
+        return false;
+    }
+    conn.query_row(
+        "SELECT sha256 FROM cert_exceptions WHERE host = ?1",
+        params![h],
+        |r| r.get::<_, String>(0),
+    )
+    .map(|saved| saved.eq_ignore_ascii_case(fp))
+    .unwrap_or(false)
+}
+
+pub fn cert_exception_matches(host: &str, sha256: &str) -> bool {
+    with_db(|c| cert_exception_matches_in(c, host, sha256)).unwrap_or(false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cert_exception_set_in(
+    conn: &Connection,
+    host: &str,
+    sha256: &str,
+    error_type: i32,
+    error_desc: &str,
+    subject_cn: &str,
+    issuer_cn: &str,
+    not_after: &str,
+    pem: &str,
+) {
+    let h = host.trim().to_ascii_lowercase();
+    let fp = sha256.trim().to_ascii_uppercase();
+    if h.is_empty() || fp.is_empty() {
+        return;
+    }
+    let _ = conn.execute(
+        "INSERT INTO cert_exceptions (host, sha256, error_type, error_desc, subject_cn, issuer_cn, not_after, pem, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(host) DO UPDATE SET
+            sha256 = excluded.sha256,
+            error_type = excluded.error_type,
+            error_desc = excluded.error_desc,
+            subject_cn = excluded.subject_cn,
+            issuer_cn = excluded.issuer_cn,
+            not_after = excluded.not_after,
+            pem = excluded.pem,
+            created_at = excluded.created_at",
+        params![h, fp, error_type, error_desc, subject_cn, issuer_cn, not_after, pem, now_secs()],
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cert_exception_set(
+    host: &str,
+    sha256: &str,
+    error_type: i32,
+    error_desc: &str,
+    subject_cn: &str,
+    issuer_cn: &str,
+    not_after: &str,
+    pem: &str,
+) {
+    let _ = with_db(|c| {
+        cert_exception_set_in(c, host, sha256, error_type, error_desc, subject_cn, issuer_cn, not_after, pem)
+    });
+}
+
+pub fn cert_exception_list_in(conn: &Connection) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT host, sha256, error_type, error_desc, subject_cn, issuer_cn, not_after, pem, created_at
+         FROM cert_exceptions ORDER BY host ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(json!({
+                "host": r.get::<_, String>(0)?,
+                "sha256": r.get::<_, String>(1)?,
+                "errorType": r.get::<_, i32>(2)?,
+                "errorDesc": r.get::<_, String>(3)?,
+                "subjectCn": r.get::<_, String>(4)?,
+                "issuerCn": r.get::<_, String>(5)?,
+                "notAfter": r.get::<_, String>(6)?,
+                "pem": r.get::<_, String>(7)?,
+                "createdAt": r.get::<_, i64>(8)?,
+            }))
+        }) {
+            for r in rows.flatten() {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+pub fn cert_exception_list() -> Vec<Value> {
+    with_db(|c| cert_exception_list_in(c)).unwrap_or_default()
+}
+
+pub fn cert_exception_delete_in(conn: &Connection, host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() {
+        return false;
+    }
+    conn.execute("DELETE FROM cert_exceptions WHERE host = ?1", params![h])
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+pub fn cert_exception_delete(host: &str) -> bool {
+    with_db(|c| cert_exception_delete_in(c, host)).unwrap_or(false)
+}
+
+// ---------- Custom Trusted CA Certificates ----------
+
+#[allow(clippy::too_many_arguments)]
+pub fn custom_ca_add_in(
+    conn: &Connection,
+    sha256: &str,
+    subject_cn: &str,
+    subject_org: &str,
+    issuer_cn: &str,
+    not_before: &str,
+    not_after: &str,
+    pem: &str,
+) {
+    let fp = sha256.trim().to_ascii_uppercase();
+    if fp.is_empty() || pem.trim().is_empty() {
+        return;
+    }
+    let _ = conn.execute(
+        "INSERT INTO custom_cas (sha256, subject_cn, subject_org, issuer_cn, not_before, not_after, pem, added_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(sha256) DO UPDATE SET
+            subject_cn = excluded.subject_cn,
+            subject_org = excluded.subject_org,
+            issuer_cn = excluded.issuer_cn,
+            not_before = excluded.not_before,
+            not_after = excluded.not_after,
+            pem = excluded.pem,
+            added_at = excluded.added_at",
+        params![fp, subject_cn, subject_org, issuer_cn, not_before, not_after, pem, now_secs()],
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn custom_ca_add(
+    sha256: &str,
+    subject_cn: &str,
+    subject_org: &str,
+    issuer_cn: &str,
+    not_before: &str,
+    not_after: &str,
+    pem: &str,
+) {
+    let _ = with_db(|c| {
+        custom_ca_add_in(c, sha256, subject_cn, subject_org, issuer_cn, not_before, not_after, pem)
+    });
+}
+
+pub fn custom_ca_list_in(conn: &Connection) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT sha256, subject_cn, subject_org, issuer_cn, not_before, not_after, pem, added_at
+         FROM custom_cas ORDER BY subject_cn ASC, added_at DESC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(json!({
+                "sha256": r.get::<_, String>(0)?,
+                "subjectCn": r.get::<_, String>(1)?,
+                "subjectOrg": r.get::<_, String>(2)?,
+                "issuerCn": r.get::<_, String>(3)?,
+                "notBefore": r.get::<_, String>(4)?,
+                "notAfter": r.get::<_, String>(5)?,
+                "pem": r.get::<_, String>(6)?,
+                "addedAt": r.get::<_, i64>(7)?,
+            }))
+        }) {
+            for r in rows.flatten() {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+pub fn custom_ca_list() -> Vec<Value> {
+    with_db(|c| custom_ca_list_in(c)).unwrap_or_default()
+}
+
+pub fn custom_ca_pems_in(conn: &Connection) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT pem FROM custom_cas ORDER BY added_at ASC") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for r in rows.flatten() {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+pub fn custom_ca_pems() -> Vec<String> {
+    with_db(|c| custom_ca_pems_in(c)).unwrap_or_default()
+}
+
+pub fn custom_ca_delete_in(conn: &Connection, sha256: &str) -> bool {
+    let fp = sha256.trim().to_ascii_uppercase();
+    if fp.is_empty() {
+        return false;
+    }
+    conn.execute("DELETE FROM custom_cas WHERE sha256 = ?1", params![fp])
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+pub fn custom_ca_delete(sha256: &str) -> bool {
+    with_db(|c| custom_ca_delete_in(c, sha256)).unwrap_or(false)
 }
 
 // ---------- Rich Omnibox ----------
@@ -1421,5 +1738,66 @@ mod tests {
         assert_eq!(arr[1]["visits"], json!(2));
         assert_eq!(arr[2]["host"], json!("example.com"));
         assert_eq!(arr[2]["visits"], json!(1));
+    }
+
+    #[test]
+    fn perm_host_helpers_list_and_reset() {
+        let c = mem_db();
+        perm_set_in(&c, "a.example", "camera", true);
+        perm_set_in(&c, "a.example", "mic", false);
+        perm_set_in(&c, "b.example", "notifications", true);
+        let a = perm_list_for_host_in(&c, "A.EXAMPLE");
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0]["kind"], json!("camera"));
+        assert_eq!(a[1]["kind"], json!("mic"));
+        assert_eq!(perm_delete_host_in(&c, "A.EXAMPLE"), 2);
+        assert!(perm_list_for_host_in(&c, "a.example").is_empty());
+        assert_eq!(perm_list_for_host_in(&c, "b.example").len(), 1);
+    }
+
+    #[test]
+    fn cert_exceptions_upsert_match_list_and_delete() {
+        let c = mem_db();
+        assert!(!cert_exception_matches_in(&c, "self.local", "AA:BB"));
+        cert_exception_set_in(
+            &c,
+            "SELF.LOCAL",
+            "aa:bb:cc",
+            -202,
+            "ERR_CERT_AUTHORITY_INVALID",
+            "self.local",
+            "self.local",
+            "2030-01-01T00:00:00Z",
+            "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
+        );
+        assert!(cert_exception_matches_in(&c, "self.local", "AA:BB:CC"));
+        assert!(cert_exception_matches_in(&c, "self.local", "aa:bb:cc"));
+        assert!(!cert_exception_matches_in(&c, "self.local", "DD:EE"));
+        let list = cert_exception_list_in(&c);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["host"], json!("self.local"));
+        assert_eq!(list[0]["sha256"], json!("AA:BB:CC"));
+        let got = cert_exception_get_in(&c, "self.local").unwrap();
+        assert_eq!(got["subjectCn"], json!("self.local"));
+        assert!(cert_exception_delete_in(&c, "SELF.LOCAL"));
+        assert!(cert_exception_get_in(&c, "self.local").is_none());
+    }
+
+    #[test]
+    fn custom_cas_add_list_pems_and_delete() {
+        let c = mem_db();
+        let pem1 = "-----BEGIN CERTIFICATE-----\nONE\n-----END CERTIFICATE-----";
+        let pem2 = "-----BEGIN CERTIFICATE-----\nTWO\n-----END CERTIFICATE-----";
+        custom_ca_add_in(&c, "11:22", "My Corp Root CA", "My Corp", "My Corp Root CA", "2024-01-01", "2034-01-01", pem1);
+        custom_ca_add_in(&c, "33:44", "Dev CA", "Dev", "Dev CA", "2024-01-01", "2034-01-01", pem2);
+        let list = custom_ca_list_in(&c);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["subjectCn"], json!("Dev CA"));
+        assert_eq!(list[1]["subjectCn"], json!("My Corp Root CA"));
+        let pems = custom_ca_pems_in(&c);
+        assert_eq!(pems.len(), 2);
+        assert!(custom_ca_delete_in(&c, "11:22"));
+        assert_eq!(custom_ca_list_in(&c).len(), 1);
+        assert!(!custom_ca_delete_in(&c, "99:99"));
     }
 }

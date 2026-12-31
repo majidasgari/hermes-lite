@@ -65,6 +65,15 @@ typedef struct HqWebCallbacks {
     void (*on_destroy)(void *ud);
     void (*on_pointer_down)(void *ud);
     void (*on_desktop_media)(const char *host, HqDeskReq *req, void *ud);
+    int (*on_cert_error)(
+        const char *url,
+        int err_type,
+        const char *description,
+        int overridable,
+        int is_main_frame,
+        const char *chain_json,
+        void *ud
+    );
 } HqWebCallbacks;
 
 /* Key modifier bitmask shared between C++ and Rust */
@@ -95,7 +104,15 @@ HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, con
 void hq_profile_set_download_cb(HqProfile *p, HqDownloadCb cb, void *ud);
 void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache);
 void hq_profile_clear_site_cookies(HqProfile *p, const char *host);
+void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char *kind, int state); /* 1=grant, 0=deny, -1=reset */
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path);
+
+/* ---- Certificates ---- */
+void hq_certs_set_custom_cas(const char *pem_bundle_utf8, size_t len);
+void hq_cert_fetch(const char *host, int port, const char *proxy_host, int proxy_port, HqStrCb cb, void *ud);
+void hq_cert_system_cas(HqStrCb cb, void *ud);
+void hq_cert_system_ca_detail(const char *sha256, HqStrCb cb, void *ud);
+void hq_cert_parse_data(const uint8_t *data, size_t len, HqStrCb cb, void *ud);
 
 void hq_download_accept(HqDownload *dl, const char *dir, const char *filename);
 void hq_download_cancel(HqDownload *dl);

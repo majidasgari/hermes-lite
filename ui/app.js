@@ -53,7 +53,7 @@
       showArchived: 'Show archived', groupByProject: 'Group by project', settings: 'Settings', resizeSidebar: 'Drag to resize sidebar',
       greetingHello: 'Hello!', greetingName: 'Hi {name}, what should we build today?',
       nameLabel: 'Name in greeting', namePh: 'Empty shows a plain hello',
-      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', newTab: 'New tab', newPrivateTab: 'New private tab', privateTab: 'Private', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab', pasteGo: 'Paste and go',
+      closePreview: 'Close Hermes Browser', undock: 'Open browser in a new window', dockBack: 'Dock browser back into Hermes', mergeWindowBack: 'Merge window back into main window', newWindow: 'New window', detachTab: 'Move tab to new window', moveTabToWindow: 'Move tab to window', moveTabToMainWindow: 'Move to main window', moveTabToNamedWindow: 'Move to {name}', mainWindowName: 'Main window', windowNumberName: 'Window {n}', detachDropHint: 'Open in new window', newTab: 'New tab', newPrivateTab: 'New private tab', privateTab: 'Private', reloadTab: 'Reload', tabsSheet: 'Tabs', closeTab: 'Close tab', pasteGo: 'Paste and go',
       ctxUndo: 'Undo', ctxRedo: 'Redo', ctxCut: 'Cut', ctxCopy: 'Copy', ctxPaste: 'Paste', ctxDelete: 'Delete', ctxSelectAll: 'Select all',
       fillWindow: 'Fill the window', restorePane: 'Restore the side pane', fullscreen: 'Fullscreen',
       bookmark: 'Bookmark', bookmarkRemove: 'Remove bookmark', bookmarksTitle: 'Bookmarks',
@@ -179,8 +179,48 @@
       clrCache: 'Cached files & site storage', clearDataBtn: 'Clear data', dataCleared: 'Cleared',
       clearSiteData: 'Clear cookies & storage for this site', clearSiteLabel: 'Current site: {host}', siteCleared: 'Cleared data for {host}',
       permsEmpty: 'No saved site permissions yet.', permAllow: 'Allowed', permDeny: 'Blocked',
+      permAsk: 'Ask (default)', permReset: 'Reset', permsSearchPh: 'Filter sites or permissions…', permsNoMatch: 'No matching sites or permissions.',
       perm_mic: 'Microphone', perm_camera: 'Camera', perm_screen: 'Screen sharing', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
+      perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts',
+      bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
+      siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
+      siSecureTitle: 'Connection is secure', siSecureSub: 'Your information is private when sent to this site.',
+      siInsecureTitle: 'Your connection to this site is not secure', siInsecureSub: 'Do not enter sensitive information on this site.',
+      siCertErrTitle: 'Certificate is not valid', siCertOverrideTitle: 'Certificate warning bypassed',
+      siInternalTitle: 'Hermes Browser page', siInternalSub: 'Built-in browser page.',
+      siLocalSub: 'Local page or file.',
+      siViewCert: 'View certificate', siCertValid: 'Certificate is valid', siCertInvalid: 'Certificate is invalid',
+      siCertLoading: 'Checking certificate…', siRevokeException: 'Revoke exception',
+      siPermissions: 'Permissions', siResetPerms: 'Reset permissions', siNoHostPerms: 'Permissions are available on web sites.',
+      siSiteSettings: 'Site settings', siManageCerts: 'Manage certificates',
+      cvTitle: 'Certificate Viewer', cvTabGeneral: 'General', cvTabDetails: 'Details',
+      cvIssuedTo: 'Issued To', cvIssuedBy: 'Issued By', cvValidity: 'Validity Period',
+      cvConnection: 'Connection & TLS', cvFingerprints: 'Fingerprints',
+      cvCn: 'Common Name (CN)', cvOrg: 'Organization (O)', cvOu: 'Organizational Unit (OU)',
+      cvSans: 'Subject Alternative Names', cvIssuedOn: 'Issued On', cvExpiresOn: 'Expires On',
+      cvDaysLeft: '{n} days left', cvExpired: 'Expired', cvValid: 'Valid', cvNotYetValid: 'Not yet valid',
+      cvProtocol: 'Protocol', cvCipher: 'Cipher Suite', cvPublicKey: 'Public Key',
+      cvStatus: 'Verification Status', cvVerified: 'Trusted & valid', cvSelfSigned: 'Self-signed',
+      cvSha256: 'SHA-256', cvSha1: 'SHA-1', cvCopy: 'Copy', cvCopied: 'Copied',
+      cvHierarchy: 'Certificate Hierarchy', cvFields: 'Certificate Fields', cvFieldValue: 'Field Value',
+      cvExport: 'Export…', cvCopyPem: 'Copy PEM', cvExported: 'Certificate exported', cvExportFailed: 'Export failed',
+      cvLeafRole: 'Site certificate', cvInterRole: 'Intermediate CA', cvRootRole: 'Root CA',
+      cvFieldVersion: 'Version', cvFieldSerial: 'Serial Number', cvFieldIssuer: 'Issuer',
+      cvFieldValidity: 'Validity', cvFieldSubject: 'Subject', cvFieldPubKey: 'Subject Public Key Info',
+      cvFieldText: 'Decoded Text', cvFieldPem: 'PEM Certificate',
+      cmTabSites: 'Sites & Exceptions', cmTabAuthorities: 'Custom Authorities', cmTabSystem: 'System Root CAs',
+      cmInspectPh: 'example.com or https://host:8443', cmInspectBtn: 'Inspect', cmInspecting: 'Connecting via TLS…',
+      cmExceptionsHead: 'Site certificate exceptions', cmExceptionsEmpty: 'No saved certificate exceptions.',
+      cmSessionHead: 'Inspected sites this session', cmSessionEmpty: 'Open an HTTPS site and view its certificate, or inspect a host above.',
+      cmAuthoritiesHead: 'Trusted custom certificate authorities',
+      cmAuthoritiesNote: 'Imported PEM/CRT/DER certificates are trusted across Hermes Browser for local dev servers and internal networks.',
+      cmAuthoritiesEmpty: 'No custom certificate authorities imported.',
+      cmImportCa: 'Import CA…', cmImportOk: 'Imported {n} certificate(s).', cmImportFail: 'Could not import certificate file.',
+      cmSystemHead: 'System root certificate authorities', cmSystemSearchPh: 'Search root CAs by name, org, or fingerprint…',
+      cmSystemEmpty: 'No matching system root certificates.',
+      cmView: 'View', cmExport: 'Export', cmDelete: 'Delete', cmRevoke: 'Revoke', cmExpires: 'Expires',
+      pveViewCert: 'View certificate', pveProceedUnsafe: 'Proceed to {host} (unsafe)',
       pwEncrypted: 'Passwords are encrypted with GPG + keyring', importCsv: 'Import CSV', pwGenerate: 'Generate', editPassword: 'Edit',
       switchToTab: 'Switch to tab', openLink: 'Open link', searchSuffix: '{engine} Search', editBookmark: 'Edit',
       zoomReset: 'Reset zoom',
@@ -378,7 +418,7 @@
       showArchived: 'نمایش آرشیو‌شده‌ها', groupByProject: 'گروه‌بندی بر اساس پروژه', settings: 'تنظیمات', resizeSidebar: 'برای تغییر اندازهٔ سایدبار بکشید',
       greetingHello: 'سلام!', greetingName: 'سلام {name}، امروز چی بسازیم؟',
       nameLabel: 'نام در سلام', namePh: 'خالی بگذارید تا فقط «سلام!» باشد',
-      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', newTab: 'زبانهٔ جدید', newPrivateTab: 'زبانهٔ ناشناس جدید', privateTab: 'ناشناس', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه', pasteGo: 'چسباندن و رفتن',
+      closePreview: 'بستن مرورگر هرمس', undock: 'باز کردن مرورگر در پنجرهٔ جدا', dockBack: 'بازگرداندن مرورگر به پنجرهٔ هرمس', mergeWindowBack: 'ادغام پنجره در پنجرهٔ اصلی', newWindow: 'پنجرهٔ جدید', detachTab: 'انتقال زبانه به پنجرهٔ جدید', moveTabToWindow: 'انتقال زبانه به پنجره', moveTabToMainWindow: 'انتقال به پنجرهٔ اصلی', moveTabToNamedWindow: 'انتقال به {name}', mainWindowName: 'پنجرهٔ اصلی', windowNumberName: 'پنجرهٔ {n}', detachDropHint: 'باز کردن در پنجرهٔ جدید', newTab: 'زبانهٔ جدید', newPrivateTab: 'زبانهٔ ناشناس جدید', privateTab: 'ناشناس', reloadTab: 'بارگذاری مجدد', tabsSheet: 'زبانه‌ها', closeTab: 'بستن زبانه', pasteGo: 'چسباندن و رفتن',
       ctxUndo: 'واگرد', ctxRedo: 'از نو', ctxCut: 'برش', ctxCopy: 'کپی', ctxPaste: 'چسباندن', ctxDelete: 'حذف', ctxSelectAll: 'انتخاب همه',
       fillWindow: 'گرفتن تمام پنجره', restorePane: 'بازگشت به پنل کنار', fullscreen: 'تمام صفحه',
       bookmark: 'بوکمارک', bookmarkRemove: 'حذف بوکمارک', bookmarksTitle: 'بوکمارک‌ها',
@@ -504,8 +544,48 @@
       clrCache: 'کش و حافظهٔ سایت‌ها', clearDataBtn: 'پاک کردن داده‌ها', dataCleared: 'پاک شد',
       clearSiteData: 'پاک کردن کوکی و حافظهٔ این سایت', clearSiteLabel: 'سایت فعلی: {host}', siteCleared: 'داده‌های {host} پاک شد',
       permsEmpty: 'هنوز مجوزی برای سایت‌ها ذخیره نشده.', permAllow: 'مجاز', permDeny: 'مسدود',
+      permAsk: 'پرسیدن (پیش‌فرض)', permReset: 'بازنشانی', permsSearchPh: 'فیلتر سایت یا مجوز…', permsNoMatch: 'موردی پیدا نشد.',
       perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_screen: 'اشتراک صفحه', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
+      perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی',
+      bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
+      siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
+      siSecureTitle: 'اتصال امن است', siSecureSub: 'اطلاعات شما هنگام ارسال به این سایت رمزنگاری می‌شود.',
+      siInsecureTitle: 'اتصال شما به این سایت امن نیست', siInsecureSub: 'اطلاعات حساس خود را در این سایت وارد نکنید.',
+      siCertErrTitle: 'گواهی امنیت معتبر نیست', siCertOverrideTitle: 'هشدار گواهی نادیده گرفته شد',
+      siInternalTitle: 'صفحهٔ داخلی مرورگر هرمس', siInternalSub: 'صفحهٔ داخلی مرورگر.',
+      siLocalSub: 'صفحه یا فایل محلی.',
+      siViewCert: 'مشاهدهٔ گواهی', siCertValid: 'گواهی معتبر است', siCertInvalid: 'گواهی نامعتبر است',
+      siCertLoading: 'در حال بررسی گواهی…', siRevokeException: 'لغو استثنا',
+      siPermissions: 'مجوزها', siResetPerms: 'بازنشانی مجوزها', siNoHostPerms: 'مجوزها فقط برای سایت‌های وب در دسترس هستند.',
+      siSiteSettings: 'تنظیمات سایت‌ها', siManageCerts: 'مدیریت گواهی‌ها',
+      cvTitle: 'نمایشگر گواهی', cvTabGeneral: 'عمومی', cvTabDetails: 'جزئیات',
+      cvIssuedTo: 'صادر شده برای', cvIssuedBy: 'صادر شده توسط', cvValidity: 'دورهٔ اعتبار',
+      cvConnection: 'اتصال و TLS', cvFingerprints: 'اثر انگشت (Fingerprint)',
+      cvCn: 'نام مشترک (CN)', cvOrg: 'سازمان (O)', cvOu: 'واحد سازمانی (OU)',
+      cvSans: 'نام‌های جایگزین (SAN)', cvIssuedOn: 'تاریخ صدور', cvExpiresOn: 'تاریخ انقضا',
+      cvDaysLeft: '{n} روز باقی‌مانده', cvExpired: 'منقضی شده', cvValid: 'معتبر', cvNotYetValid: 'هنوز معتبر نشده',
+      cvProtocol: 'پروتکل', cvCipher: 'رمزنگاری (Cipher)', cvPublicKey: 'کلید عمومی',
+      cvStatus: 'وضعیت اعتبارسنجی', cvVerified: 'مورد اعتماد و معتبر', cvSelfSigned: 'خودامضا (Self-signed)',
+      cvSha256: 'SHA-256', cvSha1: 'SHA-1', cvCopy: 'کپی', cvCopied: 'کپی شد',
+      cvHierarchy: 'سلسله‌مراتب گواهی', cvFields: 'فیلدهای گواهی', cvFieldValue: 'مقدار فیلد',
+      cvExport: 'خروجی گرفتن…', cvCopyPem: 'کپی PEM', cvExported: 'گواهی ذخیره شد', cvExportFailed: 'ذخیرهٔ گواهی ناموفق بود',
+      cvLeafRole: 'گواهی سایت', cvInterRole: 'CA میانی', cvRootRole: 'CA ریشه',
+      cvFieldVersion: 'نسخه', cvFieldSerial: 'شماره سریال', cvFieldIssuer: 'صادرکننده',
+      cvFieldValidity: 'اعتبار', cvFieldSubject: 'موضوع', cvFieldPubKey: 'اطلاعات کلید عمومی',
+      cvFieldText: 'متن رمزگشایی‌شده', cvFieldPem: 'گواهی PEM',
+      cmTabSites: 'سایت‌ها و استثناها', cmTabAuthorities: 'مراجع دلخواه (CA)', cmTabSystem: 'مراجع ریشهٔ سیستم',
+      cmInspectPh: 'example.com یا https://host:8443', cmInspectBtn: 'بررسی', cmInspecting: 'در حال اتصال TLS…',
+      cmExceptionsHead: 'استثناهای گواهی سایت‌ها', cmExceptionsEmpty: 'هیچ استثنایی ذخیره نشده است.',
+      cmSessionHead: 'سایت‌های بررسی‌شده در این نشست', cmSessionEmpty: 'یک سایت HTTPS باز کنید و گواهی آن را ببینید یا نشانی را بالا بررسی کنید.',
+      cmAuthoritiesHead: 'مراجع صدور گواهی دلخواه (مورد اعتماد)',
+      cmAuthoritiesNote: 'گواهی‌های PEM/CRT/DER واردشده برای سرورهای توسعه و شبکه‌های داخلی در مرورگر هرمس معتبر شناخته می‌شوند.',
+      cmAuthoritiesEmpty: 'هنوز هیچ مرجع دلخواهی وارد نشده است.',
+      cmImportCa: 'وارد کردن CA…', cmImportOk: '{n} گواهی وارد شد.', cmImportFail: 'وارد کردن فایل گواهی ناموفق بود.',
+      cmSystemHead: 'مراجع صدور گواهی ریشهٔ سیستم', cmSystemSearchPh: 'جستجو بر اساس نام، سازمان یا اثر انگشت…',
+      cmSystemEmpty: 'گواهی مطابق جستجو پیدا نشد.',
+      cmView: 'مشاهده', cmExport: 'خروجی', cmDelete: 'حذف', cmRevoke: 'لغو', cmExpires: 'انقضا',
+      pveViewCert: 'مشاهدهٔ گواهی', pveProceedUnsafe: 'ادامه به {host} (ناامن)',
       pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
       switchToTab: 'رفتن به زبانه', openLink: 'باز کردن نشانی', searchSuffix: 'جستجو با {engine}', editBookmark: 'ویرایش',
       zoomReset: 'بازنشانی زوم',
@@ -5036,6 +5116,10 @@
     send({ cmd: 'pv_dash_status' });
     if (data.browserWindow) {
       // The detached browser window is only the preview chrome over the native page.
+      pvWindowId = Number(data.windowId) || 0;
+      pvIsDetachedWin = !!data.isDetachedWindow;
+      if (pvIsDetachedWin) document.body.dataset.detachedWin = '1';
+      else delete document.body.dataset.detachedWin;
       applyConfig();
       applyLang();
       const wc = document.getElementById('pv-winctl');
@@ -6058,6 +6142,9 @@
   let pvHibOpen = false, pvTabDrag = null;
   let pvDragDirty = false;
   let pvActiveSeen = 0, pvOverlaySent = false;
+  let pvSiteInfoOpen = false, pvSiteInfoReqSeq = 0, pvSiteInfoData = null, pvSiteInfoAnchor = null;
+  let pvCertViewerOpen = false, pvCertReqSeq = 0, pvCertData = null, pvCertTab = 'general', pvCertChainIdx = 0, pvCertFieldIdx = 0;
+  let cmActiveTab = 'sites', cmSystemCasLoaded = false, cmManagerData = { exceptions: [], customCas: [], sessionSites: [] }, cmSystemCas = [];
   const PV_VTAB_COLLAPSED = 48, PV_VTAB_DEFAULT = 240, PV_VTAB_MIN = 180, PV_VTAB_MAX = 380;
   function rawVtabW() {
     const w = Number(config.pvVtabWidth) || PV_VTAB_DEFAULT;
@@ -7187,7 +7274,7 @@
     bookmarks: 'hermes://bookmarks',
     history: 'hermes://history',
   };
-  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'vault', 'identity', 'sessions', 'containers', 'scripts', 'shortcuts']);
+  const PV_SETTINGS_SECTIONS = new Set(['appearance', 'dashboard', 'reading', 'privacy', 'certificates', 'vault', 'identity', 'sessions', 'containers', 'scripts', 'shortcuts']);
   function pvParseInternalUrl(raw) {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (trimmed.length < 9 || trimmed.slice(0, 9).toLowerCase() !== 'hermes://') return null;
@@ -7196,9 +7283,11 @@
     const host = (slash >= 0 ? rest.slice(0, slash) : rest).toLowerCase();
     const sub = (slash >= 0 ? rest.slice(slash + 1) : '').replace(/\/+$/, '').toLowerCase();
     if (host === 'settings') {
+      if (sub === 'certs' || sub === 'certificates') return { kind: 'settings', url: 'hermes://settings/certificates', sub: 'certificates' };
       if (PV_SETTINGS_SECTIONS.has(sub)) return { kind: 'settings', url: 'hermes://settings/' + sub, sub };
       return { kind: 'settings', url: 'hermes://settings', sub: 'general' };
     }
+    if (host === 'certificates' || host === 'certs') return { kind: 'settings', url: 'hermes://settings/certificates', sub: 'certificates' };
     if (host === 'downloads') return { kind: 'downloads', url: 'hermes://downloads', sub: '' };
     if (host === 'bookmarks') return { kind: 'bookmarks', url: 'hermes://bookmarks', sub: '' };
     if (host === 'history') {
@@ -7573,6 +7662,20 @@
     const spf = $('#pv-sp-filter');
     if (spf) spf.addEventListener('input', pvSplitPickerApplyFilter);
   }
+  let pvWindowId = 0;
+  let pvIsDetachedWin = false;
+  function pvCanDetachTab() {
+    if (!browserWin()) return (pvState.tabs || []).length >= 1;
+    if (!pvIsDetachedWin && Number(pvState.winTabCount || 0) > 1) return true;
+    return (pvState.tabs || []).length > 1;
+  }
+  function pvWinLabel(w) {
+    if (!w || w.id === 0 || w.main) return t('mainWindowName');
+    const base = t('windowNumberName').replace('{n}', String(w.id));
+    const ti = String(w.title || '').trim();
+    if (!ti || ti === 'New tab') return base;
+    return base + ' — ' + (ti.length > 26 ? ti.slice(0, 25) + '…' : ti);
+  }
   /// Right-click menu on a tab: native GTK popup so the live page stays visible.
   function pvTabMenu(e, tab) {
     e.preventDefault();
@@ -7593,7 +7696,27 @@
     if (tab.kind === 'web') {
       items.push({ label: t(tab.muted ? 'unmuteTab' : 'muteTab'), onClick: () => send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }) });
     }
-    if (!tab.private && !tab.pinned) {
+    const otherWins = (pvState.windows || []).filter((w) => w.id !== pvWindowId && (w.open || w.main));
+    const canDetach = pvCanDetachTab();
+    if (canDetach || otherWins.length > 0) {
+      items.push({ sep: true });
+      if (canDetach) {
+        items.push({ label: t('detachTab'), onClick: () => send({ cmd: 'pv_detach_tab', tab: tab.id }) });
+      }
+      if (otherWins.length === 1) {
+        const w = otherWins[0];
+        const lbl = w.id === 0
+          ? t('moveTabToMainWindow')
+          : t('moveTabToNamedWindow').replace('{name}', () => pvWinLabel(w));
+        items.push({ label: lbl, onClick: () => send({ cmd: 'pv_move_tab_window', tab: tab.id, window: w.id }) });
+      } else if (otherWins.length > 1) {
+        items.push({ header: true, label: t('moveTabToWindow') });
+        for (const w of otherWins) {
+          items.push({ label: pvWinLabel(w), onClick: () => send({ cmd: 'pv_move_tab_window', tab: tab.id, window: w.id }) });
+        }
+      }
+    }
+    if (!pvIsDetachedWin && !tab.private && !tab.pinned) {
       items.push({ sep: true });
       items.push({ header: true, label: t('grpAddTo') });
       items.push({ label: t('grpNew'), onClick: () => send({ cmd: 'pv_group_new', tabs: [tab.id], color: pvDefaultGroupColor() }) });
@@ -7605,7 +7728,7 @@
         items.push({ label: t('grpRemove'), onClick: () => send({ cmd: 'pv_tab_group', tab: tab.id, group: 0 }) });
       }
     }
-    if (pvSessions().length > 1) {
+    if (!pvIsDetachedWin && pvSessions().length > 1) {
       items.push({ sep: true });
       items.push({ header: true, label: t('sessionMoveTo') });
       const curSid = pvActiveSession().id;
@@ -8000,6 +8123,7 @@
       splitBtn.classList.toggle('on', hasSplit);
       splitBtn.title = t('splitViewTitle');
     }
+    renderSiteInfoButton(active);
     $('#pv-path').hidden = !filesMode && !gitMode;
     $('#pv-path').readOnly = !filesMode;
     $('#pf-views').hidden = !filesMode;
@@ -8016,7 +8140,7 @@
     $('#pv-adblock-btn').hidden = filesMode || gitMode;
     $('#pv-fill').classList.toggle('on', !!pvState.fill);
     $('#pv-fill').title = t(pvState.fill ? 'restorePane' : 'fillWindow');
-    $('#pv-undock').title = t(browserWin() ? 'dockBack' : 'undock');
+    $('#pv-undock').title = t(pvIsDetachedWin ? 'mergeWindowBack' : (browserWin() ? 'dockBack' : 'undock'));
     $('#pv-star').classList.toggle('on', !!(active && active.bookmarked));
     $('#pv-back').disabled = !active || active.kind !== 'web' || active.can_back === false;
     $('#pv-forward').disabled = !active || active.kind !== 'web' || !active.can_forward;
@@ -8127,6 +8251,7 @@
       wrap.style.removeProperty('--ctx-bg');
       wrap.style.removeProperty('--ctx-chip-w');
     }
+    syncUrlLeadPad();
     // Save-password prompt row inside the chrome (Rust grows the WebKit host by the same 30px).
     const pend = pvState.pendingCred;
     $('#pv-credsave').hidden = !pend;
@@ -8956,6 +9081,10 @@
         sec.classList.add('private');
         sec.innerHTML = PRIVATE_SVG;
         sec.title = t('sbPrivate');
+      } else if (isWeb && (active.certState === 'error' || active.certState === 'override')) {
+        sec.classList.add('danger');
+        sec.innerHTML = SB_WARN_SVG;
+        sec.title = t(active.certState === 'override' ? 'siCertOverrideTitle' : 'siCertErrTitle');
       } else if (isWeb && /^https:\/\//i.test(url)) {
         sec.classList.add('secure');
         sec.innerHTML = SB_LOCK_SVG;
@@ -9262,6 +9391,29 @@
       backBtn.textContent = t('pveBack');
       backBtn.onclick = () => send({ cmd: 'pv_back' });
     }
+    const ci = tab && tab.certIssue;
+    const viewCertBtn = $('#pve-view-cert');
+    const showViewCert = cat === 'ssl' && (!!ci || !!err.host);
+    if (viewCertBtn) {
+      viewCertBtn.hidden = !showViewCert;
+      if (showViewCert) {
+        viewCertBtn.textContent = t('pveViewCert');
+        viewCertBtn.onclick = () => {
+          const target = (ci && ci.host) || err.host || err.url || '';
+          if (target) send({ cmd: 'pv_cert_fetch', id: ++pvCertReqSeq, target });
+        };
+      }
+    }
+    const unsafeRow = $('#pve-unsafe-row');
+    const unsafeBtn = $('#pve-proceed-unsafe');
+    const showUnsafe = cat === 'ssl' && !!(ci && ci.overridable);
+    if (unsafeRow && unsafeBtn) {
+      unsafeRow.hidden = !showUnsafe;
+      if (showUnsafe) {
+        unsafeBtn.textContent = t('pveProceedUnsafe').replace('{host}', () => err.host || (ci && ci.host) || '');
+        unsafeBtn.onclick = () => send({ cmd: 'pv_cert_proceed', tabId: tab.id });
+      }
+    }
     const detailsSum = $('#pve-details-sum');
     if (detailsSum) detailsSum.textContent = t('pveDetails');
     const techEl = $('#pve-tech');
@@ -9291,12 +9443,12 @@
     if (browserWin()) return true;
     if (!pvState.open) return false;
     const t = e && e.target;
-    return !!(t && t.closest && t.closest('#pv-chrome, #pv-statusbar, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet, #pv-suggest, #pv-sessions-pop'));
+    return !!(t && t.closest && t.closest('#pv-chrome, #pv-statusbar, #pv-files, #pv-git, #pv-bookmarks, #pv-history, #pv-creds, #pv-downloads, #pv-bsettings, #pv-about, #pv-error, #pv-tabsheet, #pv-suggest, #pv-sessions-pop, #pv-siteinfo-pop, #pv-cert-modal'));
   }
   let imgViewerShown = false;
   function wantPvOverlay() {
     // pvNewTabMode, pvErrorMode, and pvPanelMode are intentionally not listed: their tabs hide the page host via the `web` condition in sync_content (kind != "web", empty URL, or active error).
-    return imgViewerShown || pvSheetOpen || pvSplitPickerOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvHibOpen || pvSessionsOpen || (!browserWin() && !launcherBackdrop.hidden);
+    return imgViewerShown || pvSheetOpen || pvSplitPickerOpen || pvSuggestShown || pvCtxOpen || pvHistOpen || pvCredsOpen || pvDlOpen || pvBsetOpen || pvAboutOpen || pvHibOpen || pvSessionsOpen || pvSiteInfoOpen || pvCertViewerOpen || (!browserWin() && !launcherBackdrop.hidden);
   }
   /// In the detached window the chrome is its own webview stacked over the page, so an open
   /// HTML popup/panel asks Rust to grow that webview to the full window height instead.
@@ -9623,6 +9775,7 @@
     const sbLabel = (pvState.showStatusBar ? '✓ ' : '') + t('statusBar');
     return [
       { sep: true },
+      { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { label: t('reopenClosedTab'), kbd: 'Ctrl+Shift+T', disabled: !pvState.canReopen, onClick: () => reopenLastTab() },
       { label: bmLabel, onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
@@ -9651,6 +9804,8 @@
   }
   function closeAllPvPanels() {
     closeSplitPicker();
+    closeSiteInfoPopover();
+    closeCertViewer();
     closeHistoryPanel();
     closeCredsPanel();
     closeDownloadsPanel();
@@ -9671,7 +9826,9 @@
     const items = [
       { label: t('newTab'), kbd: 'Ctrl+T', onClick: () => $('#pv-newtab').click() },
       { label: t('newPrivateTab'), kbd: 'Ctrl+Shift+N', onClick: () => send({ cmd: 'pv_new_private_tab' }) },
+      { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
       { label: t('reopenClosedTab'), kbd: 'Ctrl+Shift+T', disabled: !pvState.canReopen, onClick: () => reopenLastTab() },
+      { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { sep: true },
       { label: bmLabel, kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
@@ -9951,26 +10108,74 @@
     if (st) st.textContent = msg;
     setStatus(msg);
   };
-  window.__pvPerms = (list) => {
+  let pvPermsCache = [];
+  function renderPermsPage() {
     const box = $('#ph-perms-list');
     if (!box) return;
     box.textContent = '';
-    if (!list || !list.length) {
+    const list = pvPermsCache || [];
+    if (!list.length) {
       box.appendChild(el('div', 'pb-empty', t('permsEmpty')));
       return;
     }
+    const qInput = $('#ph-perms-search');
+    const q = (qInput ? qInput.value : '').trim().toLowerCase();
+    const groups = new Map();
     for (const p of list) {
-      const row = el('div', 'perm-row');
-      const info = el('div', 'perm-info');
-      info.append(el('div', 'perm-host', p.host || ''), el('div', 'perm-kind', t('perm_' + p.kind) || p.kind));
-      const tog = el('button', 'pd-act', t(p.allow ? 'permAllow' : 'permDeny'));
-      tog.onclick = () => send({ cmd: 'pv_perm_set', host: p.host, kind: p.kind, allow: !p.allow });
-      const del = el('button', 'pd-act', '×');
-      del.onclick = () => send({ cmd: 'pv_perm_delete', host: p.host, kind: p.kind });
-      row.append(info, tog, del);
-      box.appendChild(row);
+      const host = String(p.host || '');
+      const kLabel = (t('perm_' + p.kind) || p.kind || '').toLowerCase();
+      if (q && !host.toLowerCase().includes(q) && !String(p.kind || '').toLowerCase().includes(q) && !kLabel.includes(q)) continue;
+      if (!groups.has(host)) groups.set(host, []);
+      groups.get(host).push(p);
     }
+    if (!groups.size) {
+      box.appendChild(el('div', 'pb-empty', t('permsNoMatch')));
+      return;
+    }
+    for (const [host, items] of groups.entries()) {
+      const card = el('div', 'perm-host-card');
+      const head = el('div', 'perm-host-head');
+        const hostEl = el('div', 'perm-host', host);
+        hostEl.dir = 'ltr';
+        head.appendChild(hostEl);
+      const resetBtn = el('button', 'pd-act', t('permReset'));
+      resetBtn.onclick = () => send({ cmd: 'pv_perms_reset_host', host });
+      head.appendChild(resetBtn);
+      card.appendChild(head);
+      for (const p of items) {
+        const row = el('div', 'perm-row');
+        const info = el('div', 'perm-info');
+        info.appendChild(el('div', 'perm-kind', t('perm_' + p.kind) || p.kind));
+        const sel = document.createElement('select');
+        sel.className = 'perm-sel';
+        for (const [val, lblKey] of [['allow', 'permAllow'], ['block', 'permDeny'], ['ask', 'permAsk']]) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = t(lblKey);
+          if ((val === 'allow' && p.allow) || (val === 'block' && !p.allow)) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.onchange = () => {
+          if (sel.value === 'ask') send({ cmd: 'pv_perm_delete', host: p.host, kind: p.kind });
+          else send({ cmd: 'pv_perm_set', host: p.host, kind: p.kind, allow: sel.value === 'allow' });
+        };
+        const del = el('button', 'pd-act', '×');
+        del.title = t('permReset');
+        del.onclick = () => send({ cmd: 'pv_perm_delete', host: p.host, kind: p.kind });
+        row.append(info, sel, del);
+        card.appendChild(row);
+      }
+      box.appendChild(card);
+    }
+  }
+  window.__pvPerms = (list) => {
+    pvPermsCache = Array.isArray(list) ? list : [];
+    renderPermsPage();
   };
+  {
+    const ps = $('#ph-perms-search');
+    if (ps) ps.addEventListener('input', () => renderPermsPage());
+  }
   // Side rail appears only when the panel is wide enough for a full Chrome-style page.
   { const panel = $('#pv-history');
     if (panel && window.ResizeObserver) {
@@ -10200,6 +10405,7 @@
         { sep: true },
         { label: t('newTab'), kbd: 'Ctrl+T', onClick: () => $('#pv-newtab').click() },
         { label: t('newPrivateTab'), kbd: 'Ctrl+Shift+N', onClick: () => send({ cmd: 'pv_new_private_tab' }) },
+        { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
         { label: t('reopenClosedTab'), kbd: 'Ctrl+Shift+T', disabled: !pvState.canReopen, onClick: () => reopenLastTab() },
         { sep: true },
         { label: t('browserSettings'), onClick: () => openBrowserSettings() },
@@ -10332,9 +10538,20 @@
     if (pvCtxOpen && !e.target.closest('#pv-ctx, #pv-menu-btn')) closePvCtx();
     if (pvHibOpen && !e.target.closest('#pv-hib, #pv-hib-btn')) closeHibPopover();
     if (pvSessionsOpen && !e.target.closest('#pv-sessions-pop, #pv-session-btn, #pv-vtabs-session, #pv-vtabs-sess-mini, .pv-vdock-add, #pvs-tabs')) closeSessionsPopover();
+    if (pvSiteInfoOpen && !e.target.closest('#pv-siteinfo-pop, #pv-siteinfo-btn, #pvs-sec')) closeSiteInfoPopover();
   }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (pvCertViewerOpen) {
+        e.preventDefault();
+        closeCertViewer();
+        return;
+      }
+      if (pvSiteInfoOpen) {
+        e.preventDefault();
+        closeSiteInfoPopover();
+        return;
+      }
       pvDragCancel();
       closeSplitPicker();
       closePvCtx();
@@ -10365,7 +10582,7 @@
   let pvUserscripts = [], usEditId = '';
   let pbcEditId = 0, pbcConfirmId = 0, pbcColor = 'blue';
   let pbsSessEditId = 0, pbsSessConfirmId = 0, pbsSessColor = 'blue', pbsSessMoveTarget = 0;
-  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', vault: 'bsVault', identity: 'bsIdentity', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
+  const PBS_TITLES = { general: 'bsGeneral', appearance: 'bsAppearance', dashboard: 'bsDashboard', reading: 'bsReading', privacy: 'bsPrivacy', certificates: 'bsCertificates', vault: 'bsVault', identity: 'bsIdentity', sessions: 'sessionsTitle', containers: 'containers', scripts: 'bsScripts', shortcuts: 'bsShortcuts' };
   // ---------- Identity & Location (browser settings pane) ----------
   const ID_UA_OS = {
     win11: { token: 'Windows NT 10.0; Win64; x64' },
@@ -10686,6 +10903,10 @@
     if (h) h.textContent = t(PBS_TITLES[sec] || 'bsGeneral');
     syncBrowserSettingsControls();
     if (sec === 'scripts') send({ cmd: 'pv_userscripts_list' });
+    if (sec === 'certificates') {
+      send({ cmd: 'pv_cert_manager_list' });
+      if (cmActiveTab === 'system' && !cmSystemCasLoaded) send({ cmd: 'pv_cert_system_cas' });
+    }
     if (sec === 'sessions') renderSessionsSettingsPane();
     if (sec === 'containers') renderContainersPane();
     if (sec === 'appearance') renderBrowserAppearanceControls();
@@ -11162,6 +11383,10 @@
   }
   $('#pbs-open-clear').onclick = () => openHistoryPanel('clear');
   $('#pbs-open-perms').onclick = () => openHistoryPanel('perms');
+  {
+    const oc = $('#pbs-open-certs');
+    if (oc) oc.onclick = () => openBrowserSettings('certificates');
+  }
   $('#pbs-open-creds').onclick = () => openCredsPanel();
   $('#pbs-open-bm').onclick = () => { closeBrowserSettings(); send({ cmd: 'pv_bookmarks_tab' }); };
   $('#us-add-btn').onclick = () => {
@@ -11456,7 +11681,8 @@
           { label: t('hideStatusBar'), kbd: 'Ctrl+Shift+S', onClick: () => send({ cmd: 'pv_statusbar_toggle' }) },
           { sep: true },
           { label: (pvState.showBookmarksBar ? '✓ ' : '') + t('bookmarksBar'), kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
-          { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
+          { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
+      { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
           { sep: true },
           { label: (pvState.adblock !== false ? '✓ ' : '') + t('adblockTitle'), onClick: () => send({ cmd: 'pv_adblock_toggle' }) },
           { label: (pxOn ? '✓ ' : '') + t('sbProxyLbl'), onClick: () => send({ cmd: 'pv_proxy_toggle' }) },
@@ -12589,6 +12815,12 @@
       }
     }
     pvState = state || pvState;
+    if (state && typeof state.windowId === 'number') pvWindowId = state.windowId;
+    if (state && 'isDetachedWindow' in state) {
+      pvIsDetachedWin = !!state.isDetachedWindow;
+      if (pvIsDetachedWin) document.body.dataset.detachedWin = '1';
+      else delete document.body.dataset.detachedWin;
+    }
     if (state && state.hostRect) pvHostRect = state.hostRect;
     if ('overlay' in pvState) pvOverlaySent = !!pvState.overlay;
     if (pvState.width) pvW = rawPvW(pvState.width);
@@ -12774,6 +13006,7 @@
     }
     if (pvDragDirty) { pvDragDirty = false; renderPvChrome(); }
     if (d && d.splitEdge) send({ cmd: 'pv_split_hint', edge: '' });
+    if (d && d.detach) send({ cmd: 'pv_detach_hint', show: false });
   }
   function pvDragCancel() { pvDragClear(); }
   document.addEventListener('pointerdown', (e) => {
@@ -12801,7 +13034,7 @@
     pvTabDrag = {
       axis, tab, el: item, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
       active: false, tabs: [], pills: [], mode: null, targetEl: null,
-      intoGid: 0, before: null, insertIndex: 0, splitEdge: '',
+      intoGid: 0, before: null, insertIndex: 0, splitEdge: '', detach: false,
     };
   });
   document.addEventListener('pointermove', (e) => {
@@ -12844,7 +13077,7 @@
       if (config.pvSplitDrag !== false) {
         const active = (pvState.tabs || []).find((tab) => tab.active);
         const A = pvState.areaRect;
-        if (active && active.kind === 'web' && splitEligibleLocal(active)
+        if (active && d.tab.id !== active.id && active.kind === 'web' && splitEligibleLocal(active)
             && A && Number(A.w) > 0 && Number(A.h) > 0
             && pvState.hostRect && Number(pvState.hostRect.w) > 0) {
           const z = browserZoom();
@@ -12859,12 +13092,29 @@
         d.splitEdge = edge;
         send({ cmd: 'pv_split_hint', edge });
       }
+      let wantDetach = false;
+      if (!edge && pvCanDetachTab()) {
+        const outsideWin = e.clientX < 0 || e.clientY < 0
+          || e.clientX > window.innerWidth || e.clientY > window.innerHeight;
+        const pullDist = isVert
+          ? Math.max(br.left - e.clientX, e.clientX - br.right, 0)
+          : Math.max(br.top - e.clientY, e.clientY - br.bottom, 0);
+        wantDetach = outsideWin || pullDist >= 48;
+      }
+      if (wantDetach !== !!d.detach) {
+        d.detach = wantDetach;
+        send({ cmd: 'pv_detach_hint', show: wantDetach });
+      }
       d.mode = null; d.before = null; d.intoGid = 0;
       return;
     }
     if (d.splitEdge) {
       d.splitEdge = '';
       send({ cmd: 'pv_split_hint', edge: '' });
+    }
+    if (d.detach) {
+      d.detach = false;
+      send({ cmd: 'pv_detach_hint', show: false });
     }
     const dragTab = d.tab;
     const x = e.clientX, y = e.clientY;
@@ -12930,10 +13180,17 @@
     const mode = d.mode;
     const dragTab = d.tab;
     const splitEdge = d.splitEdge || '';
+    const doDetach = !!d.detach;
     if (splitEdge) {
       pvDragSuppressClick();
       pvDragClear();
       send({ cmd: 'pv_split_drop', tab: dragTab.id, edge: splitEdge });
+      return;
+    }
+    if (doDetach) {
+      pvDragSuppressClick();
+      pvDragClear();
+      send({ cmd: 'pv_detach_tab', tab: dragTab.id });
       return;
     }
     let payload = null;
@@ -12959,6 +13216,9 @@
     const d = pvTabDrag;
     if (!d || d.pointerId !== e.pointerId) return;
     pvDragClear();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pvTabDrag) pvDragCancel();
   });
   window.addEventListener('blur', () => {
     if (pvTabDrag) pvDragCancel();
@@ -13026,7 +13286,7 @@
     };
   }
   $('#pv-urlwrap').addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('#pv-pastego')) return;
+    if (e.target.closest && e.target.closest('#pv-pastego, #pv-siteinfo-btn, #pv-split-btn, #pv-ctx-chip')) return;
     const addr = $('#pv-address');
     if (e.target === addr) return;
     e.preventDefault();
@@ -14175,6 +14435,756 @@
     e.preventDefault();
     openImageViewer(src, im.alt || im.title || '');
   });
+  // ---------- Site Info Popover, Certificate Viewer & Certificate Manager ----------
+  const SI_LOCK_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="7" width="9.6" height="6.8" rx="1.6"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></svg>';
+  const SI_TUNE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="5.5" cy="5" r="1.6" fill="var(--bg, #fff)"/><circle cx="10.5" cy="11" r="1.6" fill="var(--bg, #fff)"/></svg>';
+  const SI_WARN_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 13H2L8 2.2z"/><path d="M8 6.4v3.2M8 11.4h.01"/></svg>';
+  const SI_INFO_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v3.6M8 5.2h.01"/></svg>';
+  const SI_PERM_ORDER = ['camera', 'mic', 'geolocation', 'notifications', 'screen', 'clipboard', 'pointer_lock', 'local_fonts'];
+
+  function pvActiveWebTab() {
+    return (pvState.tabs || []).find((x) => x.active) || null;
+  }
+  function pvHostFromUrl(u) {
+    const s = String(u || '').trim();
+    if (!s || s === 'about:blank') return '';
+    try {
+      const parsed = new URL(s);
+      return (parsed.hostname || '').toLowerCase();
+    } catch (_) {
+      return histHost(s) || '';
+    }
+  }
+  function syncUrlLeadPad() {
+    const wrap = $('#pv-urlwrap');
+    if (!wrap) return;
+    let lead = 0;
+    for (const id of ['pv-split-btn', 'pv-siteinfo-btn', 'pv-ctx-chip']) {
+      const node = document.getElementById(id);
+      if (node && !node.hidden) {
+        lead += (node.offsetWidth || 24) + 4;
+      }
+    }
+    wrap.style.setProperty('--url-lead-w', lead + 'px');
+  }
+  function renderSiteInfoButton(active) {
+    const btn = $('#pv-siteinfo-btn');
+    const ico = $('#pv-siteinfo-ico');
+    const lbl = $('#pv-siteinfo-lbl');
+    const dot = $('#pv-siteinfo-dot');
+    if (!btn || !ico) return;
+    const kind = active ? (active.kind || 'web') : 'web';
+    const url = active ? (active.url || '') : '';
+    const isWeb = kind === 'web' && url && url !== 'about:blank';
+    const cState = active && active.certState ? active.certState : (isWeb ? (/^https:\/\//i.test(url) ? 'secure' : /^http:\/\//i.test(url) ? 'insecure' : 'internal') : 'internal');
+    btn.className = cState + (pvSiteInfoOpen ? ' on' : '');
+    if (cState === 'error' || cState === 'override') {
+      ico.innerHTML = SI_WARN_SVG;
+      if (lbl) { lbl.textContent = t('siCertErrLbl'); lbl.hidden = false; }
+      btn.title = t(cState === 'override' ? 'siCertOverrideTitle' : 'siCertErrTitle');
+    } else if (cState === 'insecure') {
+      ico.innerHTML = SI_WARN_SVG;
+      if (lbl) { lbl.textContent = t('siNotSecureLbl'); lbl.hidden = false; }
+      btn.title = t('sbNotSecure');
+    } else if (cState === 'secure') {
+      ico.innerHTML = SI_TUNE_SVG;
+      if (lbl) { lbl.textContent = ''; lbl.hidden = true; }
+      btn.title = t('siteInfoTitle');
+    } else {
+      ico.innerHTML = SI_INFO_SVG;
+      if (lbl) { lbl.textContent = ''; lbl.hidden = true; }
+      btn.title = t('sbInternal');
+    }
+    btn.setAttribute('aria-expanded', String(pvSiteInfoOpen));
+    if (dot) {
+      const hasPerms = !!(pvSiteInfoData && pvSiteInfoData.host && pvSiteInfoData.host === pvHostFromUrl(url) && pvSiteInfoData.perms && pvSiteInfoData.perms.length);
+      dot.hidden = !hasPerms;
+    }
+  }
+  function positionSiteInfoPopover(anchor) {
+    const pop = $('#pv-siteinfo-pop');
+    if (!pop) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const pw = pop.offsetWidth || 336;
+    const ph = pop.offsetHeight || 360;
+    const r = (anchor && anchor.getBoundingClientRect && anchor.getBoundingClientRect().width > 0)
+      ? anchor.getBoundingClientRect()
+      : { left: 16, right: 44, top: 44, bottom: 72 };
+    let left = document.documentElement.dir === 'rtl' ? (r.right - pw) : r.left;
+    let top = r.bottom + 6;
+    if (top + ph > vh - 8 && r.top > ph + 12) {
+      top = r.top - ph - 6;
+    }
+    left = Math.max(8, Math.min(left, vw - pw - 8));
+    top = Math.max(8, Math.min(top, vh - ph - 8));
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+    pop.style.right = 'auto';
+  }
+  function closeSiteInfoPopover() {
+    if (!pvSiteInfoOpen) return;
+    pvSiteInfoOpen = false;
+    const pop = $('#pv-siteinfo-pop');
+    if (pop) pop.hidden = true;
+    const btn = $('#pv-siteinfo-btn');
+    if (btn) {
+      btn.classList.remove('on');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    const sec = $('#pvs-sec');
+    if (sec) sec.setAttribute('aria-expanded', 'false');
+    syncOverlay();
+  }
+  function openSiteInfoPopover(anchor) {
+    const pop = $('#pv-siteinfo-pop');
+    if (!pop) return;
+    closePvCtx();
+    closeSplitPicker();
+    closeHibPopover();
+    closeSessionsPopover();
+    pvSiteInfoAnchor = anchor || $('#pv-siteinfo-btn');
+    pvSiteInfoOpen = true;
+    pop.hidden = false;
+    const active = pvActiveWebTab();
+    const url = active ? (active.url || '') : '';
+    const host = (active && active.kind === 'web' && url && url !== 'about:blank') ? pvHostFromUrl(url) : '';
+    pvSiteInfoData = {
+      host,
+      url,
+      tabId: active ? active.id : 0,
+      certState: active ? (active.certState || '') : 'internal',
+      perms: [],
+      exception: null,
+      certIssue: active ? (active.certIssue || null) : null,
+      certInfo: null,
+      loadingCert: /^https:\/\//i.test(url),
+    };
+    renderSiteInfoPopover();
+    renderSiteInfoButton(active);
+    const sec = $('#pvs-sec');
+    if (sec) sec.setAttribute('aria-expanded', 'true');
+    positionSiteInfoPopover(pvSiteInfoAnchor);
+    syncOverlay();
+    const reqId = ++pvSiteInfoReqSeq;
+    pvSiteInfoData.reqId = reqId;
+    send({ cmd: 'pv_site_info', id: reqId, host, url, tabId: active ? active.id : 0 });
+  }
+  function renderSiteInfoPopover() {
+    const d = pvSiteInfoData || {};
+    const hostEl = $('#pv-si-host');
+    if (hostEl) hostEl.textContent = d.host || d.url || t('siInternalTitle');
+    const conn = $('#pv-si-conn');
+    const cIco = $('#pv-si-conn-ico');
+    const cTitle = $('#pv-si-conn-title');
+    const cSub = $('#pv-si-conn-sub');
+    const certBtn = $('#pv-si-view-cert');
+    const certLbl = $('#pv-si-cert-lbl');
+    const revokeBtn = $('#pv-si-revoke-exc');
+    const isHttps = /^https:\/\//i.test(d.url || '');
+    const isHttp = /^http:\/\//i.test(d.url || '');
+    const isFile = /^file:\/\//i.test(d.url || '');
+    const hasIssue = !!d.certIssue;
+    const isOverride = !!(d.certIssue && d.certIssue.overridden) || !!d.exception;
+    const state = d.certState || (isHttps ? 'secure' : isHttp ? 'insecure' : 'internal');
+    if (conn) conn.className = 'pv-si-section pv-si-conn ' + state;
+    if (cIco) cIco.innerHTML = (state === 'error' || state === 'override' || state === 'insecure') ? SI_WARN_SVG : (state === 'secure' ? SI_LOCK_SVG : SI_INFO_SVG);
+    if (cTitle && cSub) {
+      if (state === 'error') {
+        cTitle.textContent = t('siCertErrTitle');
+        cSub.textContent = (d.certIssue && d.certIssue.description) || t('siInsecureSub');
+      } else if (state === 'override' || isOverride) {
+        cTitle.textContent = t('siCertOverrideTitle');
+        cSub.textContent = (d.exception && d.exception.errorDesc) || (d.certIssue && d.certIssue.description) || '';
+      } else if (isHttps) {
+        cTitle.textContent = t('siSecureTitle');
+        if (d.certInfo && d.certInfo.ok) {
+          const proto = d.certInfo.protocol || 'TLS';
+          const cn = d.certInfo.cipher && d.certInfo.cipher.name ? ' · ' + d.certInfo.cipher.name : '';
+          cSub.textContent = proto + cn;
+        } else if (d.loadingCert) {
+          cSub.textContent = t('siCertLoading');
+        } else {
+          cSub.textContent = t('siSecureSub');
+        }
+      } else if (isHttp) {
+        cTitle.textContent = t('siInsecureTitle');
+        cSub.textContent = t('siInsecureSub');
+      } else if (isFile) {
+        cTitle.textContent = t('siInternalTitle');
+        cSub.textContent = t('siLocalSub');
+      } else {
+        cTitle.textContent = t('siInternalTitle');
+        cSub.textContent = t('siInternalSub');
+      }
+    }
+    const canShowCert = isHttps || hasIssue || !!(d.certInfo && d.certInfo.ok) || !!(d.exception && d.exception.pem);
+    if (certBtn && certLbl) {
+      certBtn.hidden = !canShowCert;
+      if (canShowCert) {
+        if (state === 'error' || isOverride || (d.certInfo && d.certInfo.ok && d.certInfo.verified === false)) {
+          certLbl.textContent = t('siCertInvalid') + ' — ' + t('siViewCert');
+        } else if (d.certInfo && d.certInfo.ok && d.certInfo.verified) {
+          certLbl.textContent = t('siCertValid') + ' — ' + t('siViewCert');
+        } else {
+          certLbl.textContent = t('siViewCert');
+        }
+        certBtn.onclick = () => {
+          closeSiteInfoPopover();
+          if (d.certInfo && d.certInfo.ok && Array.isArray(d.certInfo.chain) && d.certInfo.chain.length) {
+            openCertViewer(d.certInfo);
+          } else if (d.certIssue && Array.isArray(d.certIssue.chain) && d.certIssue.chain.length) {
+            openCertViewer({
+              ok: true,
+              host: d.certIssue.host || d.host,
+              verified: false,
+              errors: d.certIssue.description ? [{ code: d.certIssue.errType, message: d.certIssue.description }] : [],
+              chain: d.certIssue.chain,
+            });
+          } else if (d.host) {
+            send({ cmd: 'pv_cert_fetch', id: ++pvCertReqSeq, target: d.host });
+          }
+        };
+      }
+    }
+    if (revokeBtn) {
+      revokeBtn.hidden = !isOverride || !d.host;
+      revokeBtn.onclick = () => {
+        send({ cmd: 'pv_cert_exception_remove', host: d.host });
+        d.exception = null;
+        if (d.certIssue) d.certIssue.overridden = false;
+        d.certState = 'secure';
+        renderSiteInfoPopover();
+      };
+    }
+    const permsBox = $('#pv-si-perms');
+    const resetBtn = $('#pv-si-reset-perms');
+    if (permsBox) {
+      permsBox.textContent = '';
+      if (!d.host || (!isHttps && !isHttp)) {
+        permsBox.appendChild(el('div', 'pv-si-empty', t('siNoHostPerms')));
+        if (resetBtn) resetBtn.hidden = true;
+      } else {
+        const map = new Map();
+        for (const p of (d.perms || [])) map.set(p.kind, !!p.allow);
+        const kinds = SI_PERM_ORDER.slice();
+        if (map.has('media_av')) kinds.unshift('media_av');
+        if (resetBtn) {
+          resetBtn.hidden = map.size === 0;
+          resetBtn.onclick = () => send({ cmd: 'pv_perms_reset_host', host: d.host });
+        }
+        for (const k of kinds) {
+          const row = el('div', 'pv-si-perm-row');
+          row.appendChild(el('span', 'pv-si-perm-lbl', t('perm_' + k) || k));
+          const sel = document.createElement('select');
+          sel.className = 'pv-si-perm-sel';
+          sel.dataset.permKind = k;
+          const cur = map.has(k) ? (map.get(k) ? 'allow' : 'block') : 'ask';
+          for (const [val, lblKey] of [['ask', 'permAsk'], ['allow', 'permAllow'], ['block', 'permDeny']]) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = t(lblKey);
+            if (val === cur) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.onchange = () => {
+            if (sel.value === 'ask') send({ cmd: 'pv_perm_delete', host: d.host, kind: k });
+            else send({ cmd: 'pv_perm_set', host: d.host, kind: k, allow: sel.value === 'allow' });
+          };
+          row.appendChild(sel);
+          permsBox.appendChild(row);
+        }
+      }
+    }
+    const clrBtn = $('#pv-si-clear-site');
+    if (clrBtn) {
+      clrBtn.hidden = !d.host || (!isHttps && !isHttp);
+      clrBtn.onclick = () => {
+        if (d.host) send({ cmd: 'pv_clear_site_data', host: d.host });
+        closeSiteInfoPopover();
+      };
+    }
+    if (pvSiteInfoOpen) positionSiteInfoPopover(pvSiteInfoAnchor);
+  }
+  window.__pvSiteInfo = (reqId, payload) => {
+    if (!pvSiteInfoOpen || !pvSiteInfoData || pvSiteInfoData.reqId !== reqId) return;
+    pvSiteInfoData = Object.assign({}, pvSiteInfoData, payload || {});
+    if (payload && payload.certInfo && payload.certInfo.ok) pvSiteInfoData.loadingCert = false;
+    renderSiteInfoPopover();
+    renderSiteInfoButton(pvActiveWebTab());
+  };
+  window.__pvSiteCert = (reqId, data) => {
+    if (!pvSiteInfoOpen || !pvSiteInfoData || pvSiteInfoData.reqId !== reqId) return;
+    pvSiteInfoData.loadingCert = false;
+    pvSiteInfoData.certInfo = data || null;
+    renderSiteInfoPopover();
+  };
+  window.__pvSitePerms = (host, perms) => {
+    if (pvSiteInfoData && pvSiteInfoData.host === host) {
+      pvSiteInfoData.perms = Array.isArray(perms) ? perms : [];
+      if (pvSiteInfoOpen) renderSiteInfoPopover();
+      renderSiteInfoButton(pvActiveWebTab());
+    }
+  };
+  {
+    const siBtn = $('#pv-siteinfo-btn');
+    if (siBtn) siBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (pvSiteInfoOpen) closeSiteInfoPopover();
+      else openSiteInfoPopover(siBtn);
+    };
+    const pvsSec = $('#pvs-sec');
+    if (pvsSec) pvsSec.onclick = (e) => {
+      e.stopPropagation();
+      if (pvSiteInfoOpen) closeSiteInfoPopover();
+      else openSiteInfoPopover(pvsSec);
+    };
+    const siClose = $('#pv-si-close');
+    if (siClose) siClose.onclick = () => closeSiteInfoPopover();
+    const siSettings = $('#pv-si-site-settings');
+    if (siSettings) siSettings.onclick = () => {
+      closeSiteInfoPopover();
+      send({ cmd: 'pv_history_tab', view: 'perms' });
+    };
+    const siCerts = $('#pv-si-manage-certs');
+    if (siCerts) siCerts.onclick = () => {
+      closeSiteInfoPopover();
+      openBrowserSettings('certificates');
+    };
+  }
+
+  // ---------- Certificate Viewer Modal ----------
+  function formatCertDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  function certValidityStatus(cert) {
+    const now = Date.now();
+    const nb = cert.notBefore ? Date.parse(cert.notBefore) : 0;
+    const na = cert.notAfter ? Date.parse(cert.notAfter) : 0;
+    if (nb && now < nb) return { cls: 'warn', text: t('cvNotYetValid') };
+    if (na && now > na) return { cls: 'err', text: t('cvExpired') };
+    if (na) {
+      const days = Math.max(0, Math.ceil((na - now) / 86400000));
+      return { cls: 'ok', text: t('cvValid') + ' · ' + t('cvDaysLeft').replace('{n}', String(days)) };
+    }
+    return { cls: 'ok', text: t('cvValid') };
+  }
+  function certFieldsFor(cert) {
+    const fields = [];
+    if (!cert) return fields;
+    fields.push({ name: t('cvFieldVersion'), value: cert.version ? 'v' + cert.version : '—' });
+    fields.push({ name: t('cvFieldSerial'), value: cert.serialNumber || '—' });
+    fields.push({ name: t('cvFieldIssuer'), value: (cert.issuer && cert.issuer.dn) || '—' });
+    fields.push({ name: t('cvFieldValidity'), value: formatCertDate(cert.notBefore) + '\n→ ' + formatCertDate(cert.notAfter) });
+    fields.push({ name: t('cvFieldSubject'), value: (cert.subject && cert.subject.dn) || '—' });
+    const pk = cert.publicKey || {};
+    fields.push({
+      name: t('cvFieldPubKey'),
+      value: ((pk.algorithm || '') + (pk.bits ? ' (' + pk.bits + ' bits)' : '') + (pk.pem ? '\n\n' + pk.pem : '')).trim() || '—',
+    });
+    if (Array.isArray(cert.san) && cert.san.length) {
+      fields.push({ name: t('cvSans'), value: cert.san.map((s) => s.type + ': ' + s.value).join('\n') });
+    }
+    for (const ext of (cert.extensions || [])) {
+      fields.push({
+        name: (ext.name || ext.oid || 'Extension') + (ext.critical ? ' *' : ''),
+        value: 'OID: ' + (ext.oid || '—') + '\nCritical: ' + (ext.critical ? 'yes' : 'no') + (ext.value ? '\n\n' + ext.value : ''),
+      });
+    }
+    fields.push({ name: t('cvSha256'), value: cert.sha256 || '—' });
+    fields.push({ name: t('cvSha1'), value: cert.sha1 || '—' });
+    if (cert.text) fields.push({ name: t('cvFieldText'), value: cert.text });
+    if (cert.pem) fields.push({ name: t('cvFieldPem'), value: cert.pem });
+    return fields;
+  }
+  function makeKvSection(titleText, rows) {
+    const sec = el('div', 'pvc-sec');
+    sec.appendChild(el('div', 'pvc-sec-title', titleText));
+    const grid = el('div', 'pvc-kv-grid');
+    for (const r of rows) {
+      if (!r || !r.value) continue;
+      grid.appendChild(el('div', 'pvc-k', r.label));
+      const v = el('div', 'pvc-v' + (r.mono ? ' mono' : ''), r.value);
+      if (r.ltr !== false) v.dir = 'ltr';
+      if (r.copy) {
+        const wrap = el('div', 'pvc-copy-row');
+        wrap.appendChild(v);
+        const cp = el('button', 'pb-btn pvc-copy-btn', t('cvCopy'));
+        cp.type = 'button';
+        cp.onclick = () => {
+          send({ cmd: 'copy', text: r.value });
+          cp.textContent = t('cvCopied');
+          setTimeout(() => { if (cp.isConnected) cp.textContent = t('cvCopy'); }, 1200);
+        };
+        wrap.appendChild(cp);
+        grid.appendChild(wrap);
+      } else {
+        grid.appendChild(v);
+      }
+    }
+    sec.appendChild(grid);
+    return sec;
+  }
+  function openCertViewer(data) {
+    if (!data || !Array.isArray(data.chain) || !data.chain.length) return;
+    pvCertData = data;
+    pvCertTab = 'general';
+    pvCertChainIdx = 0;
+    pvCertFieldIdx = 0;
+    pvCertViewerOpen = true;
+    const modal = $('#pv-cert-modal');
+    if (modal) modal.hidden = false;
+    renderCertViewer();
+    syncOverlay();
+  }
+  function closeCertViewer() {
+    if (!pvCertViewerOpen) return;
+    pvCertViewerOpen = false;
+    const modal = $('#pv-cert-modal');
+    if (modal) modal.hidden = true;
+    syncOverlay();
+  }
+  function renderCertViewer() {
+    if (!pvCertData || !Array.isArray(pvCertData.chain) || !pvCertData.chain.length) return;
+    const chain = pvCertData.chain;
+    const leaf = chain[0] || {};
+    const activeCert = chain[pvCertChainIdx] || leaf;
+    const titleEl = $('#pvc-title');
+    const cn = (leaf.subject && (leaf.subject.cn || leaf.subject.displayName)) || pvCertData.host || '';
+    if (titleEl) titleEl.textContent = t('cvTitle') + (cn ? ': ' + cn : '');
+    const badge = $('#pvc-badge');
+    if (badge) {
+      const ok = pvCertData.verified !== false;
+      badge.hidden = false;
+      badge.className = 'pvc-badge ' + (ok ? 'ok' : 'err');
+      badge.textContent = ok ? t('cvValid') : t('siCertInvalid');
+    }
+    document.querySelectorAll('#pvc-tabs .pvc-tab').forEach((b) => {
+      const on = b.dataset.pvcTab === pvCertTab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    const gen = $('#pvc-tab-general');
+    const det = $('#pvc-tab-details');
+    if (gen) gen.hidden = pvCertTab !== 'general';
+    if (det) det.hidden = pvCertTab !== 'details';
+
+    if (gen && pvCertTab === 'general') {
+      gen.textContent = '';
+      const subj = leaf.subject || {};
+      const iss = leaf.issuer || {};
+      const sanStr = Array.isArray(leaf.san) && leaf.san.length ? leaf.san.map((s) => s.value).join(', ') : '';
+      gen.appendChild(makeKvSection(t('cvIssuedTo'), [
+        { label: t('cvCn'), value: subj.cn || subj.displayName || '—', mono: true },
+        { label: t('cvOrg'), value: subj.o || '' },
+        { label: t('cvOu'), value: subj.ou || '' },
+        { label: t('cvSans'), value: sanStr, mono: true },
+      ]));
+      gen.appendChild(makeKvSection(t('cvIssuedBy'), [
+        { label: t('cvCn'), value: iss.cn || iss.displayName || '—', mono: true },
+        { label: t('cvOrg'), value: iss.o || '' },
+        { label: t('cvOu'), value: iss.ou || '' },
+      ]));
+      const vs = certValidityStatus(leaf);
+      gen.appendChild(makeKvSection(t('cvValidity'), [
+        { label: t('cvIssuedOn'), value: formatCertDate(leaf.notBefore) },
+        { label: t('cvExpiresOn'), value: formatCertDate(leaf.notAfter) + ' (' + vs.text + ')' },
+      ]));
+      const cipher = pvCertData.cipher || {};
+      const pk = leaf.publicKey || {};
+      const errs = Array.isArray(pvCertData.errors) ? pvCertData.errors : [];
+      gen.appendChild(makeKvSection(t('cvConnection'), [
+        { label: t('cvProtocol'), value: pvCertData.protocol || '' },
+        { label: t('cvCipher'), value: cipher.name ? cipher.name + (cipher.usedBits ? ' (' + cipher.usedBits + '-bit)' : '') : '', mono: true },
+        { label: t('cvPublicKey'), value: pk.algorithm ? pk.algorithm + (pk.bits ? ' · ' + pk.bits + ' bits' : '') : '' },
+        {
+          label: t('cvStatus'),
+          value: errs.length
+            ? errs.map((e) => e.message || e.code).join('; ')
+            : (leaf.isSelfSigned ? t('cvSelfSigned') : t('cvVerified')),
+        },
+      ]));
+      gen.appendChild(makeKvSection(t('cvFingerprints'), [
+        { label: t('cvSha256'), value: leaf.sha256 || '—', mono: true, copy: true },
+        { label: t('cvSha1'), value: leaf.sha1 || '—', mono: true, copy: true },
+      ]));
+    }
+    if (det && pvCertTab === 'details') {
+      const chainBox = $('#pvc-chain');
+      if (chainBox) {
+        chainBox.textContent = '';
+        // Display root -> intermediate -> leaf (reversed from TLS peer order)
+        for (let d = 0; d < chain.length; d++) {
+          const idx = chain.length - 1 - d;
+          const c = chain[idx];
+          const role = idx === 0 ? t('cvLeafRole') : (idx === chain.length - 1 ? t('cvRootRole') : t('cvInterRole'));
+          const node = el('button', 'pvc-chain-node' + (idx === pvCertChainIdx ? ' on' : ''));
+          node.type = 'button';
+          node.style.paddingInlineStart = (10 + d * 18) + 'px';
+          const name = (c.subject && (c.subject.cn || c.subject.displayName)) || role;
+          node.append(el('span', 'pvc-chain-name', name), el('span', 'pvc-chain-role', role));
+          node.onclick = () => {
+            pvCertChainIdx = idx;
+            pvCertFieldIdx = 0;
+            renderCertViewer();
+          };
+          chainBox.appendChild(node);
+        }
+      }
+      const fields = certFieldsFor(activeCert);
+      const fieldsBox = $('#pvc-fields');
+      const valBox = $('#pvc-field-val');
+      if (fieldsBox) {
+        fieldsBox.textContent = '';
+        fields.forEach((f, i) => {
+          const item = el('button', 'pvc-field-item' + (i === pvCertFieldIdx ? ' on' : ''), f.name);
+          item.type = 'button';
+          item.onclick = () => {
+            pvCertFieldIdx = i;
+            renderCertViewer();
+          };
+          fieldsBox.appendChild(item);
+        });
+      }
+      if (valBox) {
+        const cur = fields[pvCertFieldIdx] || fields[0];
+        valBox.textContent = cur ? cur.value : '';
+      }
+    }
+    const expBtn = $('#pvc-export');
+    if (expBtn) expBtn.onclick = () => {
+      const safeName = ((activeCert.subject && activeCert.subject.cn) || pvCertData.host || 'certificate').replace(/[^a-zA-Z0-9._-]/g, '_') + '.pem';
+      send({ cmd: 'pv_cert_export', pem: activeCert.pem || '', filename: safeName });
+    };
+    const cpPemBtn = $('#pvc-copy-pem');
+    if (cpPemBtn) cpPemBtn.onclick = () => {
+      send({ cmd: 'copy', text: activeCert.pem || '' });
+      cpPemBtn.textContent = t('cvCopied');
+      setTimeout(() => { if (cpPemBtn.isConnected) cpPemBtn.textContent = t('cvCopyPem'); }, 1200);
+    };
+  }
+  window.__pvCertViewerOpen = (data) => {
+    if (data && data.ok) openCertViewer(data);
+  };
+  window.__pvCertFetched = (reqId, data) => {
+    const st = $('#cm-inspect-status');
+    if (st && (!data || !data.ok)) {
+      st.hidden = false;
+      st.textContent = (data && data.error) || 'Connection failed';
+    } else if (st) {
+      st.hidden = true;
+    }
+    if (data && data.ok) {
+      openCertViewer(data);
+      if (pvSettingsMode || pvBsetOpen) send({ cmd: 'pv_cert_manager_list' });
+    }
+  };
+  window.__pvCertExported = (ok) => {
+    setStatus(t(ok ? 'cvExported' : 'cvExportFailed'));
+  };
+  {
+    document.querySelectorAll('#pvc-tabs .pvc-tab').forEach((b) => {
+      b.onclick = () => {
+        pvCertTab = b.dataset.pvcTab || 'general';
+        renderCertViewer();
+      };
+    });
+    const c1 = $('#pvc-close'), c2 = $('#pvc-done');
+    if (c1) c1.onclick = () => closeCertViewer();
+    if (c2) c2.onclick = () => closeCertViewer();
+    const modal = $('#pv-cert-modal');
+    if (modal) modal.addEventListener('mousedown', (e) => {
+      if (e.target === modal) closeCertViewer();
+    });
+  }
+
+  // ---------- Certificate Manager (hermes://settings/certificates) ----------
+  function setCertManagerTab(tab) {
+    cmActiveTab = (tab === 'authorities' || tab === 'system') ? tab : 'sites';
+    document.querySelectorAll('.cm-tab').forEach((b) => {
+      const on = b.dataset.cmTab === cmActiveTab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    const ps = $('#cm-pane-sites'), pa = $('#cm-pane-authorities'), py = $('#cm-pane-system');
+    if (ps) ps.hidden = cmActiveTab !== 'sites';
+    if (pa) pa.hidden = cmActiveTab !== 'authorities';
+    if (py) py.hidden = cmActiveTab !== 'system';
+    if (cmActiveTab === 'system' && !cmSystemCasLoaded) {
+      send({ cmd: 'pv_cert_system_cas' });
+    }
+    renderCertManager();
+  }
+  function renderCertManager() {
+    // 1) Exceptions
+    const excBox = $('#cm-exceptions-list');
+    if (excBox) {
+      excBox.textContent = '';
+      const excs = cmManagerData.exceptions || [];
+      if (!excs.length) {
+        excBox.appendChild(el('div', 'pbs-note cm-empty', t('cmExceptionsEmpty')));
+      } else {
+        for (const ex of excs) {
+          const row = el('div', 'cm-row');
+          const meta = el('div', 'cm-meta');
+          const ttl = el('div', 'cm-title');
+          const hSpan = el('span', 'cm-host', ex.host || '');
+          hSpan.dir = 'ltr';
+          ttl.append(hSpan, el('span', 'cm-badge warn', ex.errorDesc || 'Override'));
+          const sub = el('div', 'cm-sub', (ex.subjectCn || '') + (ex.notAfter ? ' · ' + t('cmExpires') + ': ' + formatCertDate(ex.notAfter) : ''));
+          sub.dir = 'ltr';
+          const fp = el('div', 'cm-fp', ex.sha256 || '');
+          fp.dir = 'ltr';
+          meta.append(ttl, sub, fp);
+          const acts = el('div', 'cm-acts');
+          const viewBtn = el('button', 'pb-btn', t('cmView'));
+          viewBtn.onclick = () => send({ cmd: 'pv_cert_fetch', id: ++pvCertReqSeq, target: ex.host });
+          const revBtn = el('button', 'pb-btn', t('cmRevoke'));
+          revBtn.onclick = () => send({ cmd: 'pv_cert_exception_remove', host: ex.host });
+          acts.append(viewBtn, revBtn);
+          row.append(meta, acts);
+          excBox.appendChild(row);
+        }
+      }
+    }
+    // 2) Session inspected sites
+    const sesBox = $('#cm-session-list');
+    if (sesBox) {
+      sesBox.textContent = '';
+      const sites = cmManagerData.sessionSites || [];
+      if (!sites.length) {
+        sesBox.appendChild(el('div', 'pbs-note cm-empty', t('cmSessionEmpty')));
+      } else {
+        for (const s of sites) {
+          const row = el('div', 'cm-row');
+          const meta = el('div', 'cm-meta');
+          const ttl = el('div', 'cm-title');
+          const hSpan = el('span', 'cm-host', s.host + (s.port && s.port !== 443 ? ':' + s.port : ''));
+          hSpan.dir = 'ltr';
+          ttl.append(
+            hSpan,
+            el('span', 'cm-badge ' + (s.verified ? 'ok' : 'err'), s.verified ? t('cvValid') : t('siCertInvalid')),
+          );
+          if (s.protocol) ttl.appendChild(el('span', 'cm-badge neutral', s.protocol));
+          const sub = el('div', 'cm-sub', (s.issuerCn || '') + (s.notAfter ? ' · ' + t('cmExpires') + ': ' + formatCertDate(s.notAfter) : ''));
+          sub.dir = 'ltr';
+          meta.append(ttl, sub);
+          const acts = el('div', 'cm-acts');
+          const viewBtn = el('button', 'pb-btn', t('cmView'));
+          viewBtn.onclick = () => { if (s.data) openCertViewer(s.data); };
+          acts.appendChild(viewBtn);
+          row.append(meta, acts);
+          sesBox.appendChild(row);
+        }
+      }
+    }
+    // 3) Custom CAs
+    const caBox = $('#cm-authorities-list');
+    if (caBox) {
+      caBox.textContent = '';
+      const cas = cmManagerData.customCas || [];
+      if (!cas.length) {
+        caBox.appendChild(el('div', 'pbs-note cm-empty', t('cmAuthoritiesEmpty')));
+      } else {
+        for (const ca of cas) {
+          const row = el('div', 'cm-row');
+          const meta = el('div', 'cm-meta');
+          const ttl = el('div', 'cm-title', ca.subjectCn || ca.subjectOrg || 'Custom CA');
+          const sub = el('div', 'cm-sub', (ca.subjectOrg || ca.issuerCn || '') + (ca.notAfter ? ' · ' + t('cmExpires') + ': ' + formatCertDate(ca.notAfter) : ''));
+          sub.dir = 'ltr';
+          const fp = el('div', 'cm-fp', ca.sha256 || '');
+          fp.dir = 'ltr';
+          meta.append(ttl, sub, fp);
+          const acts = el('div', 'cm-acts');
+          const expBtn = el('button', 'pb-btn', t('cmExport'));
+          expBtn.onclick = () => {
+            const safe = (ca.subjectCn || 'custom-ca').replace(/[^a-zA-Z0-9._-]/g, '_') + '.pem';
+            send({ cmd: 'pv_cert_export', pem: ca.pem || '', filename: safe });
+          };
+          const delBtn = el('button', 'pb-btn', t('cmDelete'));
+          delBtn.onclick = () => send({ cmd: 'pv_cert_delete_ca', sha256: ca.sha256 });
+          acts.append(expBtn, delBtn);
+          row.append(meta, acts);
+          caBox.appendChild(row);
+        }
+      }
+    }
+    // 4) System Root CAs
+    const sysBox = $('#cm-system-list');
+    const sysCount = $('#cm-system-count');
+    if (sysBox) {
+      sysBox.textContent = '';
+      const q = (($('#cm-system-search') && $('#cm-system-search').value) || '').trim().toLowerCase();
+      const filtered = (cmSystemCas || []).filter((c) => {
+        if (!q) return true;
+        return String(c.subjectCn || '').toLowerCase().includes(q)
+          || String(c.subjectOrg || '').toLowerCase().includes(q)
+          || String(c.sha256 || '').toLowerCase().includes(q);
+      });
+      if (sysCount) sysCount.textContent = filtered.length + ' / ' + (cmSystemCas || []).length;
+      if (!filtered.length) {
+        sysBox.appendChild(el('div', 'pbs-note cm-empty', t('cmSystemEmpty')));
+      } else {
+        for (const c of filtered.slice(0, 200)) {
+          const row = el('div', 'cm-row');
+          const meta = el('div', 'cm-meta');
+          meta.appendChild(el('div', 'cm-title', c.subjectCn || c.subjectOrg || 'Root CA'));
+          const sub = el('div', 'cm-sub', (c.subjectOrg || '') + (c.notAfter ? ' · ' + t('cmExpires') + ': ' + formatCertDate(c.notAfter) : ''));
+          sub.dir = 'ltr';
+          const fp = el('div', 'cm-fp', c.sha256 || '');
+          fp.dir = 'ltr';
+          meta.append(sub, fp);
+          const acts = el('div', 'cm-acts');
+          const viewBtn = el('button', 'pb-btn', t('cmView'));
+          viewBtn.onclick = () => send({ cmd: 'pv_cert_system_ca_detail', sha256: c.sha256 });
+          acts.appendChild(viewBtn);
+          row.append(meta, acts);
+          sysBox.appendChild(row);
+        }
+      }
+    }
+  }
+  window.__pvCertManagerData = (data) => {
+    cmManagerData = data || { exceptions: [], customCas: [], sessionSites: [] };
+    renderCertManager();
+  };
+  window.__pvSystemCas = (list) => {
+    cmSystemCasLoaded = true;
+    cmSystemCas = Array.isArray(list) ? list : [];
+    renderCertManager();
+  };
+  window.__pvCertImportResult = (res) => {
+    const msg = $('#cm-import-msg');
+    if (!msg) return;
+    msg.hidden = false;
+    if (res && res.ok) msg.textContent = t('cmImportOk').replace('{n}', String(res.count || 1));
+    else msg.textContent = t('cmImportFail');
+  };
+  {
+    document.querySelectorAll('.cm-tab').forEach((b) => {
+      b.onclick = () => setCertManagerTab(b.dataset.cmTab);
+    });
+    const impBtn = $('#cm-import-ca');
+    if (impBtn) impBtn.onclick = () => send({ cmd: 'pv_cert_import_ca' });
+    const inspBtn = $('#cm-inspect-btn');
+    const inspInp = $('#cm-inspect-input');
+    const doInspect = () => {
+      const target = inspInp ? inspInp.value.trim() : '';
+      if (!target) return;
+      const st = $('#cm-inspect-status');
+      if (st) { st.hidden = false; st.textContent = t('cmInspecting'); }
+      send({ cmd: 'pv_cert_fetch', id: ++pvCertReqSeq, target });
+    };
+    if (inspBtn) inspBtn.onclick = doInspect;
+    if (inspInp) inspInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doInspect(); }
+    });
+    const sysSearch = $('#cm-system-search');
+    if (sysSearch) sysSearch.addEventListener('input', () => renderCertManager());
+  }
+
   resetComposerUndo();
   input.focus();
   send({ cmd: 'boot' });

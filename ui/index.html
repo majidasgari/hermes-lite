@@ -114,6 +114,11 @@
       <button id="pv-split-btn" hidden title="Split view" data-i18n-title="splitViewTitle">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>
       </button>
+      <button id="pv-siteinfo-btn" type="button" title="View site information" data-i18n-title="siteInfoTitle" aria-haspopup="true" aria-expanded="false">
+        <span id="pv-siteinfo-ico" aria-hidden="true"></span>
+        <span id="pv-siteinfo-lbl" hidden></span>
+        <span id="pv-siteinfo-dot" hidden></span>
+      </button>
       <button id="pv-ctx-chip" class="pv-ctx-chip" hidden title=""><i></i><span id="pv-ctx-chip-name"></span></button>
       <div id="pv-urlview"></div>
       <input id="pv-address" type="text" spellcheck="false" autocomplete="off" placeholder="https://…">
@@ -161,7 +166,7 @@
   </aside>
   <footer id="pv-statusbar" hidden dir="ltr" role="status" aria-label="Browser status bar">
     <div class="pvs-start">
-      <span id="pvs-sec" class="pvs-sec" title=""></span>
+      <button id="pvs-sec" class="pvs-sec" type="button" title="" aria-haspopup="true" aria-expanded="false"></button>
       <button id="pvs-ctx" class="pvs-btn pvs-ctx" type="button" hidden><i></i><span id="pvs-ctx-name"></span></button>
       <span id="pvs-load-dot" class="pvs-load-dot" hidden aria-hidden="true"></span>
       <span id="pvs-msg" class="pvs-msg" dir="auto"></span>
@@ -486,6 +491,9 @@
         </div>
       </div>
       <div id="ph-perms-view" hidden>
+        <div id="ph-perms-toolbar">
+          <input id="ph-perms-search" type="text" dir="auto" autocomplete="off" spellcheck="false" data-i18n-ph="permsSearchPh" placeholder="Filter sites or permissions…">
+        </div>
         <div id="ph-perms-list"></div>
       </div>
     </div>
@@ -512,6 +520,7 @@
       <button class="ph-nav" data-pbs="dashboard" data-i18n="bsDashboard">Dashboard</button>
       <button class="ph-nav" data-pbs="reading" data-i18n="bsReading">Reading &amp; Display</button>
       <button class="ph-nav" data-pbs="privacy" data-i18n="bsPrivacy">Privacy &amp; Security</button>
+      <button class="ph-nav" data-pbs="certificates" data-i18n="bsCertificates">Certificates</button>
       <button class="ph-nav" data-pbs="vault" data-i18n="bsVault">Vault</button>
       <button class="ph-nav" data-pbs="identity" data-i18n="bsIdentity">Identity &amp; Location</button>
       <button class="ph-nav" data-pbs="sessions" data-i18n="sessionsTitle">Sessions</button>
@@ -716,12 +725,65 @@
             <button class="pb-btn" id="pbs-open-perms" data-i18n="openBtn">Open</button>
           </div>
           <div class="pbs-row">
+            <span data-i18n="certManagerTitle">Certificates</span>
+            <button class="pb-btn" id="pbs-open-certs" data-i18n="manageBtn">Manage</button>
+          </div>
+          <div class="pbs-row">
             <span data-i18n="passwordsTitle">Password manager</span>
             <button class="pb-btn" id="pbs-open-creds" data-i18n="openBtn">Open</button>
           </div>
           <div class="pbs-row">
             <span data-i18n="bookmarksTitle">Bookmarks</span>
             <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>
+          </div>
+        </div>
+      </div>
+      <div class="pbs-pane" id="pbs-pane-certificates" hidden>
+        <div class="cm-tabs" role="tablist">
+          <button type="button" class="cm-tab on" data-cm-tab="sites" role="tab" aria-selected="true" data-i18n="cmTabSites">Sites &amp; Exceptions</button>
+          <button type="button" class="cm-tab" data-cm-tab="authorities" role="tab" aria-selected="false" data-i18n="cmTabAuthorities">Custom Authorities</button>
+          <button type="button" class="cm-tab" data-cm-tab="system" role="tab" aria-selected="false" data-i18n="cmTabSystem">System Root CAs</button>
+        </div>
+        <div id="cm-pane-sites" class="cm-pane">
+          <div class="pbs-card cm-inspect-card">
+            <div class="cm-inspect-row">
+              <input id="cm-inspect-input" type="text" dir="ltr" autocomplete="off" spellcheck="false" data-i18n-ph="cmInspectPh" placeholder="example.com or https://host:8443">
+              <button type="button" class="pb-btn pb-btn-primary" id="cm-inspect-btn" data-i18n="cmInspectBtn">Inspect</button>
+            </div>
+            <div id="cm-inspect-status" class="pbs-note" hidden></div>
+          </div>
+          <div class="pbs-card pbs-app-card">
+            <div class="pbs-app-head" data-i18n="cmExceptionsHead">Site certificate exceptions</div>
+            <div id="cm-exceptions-list" class="cm-list"></div>
+          </div>
+          <div class="pbs-card pbs-app-card">
+            <div class="pbs-app-head" data-i18n="cmSessionHead">Inspected sites this session</div>
+            <div id="cm-session-list" class="cm-list"></div>
+          </div>
+        </div>
+        <div id="cm-pane-authorities" class="cm-pane" hidden>
+          <div class="pbs-card pbs-app-card">
+            <div class="cm-head-row">
+              <div>
+                <div class="pbs-app-head" data-i18n="cmAuthoritiesHead">Trusted custom certificate authorities</div>
+                <div class="pbs-note" data-i18n="cmAuthoritiesNote">Imported PEM/CRT/DER certificates are trusted across Hermes Browser for local dev servers and internal networks.</div>
+              </div>
+              <button type="button" class="pb-btn pb-btn-primary" id="cm-import-ca" data-i18n="cmImportCa">Import CA…</button>
+            </div>
+            <div id="cm-import-msg" class="pbs-note" hidden></div>
+            <div id="cm-authorities-list" class="cm-list"></div>
+          </div>
+        </div>
+        <div id="cm-pane-system" class="cm-pane" hidden>
+          <div class="pbs-card pbs-app-card">
+            <div class="cm-head-row">
+              <div class="pbs-app-head" data-i18n="cmSystemHead">System root certificate authorities</div>
+              <span id="cm-system-count" class="pbs-note"></span>
+            </div>
+            <div class="cm-search-wrap">
+              <input id="cm-system-search" type="text" dir="auto" autocomplete="off" spellcheck="false" data-i18n-ph="cmSystemSearchPh" placeholder="Search root CAs by name, org, or fingerprint…">
+            </div>
+            <div id="cm-system-list" class="cm-list"></div>
           </div>
         </div>
       </div>
@@ -1003,11 +1065,15 @@
           <button type="button" class="pb-btn" id="pve-proxy" hidden></button>
           <button type="button" class="pb-btn" id="pve-search" hidden></button>
           <button type="button" class="pb-btn" id="pve-adblock" hidden></button>
+          <button type="button" class="pb-btn" id="pve-view-cert" hidden></button>
           <button type="button" class="pb-btn" id="pve-back" hidden></button>
         </div>
         <details class="pve-details" id="pve-details">
           <summary id="pve-details-sum"></summary>
           <pre class="pve-tech" id="pve-tech" dir="ltr"></pre>
+          <div class="pve-unsafe-row" id="pve-unsafe-row" hidden>
+            <button type="button" class="pb-btn pve-danger-link" id="pve-proceed-unsafe"></button>
+          </div>
         </details>
       </div>
     </div>
@@ -1048,6 +1114,90 @@
           <button id="pv-sp-create" type="button" class="pv-sp-primary" data-i18n="sessionCreate">Create</button>
           <button id="pv-sp-cancel" type="button" data-i18n="cancel">Cancel</button>
         </div>
+      </div>
+    </div>
+  </div>
+  <div id="pv-siteinfo-pop" hidden role="dialog" aria-label="Site information">
+    <div class="pv-si-head">
+      <div id="pv-si-host" dir="ltr"></div>
+      <button id="pv-si-close" type="button" title="Close" data-i18n-title="close">×</button>
+    </div>
+    <div class="pv-si-section pv-si-conn" id="pv-si-conn">
+      <div class="pv-si-conn-row">
+        <span id="pv-si-conn-ico" aria-hidden="true"></span>
+        <div class="pv-si-conn-meta">
+          <div id="pv-si-conn-title"></div>
+          <div id="pv-si-conn-sub" dir="ltr"></div>
+        </div>
+      </div>
+      <div class="pv-si-conn-acts">
+        <button id="pv-si-view-cert" type="button" class="pv-si-link-btn" hidden>
+          <span id="pv-si-cert-lbl" data-i18n="siViewCert">View certificate</span>
+          <span class="pv-si-chev" aria-hidden="true">›</span>
+        </button>
+        <button id="pv-si-revoke-exc" type="button" class="pv-si-danger-btn" hidden data-i18n="siRevokeException">Revoke exception</button>
+      </div>
+    </div>
+    <div class="pv-si-sep"></div>
+    <div class="pv-si-section" id="pv-si-perms-sec">
+      <div class="pv-si-sec-head">
+        <span data-i18n="siPermissions">Permissions</span>
+        <button id="pv-si-reset-perms" type="button" class="pv-si-mini-btn" hidden data-i18n="siResetPerms">Reset permissions</button>
+      </div>
+      <div id="pv-si-perms"></div>
+    </div>
+    <div class="pv-si-sep"></div>
+    <div class="pv-si-foot">
+      <button id="pv-si-clear-site" type="button" class="pv-si-foot-btn">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4 4.2l.7 8.8h6.6l.7-8.8"/></svg>
+        <span data-i18n="clearSiteData">Clear cookies &amp; site data</span>
+      </button>
+      <button id="pv-si-site-settings" type="button" class="pv-si-foot-btn">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.1v1.4M8 12.5v1.4M2.1 8h1.4M12.5 8h1.4"/></svg>
+        <span data-i18n="siSiteSettings">Site settings</span>
+      </button>
+      <button id="pv-si-manage-certs" type="button" class="pv-si-foot-btn">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.8 13 3.8v4c0 3.2-2.1 5.4-5 6.4-2.9-1-5-3.2-5-6.4v-4z"/></svg>
+        <span data-i18n="siManageCerts">Manage certificates</span>
+      </button>
+    </div>
+  </div>
+  <div id="pv-cert-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pvc-title">
+    <div id="pvc-card">
+      <div id="pvc-head">
+        <div id="pvc-title-wrap">
+          <span id="pvc-badge" class="pvc-badge" hidden></span>
+          <h3 id="pvc-title" dir="auto">Certificate Viewer</h3>
+        </div>
+        <button id="pvc-close" type="button" title="Close" data-i18n-title="close">×</button>
+      </div>
+      <div id="pvc-tabs" role="tablist">
+        <button type="button" class="pvc-tab on" data-pvc-tab="general" role="tab" aria-selected="true" data-i18n="cvTabGeneral">General</button>
+        <button type="button" class="pvc-tab" data-pvc-tab="details" role="tab" aria-selected="false" data-i18n="cvTabDetails">Details</button>
+      </div>
+      <div id="pvc-body">
+        <div id="pvc-tab-general"></div>
+        <div id="pvc-tab-details" hidden>
+          <div class="pvc-det-block">
+            <div class="pvc-det-label" data-i18n="cvHierarchy">Certificate Hierarchy</div>
+            <div id="pvc-chain" class="pvc-box"></div>
+          </div>
+          <div class="pvc-det-block">
+            <div class="pvc-det-label" data-i18n="cvFields">Certificate Fields</div>
+            <div id="pvc-fields" class="pvc-box"></div>
+          </div>
+          <div class="pvc-det-block pvc-det-val-block">
+            <div class="pvc-det-label" data-i18n="cvFieldValue">Field Value</div>
+            <pre id="pvc-field-val" class="pvc-box" dir="ltr"></pre>
+          </div>
+        </div>
+      </div>
+      <div id="pvc-foot">
+        <div class="pvc-foot-start">
+          <button type="button" class="pb-btn" id="pvc-export" data-i18n="cvExport">Export…</button>
+          <button type="button" class="pb-btn" id="pvc-copy-pem" data-i18n="cvCopyPem">Copy PEM</button>
+        </div>
+        <button type="button" class="pb-btn pb-btn-primary" id="pvc-done" data-i18n="close">Close</button>
       </div>
     </div>
   </div>

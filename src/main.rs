@@ -143,9 +143,24 @@ fn tab_display_order(tabs: &[PvTab]) -> Vec<u64> {
 
 fn tab_display_order_for_session(tabs: &[PvTab], session: u64) -> Vec<u64> {
     let mut out = Vec::new();
-    for t in tabs { if t.session == session && t.pinned { out.push(t.id); } }
-    for t in tabs { if t.session == session && !t.pinned { out.push(t.id); } }
+    for t in tabs { if t.window_id == 0 && t.session == session && t.pinned { out.push(t.id); } }
+    for t in tabs { if t.window_id == 0 && t.session == session && !t.pinned { out.push(t.id); } }
     out
+}
+
+fn tab_display_order_for_window(tabs: &[PvTab], window_id: u64) -> Vec<u64> {
+    let mut out = Vec::new();
+    for t in tabs { if t.window_id == window_id && t.pinned { out.push(t.id); } }
+    for t in tabs { if t.window_id == window_id && !t.pinned { out.push(t.id); } }
+    out
+}
+
+fn can_detach_tab_from(src_win: u64, undocked: bool, src_win_tab_count: usize) -> bool {
+    if src_win == 0 && !undocked {
+        src_win_tab_count >= 1
+    } else {
+        src_win_tab_count > 1
+    }
 }
 
 fn vtab_strip_width(vertical: bool, collapsed: bool, hover: bool, width: i32, avail_w: i32) -> i32 {
@@ -3924,10 +3939,13 @@ fn parse_internal_page_url(raw: &str) -> Option<(&'static str, String)> {
                 "appearance" | "dashboard" | "reading" | "privacy" | "identity" | "sessions" | "containers" | "scripts" | "shortcuts" | "vault"
             ) {
                 Some(("settings", format!("hermes://settings/{sub}")))
+            } else if matches!(sub.as_str(), "certificates" | "certs") {
+                Some(("settings", "hermes://settings/certificates".to_string()))
             } else {
                 Some(("settings", "hermes://settings".to_string()))
             }
         }
+        "certificates" | "certs" => Some(("settings", "hermes://settings/certificates".to_string())),
         "downloads" => Some(("downloads", "hermes://downloads".to_string())),
         "bookmarks" => Some(("bookmarks", "hermes://bookmarks".to_string())),
         "history" => match sub.as_str() {
@@ -5644,6 +5662,122 @@ fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Op
     })
 }
 
+#[derive(Clone, Debug)]
+struct TabCertIssue {
+    url: String,
+    host: String,
+    err_type: i32,
+    description: String,
+    overridable: bool,
+    sha256: String,
+    chain_json: String,
+    overridden: bool,
+}
+
+fn parse_host_port(raw: &str) -> Option<(String, u16)> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let rest = if let Some(idx) = s.find("://") {
+        &s[idx + 3..]
+    } else {
+        s
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = authority.rsplit('@').next().unwrap_or("").trim();
+    if hostport.is_empty() {
+        return None;
+    }
+    if let Some(after_open) = hostport.strip_prefix('[') {
+        let end = after_open.find(']')?;
+        let host = after_open[..end].trim().to_ascii_lowercase();
+        if host.is_empty() {
+            return None;
+        }
+        let port = after_open[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(443);
+        return Some((host, port));
+    }
+    if let Some((h, p_str)) = hostport.rsplit_once(':') {
+        if let Ok(p) = p_str.parse::<u16>() {
+            if p > 0 && !h.is_empty() && !h.contains(':') {
+                return Some((h.trim().to_ascii_lowercase(), p));
+            }
+        }
+    }
+    let host = hostport.trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    Some((host, 443))
+}
+
+fn is_loopback_or_private_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    if h == "localhost" || h == "127.0.0.1" || h == "::1" || h.ends_with(".local") || h.ends_with(".localhost") {
+        return true;
+    }
+    let octets: Vec<u8> = h.split('.').filter_map(|p| p.parse::<u8>().ok()).collect();
+    if octets.len() == 4 {
+        return octets[0] == 127
+            || octets[0] == 10
+            || (octets[0] == 192 && octets[1] == 168)
+            || (octets[0] == 172 && (16..=31).contains(&octets[1]));
+    }
+    false
+}
+
+fn tab_cert_state(kind: &str, url: &str, issue: Option<&TabCertIssue>) -> &'static str {
+    if kind != "web" || url.is_empty() || url == "about:blank" {
+        return "internal";
+    }
+    if let Some(ci) = issue {
+        return if ci.overridden { "override" } else { "error" };
+    }
+    let low = url.to_ascii_lowercase();
+    if low.starts_with("https://") {
+        "secure"
+    } else if low.starts_with("http://") {
+        "insecure"
+    } else {
+        "internal"
+    }
+}
+
+fn load_custom_cas_into_qt() {
+    let pems = browser_db::custom_ca_pems();
+    let bundle = pems.join("\n");
+    qt_ffi::certs_set_custom_cas(&bundle);
+}
+
+const KNOWN_PERM_KINDS: &[&str] = &[
+    "camera",
+    "mic",
+    "media_av",
+    "screen",
+    "geolocation",
+    "notifications",
+    "pointer_lock",
+    "clipboard",
+    "local_fonts",
+];
+
+fn sync_profile_permissions(profile: &HqProfile) {
+    for p in browser_db::perm_list() {
+        let Some(host) = p["host"].as_str() else { continue };
+        let Some(kind) = p["kind"].as_str() else { continue };
+        let state = if p["allow"].as_bool().unwrap_or(false) { 1 } else { 0 };
+        if !host.is_empty() && !kind.is_empty() {
+            profile.set_permission(&format!("https://{host}"), kind, state);
+            profile.set_permission(&format!("http://{host}"), kind, state);
+        }
+    }
+}
+
 struct PvTab {
     id: u64,
     kind: &'static str,
@@ -5655,6 +5789,8 @@ struct PvTab {
     status: Rc<RefCell<String>>,
     /// Last fatal page-load error for this tab, shown in the themed `#pv-error` panel.
     error: Rc<RefCell<Option<PvLoadError>>>,
+    /// Last TLS certificate error (or active user-accepted override) for this tab.
+    cert_issue: Rc<RefCell<Option<TabCertIssue>>>,
     /// Pinned tabs stay compact at the start of the strip (like Chrome) and persist.
     pinned: bool,
     /// PNG data URL of the page favicon, filled lazily from the WebView.
@@ -5678,6 +5814,8 @@ struct PvTab {
     split_axis: bool,
     /// Fraction of the page area given to the first (left/top) view, clamped to 0.25..=0.75.
     split_ratio: f64,
+    /// Browser window owning this tab (0 = main Hermes Browser window, >= 1 = extra detached window).
+    window_id: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -5696,6 +5834,15 @@ struct PvSession {
     color: String,      // one of SESSION_COLORS
     active_tab: u64,    // last active tab id in this session (0 if none)
     project_id: String, // linked Hermes Lite project id, or ""
+}
+
+#[derive(Clone, Debug)]
+struct RestoredExtraWin {
+    id: u64,
+    w: i32,
+    h: i32,
+    active_tab: u64,
+    tabs: Vec<u64>,
 }
 
 struct PvState {
@@ -5779,6 +5926,8 @@ struct PvState {
     split_wide: bool,
     /// Edge of the native drag hint currently visible ("left"/"right"/"bottom"); empty when hidden.
     split_hint_edge: String,
+    /// Extra detached windows parsed during `restore_session`, spawned in `apply_restored_dock_state`.
+    pending_extra_wins: Vec<RestoredExtraWin>,
 }
 
 /// Localized loading-status text (the bottom-left page status pill).
@@ -5897,6 +6046,7 @@ enum PvShortcut {
     PrevSession,
     NextSession,
     SplitView,
+    NewWindow,
 }
 
 fn is_paste_shortcut(key: u32, sc: u32, mods: u32) -> bool {
@@ -6056,6 +6206,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             40 => Some(PvShortcut::Bookmark),
             43 => Some(PvShortcut::History),
             44 => Some(PvShortcut::Downloads),
+            57 => Some(PvShortcut::NewWindow),
             10..=17 => Some(PvShortcut::TabIndex((sc - 10) as usize)),
             18 => Some(PvShortcut::TabLast),
             _ => match key {
@@ -6068,6 +6219,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x44 | 0x64 => Some(PvShortcut::Bookmark),
                 0x48 | 0x68 => Some(PvShortcut::History),
                 0x4a | 0x6a => Some(PvShortcut::Downloads),
+                0x4e | 0x6e => Some(PvShortcut::NewWindow),
                 0x31..=0x38 => Some(PvShortcut::TabIndex((key - 0x31) as usize)),
                 0x39 => Some(PvShortcut::TabLast),
                 _ => None,
@@ -6118,6 +6270,40 @@ struct UndockWin {
     chrome: HqWebView,
     /// True while an open HTML popup/panel owns the whole window's input area.
     full: Rc<Cell<bool>>,
+}
+
+/// An extra standalone browser window (`window_id >= 1`) with its own chrome, host, and overlays.
+struct DetachedWin {
+    id: u64,
+    win: HqWin,
+    chrome: HqWebView,
+    host: HqHost,
+    split_host: HqHost,
+    status_pill: HqStatusPill,
+    split_chip: HqStatusPill,
+    split_frame: HqSplitFrame,
+    split_hint: HqSplitHint,
+    find_bar: HqFindBar,
+    full: Rc<Cell<bool>>,
+    meta_ver: Cell<u64>,
+    active: Cell<u64>,
+    overlay: Cell<bool>,
+    find_open: Cell<bool>,
+    find_query: RefCell<String>,
+    html_fullscreen: Cell<bool>,
+    was_win_fullscreen: Cell<bool>,
+    host_rect: Cell<HqRect>,
+    area_rect: Cell<HqRect>,
+    split_narrow: Cell<bool>,
+    split_wide: Cell<bool>,
+    split_hint_edge: RefCell<String>,
+    vtab_hover: Cell<bool>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PopupOrigin {
+    Tab(u64),
+    Win(u64),
 }
 
 /// A rounded-rectangle cairo region (1px scanlines) used to clip the frameless browser window.
@@ -6336,7 +6522,7 @@ struct PreviewCtl {
     split_host: HqHost,
     window: HqWin,
     chat: Rc<RefCell<Option<HqWebView>>>,
-    popups: mpsc::Sender<(String, bool, u64, bool)>,
+    popups: mpsc::Sender<(String, bool, u64, bool, PopupOrigin)>,
     /// JS channel to the chat UI; panel callbacks are mirrored to the detached chrome by the pump.
     js_tx: mpsc::Sender<String>,
     /// Shared QtWebEngine profile for normal tabs.
@@ -6357,6 +6543,10 @@ struct PreviewCtl {
     last_identity_sig: Rc<RefCell<String>>,
     /// Set while the browser lives in its own top-level window.
     undock: Rc<RefCell<Option<UndockWin>>>,
+    /// Extra standalone browser windows (`window_id >= 1`).
+    extra_wins: Rc<RefCell<Vec<Rc<DetachedWin>>>>,
+    /// Monotonic id allocator for extra detached windows (starts at 1).
+    win_next: Rc<Cell<u64>>,
     /// Inlined app HTML, reused for the detached window's chrome webview.
     html: Rc<String>,
     /// Native Qt status pill floating bottom-left over the page while loading/hovering.
@@ -6375,6 +6565,8 @@ struct PreviewCtl {
     pip: Rc<RefCell<Option<PipWin>>>,
     /// Optional Secure Vault bridge state (memory only: port + browser token).
     vault: VaultShared,
+    /// Session cache of fetched TLS certificate JSON keyed by lowercase host[:port].
+    site_certs: Rc<RefCell<HashMap<String, Value>>>,
     /// Replies destined for a page's own webview (`window.__svReply(id, json)`).
     page_tx: mpsc::Sender<(u64, String)>,
 }
@@ -6899,6 +7091,8 @@ fn ask_permission(parent: &HqWin, req: HqPermReq, kind_key: &str, host: &str) {
         "geolocation" => "موقعیت مکانی",
         "notifications" => "اعلان‌ها",
         "pointer_lock" => "قفل نشانگر ماوس",
+        "clipboard" => "کلیپ‌بورد",
+        "local_fonts" => "فونت‌های محلی",
         _ => {
             req.reply(false);
             return;
@@ -11148,7 +11342,59 @@ fn pv_zoom_shortcut(key: u32, sc: u32, mods: u32) -> Option<i32> {
 }
 
 impl PreviewCtl {
-    fn eval_chrome(&self, js: &str) {
+    fn extra_win(&self, win_id: u64) -> Option<Rc<DetachedWin>> {
+        if win_id == 0 { return None; }
+        self.extra_wins.borrow().iter().find(|w| w.id == win_id).cloned()
+    }
+    fn host_for(&self, win_id: u64) -> HqHost {
+        self.extra_win(win_id).map(|w| w.host.clone()).unwrap_or_else(|| self.host.clone())
+    }
+    fn split_host_for(&self, win_id: u64) -> HqHost {
+        self.extra_win(win_id).map(|w| w.split_host.clone()).unwrap_or_else(|| self.split_host.clone())
+    }
+    fn parent_window_for(&self, win_id: u64) -> HqWin {
+        if let Some(dw) = self.extra_win(win_id) {
+            dw.win.clone()
+        } else {
+            self.active_parent_window()
+        }
+    }
+    fn tab_window_id(&self, tab_id: u64) -> Option<u64> {
+        self.st.borrow().tabs.iter().find(|t| t.id == tab_id).map(|t| t.window_id)
+    }
+    fn active_id_in(&self, win_id: u64) -> Option<u64> {
+        if win_id == 0 {
+            return self.active_id();
+        }
+        let dw = self.extra_win(win_id)?;
+        let aid = dw.active.get();
+        let s = self.st.borrow();
+        if s.tabs.iter().any(|t| t.id == aid && t.window_id == win_id) {
+            Some(aid)
+        } else {
+            s.tabs.iter().find(|t| t.window_id == win_id).map(|t| t.id)
+        }
+    }
+    fn eval_window(&self, win_id: u64, js: &str) {
+        if win_id >= 1 {
+            if let Some(dw) = self.extra_win(win_id) {
+                dw.chrome.eval(js);
+            }
+            return;
+        }
+        if let Some(u) = &*self.undock.borrow() {
+            u.chrome.eval(js);
+        } else if let Some(chat) = &*self.chat.borrow() {
+            chat.eval(js);
+        }
+    }
+    fn eval_window_all_chrome(&self, win_id: u64, js: &str) {
+        if win_id >= 1 {
+            if let Some(dw) = self.extra_win(win_id) {
+                dw.chrome.eval(js);
+            }
+            return;
+        }
         if let Some(chat) = &*self.chat.borrow() {
             chat.eval(js);
         }
@@ -11156,9 +11402,32 @@ impl PreviewCtl {
             u.chrome.eval(js);
         }
     }
-    /// Evaluate JS only in the detached browser window's chrome webview (when open).
+    fn eval_chrome(&self, js: &str) {
+        if let Some(chat) = &*self.chat.borrow() {
+            chat.eval(js);
+        }
+        if let Some(u) = &*self.undock.borrow() {
+            u.chrome.eval(js);
+        }
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            dw.chrome.eval(js);
+        }
+    }
+    /// Evaluate JS only in the detached browser window(s)' chrome webviews (when open).
     fn eval_detached(&self, js: &str) {
         if let Some(u) = &*self.undock.borrow() { u.chrome.eval(js); }
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            dw.chrome.eval(js);
+        }
+    }
+    fn set_find_bar_dark_all(&self, dark: bool) {
+        self.find_bar.set_dark(dark);
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            dw.find_bar.set_dark(dark);
+        }
     }
     /// Secure Vault notes have their dialog in whichever window the user is looking at.
     fn eval_notes_ui(&self, js: &str) {
@@ -11211,10 +11480,15 @@ impl PreviewCtl {
         self.select(id);
         self.show();
     }
-    /// Remove a page view from both native stacks (it may currently live in either split pane).
+    /// Remove a page view from every native host stack (main, split, and extra detached windows).
     fn remove_webview_all(&self, wv: &HqWebView) {
         self.host.remove_webview(wv);
         self.split_host.remove_webview(wv);
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            dw.host.remove_webview(wv);
+            dw.split_host.remove_webview(wv);
+        }
     }
     fn split_partner(&self, id: u64) -> Option<u64> {
         let s = self.st.borrow();
@@ -11273,7 +11547,8 @@ impl PreviewCtl {
             };
             let ua = ta.url.borrow();
             let ub = tb.url.borrow();
-            if ta.session != tb.session
+            if ta.window_id != tb.window_id
+                || (ta.window_id == 0 && ta.session != tb.session)
                 || !split_eligible(ta.kind, ta.private, ta.pinned, &ua)
                 || !split_eligible(tb.kind, tb.private, tb.pinned, &ub)
             {
@@ -11518,11 +11793,222 @@ impl PreviewCtl {
     }
     /// Update the opaque window backdrop after a light/dark switch.
     fn refresh_detached_backdrop(&self) {
+        let dark = resolved_browser_theme(&load_config()) == "dark";
+        let (r, g, b) = browser_backdrop_rgb(dark);
         if let Some(u) = &*self.undock.borrow() {
-            let dark = resolved_browser_theme(&load_config()) == "dark";
-            let (r, g, b) = browser_backdrop_rgb(dark);
             u.win.set_backdrop(true, r, g, b);
         }
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            dw.win.set_backdrop(true, r, g, b);
+        }
+    }
+    fn current_vtab_strip_in(&self, win_id: u64) -> i32 {
+        if win_id == 0 {
+            return self.current_vtab_strip();
+        }
+        let Some(dw) = self.extra_win(win_id) else { return 0; };
+        let (vertical, collapsed, vtab_w) = {
+            let s = self.st.borrow();
+            (s.vertical, s.vtab_collapsed, s.vtab_width)
+        };
+        let avail_w = dw.win.size().0;
+        vtab_strip_width(vertical, collapsed, dw.vtab_hover.get(), vtab_w, avail_w)
+    }
+    fn split_active_pair_in(&self, win_id: u64) -> Option<(u64, u64, bool, f64)> {
+        if win_id == 0 {
+            return self.split_active_pair();
+        }
+        let dw = self.extra_win(win_id)?;
+        let aid = dw.active.get();
+        let s = self.st.borrow();
+        let active = s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id)?;
+        if active.split == 0 || active.split == active.id {
+            return None;
+        }
+        let partner = s.tabs.iter().find(|t| t.id == active.split && t.window_id == win_id)?;
+        if partner.split != active.id {
+            return None;
+        }
+        let ai = s.tabs.iter().position(|t| t.id == active.id)?;
+        let pi = s.tabs.iter().position(|t| t.id == partner.id)?;
+        let (left, right) = if ai < pi { (active.id, partner.id) } else { (partner.id, active.id) };
+        Some((left, right, active.split_axis, split_ratio_clamp(active.split_ratio)))
+    }
+    fn split_should_narrow_in(&self, win_id: u64) -> bool {
+        if win_id == 0 {
+            return self.split_should_narrow();
+        }
+        let Some(dw) = self.extra_win(win_id) else { return false; };
+        let ww = dw.win.size().0;
+        let strip = self.current_vtab_strip_in(win_id);
+        let width_device = (ww - strip).max(160);
+        (width_device as f64) < SPLIT_NARROW_W as f64
+    }
+    fn split_renderable_in(&self, win_id: u64, id: u64) -> bool {
+        if win_id == 0 {
+            return self.split_renderable(id);
+        }
+        let pip_id = match self.pip.borrow().as_ref() {
+            Some(p) => match (&p.kind, p.source) {
+                (PipKind::Reparent { .. }, PipSource::Web(pid)) => Some(pid),
+                _ => None,
+            },
+            None => None,
+        };
+        let s = self.st.borrow();
+        let Some(t) = s.tabs.iter().find(|t| t.id == id && t.window_id == win_id) else { return false; };
+        let url = t.url.borrow();
+        t.kind == "web"
+            && !url.is_empty()
+            && url.as_str() != "about:blank"
+            && t.error.borrow().is_none()
+            && !t.unloaded.get()
+            && !t.private
+            && pip_id != Some(id)
+    }
+    fn split_active_ready_in(&self, win_id: u64) -> Option<u64> {
+        if win_id == 0 {
+            return self.split_active_ready();
+        }
+        let id = self.active_id_in(win_id)?;
+        let eligible = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == id && t.window_id == win_id).map(|t| {
+                split_eligible(t.kind, t.private, t.pinned, &t.url.borrow())
+            }).unwrap_or(false)
+        };
+        if eligible && self.split_renderable_in(win_id, id) { Some(id) } else { None }
+    }
+    fn split_flags_in(&self, win_id: u64) -> (bool, bool) {
+        if win_id == 0 {
+            return self.split_flags();
+        }
+        let Some(dw) = self.extra_win(win_id) else { return (false, false); };
+        let pair = self.split_active_pair_in(win_id);
+        let overlay = dw.overlay.get();
+        let html_fs = dw.html_fullscreen.get();
+        let narrow = pair.is_some() && !html_fs && self.split_should_narrow_in(win_id);
+        let wide = pair.is_some()
+            && !html_fs
+            && !overlay
+            && !narrow
+            && pair.map(|(l, r, _, _)| self.split_renderable_in(win_id, l) && self.split_renderable_in(win_id, r)).unwrap_or(false);
+        (narrow, wide)
+    }
+    fn hide_split_hint_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.hide_split_hint();
+            return;
+        }
+        if let Some(dw) = self.extra_win(win_id) {
+            let was = !std::mem::take(&mut *dw.split_hint_edge.borrow_mut()).is_empty();
+            if was {
+                dw.split_hint.hide();
+            }
+        }
+    }
+    fn show_detach_hint_in(&self, win_id: u64, show: bool) {
+        if !show {
+            self.hide_split_hint_in(win_id);
+            return;
+        }
+        let cfg = load_config();
+        let fa = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let label = if fa { "باز کردن در پنجرهٔ جدید" } else { "Open in new window" };
+        let (area, html_fs, open) = if let Some(dw) = self.extra_win(win_id) {
+            (dw.area_rect.get(), dw.html_fullscreen.get(), true)
+        } else {
+            let s = self.st.borrow();
+            (s.area_rect, s.html_fullscreen, s.open || s.undocked)
+        };
+        if !open || html_fs || area.width() <= 0 || area.height() <= 0 {
+            self.hide_split_hint_in(win_id);
+            return;
+        }
+        let pad_x = (area.width() / 8).clamp(16, 80);
+        let pad_y = (area.height() / 8).clamp(16, 60);
+        let x = area.x() + pad_x;
+        let y = area.y() + pad_y;
+        let w = (area.width() - pad_x * 2).max(120);
+        let h = (area.height() - pad_y * 2).max(80);
+        if let Some(dw) = self.extra_win(win_id) {
+            *dw.split_hint_edge.borrow_mut() = "detach".into();
+            dw.split_hint.show(x, y, w, h, label, dark);
+        } else {
+            self.st.borrow_mut().split_hint_edge = "detach".into();
+            self.split_hint.show(x, y, w, h, label, dark);
+        }
+    }
+    fn sync_split_overlays_in(&self, win_id: u64, wide: bool, active_id: u64, partner_id: u64) {
+        if win_id == 0 {
+            self.sync_split_overlays(wide, active_id, partner_id);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        if !wide {
+            dw.split_frame.set_visible(false);
+            dw.split_chip.update_right("", false, 0, 0, 1, false, false);
+            return;
+        }
+        let cfg = load_config();
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let (win_w, win_h) = dw.win.size();
+        let (area, stacked, ratio, active_first, partner_url, partner_title) = {
+            let s = self.st.borrow();
+            let ai = s.tabs.iter().position(|t| t.id == active_id);
+            let pi = s.tabs.iter().position(|t| t.id == partner_id);
+            let (Some(ai), Some(pi)) = (ai, pi) else {
+                dw.split_frame.set_visible(false);
+                dw.split_chip.update_right("", false, 0, 0, 1, false, false);
+                return;
+            };
+            let (stacked, ratio) = s.tabs.iter().find(|t| t.id == active_id)
+                .map(|t| (t.split_axis, split_ratio_clamp(t.split_ratio)))
+                .unwrap_or((false, 0.5));
+            let (url, title) = s.tabs.iter().find(|t| t.id == partner_id)
+                .map(|t| (t.url.borrow().clone(), t.title.borrow().clone()))
+                .unwrap_or_default();
+            (dw.area_rect.get(), stacked, ratio, ai < pi, url, title)
+        };
+        let (r1, r2) = split_pane_rects(area, stacked, ratio);
+        let (active_rect, inactive_rect) = if active_first { (r1, r2) } else { (r2, r1) };
+        let (ar, ag, ab) = self.split_accent_rgb(&cfg);
+        dw.split_frame.set_rect(active_rect);
+        dw.split_frame.set_color(ar, ag, ab);
+        dw.split_frame.set_visible(true);
+        let chip_text = if !partner_url.is_empty() && partner_url != "about:blank" {
+            partner_url
+        } else if !partner_title.trim().is_empty() {
+            partner_title
+        } else {
+            tab_caption("")
+        };
+        let right_px = (win_w - (inactive_rect.x() + inactive_rect.width())) + 10;
+        let bottom_px = (win_h - (inactive_rect.y() + inactive_rect.height())) + 10;
+        let maxw = (inactive_rect.width() - 20).max(40);
+        dw.split_chip.update_right(&chip_text, false, right_px, bottom_px, maxw, true, dark);
+    }
+    fn chrome_extra_h_in(&self, win_id: u64) -> i32 {
+        if win_id == 0 {
+            return self.chrome_extra_h();
+        }
+        let Some(dw) = self.extra_win(win_id) else { return 0; };
+        let (bmbar, cred) = {
+            let s = self.st.borrow();
+            (s.show_bmbar, s.pending_cred.is_some())
+        };
+        let split_bar = self.split_active_pair_in(win_id).is_some()
+            && !dw.html_fullscreen.get()
+            && self.split_should_narrow_in(win_id);
+        (if bmbar { 26 } else { 0 })
+            + (if cred { 30 } else { 0 })
+            + (if split_bar { SPLIT_BAR_H } else { 0 })
+    }
+    fn sync_bmbar_all(&self) {
+        self.apply_geometry_all();
+        self.sync_find_pos_all();
     }
     fn set_bmbar(&self, on: bool, persist_cfg: bool) {
         let changed = {
@@ -11543,7 +12029,7 @@ impl PreviewCtl {
                 json!({ "showBookmarksBar": on })
             ));
         }
-        self.sync_host_top();
+        self.sync_bmbar_all();
         self.push_state();
     }
     fn set_statusbar(&self, on: bool, persist_cfg: bool) {
@@ -11565,8 +12051,8 @@ impl PreviewCtl {
                 json!({ "showStatusBar": on })
             ));
         }
-        self.apply_geometry();
-        self.sync_status();
+        self.sync_bmbar_all();
+        self.sync_status_all();
         self.push_state();
     }
     fn toggle_proxy(&self) {
@@ -11651,6 +12137,51 @@ impl PreviewCtl {
         }
         self.eval_chrome("window.__pvDataCleared && window.__pvDataCleared()");
     }
+    fn sync_permission_all_profiles(&self, host: &str, kind: &str, state: i32) {
+        let h = host.trim().to_ascii_lowercase();
+        if h.is_empty() || kind.is_empty() {
+            return;
+        }
+        let https_origin = format!("https://{h}");
+        let http_origin = format!("http://{h}");
+        for p in self.distinct_profiles() {
+            p.set_permission(&https_origin, kind, state);
+            p.set_permission(&http_origin, kind, state);
+        }
+    }
+    fn emit_cert_manager_data(&self, eval: &dyn Fn(&str)) {
+        let exceptions = browser_db::cert_exception_list();
+        let custom_cas = browser_db::custom_ca_list();
+        let session_sites: Vec<Value> = self
+            .site_certs
+            .borrow()
+            .values()
+            .filter(|v| v["ok"].as_bool() == Some(true))
+            .map(|v| {
+                let leaf = v["chain"].as_array().and_then(|a| a.first());
+                json!({
+                    "host": v["host"],
+                    "port": v["port"],
+                    "protocol": v["protocol"],
+                    "verified": v["verified"],
+                    "subjectCn": leaf.and_then(|c| c["subject"]["displayName"].as_str()).unwrap_or(""),
+                    "issuerCn": leaf.and_then(|c| c["issuer"]["displayName"].as_str()).unwrap_or(""),
+                    "notAfter": leaf.and_then(|c| c["notAfter"].as_str()).unwrap_or(""),
+                    "sha256": leaf.and_then(|c| c["sha256"].as_str()).unwrap_or(""),
+                    "data": v,
+                })
+            })
+            .collect();
+        let payload = json!({
+            "exceptions": exceptions,
+            "customCas": custom_cas,
+            "sessionSites": session_sites,
+        });
+        eval(&format!(
+            "window.__pvCertManagerData && window.__pvCertManagerData({})",
+            serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into())
+        ));
+    }
     fn clear_site_data(&self, host: &str) {
         let target = normalize_cred_host(host);
         if target.is_empty() { return; }
@@ -11669,12 +12200,12 @@ impl PreviewCtl {
             self.window.clone()
         }
     }
-    fn show_popup_menu(&self, msg: &Value) {
+    fn show_popup_menu_in(&self, win_id: u64, msg: &Value) {
         let Some(items) = msg["items"].as_array() else { return };
         let menu_id = msg["id"].as_u64().unwrap_or(0);
         let rtl = msg["rtl"].as_bool().unwrap_or(false);
         let align_end = msg["alignEnd"].as_bool().unwrap_or(false);
-        let parent = self.active_parent_window();
+        let parent = self.parent_window_for(win_id);
         let (pw_i, ph_i) = parent.size();
         let pw = pw_i.max(1) as f64;
         let ph = ph_i.max(1) as f64;
@@ -11693,11 +12224,7 @@ impl PreviewCtl {
                 menu_id,
                 serde_json::to_string(item_id).unwrap_or_else(|_| "\"\"".into())
             );
-            if let Some(u) = &*pv.undock.borrow() {
-                u.chrome.eval(&js);
-            } else if let Some(chat) = &*pv.chat.borrow() {
-                chat.eval(&js);
-            }
+            pv.eval_window(win_id, &js);
         });
     }
     fn open_local_path(&self, path: &Path) -> u64 {
@@ -11716,16 +12243,51 @@ impl PreviewCtl {
         }
         id
     }
-    /// Unified IPC handler for all `pv_*` browser commands (shared between chat and detached window).
     fn handle_browser_ipc(&self, msg: &Value, eval: &dyn Fn(&str)) -> bool {
         match msg["cmd"].as_str().unwrap_or("") {
+            "copy" => {
+                let text = msg["text"].as_str().unwrap_or("");
+                qt_ffi::clipboard_set_text(text);
+                true
+            }
+            _ => self.handle_browser_ipc_in(0, msg, eval),
+        }
+    }
+    /// Unified IPC handler for all `pv_*` browser commands (shared between chat, undock, and extra windows).
+    fn handle_browser_ipc_in(&self, win_id: u64, msg: &Value, eval: &dyn Fn(&str)) -> bool {
+        match msg["cmd"].as_str().unwrap_or("") {
+            "pv_detach_tab" => {
+                if let Some(tab) = msg["tab"].as_u64() {
+                    let _ = self.detach_tab(tab);
+                }
+            }
+            "pv_move_tab_window" => {
+                if let (Some(tab), Some(dst)) = (msg["tab"].as_u64(), msg["window"].as_u64()) {
+                    let _ = self.move_tab_to_window(tab, dst);
+                }
+            }
+            "pv_merge_window" => {
+                let dst = msg["window"].as_u64().unwrap_or(0);
+                if win_id >= 1 {
+                    let _ = self.merge_window_to(win_id, dst);
+                }
+            }
+            "pv_new_window" => {
+                let url = msg["url"].as_str();
+                let priv_flag = msg["private"].as_bool().unwrap_or(false);
+                let _ = self.new_browser_window(url, priv_flag);
+            }
+            "pv_detach_hint" => {
+                let show = msg["show"].as_bool().unwrap_or(false);
+                self.show_detach_hint_in(win_id, show);
+            }
             "pv_files_tab" => {
                 self.st.borrow_mut().files_open = None;
-                let _ = self.open_kind_tab("files");
+                let _ = self.open_kind_tab_in(win_id, "files");
             }
-            "pv_git_tab" => { let _ = self.open_kind_tab("git"); }
-            "pv_downloads_tab" => { let _ = self.open_internal_tab("downloads", "hermes://downloads"); }
-            "pv_bookmarks_tab" => { let _ = self.open_internal_tab("bookmarks", "hermes://bookmarks"); }
+            "pv_git_tab" => { let _ = self.open_kind_tab_in(win_id, "git"); }
+            "pv_downloads_tab" => { let _ = self.open_internal_tab_in(win_id, "downloads", "hermes://downloads"); }
+            "pv_bookmarks_tab" => { let _ = self.open_internal_tab_in(win_id, "bookmarks", "hermes://bookmarks"); }
             "pv_history_tab" => {
                 let view = msg["view"].as_str().unwrap_or("");
                 let url = match view {
@@ -11733,7 +12295,7 @@ impl PreviewCtl {
                     "perms" | "permissions" => "hermes://history/permissions",
                     _ => "hermes://history",
                 };
-                let _ = self.open_internal_tab("history", url);
+                let _ = self.open_internal_tab_in(win_id, "history", url);
             }
             "pv_settings_tab" => {
                 let section = msg["section"].as_str().unwrap_or("");
@@ -11742,7 +12304,7 @@ impl PreviewCtl {
                 } else {
                     format!("hermes://settings/{section}")
                 };
-                let _ = self.open_internal_tab("settings", &url);
+                let _ = self.open_internal_tab_in(win_id, "settings", &url);
             }
             "pv_egress_ip" => {
                 let host = identity_norm_host(msg["host"].as_str().unwrap_or(""));
@@ -11781,9 +12343,10 @@ impl PreviewCtl {
             "pv_set_internal_url" => {
                 let raw = msg["url"].as_str().unwrap_or("").trim();
                 if let Some((kind, canonical)) = parse_internal_page_url(raw) {
+                    let aid = self.active_id_in(win_id).unwrap_or(0);
                     let updated = {
                         let s = self.st.borrow();
-                        if let Some(t) = s.tabs.iter().find(|t| t.id == s.active && t.kind == kind) {
+                        if let Some(t) = s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id && t.kind == kind) {
                             let mut u = t.url.borrow_mut();
                             if *u != canonical {
                                 *u = canonical;
@@ -11801,18 +12364,18 @@ impl PreviewCtl {
                     }
                 }
             }
-            "pv_popup_menu" => self.show_popup_menu(msg),
+            "pv_popup_menu" => self.show_popup_menu_in(win_id, msg),
             "pv_open_file" => {
                 let raw = msg["path"].as_str().unwrap_or("").trim();
                 if !raw.is_empty() {
                     if let Some(site) = local_site_url(raw) {
                         if msg["new_tab"].as_bool().unwrap_or(false) {
-                            self.open_url(&site, true);
-                        } else if let Some(id) = self.active_id() {
+                            self.open_url_in(win_id, &site, true);
+                        } else if let Some(id) = self.active_id_in(win_id) {
                             self.load_tab(id, &site);
-                            self.show();
+                            if win_id == 0 { self.show(); }
                         } else {
-                            self.open_url(&site, true);
+                            self.open_url_in(win_id, &site, true);
                         }
                         return true;
                     }
@@ -11823,22 +12386,22 @@ impl PreviewCtl {
             "pv_navigate" => {
                 let raw = msg["url"].as_str().unwrap_or("").trim();
                 if let Some((kind, canonical)) = parse_internal_page_url(raw) {
-                    let _ = self.open_internal_tab(kind, &canonical);
+                    let _ = self.open_internal_tab_in(win_id, kind, &canonical);
                     return true;
                 }
                 if raw.eq_ignore_ascii_case("hermes://files") {
                     self.st.borrow_mut().files_open = None;
-                    let _ = self.open_kind_tab("files");
+                    let _ = self.open_kind_tab_in(win_id, "files");
                     return true;
                 }
                 if let Some(site) = local_site_url(raw) {
                     if msg["new_tab"].as_bool().unwrap_or(false) {
-                        self.open_url(&site, true);
-                    } else if let Some(id) = self.active_id() {
+                        self.open_url_in(win_id, &site, true);
+                    } else if let Some(id) = self.active_id_in(win_id) {
                         self.load_tab(id, &site);
-                        self.show();
+                        if win_id == 0 { self.show(); }
                     } else {
-                        self.open_url(&site, true);
+                        self.open_url_in(win_id, &site, true);
                     }
                     return true;
                 }
@@ -11848,17 +12411,17 @@ impl PreviewCtl {
                 }
                 let url = normalize_url(raw);
                 if !url.is_empty() {
-                    if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url(&url, true); }
-                    else if let Some(id) = self.active_id() { self.load_tab(id, &url); self.show(); }
-                    else { self.open_url(&url, true); }
+                    if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url_in(win_id, &url, true); }
+                    else if let Some(id) = self.active_id_in(win_id) { self.load_tab(id, &url); if win_id == 0 { self.show(); } }
+                    else { self.open_url_in(win_id, &url, true); }
                 }
             }
-            "pv_back" => { let _ = self.nav_tab(None, "back"); }
-            "pv_forward" => { let _ = self.nav_tab(None, "forward"); }
-            "pv_stop" => { self.with_tab(None, |t| if t.kind == "web" { t.wv.stop(); }); }
-            "pv_reload" => { let _ = self.nav_tab(None, "reload"); }
+            "pv_back" => { let _ = self.nav_tab(self.active_id_in(win_id), "back"); }
+            "pv_forward" => { let _ = self.nav_tab(self.active_id_in(win_id), "forward"); }
+            "pv_stop" => { self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.stop(); }); }
+            "pv_reload" => { let _ = self.nav_tab(self.active_id_in(win_id), "reload"); }
             "pv_reload_hard" => {
-                let retry_url = self.with_tab(None, |t| {
+                let retry_url = self.with_tab(self.active_id_in(win_id), |t| {
                     if t.kind != "web" {
                         return None;
                     }
@@ -11872,7 +12435,7 @@ impl PreviewCtl {
                 }).flatten();
                 if let Some((wv, u)) = retry_url {
                     wv.load_url(&u);
-                    self.sync_content();
+                    self.sync_content_in(win_id);
                     self.push_state();
                 }
             }
@@ -11881,20 +12444,30 @@ impl PreviewCtl {
                 if !q.is_empty() {
                     let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
                     let url = search_url(q, &engine);
-                    if let Some(id) = self.active_id() {
+                    if let Some(id) = self.active_id_in(win_id) {
                         self.load_tab(id, &url);
-                        self.show();
+                        if win_id == 0 { self.show(); }
                     } else {
-                        self.open_url(&url, true);
+                        self.open_url_in(win_id, &url, true);
                     }
                 }
             }
-            "pv_reopen_tab" => self.reopen_closed_tab(),
-            "pv_print" => self.print_active_tab(),
-            "pv_find_open" => self.find_open(),
-            "pv_find" => self.find_query(msg["query"].as_str().unwrap_or("")),
-            "pv_find_step" => self.find_step(msg["next"].as_bool().unwrap_or(true)),
-            "pv_find_close" => self.find_close(),
+            "pv_reopen_tab" => self.reopen_closed_tab_in(win_id),
+            "pv_print" => {
+                let aid = self.active_id_in(win_id);
+                let wv = {
+                    let s = self.st.borrow();
+                    aid.and_then(|id| s.tabs.iter().find(|t| t.id == id && t.kind == "web").map(|t| t.wv.clone()))
+                };
+                if let Some(wv) = wv {
+                    let parent = self.parent_window_for(win_id);
+                    wv.print(&parent);
+                }
+            }
+            "pv_find_open" => self.find_open_in(win_id),
+            "pv_find" => self.find_query_in(win_id, msg["query"].as_str().unwrap_or("")),
+            "pv_find_step" => self.find_step_in(win_id, msg["next"].as_bool().unwrap_or(true)),
+            "pv_find_close" => self.find_close_in(win_id),
             "pv_adblock_toggle" => {
                 let next = !self.st.borrow().adblock;
                 self.set_adblock(next, true);
@@ -11908,14 +12481,14 @@ impl PreviewCtl {
                 self.set_statusbar(next, true);
             }
             "pv_proxy_toggle" => self.toggle_proxy(),
-            "pv_zoom" => self.zoom_tab(None, msg["dir"].as_i64().unwrap_or(0) as i32),
-            "pv_zoom_set" => self.set_zoom_factor(None, msg["zoom"].as_f64().unwrap_or(1.0)),
-            "pv_new_tab" => self.new_tab(),
-            "pv_new_private_tab" => self.new_private_tab(),
+            "pv_zoom" => self.zoom_tab(self.active_id_in(win_id), msg["dir"].as_i64().unwrap_or(0) as i32),
+            "pv_zoom_set" => self.set_zoom_factor(self.active_id_in(win_id), msg["zoom"].as_f64().unwrap_or(1.0)),
+            "pv_new_tab" => self.new_tab_in_win(win_id, 0),
+            "pv_new_private_tab" => self.new_private_tab_in_win(win_id),
             "pv_new_tab_in" => {
                 if let Some(cid) = msg["container"].as_u64() {
                     let valid = cid == 0 || self.st.borrow().containers.iter().any(|c| c.id == cid);
-                    if valid { self.new_tab_in(cid); }
+                    if valid { self.new_tab_in_win(win_id, cid); }
                 }
             }
             "pv_move_tab" => {
@@ -11941,10 +12514,14 @@ impl PreviewCtl {
             }
             "pv_select_tab" => {
                 if let Some(id) = msg["tab"].as_u64() {
-                    self.select(id);
-                    self.show();
-                    if let Some(u) = &*self.undock.borrow() {
-                        u.win.present();
+                    let wid = self.tab_window_id(id).unwrap_or(0);
+                    if wid >= 1 {
+                        self.select_in(wid, id);
+                        self.present_window(wid);
+                    } else {
+                        self.select(id);
+                        self.show();
+                        self.present_window(0);
                     }
                 }
             }
@@ -12026,7 +12603,7 @@ impl PreviewCtl {
                 self.set_vtab_width(w);
             }
             "pv_vtab_hover" => {
-                self.set_vtab_hover(msg["hover"].as_bool().unwrap_or(false));
+                self.set_vtab_hover_in(win_id, msg["hover"].as_bool().unwrap_or(false));
             }
             "pv_set_config_key" => {
                 let key = msg["key"].as_str().unwrap_or("");
@@ -12114,6 +12691,7 @@ impl PreviewCtl {
                             let bt = resolved_browser_theme(&cfg);
                             let dark = bt == "dark";
                             apply_native_dark(dark);
+                            self.set_find_bar_dark_all(dark);
                             self.refresh_detached_backdrop();
                             self.set_tabs_background(dark);
                             dashboard::bump_theme_version();
@@ -12332,8 +12910,12 @@ impl PreviewCtl {
                 let right = msg["right"].as_u64().unwrap_or(0);
                 let stacked = msg["axis"].as_str() == Some("v");
                 if left != 0 && right != 0 && self.split_pair(left, right, stacked) {
-                    self.select(left);
-                    self.show();
+                    if win_id == 0 {
+                        self.select(left);
+                        self.show();
+                    } else {
+                        self.select_in(win_id, left);
+                    }
                     self.push_state();
                 } else {
                     self.push_state();
@@ -12341,7 +12923,7 @@ impl PreviewCtl {
             }
             "pv_split_axis" => {
                 let stacked = msg["axis"].as_str() == Some("v");
-                if let Some((left, right, _, _)) = self.split_active_pair() {
+                if let Some((left, right, _, _)) = self.split_active_pair_in(win_id) {
                     {
                         let mut s = self.st.borrow_mut();
                         for t in s.tabs.iter_mut() {
@@ -12350,12 +12932,12 @@ impl PreviewCtl {
                             }
                         }
                     }
-                    self.apply_geometry();
+                    self.apply_geometry_in(win_id);
                     self.push_state();
                 }
             }
             "pv_split_reverse" => {
-                if let Some((left, right, _, _)) = self.split_active_pair() {
+                if let Some((left, right, _, _)) = self.split_active_pair_in(win_id) {
                     {
                         let mut s = self.st.borrow_mut();
                         if let (Some(a), Some(b)) = (
@@ -12365,15 +12947,16 @@ impl PreviewCtl {
                             s.tabs.swap(a, b);
                         }
                     }
-                    self.apply_geometry();
+                    self.apply_geometry_in(win_id);
                     self.push_state();
                 }
             }
             "pv_split_separate" => {
                 if let Some(tab) = msg["tab"].as_u64() {
+                    let tw = self.tab_window_id(tab).unwrap_or(win_id);
                     self.split_clear(tab);
-                    self.apply_geometry();
-                    self.sync_content();
+                    self.apply_geometry_in(tw);
+                    self.sync_content_in(tw);
                     self.push_state();
                 }
             }
@@ -12386,7 +12969,7 @@ impl PreviewCtl {
             }
             "pv_split_ratio" => {
                 let ratio = split_ratio_clamp(msg["ratio"].as_f64().unwrap_or(0.5));
-                if let Some((left, right, _, _)) = self.split_active_pair() {
+                if let Some((left, right, _, _)) = self.split_active_pair_in(win_id) {
                     {
                         let mut s = self.st.borrow_mut();
                         for t in s.tabs.iter_mut() {
@@ -12395,7 +12978,7 @@ impl PreviewCtl {
                             }
                         }
                     }
-                    self.apply_geometry();
+                    self.apply_geometry_in(win_id);
                     self.schedule_save_session();
                 }
             }
@@ -12404,12 +12987,14 @@ impl PreviewCtl {
                 let cfg = load_config();
                 let want = cfg["pvSplitDrag"].as_bool().unwrap_or(true)
                     && matches!(edge, "left" | "right" | "bottom")
-                    && self.split_active_ready().is_some();
+                    && self.split_active_ready_in(win_id).is_some();
                 let mut shown = false;
                 if want {
-                    let (area, open, html_fs) = {
+                    let (area, open, html_fs) = if let Some(dw) = self.extra_win(win_id) {
+                        (dw.area_rect.get(), true, dw.html_fullscreen.get())
+                    } else {
                         let s = self.st.borrow();
-                        (s.area_rect, s.open, s.html_fullscreen)
+                        (s.area_rect, s.open || s.undocked, s.html_fullscreen)
                     };
                     if open && !html_fs && area.width() > 0 && area.height() > 0 {
                         let w2 = area.width() / 2;
@@ -12423,22 +13008,27 @@ impl PreviewCtl {
                             let fa = cfg["lang"].as_str() == Some("fa");
                             let label = if fa { "ایجاد نمای تقسیم‌شده" } else { "Create split view" };
                             let dark = resolved_browser_theme(&cfg) == "dark";
-                            self.st.borrow_mut().split_hint_edge = edge.to_string();
-                            self.split_hint.show(x, y, w, h, label, dark);
+                            if let Some(dw) = self.extra_win(win_id) {
+                                *dw.split_hint_edge.borrow_mut() = edge.to_string();
+                                dw.split_hint.show(x, y, w, h, label, dark);
+                            } else {
+                                self.st.borrow_mut().split_hint_edge = edge.to_string();
+                                self.split_hint.show(x, y, w, h, label, dark);
+                            }
                             shown = true;
                         }
                     }
                 }
                 if !shown {
-                    self.hide_split_hint();
+                    self.hide_split_hint_in(win_id);
                 }
             }
             "pv_split_drop" => {
                 let tab_id = msg["tab"].as_u64().unwrap_or(0);
                 let edge = msg["edge"].as_str().unwrap_or("");
-                self.hide_split_hint();
+                self.hide_split_hint_in(win_id);
                 let cfg = load_config();
-                let cur = self.st.borrow().active;
+                let cur = self.active_id_in(win_id).unwrap_or(0);
                 if cfg["pvSplitDrag"].as_bool().unwrap_or(true)
                     && tab_id != 0
                     && tab_id != cur
@@ -12447,7 +13037,7 @@ impl PreviewCtl {
                     let valid = {
                         let s = self.st.borrow();
                         let ok = |id: u64| {
-                            s.tabs.iter().find(|t| t.id == id).map(|t| {
+                            s.tabs.iter().find(|t| t.id == id && t.window_id == win_id).map(|t| {
                                 split_eligible(t.kind, t.private, t.pinned, &t.url.borrow())
                             }).unwrap_or(false)
                         };
@@ -12460,8 +13050,12 @@ impl PreviewCtl {
                             _ => self.split_pair(cur, tab_id, true),
                         };
                         if paired {
-                            self.select(tab_id);
-                            self.show();
+                            if win_id == 0 {
+                                self.select(tab_id);
+                                self.show();
+                            } else {
+                                self.select_in(win_id, tab_id);
+                            }
                             self.push_state();
                         }
                     }
@@ -12516,7 +13110,21 @@ impl PreviewCtl {
                     self.move_tab_to_session(tab, sid);
                 }
             }
-            "pv_bookmark_toggle" => self.toggle_bookmark(),
+            "pv_bookmark_toggle" => {
+                let aid = self.active_id_in(win_id);
+                let info = {
+                    let s = self.st.borrow();
+                    aid.and_then(|id| s.tabs.iter().find(|t| t.id == id && t.kind == "web")
+                        .map(|t| (t.url.borrow().clone(), t.title.borrow().clone())))
+                };
+                if let Some((url, title)) = info {
+                    if !url.is_empty() && url != "about:blank" {
+                        browser_db::bookmarks_toggle(&url, &title);
+                        self.bump_meta();
+                        self.push_state();
+                    }
+                }
+            }
             "pv_bookmark_remove" => {
                 if let Some(u) = msg["url"].as_str() { self.remove_bookmark(u); }
             }
@@ -12784,21 +13392,299 @@ impl PreviewCtl {
                 let kind = msg["kind"].as_str().unwrap_or("");
                 let allow = msg["allow"].as_bool().unwrap_or(false);
                 browser_db::perm_set(host, kind, allow);
+                self.sync_permission_all_profiles(host, kind, if allow { 1 } else { 0 });
                 let list = browser_db::perm_list();
+                let hlist = browser_db::perm_list_for_host(host);
+                let host_js = serde_json::to_string(&host.to_ascii_lowercase()).unwrap_or_else(|_| "\"\"".into());
                 eval(&format!(
-                    "window.__pvPerms && window.__pvPerms({})",
-                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                    "window.__pvPerms && window.__pvPerms({}); window.__pvSitePerms && window.__pvSitePerms({}, {});",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+                    host_js,
+                    serde_json::to_string(&hlist).unwrap_or_else(|_| "[]".into()),
                 ));
             }
             "pv_perm_delete" => {
                 let host = msg["host"].as_str().unwrap_or("");
                 let kind = msg["kind"].as_str().unwrap_or("");
                 browser_db::perm_delete(host, kind);
+                self.sync_permission_all_profiles(host, kind, -1);
                 let list = browser_db::perm_list();
+                let hlist = browser_db::perm_list_for_host(host);
+                let host_js = serde_json::to_string(&host.to_ascii_lowercase()).unwrap_or_else(|_| "\"\"".into());
                 eval(&format!(
-                    "window.__pvPerms && window.__pvPerms({})",
-                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                    "window.__pvPerms && window.__pvPerms({}); window.__pvSitePerms && window.__pvSitePerms({}, {});",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+                    host_js,
+                    serde_json::to_string(&hlist).unwrap_or_else(|_| "[]".into()),
                 ));
+            }
+            "pv_perms_reset_host" => {
+                let host = msg["host"].as_str().unwrap_or("");
+                browser_db::perm_delete_host(host);
+                for &k in KNOWN_PERM_KINDS {
+                    self.sync_permission_all_profiles(host, k, -1);
+                }
+                let list = browser_db::perm_list();
+                let host_js = serde_json::to_string(&host.to_ascii_lowercase()).unwrap_or_else(|_| "\"\"".into());
+                eval(&format!(
+                    "window.__pvPerms && window.__pvPerms({}); window.__pvSitePerms && window.__pvSitePerms({}, []);",
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+                    host_js,
+                ));
+            }
+            "pv_site_info" => {
+                let req_id = msg["id"].as_u64().unwrap_or(0);
+                let url = msg["url"].as_str().unwrap_or("").to_string();
+                let tab_id = msg["tabId"].as_u64();
+                let refresh = msg["refresh"].as_bool().unwrap_or(false);
+                let host_raw = msg["host"].as_str().unwrap_or("");
+                let host = if !host_raw.is_empty() {
+                    host_raw.trim().to_ascii_lowercase()
+                } else {
+                    origin_host(&url)
+                };
+                let port = parse_host_port(&url).map(|(_, p)| p).unwrap_or(443);
+                let cache_key = if port == 443 { host.clone() } else { format!("{host}:{port}") };
+                let perms = browser_db::perm_list_for_host(&host);
+                let exception = browser_db::cert_exception_get(&host);
+                let issue_val = self.st.borrow().tabs.iter()
+                    .find(|t| tab_id.map(|tid| t.id == tid).unwrap_or_else(|| t.id == self.st.borrow().active))
+                    .and_then(|t| t.cert_issue.borrow().clone())
+                    .map(|ci| {
+                        let chain: Value = serde_json::from_str(&ci.chain_json).unwrap_or_else(|_| json!([]));
+                        json!({
+                            "url": ci.url,
+                            "host": ci.host,
+                            "errType": ci.err_type,
+                            "description": ci.description,
+                            "overridable": ci.overridable,
+                            "overridden": ci.overridden,
+                            "sha256": ci.sha256,
+                            "chain": chain,
+                        })
+                    });
+                let cached = self.site_certs.borrow().get(&cache_key).cloned();
+                let payload = json!({
+                    "id": req_id,
+                    "host": host,
+                    "port": port,
+                    "url": url,
+                    "perms": perms,
+                    "exception": exception,
+                    "certIssue": issue_val,
+                    "certInfo": cached,
+                });
+                eval(&format!(
+                    "window.__pvSiteInfo && window.__pvSiteInfo({req_id}, {})",
+                    serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into())
+                ));
+                let is_https = url.to_ascii_lowercase().starts_with("https://");
+                if is_https && !host.is_empty() && (refresh || self.site_certs.borrow().get(&cache_key).is_none()) {
+                    let use_proxy = load_config()["proxyOn"].as_bool().unwrap_or(true)
+                        && !is_loopback_or_private_host(&host);
+                    let proxy = if use_proxy { Some(("127.0.0.1", PROXY_PORT)) } else { None };
+                    let ctl_c = self.clone();
+                    let ck = cache_key.clone();
+                    qt_ffi::cert_fetch(&host, port, proxy, move |raw_json| {
+                        if let Ok(v) = serde_json::from_str::<Value>(raw_json) {
+                            if v["ok"].as_bool() == Some(true) {
+                                ctl_c.site_certs.borrow_mut().insert(ck.clone(), v);
+                            }
+                        }
+                        ctl_c.eval_window(win_id, &format!(
+                            "window.__pvSiteCert && window.__pvSiteCert({req_id}, {})",
+                            raw_json
+                        ));
+                    });
+                }
+            }
+            "pv_cert_fetch" => {
+                let req_id = msg["id"].as_u64().unwrap_or(0);
+                let target = msg["target"].as_str().or_else(|| msg["host"].as_str()).unwrap_or("");
+                let explicit_port = msg["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p > 0);
+                let Some((host, parsed_port)) = parse_host_port(target) else {
+                    eval(&format!(
+                        "window.__pvCertFetched && window.__pvCertFetched({req_id}, {{\"ok\":false,\"error\":\"Invalid host\"}})"
+                    ));
+                    return true;
+                };
+                let port = explicit_port.unwrap_or(parsed_port);
+                let cache_key = if port == 443 { host.clone() } else { format!("{host}:{port}") };
+                let use_proxy = load_config()["proxyOn"].as_bool().unwrap_or(true)
+                    && !is_loopback_or_private_host(&host);
+                let proxy = if use_proxy { Some(("127.0.0.1", PROXY_PORT)) } else { None };
+                let ctl_c = self.clone();
+                qt_ffi::cert_fetch(&host, port, proxy, move |raw_json| {
+                    if let Ok(v) = serde_json::from_str::<Value>(raw_json) {
+                        if v["ok"].as_bool() == Some(true) {
+                            ctl_c.site_certs.borrow_mut().insert(cache_key.clone(), v);
+                        }
+                    }
+                    ctl_c.eval_window(win_id, &format!(
+                        "window.__pvCertFetched && window.__pvCertFetched({req_id}, {})",
+                        raw_json
+                    ));
+                });
+            }
+            "pv_cert_proceed" => {
+                let tab_id = msg["tabId"].as_u64();
+                let target = {
+                    let s = self.st.borrow();
+                    let active_id = if win_id >= 1 {
+                        self.extra_win(win_id).map(|dw| dw.active.get()).unwrap_or(0)
+                    } else {
+                        s.active
+                    };
+                    let tid = tab_id.unwrap_or(active_id);
+                    s.tabs.iter().find(|t| t.id == tid).and_then(|t| {
+                        let ci = t.cert_issue.borrow().clone()?;
+                        Some((t.id, t.wv.clone(), t.error.clone(), t.cert_issue.clone(), ci))
+                    })
+                };
+                if let Some((_tid, wv, err_rc, ci_rc, ci)) = target {
+                    if ci.overridable && !ci.sha256.is_empty() {
+                        let chain: Value = serde_json::from_str(&ci.chain_json).unwrap_or_else(|_| json!([]));
+                        let leaf = chain.as_array().and_then(|a| a.first());
+                        let subj_cn = leaf.and_then(|c| c["subject"]["displayName"].as_str()).unwrap_or("");
+                        let iss_cn = leaf.and_then(|c| c["issuer"]["displayName"].as_str()).unwrap_or("");
+                        let not_after = leaf.and_then(|c| c["notAfter"].as_str()).unwrap_or("");
+                        let pem = leaf.and_then(|c| c["pem"].as_str()).unwrap_or("");
+                        browser_db::cert_exception_set(
+                            &ci.host,
+                            &ci.sha256,
+                            ci.err_type,
+                            &ci.description,
+                            subj_cn,
+                            iss_cn,
+                            not_after,
+                            pem,
+                        );
+                        if let Some(cur) = ci_rc.borrow_mut().as_mut() {
+                            cur.overridden = true;
+                        }
+                        *err_rc.borrow_mut() = None;
+                        let reload_url = ci.url.clone();
+                        self.sync_content_in(win_id);
+                        if !reload_url.is_empty() {
+                            wv.load_url(&reload_url);
+                        } else {
+                            wv.reload();
+                        }
+                        self.push_state();
+                    }
+                }
+            }
+            "pv_cert_exception_remove" => {
+                let host = msg["host"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+                if !host.is_empty() {
+                    browser_db::cert_exception_delete(&host);
+                    for t in &self.st.borrow().tabs {
+                        let clear = t.cert_issue.borrow().as_ref()
+                            .map(|ci| ci.host == host)
+                            .unwrap_or(false);
+                        if clear {
+                            *t.cert_issue.borrow_mut() = None;
+                        }
+                    }
+                    self.emit_cert_manager_data(eval);
+                    self.push_state();
+                }
+            }
+            "pv_cert_manager_list" => {
+                self.emit_cert_manager_data(eval);
+            }
+            "pv_cert_system_cas" => {
+                let ctl_c = self.clone();
+                qt_ffi::cert_system_cas(move |raw_json| {
+                    ctl_c.eval_window(win_id, &format!(
+                        "window.__pvSystemCas && window.__pvSystemCas({})",
+                        raw_json
+                    ));
+                });
+            }
+            "pv_cert_system_ca_detail" => {
+                let sha256 = msg["sha256"].as_str().unwrap_or("");
+                let ctl_c = self.clone();
+                qt_ffi::cert_system_ca_detail(sha256, move |raw_json| {
+                    ctl_c.eval_window(win_id, &format!(
+                        "window.__pvCertViewerOpen && window.__pvCertViewerOpen({})",
+                        raw_json
+                    ));
+                });
+            }
+            "pv_cert_import_ca" => {
+                let parent = self.parent_window_for(win_id);
+                let paths = qt_ffi::file_dialog(
+                    &parent,
+                    0,
+                    "Import Certificate Authority",
+                    "",
+                    "",
+                    "Certificates (*.pem *.crt *.cer *.der);;All files (*)",
+                );
+                let Some(path) = paths.first() else { return true };
+                let Ok(bytes) = std::fs::read(path) else {
+                    self.eval_window(win_id, "window.__pvCertImportResult && window.__pvCertImportResult({ok:false,error:\"read_failed\",count:0})");
+                    return true;
+                };
+                let ctl_p = self.clone();
+                qt_ffi::cert_parse_data(&bytes, move |raw_json| {
+                    let parsed: Value = serde_json::from_str(raw_json).unwrap_or_else(|_| json!({"ok":false}));
+                    let mut count = 0usize;
+                    if let Some(certs) = parsed["certs"].as_array() {
+                        for c in certs {
+                            let sha = c["sha256"].as_str().unwrap_or("");
+                            let pem = c["pem"].as_str().unwrap_or("");
+                            if sha.is_empty() || pem.is_empty() { continue; }
+                            let scn = c["subject"]["displayName"].as_str().unwrap_or("");
+                            let sorg = c["subject"]["o"].as_str().unwrap_or("");
+                            let icn = c["issuer"]["displayName"].as_str().unwrap_or("");
+                            let nb = c["notBefore"].as_str().unwrap_or("");
+                            let na = c["notAfter"].as_str().unwrap_or("");
+                            browser_db::custom_ca_add(sha, scn, sorg, icn, nb, na, pem);
+                            count += 1;
+                        }
+                    }
+                    if count > 0 {
+                        load_custom_cas_into_qt();
+                    }
+                    let res = json!({ "ok": count > 0, "count": count });
+                    let res_s = serde_json::to_string(&res).unwrap_or_else(|_| "{\"ok\":false}".into());
+                    ctl_p.eval_window(win_id, &format!(
+                        "window.__pvCertImportResult && window.__pvCertImportResult({res_s})"
+                    ));
+                    ctl_p.emit_cert_manager_data(&|js| ctl_p.eval_window(win_id, js));
+                });
+            }
+            "pv_cert_delete_ca" => {
+                let sha256 = msg["sha256"].as_str().unwrap_or("");
+                if !sha256.is_empty() {
+                    browser_db::custom_ca_delete(sha256);
+                    load_custom_cas_into_qt();
+                    self.emit_cert_manager_data(eval);
+                }
+            }
+            "pv_cert_export" => {
+                let pem = msg["pem"].as_str().unwrap_or("").to_string();
+                let filename = msg["filename"].as_str().filter(|s| !s.is_empty()).unwrap_or("certificate.pem").to_string();
+                if !pem.is_empty() {
+                    let parent = self.parent_window_for(win_id);
+                    let paths = qt_ffi::file_dialog(
+                        &parent,
+                        2,
+                        "Export Certificate",
+                        "",
+                        &filename,
+                        "PEM Certificate (*.pem *.crt);;All files (*)",
+                    );
+                    if let Some(path) = paths.first() {
+                        let ok = std::fs::write(path, pem.as_bytes()).is_ok();
+                        self.eval_window(win_id, &format!(
+                            "window.__pvCertExported && window.__pvCertExported({})",
+                            if ok { "true" } else { "false" }
+                        ));
+                    }
+                }
             }
             "pv_clear_browsing_data" => {
                 let range_secs = msg["rangeSecs"].as_u64().unwrap_or(0);
@@ -13168,6 +14054,170 @@ impl PreviewCtl {
             self.find_bar.set_count(&format!("{idx} / {total}"));
         }
     }
+    fn sync_find_pos_all(&self) {
+        self.sync_find_pos();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            self.sync_find_pos_in(dw.id);
+        }
+    }
+    fn update_find_count_in(&self, win_id: u64, idx: u32, total: u32) {
+        if win_id == 0 {
+            self.update_find_count(idx, total);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let empty_q = dw.find_bar.text().is_empty();
+        if empty_q {
+            dw.find_bar.set_count("");
+        } else if total == 0 {
+            dw.find_bar.set_count("0 / 0");
+        } else if total >= u32::MAX {
+            dw.find_bar.set_count(&format!("{idx} / 1000+"));
+        } else {
+            dw.find_bar.set_count(&format!("{idx} / {total}"));
+        }
+    }
+    fn sync_find_pos_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.sync_find_pos();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        if dw.html_fullscreen.get() {
+            dw.find_bar.hide();
+            return;
+        }
+        let extra = self.chrome_extra_h_in(win_id);
+        let vertical = self.st.borrow().vertical;
+        let base = if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP };
+        dw.find_bar.set_pos(base + extra + 8, 14);
+    }
+    fn find_open_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.find_open();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let aid = self.active_id_in(win_id).unwrap_or(0);
+        let is_web = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id).map(|t| {
+                let u = t.url.borrow();
+                t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank"
+            }).unwrap_or(false)
+        };
+        if !is_web { return; }
+        let cfg = load_config();
+        let fa = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        dw.find_bar.set_dark(dark);
+        dw.find_open.set(true);
+        self.sync_find_pos_in(win_id);
+        dw.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
+        let q = dw.find_bar.text();
+        if !q.is_empty() {
+            self.find_query_in(win_id, &q);
+        }
+    }
+    fn find_query_in(&self, win_id: u64, q: &str) {
+        if win_id == 0 {
+            self.find_query(q);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        *dw.find_query.borrow_mut() = q.to_string();
+        let aid = self.active_id_in(win_id).unwrap_or(0);
+        let active = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id && t.kind == "web")
+                .map(|t| (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()))
+        };
+        let Some((wv, fidx, ftotal)) = active else { return; };
+        if q.is_empty() {
+            wv.find_stop();
+            fidx.set(0);
+            ftotal.set(0);
+            self.update_find_count_in(win_id, 0, 0);
+            return;
+        }
+        wv.find(q, true);
+    }
+    fn find_step_in(&self, win_id: u64, next: bool) {
+        if win_id == 0 {
+            self.find_step(next);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let q = dw.find_query.borrow().clone();
+        if q.is_empty() { return; }
+        let aid = self.active_id_in(win_id).unwrap_or(0);
+        let active = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id && t.kind == "web")
+                .map(|t| t.wv.clone())
+        };
+        if let Some(wv) = active {
+            wv.find(&q, next);
+        }
+    }
+    fn find_close_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.find_close();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        dw.find_open.set(false);
+        dw.find_bar.hide();
+        dw.find_bar.set_count("");
+        let aid = self.active_id_in(win_id).unwrap_or(0);
+        let active_wv = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id && t.kind == "web")
+                .map(|t| t.wv.clone())
+        };
+        if let Some(wv) = active_wv {
+            wv.find_stop();
+            wv.focus();
+        }
+    }
+    fn enter_html_fullscreen_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.enter_html_fullscreen();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        if dw.html_fullscreen.get() { return; }
+        dw.html_fullscreen.set(true);
+        self.hide_split_hint_in(win_id);
+        dw.status_pill.update("", false, 0, 0, false, false);
+        dw.find_bar.hide();
+        dw.was_win_fullscreen.set(is_fullscreen(&dw.win));
+        let (ww, hh) = dw.win.size();
+        self.set_host_rect_in(win_id, HqRect::new(0, 0, ww, hh));
+        dw.win.fullscreen();
+        self.sync_content_in(win_id);
+        self.push_state();
+    }
+    fn leave_html_fullscreen_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.leave_html_fullscreen();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        if !dw.html_fullscreen.get() { return; }
+        dw.html_fullscreen.set(false);
+        if !dw.was_win_fullscreen.get() { dw.win.unfullscreen(); }
+        self.apply_geometry_in(win_id);
+        self.sync_content_in(win_id);
+        self.sync_status_in(win_id);
+        self.sync_find_pos_in(win_id);
+        if dw.find_open.get() {
+            let fa = load_config()["lang"].as_str() == Some("fa");
+            dw.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
+        }
+        self.push_state();
+    }
     fn sync_find_pos(&self) {
         let extra = self.chrome_extra_h();
         let (undocked, fill, rtl, vertical, width, html_fs) = {
@@ -13255,18 +14305,21 @@ impl PreviewCtl {
         }
     }
     fn reopen_closed_tab(&self) {
+        self.reopen_closed_tab_in(0);
+    }
+    fn reopen_closed_tab_in(&self, win_id: u64) {
         let last = self.st.borrow_mut().closed_tabs.pop();
         let Some((kind, url, container)) = last else { return; };
         match kind.as_str() {
-            "files" => { let _ = self.open_kind_tab("files"); }
-            "git" => { let _ = self.open_kind_tab("git"); }
-            "downloads" => { let _ = self.open_internal_tab("downloads", if url.is_empty() { "hermes://downloads" } else { &url }); }
-            "settings" => { let _ = self.open_internal_tab("settings", if url.is_empty() { "hermes://settings" } else { &url }); }
-            "bookmarks" => { let _ = self.open_internal_tab("bookmarks", if url.is_empty() { "hermes://bookmarks" } else { &url }); }
-            "history" => { let _ = self.open_internal_tab("history", if url.is_empty() { "hermes://history" } else { &url }); }
+            "files" => { let _ = self.open_kind_tab_in(win_id, "files"); }
+            "git" => { let _ = self.open_kind_tab_in(win_id, "git"); }
+            "downloads" => { let _ = self.open_internal_tab_in(win_id, "downloads", if url.is_empty() { "hermes://downloads" } else { &url }); }
+            "settings" => { let _ = self.open_internal_tab_in(win_id, "settings", if url.is_empty() { "hermes://settings" } else { &url }); }
+            "bookmarks" => { let _ = self.open_internal_tab_in(win_id, "bookmarks", if url.is_empty() { "hermes://bookmarks" } else { &url }); }
+            "history" => { let _ = self.open_internal_tab_in(win_id, "history", if url.is_empty() { "hermes://history" } else { &url }); }
             _ if !url.is_empty() => {
                 if let Some(site) = local_site_url(&url) {
-                    let _ = self.open_url(&site, true);
+                    let _ = self.open_url_in(win_id, &site, true);
                     return;
                 }
                 if let Some(local_path) = local_path_from_nav(&url) {
@@ -13278,9 +14331,9 @@ impl PreviewCtl {
                 } else {
                     0
                 };
-                let id = self.add_tab_in(&url, cid);
-                self.select(id);
-                self.show();
+                let id = self.add_tab_kind_in_win(win_id, &url, "web", false, false, cid);
+                self.select_in(win_id, id);
+                if win_id == 0 { self.show(); }
             }
             _ => {}
         }
@@ -13359,37 +14412,83 @@ impl PreviewCtl {
         self.push_state();
     }
     fn handle_shortcut(&self, sc: PvShortcut) -> bool {
-        let active_open = { let s = self.st.borrow(); s.open || s.undocked };
+        self.handle_shortcut_in(0, sc)
+    }
+    fn handle_shortcut_in(&self, win_id: u64, sc: PvShortcut) -> bool {
+        let active_open = if win_id >= 1 {
+            self.extra_win(win_id).is_some()
+        } else {
+            let s = self.st.borrow();
+            s.open || s.undocked
+        };
         match sc {
-            PvShortcut::NewTab => { self.new_tab(); true }
-            PvShortcut::FocusAddress => { self.focus_address(); true }
-            PvShortcut::NewPrivateTab => { self.new_private_tab(); true }
+            PvShortcut::NewWindow => {
+                if win_id == 0 && !self.st.borrow().undocked {
+                    return false;
+                }
+                let _ = self.new_browser_window(None, false);
+                true
+            }
+            PvShortcut::NewTab => { self.new_tab_in_win(win_id, 0); true }
+            PvShortcut::FocusAddress => { self.focus_address_in(win_id); true }
+            PvShortcut::NewPrivateTab => { self.new_private_tab_in_win(win_id); true }
             _ if !active_open => false,
             PvShortcut::SplitView => {
-                if let Some(active) = self.active_id() {
-                    if self.split_active_pair().is_some() {
+                if let Some(active) = self.active_id_in(win_id) {
+                    if self.split_active_pair_in(win_id).is_some() {
                         self.split_clear(active);
-                        self.apply_geometry();
-                        self.sync_content();
+                        self.apply_geometry_in(win_id);
+                        self.sync_content_in(win_id);
                         self.push_state();
-                    } else if self.split_active_ready().is_some() {
-                        self.eval_chrome("window.__pvSplitPicker && window.__pvSplitPicker()");
+                    } else if self.split_active_ready_in(win_id).is_some() {
+                        self.eval_window(win_id, "window.__pvSplitPicker && window.__pvSplitPicker()");
                     }
                 }
                 true
             }
-            PvShortcut::CloseTab => { self.close_active_tab(); true }
-            PvShortcut::ReopenTab => { self.reopen_closed_tab(); true }
-            PvShortcut::Find => { self.find_open(); true }
-            PvShortcut::Reload => { let _ = self.nav_tab(None, "reload"); true }
-            PvShortcut::ReloadHard => {
-                self.with_tab(None, |t| if t.kind == "web" { t.wv.reload_hard(); });
+            PvShortcut::CloseTab => {
+                if let Some(id) = self.active_id_in(win_id) {
+                    self.close_tab(id);
+                }
                 true
             }
-            PvShortcut::Print => { self.print_active_tab(); true }
-            PvShortcut::Bookmark => { self.toggle_bookmark(); true }
+            PvShortcut::ReopenTab => { self.reopen_closed_tab_in(win_id); true }
+            PvShortcut::Find => { self.find_open_in(win_id); true }
+            PvShortcut::Reload => { let _ = self.nav_tab(self.active_id_in(win_id), "reload"); true }
+            PvShortcut::ReloadHard => {
+                self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.reload_hard(); });
+                true
+            }
+            PvShortcut::Print => {
+                let aid = self.active_id_in(win_id);
+                let wv = {
+                    let s = self.st.borrow();
+                    aid.and_then(|id| s.tabs.iter().find(|t| t.id == id && t.kind == "web").map(|t| t.wv.clone()))
+                };
+                if let Some(wv) = wv {
+                    let parent = self.parent_window_for(win_id);
+                    wv.print(&parent);
+                }
+                true
+            }
+            PvShortcut::Bookmark => {
+                let aid = self.active_id_in(win_id);
+                let info = {
+                    let s = self.st.borrow();
+                    aid.and_then(|id| s.tabs.iter().find(|t| t.id == id && t.kind == "web")
+                        .map(|t| (t.url.borrow().clone(), t.title.borrow().clone())))
+                };
+                if let Some((url, title)) = info {
+                    if !url.is_empty() && url != "about:blank" {
+                        browser_db::bookmarks_toggle(&url, &title);
+                        self.bump_meta();
+                        self.push_state();
+                    }
+                }
+                true
+            }
             PvShortcut::Bookmarks => {
-                self.open_internal_tab("bookmarks", "hermes://bookmarks");
+                self.open_internal_tab_in(win_id, "bookmarks", "hermes://bookmarks");
                 true
             }
             PvShortcut::BookmarksBar => {
@@ -13403,25 +14502,28 @@ impl PreviewCtl {
                 true
             }
             PvShortcut::History => {
-                self.open_internal_tab("history", "hermes://history");
+                self.open_internal_tab_in(win_id, "history", "hermes://history");
                 true
             }
             PvShortcut::Downloads => {
-                self.open_internal_tab("downloads", "hermes://downloads");
+                self.open_internal_tab_in(win_id, "downloads", "hermes://downloads");
                 true
             }
-            PvShortcut::Back => { let _ = self.nav_tab(None, "back"); true }
-            PvShortcut::Forward => { let _ = self.nav_tab(None, "forward"); true }
+            PvShortcut::Back => { let _ = self.nav_tab(self.active_id_in(win_id), "back"); true }
+            PvShortcut::Forward => { let _ = self.nav_tab(self.active_id_in(win_id), "forward"); true }
             PvShortcut::NextTab | PvShortcut::PrevTab => {
+                let cur = self.active_id_in(win_id).unwrap_or(0);
                 let target = {
                     let s = self.st.borrow();
-                    let order = if s.all_view {
-                        tab_display_order(&s.tabs)
+                    let order = if win_id >= 1 {
+                        tab_display_order_for_window(&s.tabs, win_id)
+                    } else if s.all_view {
+                        tab_display_order_for_window(&s.tabs, 0)
                     } else {
                         tab_display_order_for_session(&s.tabs, s.active_session)
                     };
                     if order.len() < 2 { None } else {
-                        let pos = order.iter().position(|&id| id == s.active).unwrap_or(0);
+                        let pos = order.iter().position(|&id| id == cur).unwrap_or(0);
                         let next = if sc == PvShortcut::NextTab {
                             (pos + 1) % order.len()
                         } else {
@@ -13430,41 +14532,47 @@ impl PreviewCtl {
                         Some(order[next])
                     }
                 };
-                if let Some(id) = target { self.select(id); }
+                if let Some(id) = target { self.select_in(win_id, id); }
                 true
             }
             PvShortcut::TabIndex(i) => {
                 let target = {
                     let s = self.st.borrow();
-                    let order = if s.all_view {
-                        tab_display_order(&s.tabs)
+                    let order = if win_id >= 1 {
+                        tab_display_order_for_window(&s.tabs, win_id)
+                    } else if s.all_view {
+                        tab_display_order_for_window(&s.tabs, 0)
                     } else {
                         tab_display_order_for_session(&s.tabs, s.active_session)
                     };
                     order.get(i).copied()
                 };
-                if let Some(id) = target { self.select(id); }
+                if let Some(id) = target { self.select_in(win_id, id); }
                 true
             }
             PvShortcut::TabLast => {
                 let target = {
                     let s = self.st.borrow();
-                    let order = if s.all_view {
-                        tab_display_order(&s.tabs)
+                    let order = if win_id >= 1 {
+                        tab_display_order_for_window(&s.tabs, win_id)
+                    } else if s.all_view {
+                        tab_display_order_for_window(&s.tabs, 0)
                     } else {
                         tab_display_order_for_session(&s.tabs, s.active_session)
                     };
                     order.last().copied()
                 };
-                if let Some(id) = target { self.select(id); }
+                if let Some(id) = target { self.select_in(win_id, id); }
                 true
             }
             PvShortcut::ToggleSessions => {
+                if win_id >= 1 { return false; }
                 self.show();
-                self.eval_chrome("window.__pvToggleSessions && window.__pvToggleSessions()");
+                self.eval_window_all_chrome(0, "window.__pvToggleSessions && window.__pvToggleSessions()");
                 true
             }
             PvShortcut::PrevSession | PvShortcut::NextSession => {
+                if win_id >= 1 { return false; }
                 let target = {
                     let s = self.st.borrow();
                     if s.sessions.len() < 2 { None } else {
@@ -13705,10 +14813,10 @@ impl PreviewCtl {
             s.active_session = sid;
             s.all_view = false;
             let saved_tab = s.sessions.iter().find(|x| x.id == sid).map(|x| x.active_tab).unwrap_or(0);
-            let target = if saved_tab != 0 && s.tabs.iter().any(|t| t.id == saved_tab && t.session == sid) {
+            let target = if saved_tab != 0 && s.tabs.iter().any(|t| t.window_id == 0 && t.id == saved_tab && t.session == sid) {
                 Some(saved_tab)
             } else {
-                s.tabs.iter().find(|t| t.session == sid).map(|t| t.id)
+                s.tabs.iter().find(|t| t.window_id == 0 && t.session == sid).map(|t| t.id)
             };
             (true, target)
         };
@@ -14056,12 +15164,12 @@ impl PreviewCtl {
                 .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed }))
                 .collect();
             let sessions: Vec<Value> = s.sessions.iter().map(|sess| {
-                let tab_count = s.tabs.iter().filter(|t| t.session == sess.id).count();
+                let tab_count = s.tabs.iter().filter(|t| t.window_id == 0 && t.session == sess.id).count();
                 let content_tab_count = s.tabs.iter()
-                    .filter(|t| t.session == sess.id && !is_blank_new_tab_info(t.kind, &t.url.borrow()))
+                    .filter(|t| t.window_id == 0 && t.session == sess.id && !is_blank_new_tab_info(t.kind, &t.url.borrow()))
                     .count();
-                let pinned_count = s.tabs.iter().filter(|t| t.session == sess.id && t.pinned).count();
-                let playing_audio = s.tabs.iter().any(|t| t.session == sess.id && t.kind == "web" && t.wv.is_playing_audio());
+                let pinned_count = s.tabs.iter().filter(|t| t.window_id == 0 && t.session == sess.id && t.pinned).count();
+                let playing_audio = s.tabs.iter().any(|t| t.window_id == 0 && t.session == sess.id && t.kind == "web" && t.wv.is_playing_audio());
                 json!({
                     "id": sess.id,
                     "name": sess.name,
@@ -14109,6 +15217,17 @@ impl PreviewCtl {
                     "rawError": e.raw_error,
                     "isLocal": e.is_local,
                 }));
+                let cert_issue_ref = t.cert_issue.borrow();
+                let cert_state = tab_cert_state(t.kind, &tab_url, cert_issue_ref.as_ref());
+                let cert_issue_val = cert_issue_ref.as_ref().map(|ci| json!({
+                    "errType": ci.err_type,
+                    "description": ci.description,
+                    "overridable": ci.overridable,
+                    "overridden": ci.overridden,
+                    "sha256": ci.sha256,
+                    "host": ci.host,
+                }));
+                drop(cert_issue_ref);
                 json!({
                     "id": t.id,
                     "kind": t.kind,
@@ -14117,6 +15236,8 @@ impl PreviewCtl {
                     "title": t.title.borrow().clone(),
                     "status": st_str,
                     "error": err_val,
+                    "certState": cert_state,
+                    "certIssue": cert_issue_val,
                     "loading": loading,
                     "active": t.id == s.active,
                     "can_back": t.kind == "web" && t.wv.can_back(),
@@ -14136,22 +15257,60 @@ impl PreviewCtl {
                     "session": t.session,
                 })
             };
-            let all_tabs: Vec<Value> = s.tabs.iter().map(&tab_json).collect();
+            let all_tabs: Vec<Value> = s.tabs.iter().filter(|t| t.window_id == 0).map(&tab_json).collect();
             let tabs: Vec<Value> = if in_all {
                 all_tabs.clone()
             } else {
                 all_tabs.iter().filter(|v| v["session"] == json!(s.active_session)).cloned().collect()
             };
+            let win0_count = all_tabs.len();
+            let win0_title = s.tabs.iter()
+                .find(|t| t.id == s.active && t.window_id == 0)
+                .map(|t| {
+                    let ti = t.title.borrow().clone();
+                    if ti.trim().is_empty() { tab_caption(&t.url.borrow()) } else { ti }
+                })
+                .unwrap_or_default();
+            let extra_snapshot: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+            let mut windows_list: Vec<Value> = Vec::with_capacity(1 + extra_snapshot.len());
+            windows_list.push(json!({
+                "id": 0,
+                "main": true,
+                "open": s.open || s.undocked,
+                "undocked": s.undocked,
+                "tabCount": win0_count,
+                "title": win0_title,
+            }));
+            for dw in &extra_snapshot {
+                let d_tabs: Vec<&PvTab> = s.tabs.iter().filter(|t| t.window_id == dw.id).collect();
+                let d_aid = dw.active.get();
+                let d_title = d_tabs.iter()
+                    .find(|t| t.id == d_aid)
+                    .or_else(|| d_tabs.first())
+                    .map(|t| {
+                        let ti = t.title.borrow().clone();
+                        if ti.trim().is_empty() { tab_caption(&t.url.borrow()) } else { ti }
+                    })
+                    .unwrap_or_default();
+                windows_list.push(json!({
+                    "id": dw.id,
+                    "main": false,
+                    "open": true,
+                    "undocked": true,
+                    "tabCount": d_tabs.len(),
+                    "title": d_title,
+                }));
+            }
             let extra_h = (if s.show_bmbar { 26 } else { 0 })
                 + (if s.pending_cred.is_some() { 30 } else { 0 })
                 + (if split_narrow { SPLIT_BAR_H } else { 0 });
-            let active_hover = s.tabs.iter().find(|t| t.id == s.active)
+            let active_hover = s.tabs.iter().find(|t| t.id == s.active && t.window_id == 0)
                 .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
                 .unwrap_or_default();
             let proxy_on = load_config()["proxyOn"].as_bool().unwrap_or(true);
             let adblock_blocked = qt_ffi::adblock_blocked_count();
             let area_rect = s.area_rect;
-            json!({
+            let mut p = json!({
                 "open": s.open && !s.undocked,
                 "undocked": s.undocked,
                 "panelProject": s.panel_project,
@@ -14206,7 +15365,14 @@ impl PreviewCtl {
                 "splitNarrow": split_narrow,
                 "splitWide": split_wide,
                 "pip": pip,
-            })
+            });
+            if let Some(o) = p.as_object_mut() {
+                o.insert("windowId".into(), json!(0));
+                o.insert("isDetachedWindow".into(), json!(false));
+                o.insert("winTabCount".into(), json!(win0_count));
+                o.insert("windows".into(), Value::Array(windows_list));
+            }
+            p
         };
         self.sync_status();
         if split_wide {
@@ -14238,14 +15404,14 @@ impl PreviewCtl {
         }
         // The detached window's chrome is a second copy of the same HTML: keep it in step.
         if let Some(u) = &*self.undock.borrow() {
-            let mut p = payload;
+            let mut p = payload.clone();
             if let Some(o) = p.as_object_mut() {
                 o.insert("open".into(), json!(true));
                 if self.det_meta_ver.get() != cur_ver {
-                    o.insert("bookmarks".into(), bms_val);
-                    o.insert("bookmarkFolders".into(), bm_folders);
-                    o.insert("topSites".into(), top_sites_val);
-                    o.insert("creds".into(), creds_val);
+                    o.insert("bookmarks".into(), bms_val.clone());
+                    o.insert("bookmarkFolders".into(), bm_folders.clone());
+                    o.insert("topSites".into(), top_sites_val.clone());
+                    o.insert("creds".into(), creds_val.clone());
                     self.det_meta_ver.set(cur_ver);
                 } else {
                     o.insert("metaSkipped".into(), json!(true));
@@ -14255,12 +15421,259 @@ impl PreviewCtl {
                 "window.__previewState && window.__previewState({})", p
             ));
         }
+        // Extra standalone detached browser windows (window_id >= 1).
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        if !extras.is_empty() {
+            let base_windows = payload["windows"].clone();
+            let base_containers = payload["containers"].clone();
+            let base_hibernated = payload["hibernated"].clone();
+            let base_hib_tabs = payload["hibTabs"].clone();
+            let base_pending = payload["pendingCred"].clone();
+            let fa = load_config()["lang"].as_str() == Some("fa");
+            let app_label = if fa { "مرورگر هرمس" } else { "Hermes Browser" };
+            for dw in extras {
+                let (d_narrow, d_wide) = self.split_flags_in(dw.id);
+                if d_wide {
+                    if let Some((left, right, _, _)) = self.split_active_pair_in(dw.id) {
+                        let aid = self.active_id_in(dw.id).unwrap_or(0);
+                        let partner = if aid == left { right } else { left };
+                        self.sync_split_overlays_in(dw.id, true, aid, partner);
+                    }
+                }
+                let mut dp = {
+                    let s = self.st.borrow();
+                    let d_aid = {
+                        let a = dw.active.get();
+                        if s.tabs.iter().any(|t| t.id == a && t.window_id == dw.id) { a }
+                        else { s.tabs.iter().find(|t| t.window_id == dw.id).map(|t| t.id).unwrap_or(0) }
+                    };
+                    if dw.active.get() != d_aid { dw.active.set(d_aid); }
+                    let d_tabs: Vec<Value> = s.tabs.iter().filter(|t| t.window_id == dw.id).map(|t| {
+                        let tab_url = t.url.borrow().clone();
+                        let fav = {
+                            let mut f = t.favicon.borrow_mut();
+                            if t.kind == "web" && f.is_empty() && !t.private {
+                                let cached = favicon_lookup(&tab_url);
+                                if !cached.is_empty() { *f = cached; }
+                            }
+                            (*f).clone()
+                        };
+                        let st_str = t.status.borrow().clone();
+                        let loading = t.kind == "web" && matches!(st_str.as_str(), "connecting" | "redirecting" | "loading");
+                        let err_val = t.error.borrow().as_ref().map(|e| json!({
+                            "url": e.url,
+                            "host": e.host,
+                            "category": e.category,
+                            "code": e.code,
+                            "domain": e.domain,
+                            "rawError": e.raw_error,
+                            "isLocal": e.is_local,
+                        }));
+                        let cert_issue_ref = t.cert_issue.borrow();
+                        let cert_state = tab_cert_state(t.kind, &tab_url, cert_issue_ref.as_ref());
+                        let cert_issue_val = cert_issue_ref.as_ref().map(|ci| json!({
+                            "errType": ci.err_type,
+                            "description": ci.description,
+                            "overridable": ci.overridable,
+                            "overridden": ci.overridden,
+                            "sha256": ci.sha256,
+                            "host": ci.host,
+                        }));
+                        drop(cert_issue_ref);
+                        json!({
+                            "id": t.id,
+                            "kind": t.kind,
+                            "private": t.private,
+                            "url": tab_url,
+                            "title": t.title.borrow().clone(),
+                            "status": st_str,
+                            "error": err_val,
+                            "certState": cert_state,
+                            "certIssue": cert_issue_val,
+                            "loading": loading,
+                            "active": t.id == d_aid,
+                            "can_back": t.kind == "web" && t.wv.can_back(),
+                            "can_forward": t.kind == "web" && t.wv.can_forward(),
+                            "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
+                            "pinned": t.pinned,
+                            "unloaded": t.unloaded.get(),
+                            "playingAudio": t.kind == "web" && t.wv.is_playing_audio(),
+                            "muted": t.kind == "web" && t.wv.is_muted(),
+                            "favicon": fav,
+                            "zoom": if t.kind == "web" { t.wv.zoom() } else { 1.0 },
+                            "container": t.container,
+                            "group": 0,
+                            "split": t.split,
+                            "splitAxis": if t.split_axis { "v" } else { "h" },
+                            "splitRatio": split_ratio_clamp(t.split_ratio),
+                            "session": t.session,
+                        })
+                    }).collect();
+                    let d_count = d_tabs.len();
+                    let d_hover = s.tabs.iter().find(|t| t.id == d_aid && t.window_id == dw.id)
+                        .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
+                        .unwrap_or_default();
+                    let d_title = s.tabs.iter().find(|t| t.id == d_aid && t.window_id == dw.id)
+                        .map(|t| {
+                            let ti = t.title.borrow().clone();
+                            if ti.trim().is_empty() { tab_caption(&t.url.borrow()) } else { ti }
+                        })
+                        .unwrap_or_default();
+                    if !d_title.is_empty() && d_title != "New tab" {
+                        dw.win.set_title(&format!("{d_title} — {app_label}"));
+                    } else {
+                        dw.win.set_title(app_label);
+                    }
+                    let d_hr = dw.host_rect.get();
+                    let d_ar = dw.area_rect.get();
+                    let d_extra = (if s.show_bmbar { 26 } else { 0 })
+                        + (if s.pending_cred.is_some() { 30 } else { 0 })
+                        + (if d_narrow { SPLIT_BAR_H } else { 0 });
+                    let pip_tab = match self.pip.borrow().as_ref() {
+                        Some(p) => match (&p.kind, p.source) {
+                            (PipKind::Reparent { .. }, PipSource::Web(id)) => Some(id),
+                            _ => None,
+                        },
+                        None => None,
+                    };
+                    let d_pip = pip_tab.map(|id| json!({ "web": true, "tab": id, "active": id == d_aid }));
+                    let mut dp_val = json!({
+                        "open": true,
+                        "undocked": true,
+                        "panelProject": s.panel_project,
+                        "panelProjectName": s.panel_project_name,
+                        "panelProjectColor": s.panel_project_color,
+                        "panelRoot": s.panel_root,
+                        "filesOpen": s.files_open.as_ref().map(|(seq, path, is_dir)| json!({
+                            "seq": seq, "path": path, "isDir": is_dir,
+                        })),
+                        "overlay": dw.overlay.get(),
+                        "fill": false,
+                        "width": s.width,
+                        "active": d_aid,
+                        "activeSession": s.active_session,
+                        "sessions": [],
+                        "tabs": d_tabs.clone(),
+                        "allTabs": d_tabs,
+                        "allView": false,
+                        "containers": base_containers,
+                        "groups": [],
+                        "hibernated": base_hibernated,
+                        "hibTabs": base_hib_tabs,
+                        "showBookmarksBar": s.show_bmbar,
+                        "showStatusBar": s.show_statusbar,
+                        "statusBarH": PV_STATUSBAR_H,
+                        "adblockBlocked": payload["adblockBlocked"],
+                        "proxyOn": payload["proxyOn"],
+                        "hoverUrl": d_hover,
+                        "chromeExtra": d_extra,
+                        "passwordsEncrypted": payload["passwordsEncrypted"],
+                        "pendingCred": base_pending,
+                        "findOpen": dw.find_open.get(),
+                        "adblock": s.adblock,
+                        "webPersianFont": s.web_persian_font,
+                        "webForceDark": s.web_force_dark,
+                        "activeDownloads": payload["activeDownloads"],
+                        "canReopen": !s.closed_tabs.is_empty(),
+                        "hostRect": { "x": d_hr.x(), "y": d_hr.y(), "w": d_hr.width(), "h": d_hr.height() },
+                        "areaRect": { "x": d_ar.x(), "y": d_ar.y(), "w": d_ar.width(), "h": d_ar.height() },
+                        "splitNarrow": d_narrow,
+                        "splitWide": d_wide,
+                        "pip": d_pip,
+                    });
+                    if let Some(o) = dp_val.as_object_mut() {
+                        o.insert("windowId".into(), json!(dw.id));
+                        o.insert("isDetachedWindow".into(), json!(true));
+                        o.insert("winTabCount".into(), json!(d_count));
+                        o.insert("windows".into(), base_windows.clone());
+                    }
+                    dp_val
+                };
+                if let Some(o) = dp.as_object_mut() {
+                    if dw.meta_ver.get() != cur_ver {
+                        o.insert("bookmarks".into(), bms_val.clone());
+                        o.insert("bookmarkFolders".into(), bm_folders.clone());
+                        o.insert("topSites".into(), top_sites_val.clone());
+                        o.insert("creds".into(), creds_val.clone());
+                        dw.meta_ver.set(cur_ver);
+                    } else {
+                        o.insert("metaSkipped".into(), json!(true));
+                    }
+                }
+                dw.chrome.eval(&format!(
+                    "window.__previewState && window.__previewState({})", dp
+                ));
+                self.sync_status_in(dw.id);
+            }
+        }
+    }
+    fn sync_status_all(&self) {
+        self.sync_status();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            self.sync_status_in(dw.id);
+        }
+    }
+    fn sync_status_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.sync_status();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let (show_sb, status, hover) = {
+            let aid = self.active_id_in(win_id).unwrap_or(0);
+            let s = self.st.borrow();
+            let active = s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id);
+            let st = active
+                .map(|t| if t.kind == "web" { t.status.borrow().clone() } else { String::new() })
+                .unwrap_or_default();
+            let hv = active
+                .map(|t| if t.kind == "web" { t.hover_url.borrow().clone() } else { String::new() })
+                .unwrap_or_default();
+            (s.show_statusbar, st, hv)
+        };
+        if dw.html_fullscreen.get() {
+            dw.status_pill.update("", false, 0, 0, false, false);
+            dw.find_bar.hide();
+            return;
+        }
+        let cfg = load_config();
+        let fa = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let load_text = pv_status_text(&status, fa);
+        if show_sb {
+            dw.status_pill.update("", false, 0, 0, false, dark);
+            let payload = json!({
+                "status": status,
+                "text": load_text,
+                "hover": hover,
+                "blocked": qt_ffi::adblock_blocked_count(),
+            });
+            self.eval_window(win_id, &format!(
+                "window.__pvStatusBar && window.__pvStatusBar({})",
+                payload
+            ));
+            return;
+        }
+        let (text, is_rtl) = if !load_text.is_empty() {
+            (load_text.to_string(), fa)
+        } else if !hover.is_empty() {
+            (hover, false)
+        } else {
+            (String::new(), false)
+        };
+        if text.is_empty() {
+            dw.status_pill.update("", false, 0, 0, false, dark);
+            return;
+        }
+        let strip = self.current_vtab_strip_in(win_id);
+        dw.status_pill.update(&text, is_rtl, 12 + strip, 12, true, dark);
     }
     /// Place/show the bottom-left status pill for the active tab's load phase or hovered link URL.
     fn sync_status(&self) {
         let (open, undocked, fill, rtl, width, html_fs, show_sb, status, hover) = {
             let s = self.st.borrow();
-            let active = s.tabs.iter().find(|t| t.id == s.active);
+            let active = s.tabs.iter().find(|t| t.id == s.active && t.window_id == 0);
             let st = active
                 .map(|t| if t.kind == "web" { t.status.borrow().clone() } else { String::new() })
                 .unwrap_or_default();
@@ -14286,7 +15699,7 @@ impl PreviewCtl {
                 "hover": hover,
                 "blocked": qt_ffi::adblock_blocked_count(),
             });
-            self.eval_chrome(&format!(
+            self.eval_window_all_chrome(0, &format!(
                 "window.__pvStatusBar && window.__pvStatusBar({})",
                 payload
             ));
@@ -15066,7 +16479,7 @@ impl PreviewCtl {
             if t.kind == "web" && (url.is_empty() || url == "about:blank") {
                 continue;
             }
-            if t.session == s.active_session && i <= active_idx { active = sess_saved_indices.get(&t.session).map(|v| v.len()).unwrap_or(0); }
+            if t.window_id == 0 && t.session == s.active_session && i <= active_idx { active = sess_saved_indices.get(&t.session).map(|v| v.len()).unwrap_or(0); }
             let mut entry = json!({
                 "kind": t.kind,
                 "url": url,
@@ -15080,7 +16493,9 @@ impl PreviewCtl {
                 let fv = t.favicon.borrow().clone();
                 if !fv.is_empty() { entry["favicon"] = json!(fv); }
             }
-            sess_saved_indices.entry(t.session).or_default().push(t.id);
+            if t.window_id == 0 {
+                sess_saved_indices.entry(t.session).or_default().push(t.id);
+            }
             saved_ids.push(t.id);
             tabs.push(entry);
         }
@@ -15126,6 +16541,34 @@ impl PreviewCtl {
         let groups: Vec<Value> = s.groups.iter()
             .map(|g| json!({ "id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed, "session": g.session }))
             .collect();
+        let saved_extra_wins: Vec<Value> = {
+            let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+            extras.iter().filter_map(|dw| {
+                let (w, h) = dw.win.size();
+                let dw_saved: Vec<u64> = saved_ids.iter().copied()
+                    .filter(|id| s.tabs.iter().any(|t| t.id == *id && t.window_id == dw.id))
+                    .collect();
+                if dw_saved.is_empty() { return None; }
+                let act_id = dw.active.get();
+                let act_idx = dw_saved.iter().position(|&id| id == act_id).unwrap_or(0);
+                Some(json!({
+                    "id": dw.id,
+                    "activeTab": act_idx,
+                    "w": w,
+                    "h": h,
+                }))
+            }).collect()
+        };
+        let extra_win_set: std::collections::HashSet<u64> = saved_extra_wins.iter()
+            .filter_map(|v| v["id"].as_u64())
+            .collect();
+        for (i, entry) in tabs.iter_mut().enumerate() {
+            let id = saved_ids[i];
+            let wid = s.tabs.iter().find(|t| t.id == id).map(|t| t.window_id).unwrap_or(0);
+            if wid >= 1 && extra_win_set.contains(&wid) {
+                entry["window"] = json!(wid);
+            }
+        }
         session_save(&json!({
             "version": 2,
             "open": s.open,
@@ -15137,6 +16580,7 @@ impl PreviewCtl {
             "active": active,
             "tabs": tabs,
             "groups": groups,
+            "extraWindows": saved_extra_wins,
         }));
     }
     /// "saved session" option: reload the previous session's tabs at launch (config
@@ -15223,6 +16667,19 @@ impl PreviewCtl {
             }
             out
         };
+        let mut extra_win_tabs: HashMap<u64, Vec<u64>> = HashMap::new();
+        let extra_win_meta: HashMap<u64, (i32, i32, usize)> = saved["extraWindows"]
+            .as_array()
+            .map(|arr| {
+                arr.iter().filter_map(|ew| {
+                    let eid = ew["id"].as_u64().filter(|&x| x >= 1)?;
+                    let w = ew["w"].as_i64().unwrap_or(1080) as i32;
+                    let h = ew["h"].as_i64().unwrap_or(760) as i32;
+                    let act = ew["activeTab"].as_u64().unwrap_or(0) as usize;
+                    Some((eid, (w, h, act)))
+                }).collect()
+            })
+            .unwrap_or_default();
         let mut any_id = false;
         for (saved_i, t) in tabs.into_iter().enumerate() {
             let kind = t["kind"].as_str().unwrap_or("web");
@@ -15230,6 +16687,7 @@ impl PreviewCtl {
             let title = t["title"].as_str().unwrap_or("");
             let fv = t["favicon"].as_str().unwrap_or("");
             let ts = t["session"].as_u64().filter(|x| valid_sids.contains(x)).unwrap_or(first_sid);
+            let saved_win = t["window"].as_u64().filter(|wid| *wid >= 1 && extra_win_meta.contains_key(wid)).unwrap_or(0);
             let id = match kind {
                 "files" => {
                     let id = *files_tab_by_sess.entry(ts).or_insert_with(|| {
@@ -15319,6 +16777,10 @@ impl PreviewCtl {
             };
             any_id = true;
             saved_new_ids.insert(saved_i, id);
+            if saved_win >= 1 {
+                extra_win_tabs.entry(saved_win).or_default().push(id);
+                continue;
+            }
             let gid = t["group"].as_u64().unwrap_or(0);
             let pinned = t["pinned"].as_bool().unwrap_or(false);
             if pinned {
@@ -15400,24 +16862,78 @@ impl PreviewCtl {
             }
             self.select(active);
         }
+        if !extra_win_tabs.is_empty() {
+            let mut ordered: Vec<u64> = extra_win_tabs.keys().copied().collect();
+            ordered.sort_unstable();
+            let mut pending_wins = Vec::new();
+            for eid in ordered {
+                let Some(tids) = extra_win_tabs.remove(&eid) else { continue; };
+                if tids.is_empty() { continue; }
+                let (w, h, act_idx) = extra_win_meta.get(&eid).copied().unwrap_or((1080, 760, 0));
+                let active_tab = tids.get(act_idx.min(tids.len() - 1)).copied().unwrap_or(tids[0]);
+                pending_wins.push(RestoredExtraWin {
+                    id: eid,
+                    w,
+                    h,
+                    active_tab,
+                    tabs: tids,
+                });
+            }
+            self.st.borrow_mut().pending_extra_wins = pending_wins;
+        }
         dock_state
     }
     fn apply_restored_dock_state(&self, dock: BrowserDockState) {
         let dock = dock.normalized();
         if !dock.open {
             self.push_state();
-            return;
-        }
-        if self.active_id().is_none() {
-            let id = self.add_tab("about:blank");
-            self.select(id);
-        }
-        self.st.borrow_mut().fill = dock.fill;
-        if dock.undocked {
-            self.undock();
         } else {
-            self.show();
+            if self.active_id().is_none() {
+                let id = self.add_tab("about:blank");
+                self.select(id);
+            }
+            self.st.borrow_mut().fill = dock.fill;
+            if dock.undocked {
+                self.undock();
+            } else {
+                self.show();
+            }
         }
+        let pending = std::mem::take(&mut self.st.borrow_mut().pending_extra_wins);
+        for pw in pending {
+            if pw.tabs.is_empty() { continue; }
+            let dw = self.create_detached_win(Some((pw.w, pw.h)));
+            let wvs: Vec<(u64, HqWebView)> = {
+                let mut s = self.st.borrow_mut();
+                let mut out = Vec::new();
+                for t in s.tabs.iter_mut() {
+                    if pw.tabs.contains(&t.id) {
+                        t.window_id = dw.id;
+                        t.group = 0;
+                        out.push((t.id, t.wv.clone()));
+                    }
+                }
+                out
+            };
+            if wvs.is_empty() {
+                self.close_detached_window(dw.id, true);
+                continue;
+            }
+            for (_, wv) in &wvs {
+                self.remove_webview_all(wv);
+                dw.host.add_webview(wv);
+            }
+            let aid = if wvs.iter().any(|(id, _)| *id == pw.active_tab) {
+                pw.active_tab
+            } else {
+                wvs[0].0
+            };
+            dw.win.show();
+            self.select_in(dw.id, aid);
+            self.apply_geometry_in(dw.id);
+            self.sync_content_in(dw.id);
+        }
+        self.push_state();
     }
     fn sync_chat(&self) {
         let (open, width) = { let s = self.st.borrow(); (s.open && !s.undocked, s.width) };
@@ -15559,7 +17075,7 @@ impl PreviewCtl {
         }
         let empty = {
             let s = self.st.borrow();
-            !s.tabs.iter().any(|t| t.session == s.active_session)
+            !s.tabs.iter().any(|t| t.window_id == 0 && t.session == s.active_session)
         };
         if empty {
             let id = self.add_tab("about:blank");
@@ -15569,7 +17085,7 @@ impl PreviewCtl {
     }
     fn active_id(&self) -> Option<u64> {
         let s = self.st.borrow();
-        if s.tabs.iter().any(|t| t.id == s.active && t.session == s.active_session) {
+        if s.tabs.iter().any(|t| t.id == s.active && t.window_id == 0 && t.session == s.active_session) {
             Some(s.active)
         } else {
             None
@@ -15590,7 +17106,201 @@ impl PreviewCtl {
             "window.__previewHostRect && window.__previewHostRect({}, {}, {}, {})",
             r.x(), r.y(), r.width(), r.height()
         );
-        self.eval_chrome(&js);
+        self.eval_window_all_chrome(0, &js);
+    }
+    fn set_host_rect_in(&self, win_id: u64, r: HqRect) {
+        if win_id == 0 {
+            self.set_host_rect(r);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        dw.host.set_rect(r);
+        dw.host_rect.set(r);
+        let js = format!(
+            "window.__previewHostRect && window.__previewHostRect({}, {}, {}, {})",
+            r.x(), r.y(), r.width(), r.height()
+        );
+        self.eval_window(win_id, &js);
+    }
+    fn sync_content_all(&self) {
+        self.sync_content();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            self.sync_content_in(dw.id);
+        }
+    }
+    fn sync_content_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.sync_content();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let pair = self.split_active_pair_in(win_id);
+        let (_, split_wide) = self.split_flags_in(win_id);
+        let aid = self.active_id_in(win_id).unwrap_or(0);
+        let (overlay, active, show_find) = {
+            let s = self.st.borrow();
+            let active = s.tabs.iter().find(|t| t.id == aid && t.window_id == win_id);
+            let ov = dw.overlay.get();
+            (
+                ov,
+                active.map(|t| {
+                    let u = t.url.borrow();
+                    (
+                        t.id,
+                        t.wv.clone(),
+                        t.kind == "web"
+                            && !u.is_empty()
+                            && u.as_str() != "about:blank"
+                            && !ov
+                            && t.error.borrow().is_none(),
+                    )
+                }),
+                dw.find_open.get() && !dw.html_fullscreen.get(),
+            )
+        };
+        let hosted = match self.pip.borrow().as_ref() {
+            Some(p) => matches!(&p.kind, PipKind::Reparent { .. })
+                && active.as_ref().map(|a| matches!(p.source, PipSource::Web(pid) if pid == a.0)).unwrap_or(false),
+            None => false,
+        };
+        let active_wv = if hosted { None } else { active.as_ref().map(|a| a.1.clone()) };
+        let web = active.as_ref().map(|a| a.2).unwrap_or(false);
+        let host_on = web && !overlay && !dw.full.get() && active_wv.is_some();
+        let active_id = active.as_ref().map(|a| a.0).unwrap_or(0);
+        let partner_wv = if split_wide {
+            pair.and_then(|(left, right, _, _)| {
+                let partner_id = if active_id == left { right } else { left };
+                self.st.borrow().tabs.iter()
+                    .find(|t| t.id == partner_id && t.window_id == win_id)
+                    .map(|t| t.wv.clone())
+            })
+        } else {
+            None
+        };
+        if host_on {
+            self.apply_geometry_in(win_id);
+            if let Some(wv) = active_wv {
+                dw.host.set_active_webview(&wv);
+            }
+            dw.host.set_visible(true);
+            if split_wide && partner_wv.is_some() {
+                if let Some(pwv) = &partner_wv {
+                    dw.split_host.set_active_webview(pwv);
+                }
+                dw.split_host.set_visible(true);
+                let (l, r, _, _) = pair.unwrap_or((0, 0, false, 0.5));
+                let pid = if active_id == l { r } else { l };
+                self.sync_split_overlays_in(win_id, true, active_id, pid);
+            } else {
+                dw.split_host.set_visible(false);
+                self.sync_split_overlays_in(win_id, false, 0, 0);
+            }
+            if show_find {
+                self.sync_find_pos_in(win_id);
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                dw.find_bar.show(if fa { "جستجو در صفحه…" } else { "Find in page…" });
+            } else {
+                dw.find_bar.hide();
+            }
+        } else {
+            dw.find_bar.hide();
+            dw.host.set_visible(false);
+            dw.split_host.set_visible(false);
+            self.sync_split_overlays_in(win_id, false, 0, 0);
+        }
+    }
+    fn set_overlay_in(&self, win_id: u64, overlay: bool) {
+        if win_id == 0 {
+            self.set_overlay(overlay);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        dw.overlay.set(overlay);
+        if overlay {
+            self.hide_split_hint_in(win_id);
+        }
+        self.sync_content_in(win_id);
+        self.push_state();
+    }
+    fn apply_geometry_all(&self) {
+        self.apply_geometry();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras {
+            self.apply_geometry_in(dw.id);
+        }
+    }
+    fn apply_geometry_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.apply_geometry();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let (vertical, show_sb) = {
+            let s = self.st.borrow();
+            (s.vertical, s.show_statusbar)
+        };
+        let html_fs = dw.html_fullscreen.get();
+        let extra = self.chrome_extra_h_in(win_id);
+        let strip = self.current_vtab_strip_in(win_id);
+        let sb = pv_statusbar_height(show_sb, html_fs);
+        let (ww, hh) = dw.win.size();
+        let (area, fullscreen_early) = if html_fs {
+            (HqRect::new(0, 0, ww, hh), true)
+        } else {
+            let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
+            (HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)), false)
+        };
+        let prev_area_rect = dw.area_rect.get();
+        let prev_host_rect = dw.host_rect.get();
+        let pair = self.split_active_pair_in(win_id);
+        let (split_narrow, split_wide) = self.split_flags_in(win_id);
+        let was_wide = dw.split_wide.get();
+        dw.area_rect.set(area);
+        if split_wide {
+            if let Some((left, right, stacked, ratio)) = pair {
+                let (r1, r2) = split_pane_rects(area, stacked, ratio);
+                let active = self.active_id_in(win_id).unwrap_or(0);
+                let (active_rect, other_rect, partner_id) = if active == left {
+                    (r1, r2, right)
+                } else {
+                    (r2, r1, left)
+                };
+                self.set_host_rect_in(win_id, active_rect);
+                dw.split_host.set_rect(other_rect);
+                if dw.host.is_visible() {
+                    let partner_wv = self.st.borrow().tabs.iter()
+                        .find(|t| t.id == partner_id && t.window_id == win_id)
+                        .map(|t| t.wv.clone());
+                    if let Some(wv) = partner_wv {
+                        dw.split_host.set_active_webview(&wv);
+                        dw.split_host.set_visible(true);
+                    }
+                    self.sync_split_overlays_in(win_id, true, active, partner_id);
+                }
+            } else {
+                self.set_host_rect_in(win_id, area);
+            }
+        } else {
+            self.set_host_rect_in(win_id, area);
+            if was_wide || dw.split_host.is_visible() {
+                dw.split_host.set_visible(false);
+                self.sync_split_overlays_in(win_id, false, 0, 0);
+            }
+        }
+        let flags_changed = dw.split_narrow.get() != split_narrow || dw.split_wide.get() != split_wide;
+        dw.split_narrow.set(split_narrow);
+        dw.split_wide.set(split_wide);
+        let geometry_changed = dw.area_rect.get() != prev_area_rect || dw.host_rect.get() != prev_host_rect;
+        if flags_changed || (pair.is_some() && geometry_changed) {
+            self.push_state_soon();
+        }
+        if geometry_changed || flags_changed || fullscreen_early {
+            self.hide_split_hint_in(win_id);
+        }
+        if fullscreen_early { return; }
+        self.sync_status_in(win_id);
+        self.sync_find_pos_in(win_id);
     }
     /// Pane geometry for the native QtWebEngine host.
     fn apply_geometry(&self) {
@@ -15716,8 +17426,8 @@ impl PreviewCtl {
         if self.undock.borrow().is_some() { return; }
         let target = {
             let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.id == s.active).map(|t| t.id)
-                .or_else(|| s.tabs.first().map(|t| t.id))
+            s.tabs.iter().find(|t| t.window_id == 0 && t.id == s.active).map(|t| t.id)
+                .or_else(|| s.tabs.iter().find(|t| t.window_id == 0).map(|t| t.id))
         };
         let Some(target) = target else { return };
         let cfg = load_config();
@@ -15737,7 +17447,7 @@ impl PreviewCtl {
             let mut ch = HqWebHandlers::default();
             let popups_c = self.popups.clone();
             ch.on_new_window = Some(Box::new(move |u, bg| {
-                let _ = popups_c.send((u.to_string(), false, 0, bg));
+                let _ = popups_c.send((u.to_string(), false, 0, bg, PopupOrigin::Win(0)));
             }));
             let pv_cm = self.clone();
             let win_cm = win.clone();
@@ -15751,6 +17461,7 @@ impl PreviewCtl {
                     {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
                     {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
                     {"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }},
+                    {"id": "open_win", "label": if fa { "باز کردن پیوند در پنجرهٔ جدید" } else { "Open link in new window" }},
                     {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
                 ]);
                 let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
@@ -15777,6 +17488,9 @@ impl PreviewCtl {
                             }
                             ctl_a.select(tid);
                             ctl_a.show();
+                        }
+                        "open_win" => {
+                            ctl_a.new_browser_window(Some(&link_o), false);
                         }
                         "copy_link" => qt_ffi::clipboard_set_text(&link_o),
                         _ => {}
@@ -15913,6 +17627,778 @@ impl PreviewCtl {
         self.apply_geometry();
         u.win.destroy();
         true
+    }
+    fn create_detached_win(&self, size: Option<(i32, i32)>) -> Rc<DetachedWin> {
+        let win_id = self.win_next.get();
+        self.win_next.set(win_id.saturating_add(1));
+        let cfg = load_config();
+        let title = if cfg["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let icon = browser_icon_path();
+        let work = qt_ffi::monitor_workarea();
+        let (w, h) = match size {
+            Some((sw, sh)) => (
+                sw.clamp(480, work.2.max(640)),
+                sh.clamp(360, work.3.max(480)),
+            ),
+            None => (
+                1080.min(work.2.max(640)),
+                760.min(work.3.max(480)),
+            ),
+        };
+        let win = HqWin::new(title, w, h, true, false, "ac.najm.hermes-lite-browser", icon.as_deref(), false);
+        let (br, bg, bb) = browser_backdrop_rgb(dark);
+        win.set_backdrop(true, br, bg, bb);
+        let offset = ((win_id % 6) as i32) * 28;
+        win.move_to(
+            (work.0 + (work.2 - w) / 2 + offset).max(work.0),
+            (work.1 + (work.3 - h) / 2 + offset).max(work.1),
+        );
+        let full = Rc::new(Cell::new(false));
+        let pv_ipc = self.clone();
+        let on_ipc: Rc<dyn Fn(&str)> = Rc::new(move |body: &str| pv_ipc.extra_win_ipc(win_id, body));
+        let chrome = HqWebView::new(&self.default_profile, true, false, Some(on_ipc));
+        chrome.set_bg(0, 0, 0, 0);
+        {
+            let mut ch = HqWebHandlers::default();
+            let popups_c = self.popups.clone();
+            ch.on_new_window = Some(Box::new(move |u, bg| {
+                let _ = popups_c.send((u.to_string(), false, 0, bg, PopupOrigin::Win(win_id)));
+            }));
+            let pv_cm = self.clone();
+            let win_cm = win.clone();
+            ch.on_context_menu = Some(Box::new(move |x, y, link, _media, _mt, _ed, _sel| {
+                if link.is_empty() || (!link.starts_with("http://") && !link.starts_with("https://")) {
+                    return;
+                }
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let items = json!([
+                    {"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }},
+                    {"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }},
+                    {"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }},
+                    {"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }},
+                    {"id": "open_win", "label": if fa { "باز کردن پیوند در پنجرهٔ جدید" } else { "Open link in new window" }},
+                    {"id": "copy_link", "label": if fa { "کپی نشانی پیوند" } else { "Copy link address" }}
+                ]);
+                let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                let link_o = link.to_string();
+                let ctl_a = pv_cm.clone();
+                qt_ffi::popup_menu(&win_cm, &ij, x, y, fa, false, move |picked| {
+                    match picked {
+                        "open_new" => {
+                            let tid = ctl_a.add_tab_kind_in_win(win_id, &link_o, "web", false, false, 0);
+                            ctl_a.select_in(win_id, tid);
+                        }
+                        "open_bg" => {
+                            ctl_a.add_tab_kind_in_win(win_id, &link_o, "web", false, false, 0);
+                            ctl_a.push_state();
+                        }
+                        "open_priv" => {
+                            let tid = ctl_a.add_tab_kind_in_win(win_id, &link_o, "web", true, false, 0);
+                            ctl_a.select_in(win_id, tid);
+                        }
+                        "open_split" => {
+                            let active_before = ctl_a.split_active_ready_in(win_id);
+                            let tid = ctl_a.add_tab_kind_in_win(win_id, &link_o, "web", false, false, 0);
+                            if let Some(aid) = active_before {
+                                ctl_a.split_pair(aid, tid, false);
+                            }
+                            ctl_a.select_in(win_id, tid);
+                        }
+                        "open_win" => {
+                            ctl_a.new_browser_window(Some(&link_o), false);
+                        }
+                        "copy_link" => qt_ffi::clipboard_set_text(&link_o),
+                        _ => {}
+                    }
+                });
+            }));
+            chrome.set_handlers(ch);
+        }
+        chrome.load_url("hermes-ui://browser/");
+        win.set_base_webview(&chrome);
+        win.add_resize_handles();
+        let host = HqHost::new(&win);
+        let split_host = HqHost::new(&win);
+        let status_pill = HqStatusPill::new(&win);
+        let split_chip = HqStatusPill::new(&win);
+        let split_frame = HqSplitFrame::new(&win);
+        let split_hint = HqSplitHint::new(&win);
+        let pv_fc = self.clone();
+        let pv_fs = self.clone();
+        let pv_fx = self.clone();
+        let find_bar = HqFindBar::new(
+            &win,
+            move |q| pv_fc.find_query_in(win_id, q),
+            move |fwd| pv_fs.find_step_in(win_id, fwd),
+            move || pv_fx.find_close_in(win_id),
+        );
+        find_bar.set_dark(dark);
+        win.raise_overlays();
+        {
+            let ctl = self.clone();
+            split_chip.set_click_cb(move || {
+                if let Some((left, right, _, _)) = ctl.split_active_pair_in(win_id) {
+                    let active = ctl.active_id_in(win_id).unwrap_or(0);
+                    let partner = if active == left { right } else { left };
+                    ctl.select_in(win_id, partner);
+                    ctl.push_state();
+                }
+            });
+        }
+        {
+            let pv = self.clone();
+            let w_key = win.clone();
+            win.set_key_cb(move |key, sc, mods| {
+                if key == 0x0100003A {
+                    if is_fullscreen(&w_key) { w_key.unfullscreen(); } else { w_key.fullscreen(); }
+                    return true;
+                }
+                if key == 0x01000000 {
+                    if let Some(dw) = pv.extra_win(win_id) {
+                        if !dw.html_fullscreen.get() && is_fullscreen(&w_key) {
+                            w_key.unfullscreen();
+                            return true;
+                        }
+                    }
+                }
+                if let Some(dir) = pv_zoom_shortcut(key, sc, mods) {
+                    let aid = pv.active_id_in(win_id);
+                    pv.zoom_tab(aid, dir);
+                    return true;
+                }
+                if let Some(shortcut) = pv_key_shortcut(key, sc, mods) {
+                    if pv.handle_shortcut_in(win_id, shortcut) {
+                        return true;
+                    }
+                }
+                false
+            });
+        }
+        {
+            let pv = self.clone();
+            win.set_resize_cb(move |_w, _h| {
+                if pv.extra_win(win_id).is_some() {
+                    pv.apply_geometry_in(win_id);
+                    pv.schedule_save_session();
+                }
+            });
+        }
+        {
+            let pv = self.clone();
+            let w_st = win.clone();
+            win.set_state_cb(move |mx, _fs| {
+                if let Some(dw) = pv.extra_win(win_id) {
+                    dw.chrome.eval(&format!("window.__winState && window.__winState({})", mx || w_st.is_maximized()));
+                    pv.apply_geometry_in(win_id);
+                }
+            });
+        }
+        {
+            let pv = self.clone();
+            win.set_close_cb(move || {
+                pv.close_detached_window(win_id, false);
+                true
+            });
+        }
+        let dw = Rc::new(DetachedWin {
+            id: win_id,
+            win,
+            chrome,
+            host,
+            split_host,
+            status_pill,
+            split_chip,
+            split_frame,
+            split_hint,
+            find_bar,
+            full,
+            meta_ver: Cell::new(0),
+            active: Cell::new(0),
+            overlay: Cell::new(false),
+            find_open: Cell::new(false),
+            find_query: RefCell::new(String::new()),
+            html_fullscreen: Cell::new(false),
+            was_win_fullscreen: Cell::new(false),
+            host_rect: Cell::new(HqRect::new(0, 0, 0, 0)),
+            area_rect: Cell::new(HqRect::new(0, 0, 0, 0)),
+            split_narrow: Cell::new(false),
+            split_wide: Cell::new(false),
+            split_hint_edge: RefCell::new(String::new()),
+            vtab_hover: Cell::new(false),
+        });
+        self.extra_wins.borrow_mut().push(dw.clone());
+        dw
+    }
+    fn present_window(&self, win_id: u64) {
+        if win_id >= 1 {
+            if let Some(dw) = self.extra_win(win_id) {
+                dw.win.present();
+            }
+            return;
+        }
+        if let Some(u) = &*self.undock.borrow() {
+            u.win.present();
+        } else {
+            self.window.present();
+        }
+    }
+    fn focus_address_in(&self, win_id: u64) {
+        if win_id == 0 {
+            self.focus_address();
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        if self.active_id_in(win_id).is_none() {
+            let id = self.add_tab_kind_in_win(win_id, "about:blank", "web", false, false, 0);
+            self.select_in(win_id, id);
+        }
+        dw.win.present();
+        dw.chrome.focus();
+        dw.chrome.eval("window.__focusAddress && window.__focusAddress()");
+    }
+    fn new_tab_in_win(&self, win_id: u64, container: u64) {
+        if win_id == 0 {
+            if container == 0 {
+                self.new_tab();
+            } else {
+                self.new_tab_in(container);
+            }
+            return;
+        }
+        let id = self.add_tab_kind_in_win(win_id, "about:blank", "web", false, false, container);
+        self.select_in(win_id, id);
+        self.focus_address_in(win_id);
+    }
+    fn new_private_tab_in_win(&self, win_id: u64) {
+        if win_id == 0 {
+            self.new_private_tab();
+            return;
+        }
+        let id = self.add_tab_kind_in_win(win_id, "about:blank", "web", true, false, 0);
+        self.select_in(win_id, id);
+        self.focus_address_in(win_id);
+    }
+    fn select_in(&self, win_id: u64, id: u64) {
+        if win_id == 0 {
+            self.select(id);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let reopen = match self.pip.borrow().as_ref() {
+            Some(w) => matches!(&w.kind, PipKind::Reparent { .. })
+                && matches!(w.source, PipSource::Web(pid) if pid == id),
+            None => false,
+        };
+        if reopen {
+            self.pip_close(false, false);
+        }
+        let split_partner = self.split_partner(id);
+        let info = {
+            let s = self.st.borrow();
+            s.tabs.iter().find(|t| t.id == id && t.window_id == win_id).map(|t| {
+                let was_unloaded = t.unloaded.replace(false);
+                (t.wv.clone(), t.kind, was_unloaded, t.url.borrow().clone())
+            })
+        };
+        let Some((wv, kind, was_unloaded, url)) = info else { return; };
+        dw.host.set_active_webview(&wv);
+        if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
+            if let Some(site) = local_site_url(&url) {
+                self.load_tab(id, &site);
+            } else {
+                self.load_tab(id, &url);
+            }
+        }
+        dw.active.set(id);
+        let re_find = if dw.find_open.get() && kind != "web" {
+            dw.find_open.set(false);
+            None
+        } else if dw.find_open.get() && kind == "web" {
+            let q = dw.find_query.borrow().clone();
+            if q.is_empty() { None } else { Some(q) }
+        } else {
+            None
+        };
+        if let Some(fq) = re_find {
+            self.find_query_in(win_id, &fq);
+        }
+        if let Some(pid) = split_partner {
+            self.split_ensure_loaded(pid);
+        }
+        self.sync_content_in(win_id);
+        self.push_state();
+    }
+    fn fix_active_after_leave(&self, src_win: u64, removed_id: u64, tab_session: u64, old_idx: usize, was_active: bool) {
+        if src_win >= 1 {
+            let next = {
+                let s = self.st.borrow();
+                let remaining: Vec<u64> = s.tabs.iter().filter(|t| t.window_id == src_win).map(|t| t.id).collect();
+                if remaining.is_empty() {
+                    None
+                } else {
+                    Some(remaining[old_idx.min(remaining.len() - 1)])
+                }
+            };
+            match next {
+                Some(nid) => {
+                    if was_active {
+                        self.select_in(src_win, nid);
+                    } else {
+                        self.apply_geometry_in(src_win);
+                        self.sync_content_in(src_win);
+                    }
+                }
+                None => {
+                    self.close_detached_window(src_win, true);
+                }
+            }
+            return;
+        }
+        let (next, is_active_sess) = {
+            let s = self.st.borrow();
+            let sess_tabs: Vec<u64> = s.tabs.iter()
+                .filter(|t| t.window_id == 0 && t.session == tab_session)
+                .map(|t| t.id)
+                .collect();
+            let next = if sess_tabs.is_empty() {
+                None
+            } else {
+                Some(sess_tabs[old_idx.min(sess_tabs.len() - 1)])
+            };
+            (next, s.active_session == tab_session)
+        };
+        let _ = removed_id;
+        match next {
+            Some(nid) => {
+                if was_active && is_active_sess {
+                    self.select(nid);
+                } else {
+                    self.apply_geometry();
+                    self.sync_content();
+                }
+            }
+            None if is_active_sess => {
+                if self.st.borrow().undocked {
+                    let nid = self.add_tab("about:blank");
+                    self.select(nid);
+                } else {
+                    self.hide();
+                }
+            }
+            None => {}
+        }
+    }
+    fn detach_tab(&self, tab_id: u64) -> Option<u64> {
+        let info = {
+            let s = self.st.borrow();
+            let t = s.tabs.iter().find(|x| x.id == tab_id)?;
+            let src_win = t.window_id;
+            let tab_session = t.session;
+            let src_count = s.tabs.iter().filter(|x| x.window_id == src_win).count();
+            let old_idx = if src_win == 0 {
+                s.tabs.iter().filter(|x| x.window_id == 0 && x.session == tab_session).position(|x| x.id == tab_id).unwrap_or(0)
+            } else {
+                s.tabs.iter().filter(|x| x.window_id == src_win).position(|x| x.id == tab_id).unwrap_or(0)
+            };
+            let was_active = if src_win == 0 {
+                s.active == tab_id
+            } else {
+                self.extra_win(src_win).map(|dw| dw.active.get() == tab_id).unwrap_or(false)
+            };
+            let out = (src_win, tab_session, src_count, old_idx, was_active, s.undocked, t.wv.clone(), t.kind, t.url.borrow().clone());
+            out
+        };
+        let (src_win, tab_session, src_count, old_idx, was_active, undocked, wv, kind, url) = info;
+        self.hide_split_hint_in(src_win);
+        if src_win == 0 && !undocked && src_count == 1 {
+            self.undock();
+            return Some(0);
+        }
+        if !can_detach_tab_from(src_win, undocked, src_count) {
+            return None;
+        }
+        self.split_clear(tab_id);
+        self.pip_release_tab(tab_id);
+        let dw = self.create_detached_win(None);
+        let was_unloaded = {
+            let mut s = self.st.borrow_mut();
+            let Some(t) = s.tabs.iter_mut().find(|x| x.id == tab_id) else {
+                self.close_detached_window(dw.id, true);
+                return None;
+            };
+            self.remove_webview_all(&wv);
+            dw.host.add_webview(&wv);
+            t.window_id = dw.id;
+            t.group = 0;
+            t.pinned = false;
+            let u = t.unloaded.replace(false);
+            prune_groups_in(&mut s);
+            u
+        };
+        dw.active.set(tab_id);
+        if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
+            if let Some(site) = local_site_url(&url) {
+                self.load_tab(tab_id, &site);
+            } else {
+                self.load_tab(tab_id, &url);
+            }
+        }
+        self.fix_active_after_leave(src_win, tab_id, tab_session, old_idx, was_active);
+        dw.win.show();
+        dw.win.present();
+        self.apply_geometry_in(dw.id);
+        self.sync_content_in(dw.id);
+        self.apply_geometry_in(src_win);
+        self.sync_content_in(src_win);
+        self.push_state();
+        Some(dw.id)
+    }
+    fn new_browser_window(&self, url: Option<&str>, private: bool) -> u64 {
+        let dw = self.create_detached_win(None);
+        let target_url = url.map(str::trim).filter(|u| !u.is_empty()).unwrap_or("about:blank");
+        let tid = self.add_tab_kind_in_win(dw.id, target_url, "web", private, false, 0);
+        dw.active.set(tid);
+        dw.win.show();
+        dw.win.present();
+        self.select_in(dw.id, tid);
+        self.apply_geometry_in(dw.id);
+        self.sync_content_in(dw.id);
+        if target_url == "about:blank" {
+            self.focus_address_in(dw.id);
+        }
+        self.push_state();
+        dw.id
+    }
+    fn move_tab_to_window(&self, tab_id: u64, dst_win: u64) -> bool {
+        if dst_win != 0 && self.extra_win(dst_win).is_none() {
+            return false;
+        }
+        let info = {
+            let s = self.st.borrow();
+            let Some(t) = s.tabs.iter().find(|x| x.id == tab_id) else { return false; };
+            if t.window_id == dst_win {
+                return false;
+            }
+            let src_win = t.window_id;
+            let tab_session = t.session;
+            let old_idx = if src_win == 0 {
+                s.tabs.iter().filter(|x| x.window_id == 0 && x.session == tab_session).position(|x| x.id == tab_id).unwrap_or(0)
+            } else {
+                s.tabs.iter().filter(|x| x.window_id == src_win).position(|x| x.id == tab_id).unwrap_or(0)
+            };
+            let was_active = if src_win == 0 {
+                s.active == tab_id
+            } else {
+                self.extra_win(src_win).map(|dw| dw.active.get() == tab_id).unwrap_or(false)
+            };
+            (src_win, tab_session, old_idx, was_active, t.wv.clone())
+        };
+        let (src_win, tab_session, old_idx, was_active, wv) = info;
+        self.hide_split_hint_in(src_win);
+        self.split_clear(tab_id);
+        self.pip_release_tab(tab_id);
+        let dst_host = self.host_for(dst_win);
+        {
+            let mut s = self.st.borrow_mut();
+            let active_sess = s.active_session;
+            let Some(t) = s.tabs.iter_mut().find(|x| x.id == tab_id) else { return false; };
+            self.remove_webview_all(&wv);
+            dst_host.add_webview(&wv);
+            t.window_id = dst_win;
+            t.group = 0;
+            if dst_win == 0 {
+                t.session = active_sess;
+            }
+            prune_groups_in(&mut s);
+        }
+        self.fix_active_after_leave(src_win, tab_id, tab_session, old_idx, was_active);
+        if dst_win == 0 {
+            self.select(tab_id);
+            self.show();
+            self.present_window(0);
+        } else {
+            self.select_in(dst_win, tab_id);
+            self.present_window(dst_win);
+        }
+        self.apply_geometry_in(dst_win);
+        self.sync_content_in(dst_win);
+        self.push_state();
+        true
+    }
+    fn merge_window_to(&self, src_win: u64, dst_win: u64) -> bool {
+        if src_win == 0 || src_win == dst_win {
+            return false;
+        }
+        if dst_win != 0 && self.extra_win(dst_win).is_none() {
+            return false;
+        }
+        let dw_pos = self.extra_wins.borrow().iter().position(|w| w.id == src_win);
+        let Some(pos) = dw_pos else { return false; };
+        let dw = self.extra_wins.borrow_mut().remove(pos);
+        let src_active = dw.active.get();
+        let dst_host = self.host_for(dst_win);
+        let moved_ids: Vec<(u64, HqWebView)> = {
+            let s = self.st.borrow();
+            s.tabs.iter()
+                .filter(|t| t.window_id == src_win)
+                .map(|t| (t.id, t.wv.clone()))
+                .collect()
+        };
+        for (tid, _) in &moved_ids {
+            self.split_clear(*tid);
+            self.pip_release_tab(*tid);
+        }
+        for (_, wv) in &moved_ids {
+            dw.host.remove_webview(wv);
+            dw.split_host.remove_webview(wv);
+            dst_host.add_webview(wv);
+        }
+        let first_moved = moved_ids.first().map(|(id, _)| *id).unwrap_or(0);
+        let target_active = if moved_ids.iter().any(|(id, _)| *id == src_active) {
+            src_active
+        } else {
+            first_moved
+        };
+        {
+            let mut s = self.st.borrow_mut();
+            let active_sess = s.active_session;
+            for t in s.tabs.iter_mut() {
+                if t.window_id == src_win {
+                    t.window_id = dst_win;
+                    t.group = 0;
+                    if dst_win == 0 {
+                        t.session = active_sess;
+                    }
+                }
+            }
+            prune_groups_in(&mut s);
+        }
+        dw.chrome.destroy();
+        dw.win.destroy();
+        if target_active != 0 {
+            if dst_win == 0 {
+                self.select(target_active);
+                self.show();
+                self.present_window(0);
+            } else {
+                self.select_in(dst_win, target_active);
+                self.present_window(dst_win);
+            }
+        } else if dst_win == 0 {
+            self.show();
+            self.present_window(0);
+        }
+        self.apply_geometry_in(dst_win);
+        self.sync_content_in(dst_win);
+        self.push_state();
+        true
+    }
+    fn close_detached_window(&self, win_id: u64, quiet: bool) {
+        let dw = {
+            let mut list = self.extra_wins.borrow_mut();
+            let Some(pos) = list.iter().position(|w| w.id == win_id) else { return; };
+            list.remove(pos)
+        };
+        let ids: Vec<u64> = {
+            let s = self.st.borrow();
+            s.tabs.iter().filter(|t| t.window_id == win_id).map(|t| t.id).collect()
+        };
+        for id in &ids {
+            self.vault.login_clear(*id);
+            self.pip_release_tab(*id);
+        }
+        let removed: Vec<PvTab> = {
+            let mut s = self.st.borrow_mut();
+            let mut rem = Vec::new();
+            let mut kept = Vec::new();
+            for t in s.tabs.drain(..) {
+                if t.window_id == win_id {
+                    rem.push(t);
+                } else {
+                    kept.push(t);
+                }
+            }
+            s.tabs = kept;
+            prune_groups_in(&mut s);
+            rem
+        };
+        for t in removed {
+            if !quiet && !t.private {
+                let u = t.url.borrow().clone();
+                if t.kind != "web" || (!u.is_empty() && u != "about:blank") {
+                    closed_tabs_push(&mut self.st.borrow_mut().closed_tabs, t.kind, &u, t.container);
+                }
+            }
+            dw.host.remove_webview(&t.wv);
+            dw.split_host.remove_webview(&t.wv);
+            t.wv.destroy();
+        }
+        dw.chrome.destroy();
+        dw.win.destroy();
+        self.push_state();
+    }
+    fn extra_win_ipc(&self, win_id: u64, body: &str) {
+        let Ok(msg) = serde_json::from_str::<Value>(body) else { return; };
+        let eval = |js: &str| {
+            self.eval_window(win_id, js);
+        };
+        match msg["cmd"].as_str().unwrap_or("") {
+            "boot" => {
+                let data = json!({
+                    "config": load_config(),
+                    "osTheme": os_theme(),
+                    "browserWindow": true,
+                    "windowId": win_id,
+                    "isDetachedWindow": true,
+                    "tzCoords": identity_tz_coords(),
+                });
+                eval(&format!("window.__boot && window.__boot({})", data));
+                let max = self.extra_win(win_id).map(|dw| dw.win.is_maximized()).unwrap_or(false);
+                eval(&format!("window.__winState && window.__winState({max})"));
+                self.push_state();
+            }
+            "config" => {
+                let cfg = msg["config"].clone();
+                save_config(&cfg);
+                let isig = identity_sig(&cfg);
+                let identity_changed = {
+                    let mut li = self.last_identity_sig.borrow_mut();
+                    if *li != isig { *li = isig; true } else { false }
+                };
+                let psig = proxy_sig(&cfg);
+                let proxy_changed = {
+                    let mut lp = self.last_proxy_sig.borrow_mut();
+                    if *lp != psig { *lp = psig; true } else { false }
+                };
+                if identity_changed || proxy_changed {
+                    self.apply_identity(&cfg);
+                }
+                if proxy_changed {
+                    let tx = self.js_tx.clone();
+                    let cfg2 = cfg.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = apply_proxy(&cfg2) {
+                            let _ = tx.send(format!(
+                                "window.__proxyError && window.__proxyError({})",
+                                serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                            ));
+                            return;
+                        }
+                        if let Err(e) = apply_ssh_proxy(&cfg2) {
+                            let _ = tx.send(format!(
+                                "window.__proxyError && window.__proxyError({})",
+                                serde_json::to_string(&e).unwrap_or_else(|_| "\"proxy error\"".into())
+                            ));
+                        }
+                    });
+                }
+                let mut mirror = serde_json::Map::new();
+                for k in [
+                    "theme", "accent", "lang", "font", "latinFont", "mono",
+                    "idEnabled", "idScope", "idTz", "idLat", "idLon",
+                    "idBrowser", "idOs", "idMacEnabled", "idMacSeed",
+                    "proxyOn", "proxyUpstream", "proxyIran", "proxyDirect",
+                    "adBlock", "showStatusBar", "webForceDark", "webPersianFont", "pvSplitDrag",
+                    "vaultEnabled", "vaultNotes", "vaultRecentFolders", "vaultLearnLast",
+                    "vaultSyncBrowser", "vaultSyncChats", "vaultSyncInterval", "vaultSyncTrigger",
+                    "vaultSyncThinking",
+                ] {
+                    if let Some(v) = cfg.get(k) {
+                        mirror.insert(k.to_string(), v.clone());
+                    }
+                }
+                if !mirror.is_empty() {
+                    let patch_js = format!(
+                        "window.__pvConfigSync && window.__pvConfigSync({})",
+                        Value::Object(mirror)
+                    );
+                    self.eval_chrome(&patch_js);
+                }
+                self.push_state();
+            }
+            "win" => {
+                let action = msg["action"].as_str().unwrap_or("");
+                if let Some(dw) = self.extra_win(win_id) {
+                    match action {
+                        "min" => dw.win.minimize(),
+                        "max" => {
+                            if dw.win.is_maximized() { dw.win.unmaximize(); } else { dw.win.maximize(); }
+                        }
+                        "close" => dw.win.close(),
+                        _ => {}
+                    }
+                }
+            }
+            "drag" => {
+                if let Some(dw) = self.extra_win(win_id) {
+                    dw.win.start_move();
+                }
+            }
+            "resize" => {
+                if let Some(dw) = self.extra_win(win_id) {
+                    dw.win.start_resize(msg["edge"].as_str().unwrap_or(""));
+                }
+            }
+            "pip_open" => {
+                if let Some(cfg) = pip_cfg_from_msg(&msg) {
+                    self.open_pip(PipSource::Files, &cfg);
+                }
+            }
+            "pv_chrome_h" => {
+                let full = msg["full"].as_bool().unwrap_or(false);
+                if let Some(dw) = self.extra_win(win_id) {
+                    dw.full.set(full);
+                }
+                self.sync_content_in(win_id);
+            }
+            "pv_overlay" => self.set_overlay_in(win_id, msg["over"].as_bool().unwrap_or(false)),
+            "pv_undock" | "pv_fill" | "preview_toggle" => {
+                self.merge_window_to(win_id, 0);
+            }
+            "pv_close_pane" => self.close_detached_window(win_id, false),
+            "vault_status" => {
+                let cfg = load_config();
+                if !cfg["vaultEnabled"].as_bool().unwrap_or(false)
+                    && !cfg["vaultNotes"].as_bool().unwrap_or(false)
+                {
+                    eval("window.__vaultStatus && window.__vaultStatus({state:\"off\",port:null,notesAvailable:false})");
+                } else {
+                    vault_spawn_status(self.js_tx.clone(), self.vault.clone(), cfg);
+                }
+            }
+            "vault_sync_status" => {
+                vault_spawn_sync_status(self.js_tx.clone(), self.vault.clone(), load_config());
+            }
+            "vault_sync_now" => {
+                vault_sync_spawn_now(self.vault.clone());
+            }
+            "vault_folders" => {
+                vault_spawn_folders(
+                    self.js_tx.clone(),
+                    self.vault.clone(),
+                    load_config(),
+                    msg["id"].as_u64(),
+                );
+            }
+            "vault_note_save" => {
+                vault_spawn_note_save(self.js_tx.clone(), self.vault.clone(), load_config(), msg.clone());
+            }
+            "session_chat_rows" => {
+                let sid = msg["sid"]
+                    .as_str()
+                    .or_else(|| msg["session"].as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if !sid.is_empty() {
+                    vault_spawn_chat_rows(self.js_tx.clone(), sid);
+                }
+            }
+            "vault_open_app" => self.open_vault_app(),
+            _ => {
+                self.handle_browser_ipc_in(win_id, &msg, &eval);
+            }
+        }
     }
     /// Open the single floating Picture-in-Picture window.
     ///
@@ -16057,10 +18543,21 @@ impl PreviewCtl {
                 // possible; the page-side resize listener covers the resize that lands
                 // just after it.
                 if let PipSource::Web(id) = source {
-                    let exists = self.st.borrow().tabs.iter().any(|t| t.id == id);
-                    if exists {
-                        wv.return_to_host(&self.host);
+                    let wid = self.tab_window_id(id);
+                    if let Some(w) = wid {
+                        wv.return_to_host(&self.host_for(w));
                     }
+                    wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
+                    p.win.destroy();
+                    if select_source {
+                        if let Some(w) = wid { self.select_in(w, id); }
+                    } else if let Some(w) = wid {
+                        self.sync_content_in(w);
+                    } else {
+                        self.sync_content();
+                    }
+                    self.push_state();
+                    return;
                 }
                 wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
                 p.win.destroy();
@@ -16269,7 +18766,9 @@ impl PreviewCtl {
             s.vertical = on;
             s.vtab_hover = false;
         }
-        self.apply_geometry();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras { dw.vtab_hover.set(false); }
+        self.apply_geometry_all();
         self.sync_host_top();
         self.push_state();
     }
@@ -16280,14 +18779,16 @@ impl PreviewCtl {
             s.vtab_collapsed = collapsed;
             s.vtab_hover = false;
         }
-        self.apply_geometry();
+        let extras: Vec<Rc<DetachedWin>> = self.extra_wins.borrow().clone();
+        for dw in extras { dw.vtab_hover.set(false); }
+        self.apply_geometry_all();
         self.push_state();
     }
     fn set_vtab_width(&self, w: i32) {
         let clamped = w.clamp(PV_VTAB_MIN, PV_VTAB_MAX);
         if self.st.borrow().vtab_width == clamped { return; }
         self.st.borrow_mut().vtab_width = clamped;
-        self.apply_geometry();
+        self.apply_geometry_all();
     }
     fn set_vtab_hover(&self, hover: bool) {
         let want = {
@@ -16297,6 +18798,20 @@ impl PreviewCtl {
         if self.st.borrow().vtab_hover == want { return; }
         self.st.borrow_mut().vtab_hover = want;
         self.apply_geometry();
+    }
+    fn set_vtab_hover_in(&self, win_id: u64, hover: bool) {
+        if win_id == 0 {
+            self.set_vtab_hover(hover);
+            return;
+        }
+        let Some(dw) = self.extra_win(win_id) else { return; };
+        let want = {
+            let s = self.st.borrow();
+            hover && s.vertical && s.vtab_collapsed
+        };
+        if dw.vtab_hover.get() == want { return; }
+        dw.vtab_hover.set(want);
+        self.apply_geometry_in(win_id);
     }
     /// Match every open page's backdrop to the app light/dark theme (also avoids a white
     /// flash before a dark page paints).
@@ -16308,6 +18823,13 @@ impl PreviewCtl {
         }
     }
     fn select(&self, id: u64) {
+        if let Some(wid) = self.tab_window_id(id) {
+            if wid >= 1 {
+                self.select_in(wid, id);
+                self.present_window(wid);
+                return;
+            }
+        }
         // Clicking the tab that is currently displayed inside the PiP window brings it
         // back: close the PiP window first, otherwise its webview is not in the host stack.
         let reopen = match self.pip.borrow().as_ref() {
@@ -16377,14 +18899,21 @@ impl PreviewCtl {
     /// Always open an internal browser page ("settings" / "downloads" / "bookmarks" / "history")
     /// in a brand-new tab with its canonical `hermes://` URL.
     fn open_internal_tab(&self, kind: &'static str, url: &str) -> u64 {
+        self.open_internal_tab_in(0, kind, url)
+    }
+    fn open_internal_tab_in(&self, win_id: u64, kind: &'static str, url: &str) -> u64 {
         let canonical = parse_internal_page_url(url)
             .filter(|(k, _)| *k == kind)
             .map(|(_, u)| u)
             .or_else(|| internal_default_url(kind).map(str::to_string))
             .unwrap_or_else(|| url.to_string());
-        let id = self.add_tab_kind(&canonical, kind);
-        self.select(id);
-        self.show();
+        let id = self.add_tab_kind_in_win(win_id, &canonical, kind, false, false, 0);
+        if win_id >= 1 {
+            self.select_in(win_id, id);
+        } else {
+            self.select(id);
+            self.show();
+        }
         if kind == "downloads" {
             self.push_downloads();
         }
@@ -16392,21 +18921,50 @@ impl PreviewCtl {
     }
     /// Select the existing tab of a built-in panel kind ("files" / "git"), or add one, and open the pane on it.
     fn open_kind_tab(&self, kind: &'static str) -> u64 {
-        if matches!(kind, "files" | "git") {
+        self.open_kind_tab_in(0, kind)
+    }
+    fn open_kind_tab_in(&self, win_id: u64, kind: &'static str) -> u64 {
+        if win_id == 0 && matches!(kind, "files" | "git") {
             self.maybe_ensure_project_session(true);
         }
         let existing = {
             let s = self.st.borrow();
-            s.tabs.iter().find(|t| t.kind == kind && t.session == s.active_session).map(|t| t.id)
+            s.tabs.iter().find(|t| t.window_id == win_id && t.kind == kind && (win_id >= 1 || t.session == s.active_session)).map(|t| t.id)
         };
         let url = if kind == "downloads" { "hermes://downloads" } else { "" };
-        let id = existing.unwrap_or_else(|| self.add_tab_kind(url, kind));
-        self.select(id);
-        self.show();
+        let id = existing.unwrap_or_else(|| self.add_tab_kind_in_win(win_id, url, kind, false, false, 0));
+        if win_id >= 1 {
+            self.select_in(win_id, id);
+        } else {
+            self.select(id);
+            self.show();
+        }
         if kind == "downloads" {
             self.push_downloads();
         }
         id
+    }
+    fn open_url_in(&self, win_id: u64, url: &str, new_tab: bool) -> u64 {
+        if win_id == 0 {
+            return self.open_url(url, new_tab);
+        }
+        if let Some((kind, canonical)) = parse_internal_page_url(url) {
+            return self.open_internal_tab_in(win_id, kind, &canonical);
+        }
+        let site = local_site_url(url);
+        let url = site.as_deref().unwrap_or(url);
+        if let Some(local_path) = local_path_from_nav(url) {
+            return self.open_local_path(&local_path);
+        }
+        if new_tab || self.active_id_in(win_id).is_none() {
+            let id = self.add_tab_kind_in_win(win_id, url, "web", false, false, 0);
+            self.select_in(win_id, id);
+            id
+        } else {
+            let id = self.active_id_in(win_id).unwrap();
+            self.load_tab(id, url);
+            id
+        }
     }
     /// Close the PiP window if it is currently hosting this tab's live wrapper, so the
     /// widget is moved back out of the window before the tab is closed/hibernated/moved.
@@ -16464,20 +19022,25 @@ impl PreviewCtl {
             let Some(t) = s.tabs.iter().find(|t| t.id == id) else { return; };
             if t.kind != "web" || t.private || t.container == cid { return; }
             let idx = s.tabs.iter().position(|t| t.id == id).unwrap_or(0);
-            let was_active = s.active == id;
+            let wid = t.window_id;
+            let was_active = if wid == 0 {
+                s.active == id
+            } else {
+                self.extra_win(wid).map(|dw| dw.active.get() == id).unwrap_or(false)
+            };
             let url = {
                 let u = t.url.borrow();
                 if u.is_empty() { "about:blank".to_string() } else { u.clone() }
             };
-            (idx, was_active, url, t.pinned, t.split != 0)
+            (idx, was_active, url, t.pinned, t.split != 0, wid)
         };
-        let (idx, was_active, url, pinned, had_split) = info;
+        let (idx, was_active, url, pinned, had_split, wid) = info;
         if had_split {
             self.split_clear(id);
         }
         // The wrapper of a tab shown in PiP must go back to the stack before it is dropped.
         self.pip_release_tab(id);
-        let nid = self.add_tab_kind_full_opt(&url, "web", false, false, cid);
+        let nid = self.add_tab_kind_in_win(wid, &url, "web", false, false, cid);
         let removed = {
             let mut s = self.st.borrow_mut();
             let Some(new_pos) = s.tabs.iter().position(|t| t.id == nid) else { return; };
@@ -16493,11 +19056,11 @@ impl PreviewCtl {
             old.wv.destroy();
         }
         if was_active {
-            self.select(nid);
+            self.select_in(wid, nid);
         } else {
             if had_split {
-                self.apply_geometry();
-                self.sync_content();
+                self.apply_geometry_in(wid);
+                self.sync_content_in(wid);
             }
             self.push_state();
         }
@@ -16525,6 +19088,9 @@ impl PreviewCtl {
         self.add_tab_kind_full_opt(url, kind, false, false, 0)
     }
     fn add_tab_kind_full_opt(&self, url: &str, kind: &'static str, private: bool, lazy: bool, container: u64) -> u64 {
+        self.add_tab_kind_in_win(0, url, kind, private, lazy, container)
+    }
+    fn add_tab_kind_in_win(&self, win_id: u64, url: &str, kind: &'static str, private: bool, lazy: bool, container: u64) -> u64 {
         let container = if private || kind != "web" {
             0
         } else if container != 0 && !self.st.borrow().containers.iter().any(|c| c.id == container) {
@@ -16541,6 +19107,7 @@ impl PreviewCtl {
         }));
         let status_rc = Rc::new(RefCell::new(String::new()));
         let error_rc: Rc<RefCell<Option<PvLoadError>>> = Rc::new(RefCell::new(None));
+        let cert_issue_rc: Rc<RefCell<Option<TabCertIssue>>> = Rc::new(RefCell::new(None));
         let favicon_rc = Rc::new(RefCell::new(if kind == "web" {
             favicon_lookup(url)
         } else {
@@ -16553,6 +19120,7 @@ impl PreviewCtl {
         let ctx_nonce = new_ctx_nonce(id);
         let profile = if private {
             let p = HqProfile::new_ephemeral();
+            sync_profile_permissions(&p);
             self.attach_downloads_once(&p);
             p
         } else if container == 0 {
@@ -16566,6 +19134,7 @@ impl PreviewCtl {
                 let _ = std::fs::create_dir_all(&cache_dir);
                 migrate_webkit_cookies_pre_open(container);
                 let p = HqProfile::new_persistent(&format!("container-{container}"), &data_dir, &cache_dir);
+                sync_profile_permissions(&p);
                 migrate_webkit_cookies_post_open(&p, container);
                 ContainerCtx { profile: p, downloads_wired: false }
             });
@@ -16607,7 +19176,8 @@ impl PreviewCtl {
                         None => {
                             let host_owned = host.clone();
                             let wv_then = wv_now;
-                            let parent = ctl_ipc.active_parent_window();
+                            let wid = ctl_ipc.tab_window_id(id).unwrap_or(0);
+                            let parent = ctl_ipc.parent_window_for(wid);
                             qt_ffi::confirm_dialog(
                                 &parent,
                                 "هرمس براوزر",
@@ -16646,7 +19216,10 @@ impl PreviewCtl {
                         let q = text.trim();
                         if !q.is_empty() {
                             let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
-                            ctl_ipc.add_tab_in(&search_url(q, &engine), container);
+                            let wid = ctl_ipc.tab_window_id(id).unwrap_or(0);
+                            let tid = ctl_ipc.add_tab_kind_in_win(wid, &search_url(q, &engine), "web", false, false, container);
+                            ctl_ipc.select_in(wid, tid);
+                            if wid == 0 { ctl_ipc.show(); }
                         }
                     } else {
                         let title = v["title"].as_str().unwrap_or("");
@@ -16791,7 +19364,7 @@ impl PreviewCtl {
 
         let wv = HqWebView::new(&profile, false, true, on_ipc);
         *screen_share_wv.borrow_mut() = Some(wv.clone());
-        self.host.add_webview(&wv);
+        self.host_for(win_id).add_webview(&wv);
         if kind == "web" {
             wv.set_identity_script(&identity_spoof_js(&load_config()));
         }
@@ -16825,14 +19398,15 @@ impl PreviewCtl {
         {
             let popups = self.popups.clone();
             h.on_new_window = Some(Box::new(move |u, bg| {
-                let _ = popups.send((u.to_string(), private, if private { 0 } else { container }, bg));
+                let _ = popups.send((u.to_string(), private, if private { 0 } else { container }, bg, PopupOrigin::Tab(id)));
             }));
 
             let ctl_nav = self.clone();
             h.on_nav_request = Some(Box::new(move |uri, _is_main| {
                 if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
                     if let Some(site) = local_site_url(uri) {
-                        let _ = ctl_nav.open_url(&site, false);
+                        let wid = ctl_nav.tab_window_id(id).unwrap_or(0);
+                        let _ = ctl_nav.open_url_in(wid, &site, false);
                         return false;
                     }
                     if let Some(local_path) = local_path_from_nav(uri) {
@@ -16855,12 +19429,16 @@ impl PreviewCtl {
                     let mut hv = hover_m.borrow_mut();
                     if *hv != uri { *hv = uri.to_string(); true } else { false }
                 };
-                if changed { ctl_m.sync_status(); }
+                if changed {
+                    let wid = ctl_m.tab_window_id(id).unwrap_or(0);
+                    ctl_m.sync_status_in(wid);
+                }
             }));
 
             let ctl_fs = self.clone();
             h.on_fullscreen = Some(Box::new(move |enter| {
-                if enter { ctl_fs.enter_html_fullscreen(); } else { ctl_fs.leave_html_fullscreen(); }
+                let wid = ctl_fs.tab_window_id(id).unwrap_or(0);
+                if enter { ctl_fs.enter_html_fullscreen_in(wid); } else { ctl_fs.leave_html_fullscreen_in(wid); }
             }));
 
             let ctl_fc = self.clone();
@@ -16869,8 +19447,9 @@ impl PreviewCtl {
             h.on_find_result = Some(Box::new(move |active, total| {
                 ft.set(total);
                 fi.set(active);
-                if ctl_fc.active_id() == Some(id) {
-                    ctl_fc.update_find_count(active, total);
+                let wid = ctl_fc.tab_window_id(id).unwrap_or(0);
+                if ctl_fc.active_id_in(wid) == Some(id) {
+                    ctl_fc.update_find_count_in(wid, active, total);
                 }
             }));
 
@@ -16881,7 +19460,8 @@ impl PreviewCtl {
 
             let ctl_perm = self.clone();
             h.on_permission = Some(Box::new(move |host, kind_key, req| {
-                let parent = ctl_perm.active_parent_window();
+                let wid = ctl_perm.tab_window_id(id).unwrap_or(0);
+                let parent = ctl_perm.parent_window_for(wid);
                 ask_permission(&parent, req, kind_key, host);
             }));
             h.on_desktop_media = Some(Box::new(move |host, req| {
@@ -16911,6 +19491,7 @@ impl PreviewCtl {
                     items.push(json!({"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }}));
                     items.push(json!({"id": "open_priv", "label": if fa { "باز کردن در تب ناشناس" } else { "Open link in private tab" }}));
                     items.push(json!({"id": "open_split", "label": if fa { "باز کردن پیوند در نمای تقسیم‌شده" } else { "Open link in split view" }}));
+                    items.push(json!({"id": "open_win", "label": if fa { "باز کردن پیوند در پنجرهٔ جدید" } else { "Open link in new window" }}));
                     for c in &ctl_cm.st.borrow().containers {
                         let lbl = if fa {
                             format!("باز کردن پیوند در کانتینر «{}»", c.name)
@@ -16956,7 +19537,8 @@ impl PreviewCtl {
                 items.push(json!({"sep": true}));
                 items.push(json!({"id": "devtools", "label": if fa { "بررسی عنصر (DevTools)" } else { "Inspect (DevTools)" }}));
 
-                let parent = ctl_cm.active_parent_window();
+                let wid_cm = ctl_cm.tab_window_id(id).unwrap_or(0);
+                let parent = ctl_cm.parent_window_for(wid_cm);
                 let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                 let link_o = link.to_string();
                 let media_o = media.to_string();
@@ -16964,34 +19546,41 @@ impl PreviewCtl {
                 let ctl_a = ctl_cm.clone();
                 let nonce_a = nonce_cm.clone();
                 qt_ffi::popup_menu(&parent, &ij, x, y, fa, false, move |picked| {
+                    let cur_wid = ctl_a.tab_window_id(id).unwrap_or(0);
                     if let Some(cid_s) = picked.strip_prefix("open_ctx:") {
                         if let Ok(cid) = cid_s.parse::<u64>() {
-                            let tid = ctl_a.add_tab_in(&link_o, cid);
-                            ctl_a.select(tid);
-                            ctl_a.show();
+                            let tid = ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", false, false, cid);
+                            ctl_a.select_in(cur_wid, tid);
+                            if cur_wid == 0 { ctl_a.show(); }
                         }
                         return;
                     }
                     match picked {
                         "open_new" => {
-                            let tid = if private { ctl_a.add_private_tab(&link_o) } else { ctl_a.add_tab_in(&link_o, container) };
-                            ctl_a.select(tid);
-                            ctl_a.show();
+                            let tid = ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", private, false, if private { 0 } else { container });
+                            ctl_a.select_in(cur_wid, tid);
+                            if cur_wid == 0 { ctl_a.show(); }
                         }
-                        "open_bg" => { ctl_a.add_tab_background(&link_o, private, container); }
+                        "open_bg" => {
+                            ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", private, false, if private { 0 } else { container });
+                            ctl_a.push_state();
+                        }
                         "open_priv" => {
-                            let tid = ctl_a.add_private_tab(&link_o);
-                            ctl_a.select(tid);
-                            ctl_a.show();
+                            let tid = ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", true, false, 0);
+                            ctl_a.select_in(cur_wid, tid);
+                            if cur_wid == 0 { ctl_a.show(); }
                         }
                         "open_split" => {
-                            let active_before = ctl_a.split_active_ready();
-                            let tid = if private { ctl_a.add_private_tab(&link_o) } else { ctl_a.add_tab_in(&link_o, container) };
+                            let active_before = ctl_a.split_active_ready_in(cur_wid);
+                            let tid = ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", private, false, if private { 0 } else { container });
                             if let Some(aid) = active_before {
                                 ctl_a.split_pair(aid, tid, false);
                             }
-                            ctl_a.select(tid);
-                            ctl_a.show();
+                            ctl_a.select_in(cur_wid, tid);
+                            if cur_wid == 0 { ctl_a.show(); }
+                        }
+                        "open_win" => {
+                            ctl_a.new_browser_window(Some(&link_o), private);
                         }
                         "back" => wv_a.back(),
                         "forward" => wv_a.forward(),
@@ -17065,12 +19654,23 @@ impl PreviewCtl {
         let title_l = title_rc.clone();
         let ctl_l = self.clone();
         let wv_l = wv.clone();
+        let cert_l = cert_issue_rc.clone();
         h.on_load = Some(Box::new(move |phase, u| {
             // phase: 0 = started, 1 = committed/loading, 2 = finished, 3 = failed
             if phase == 0 {
                 hover_l.borrow_mut().clear();
+                if !u.is_empty() && u != "about:blank" && !u.starts_with("chrome-error://") {
+                    let next_host = origin_host(u);
+                    let clear_ci = cert_l.borrow().as_ref()
+                        .map(|ci| ci.host != next_host)
+                        .unwrap_or(false);
+                    if clear_ci {
+                        *cert_l.borrow_mut() = None;
+                    }
+                }
                 if error_l.borrow_mut().take().is_some() {
-                    ctl_l.sync_content();
+                    let wid = ctl_l.tab_window_id(id).unwrap_or(0);
+                    ctl_l.sync_content_in(wid);
                 }
             }
             if !u.is_empty() && u != "about:blank" && !u.starts_with("chrome-error://") {
@@ -17092,9 +19692,17 @@ impl PreviewCtl {
                 return;
             }
             if phase == 2 && error_l.borrow_mut().take().is_some() {
-                ctl_l.sync_content();
+                let wid = ctl_l.tab_window_id(id).unwrap_or(0);
+                ctl_l.sync_content_in(wid);
             }
             if phase == 2 && !u.is_empty() && u != "about:blank" {
+                let cur_host = origin_host(u);
+                let clear_ci = cert_l.borrow().as_ref()
+                    .map(|ci| ci.host != cur_host || !ci.overridden)
+                    .unwrap_or(false);
+                if clear_ci {
+                    *cert_l.borrow_mut() = None;
+                }
                 if title_l.borrow().is_empty() {
                     *title_l.borrow_mut() = tab_caption(u);
                 }
@@ -17178,7 +19786,8 @@ impl PreviewCtl {
             }
             *status_e.borrow_mut() = "failed".to_string();
             *error_e.borrow_mut() = Some(err);
-            ctl_e.sync_content();
+            let wid = ctl_e.tab_window_id(id).unwrap_or(0);
+            ctl_e.sync_content_in(wid);
             ctl_e.push_state();
         }));
 
@@ -17187,19 +19796,53 @@ impl PreviewCtl {
             h.on_pointer_down = Some(Box::new(move || {
                 let activate = {
                     let s = ctl_click.st.borrow();
-                    if !s.split_wide || s.active == id {
-                        false
+                    let wid = s.tabs.iter().find(|t| t.id == id).map(|t| t.window_id).unwrap_or(0);
+                    let (sw, cur_active) = if wid >= 1 {
+                        ctl_click.extra_win(wid)
+                            .map(|dw| (dw.split_wide.get(), dw.active.get()))
+                            .unwrap_or((false, 0))
+                    } else {
+                        (s.split_wide, s.active)
+                    };
+                    if !sw || cur_active == id {
+                        None
                     } else {
                         let Some(tab) = s.tabs.iter().find(|t| t.id == id) else { return; };
-                        tab.split != 0
-                            && s.tabs.iter().any(|t| t.id == s.active && t.split == id)
+                        if tab.split != 0 && s.tabs.iter().any(|t| t.id == cur_active && t.split == id) {
+                            Some(wid)
+                        } else {
+                            None
+                        }
                     }
                 };
-                if activate {
-                    ctl_click.select(id);
+                if let Some(wid) = activate {
+                    ctl_click.select_in(wid, id);
                 }
             }));
         }
+        let cert_err_rc = cert_issue_rc.clone();
+        h.on_cert_error = Some(Box::new(move |u, err_type, desc, overridable, is_main_frame, chain_json| {
+            let host = origin_host(u);
+            let sha256 = serde_json::from_str::<Value>(chain_json)
+                .ok()
+                .and_then(|v| v.as_array().and_then(|a| a.first()).and_then(|c| c["sha256"].as_str()).map(String::from))
+                .unwrap_or_default();
+            let accepted = browser_db::cert_exception_matches(&host, &sha256);
+            if is_main_frame {
+                *cert_err_rc.borrow_mut() = Some(TabCertIssue {
+                    url: u.to_string(),
+                    host,
+                    err_type,
+                    description: desc.to_string(),
+                    overridable,
+                    sha256,
+                    chain_json: chain_json.to_string(),
+                    overridden: accepted,
+                });
+            }
+            accepted
+        }));
+
         wv.set_handlers(h);
         {
             let mut s = self.st.borrow_mut();
@@ -17213,6 +19856,7 @@ impl PreviewCtl {
                 title: title_rc,
                 status: status_rc,
                 error: error_rc,
+                cert_issue: cert_issue_rc,
                 pinned: false,
                 favicon: favicon_rc,
                 hover_url: hover_rc,
@@ -17225,6 +19869,7 @@ impl PreviewCtl {
                 split: 0,
                 split_axis: false,
                 split_ratio: 0.5,
+                window_id: win_id,
             });
         }
         if kind == "web" && !lazy && !url.is_empty() && url != "about:blank" {
@@ -17233,8 +19878,9 @@ impl PreviewCtl {
         id
     }
     fn load_tab(&self, id: u64, url: &str) {
+        let wid = self.tab_window_id(id).unwrap_or(0);
         if let Some((kind, canonical)) = parse_internal_page_url(url) {
-            let _ = self.open_internal_tab(kind, &canonical);
+            let _ = self.open_internal_tab_in(wid, kind, &canonical);
             return;
         }
         let site = local_site_url(url);
@@ -17256,43 +19902,43 @@ impl PreviewCtl {
             }
         }
         self.push_state();
-        self.sync_content();
+        self.sync_content_in(wid);
     }
     /// History navigation for a web tab (panel tabs are HTML and never touch WebKit).
     fn nav_tab(&self, tab: Option<u64>, action: &str) -> Result<(), String> {
         let res = self.with_tab(tab, |t| {
             if t.kind != "web" {
-                return (false, None);
+                return (false, None, t.window_id);
             }
             match action {
                 "back" => {
                     let had = t.error.borrow_mut().take().is_some();
                     t.wv.back();
-                    (had, None)
+                    (had, None, t.window_id)
                 }
                 "forward" => {
                     let had = t.error.borrow_mut().take().is_some();
                     t.wv.forward();
-                    (had, None)
+                    (had, None, t.window_id)
                 }
                 _ => {
                     if let Some(err) = t.error.borrow_mut().take() {
                         if !err.url.is_empty() {
-                            return (true, Some((t.wv.clone(), err.url)));
+                            return (true, Some((t.wv.clone(), err.url)), t.window_id);
                         }
                     }
                     t.wv.reload();
-                    (false, None)
+                    (false, None, t.window_id)
                 }
             }
         });
         match res {
-            Some((had_err, retry)) => {
+            Some((had_err, retry, wid)) => {
                 if let Some((wv, u)) = retry {
                     wv.load_url(&u);
                 }
                 if had_err {
-                    self.sync_content();
+                    self.sync_content_in(wid);
                     self.push_state();
                 }
                 Ok(())
@@ -17327,10 +19973,20 @@ impl PreviewCtl {
             let s = self.st.borrow();
             let Some(t) = s.tabs.iter().find(|x| x.id == id) else { return };
             let sid = t.session;
-            let idx = s.tabs.iter().filter(|x| x.session == sid).position(|x| x.id == id).unwrap_or(0);
-            (idx, s.active == id, sid)
+            let wid = t.window_id;
+            let idx = if wid == 0 {
+                s.tabs.iter().filter(|x| x.window_id == 0 && x.session == sid).position(|x| x.id == id).unwrap_or(0)
+            } else {
+                s.tabs.iter().filter(|x| x.window_id == wid).position(|x| x.id == id).unwrap_or(0)
+            };
+            let was_active = if wid == 0 {
+                s.active == id
+            } else {
+                self.extra_win(wid).map(|dw| dw.active.get() == id).unwrap_or(false)
+            };
+            (idx, was_active, sid, wid)
         };
-        let (idx, was_active, tab_sid) = info;
+        let (idx, was_active, tab_sid, tab_wid) = info;
         let tab = {
             let mut s = self.st.borrow_mut();
             let Some(abs_i) = s.tabs.iter().position(|t| t.id == id) else { return };
@@ -17348,18 +20004,51 @@ impl PreviewCtl {
             let u = tab.url.borrow();
             u.is_empty() || u.as_str() == "about:blank"
         };
-        self.host.remove_webview(&tab.wv);
-        self.split_host.remove_webview(&tab.wv);
+        self.remove_webview_all(&tab.wv);
         tab.wv.destroy();
         if had_split {
             self.split_clear(id);
         }
+        if tab_wid >= 1 {
+            let next = {
+                let s = self.st.borrow();
+                let w_tabs: Vec<u64> = s.tabs.iter().filter(|t| t.window_id == tab_wid).map(|t| t.id).collect();
+                if was_active
+                    && split_partner_id
+                        .map(|pid| s.tabs.iter().any(|t| t.id == pid && t.window_id == tab_wid))
+                        .unwrap_or(false)
+                {
+                    split_partner_id
+                } else if w_tabs.is_empty() {
+                    None
+                } else {
+                    Some(w_tabs[idx.min(w_tabs.len() - 1)])
+                }
+            };
+            match next {
+                Some(nid) => {
+                    if was_active {
+                        self.select_in(tab_wid, nid);
+                    } else {
+                        if had_split {
+                            self.apply_geometry_in(tab_wid);
+                            self.sync_content_in(tab_wid);
+                        }
+                        self.push_state();
+                    }
+                }
+                None => {
+                    self.close_detached_window(tab_wid, true);
+                }
+            }
+            return;
+        }
         let (next, multi_sess, is_active_sess) = {
             let s = self.st.borrow();
-            let sess_tabs: Vec<u64> = s.tabs.iter().filter(|t| t.session == tab_sid).map(|t| t.id).collect();
+            let sess_tabs: Vec<u64> = s.tabs.iter().filter(|t| t.window_id == 0 && t.session == tab_sid).map(|t| t.id).collect();
             let next = if was_active
                 && split_partner_id
-                    .map(|pid| s.tabs.iter().any(|t| t.id == pid))
+                    .map(|pid| s.tabs.iter().any(|t| t.id == pid && t.window_id == 0))
                     .unwrap_or(false)
             {
                 split_partner_id
@@ -17462,6 +20151,7 @@ impl PreviewCtl {
                 "container_name": container_name,
                 "session": t.session,
                 "session_name": session_name,
+                "window": t.window_id,
             })
         }).collect();
         let sessions: Vec<Value> = s.sessions.iter().map(|sess| {
@@ -18014,7 +20704,9 @@ fn main() {
         let _ = std::fs::create_dir_all(&qt_data_dir);
         let _ = std::fs::create_dir_all(&qt_cache_dir);
         migrate_webkit_cookies_pre_open(0);
+        load_custom_cas_into_qt();
         let default_profile = HqProfile::new_persistent("default", &qt_data_dir, &qt_cache_dir);
+        sync_profile_permissions(&default_profile);
         migrate_webkit_cookies_post_open(&default_profile, 0);
 
         let pv_host = HqHost::new(&window);
@@ -18050,7 +20742,7 @@ fn main() {
         find_bar.set_dark(init_bt == "dark");
 
         let init_w = init_cfg["previewWidth"].as_i64().map(|v| v as i32).unwrap_or(360).max(280);
-        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64, bool)>();
+        let (popup_tx, popup_rx) = mpsc::channel::<(String, bool, u64, bool, PopupOrigin)>();
         let (container_next, containers) = containers_load();
         let (hib_next, hib_groups) = hibernated_groups_load();
         let pv_state = Rc::new(RefCell::new(PvState {
@@ -18094,6 +20786,7 @@ fn main() {
             split_narrow: false,
             split_wide: false,
             split_hint_edge: String::new(),
+            pending_extra_wins: Vec::new(),
         }));
         let (page_tx, page_rx) = mpsc::channel::<(u64, String)>();
         let pvctl = PreviewCtl {
@@ -18116,6 +20809,8 @@ fn main() {
             last_proxy_sig: Rc::new(RefCell::new(proxy_sig(&init_cfg))),
             last_identity_sig: Rc::new(RefCell::new(identity_sig(&init_cfg))),
             undock: Rc::new(RefCell::new(None)),
+            extra_wins: Rc::new(RefCell::new(Vec::new())),
+            win_next: Rc::new(Cell::new(1)),
             html: Rc::new(html.clone()),
             status_pill,
             split_frame,
@@ -18126,6 +20821,7 @@ fn main() {
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
             vault: VaultShared::new(),
+            site_certs: Rc::new(RefCell::new(HashMap::new())),
             page_tx: page_tx.clone(),
         };
         *pv_for_find.borrow_mut() = Some(pvctl.clone());
@@ -18267,7 +20963,7 @@ fn main() {
                         let browser_theme = resolved_browser_theme(&msg["config"]);
                         let browser_dark = browser_theme == "dark";
                         apply_native_dark(browser_dark);
-                        pv_ipc.find_bar.set_dark(browser_dark);
+                        pv_ipc.set_find_bar_dark_all(browser_dark);
                         pv_ipc.refresh_detached_backdrop();
                         pv_ipc.set_tabs_background(browser_dark);
                         let mut mirror = serde_json::Map::new();
@@ -18993,7 +21689,7 @@ fn main() {
             let mut ch = HqWebHandlers::default();
             let popups_chat = pvctl.popups.clone();
             ch.on_new_window = Some(Box::new(move |u, bg| {
-                let _ = popups_chat.send((u.to_string(), false, 0, bg));
+                let _ = popups_chat.send((u.to_string(), false, 0, bg, PopupOrigin::Win(0)));
             }));
             let pv_cm = pvctl.clone();
             let win_cm = window.clone();
@@ -19079,11 +21775,15 @@ fn main() {
         let popup_rx = Rc::new(RefCell::new(popup_rx));
         let bridge_rx = bridge_rx.clone();
         qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
-            // Popup windows (window.open / target=_blank / middle-click / Ctrl+Click) open as new preview tabs.
-            let popup_urls: Vec<(String, bool, u64, bool)> = popup_rx.borrow_mut().try_iter().collect();
-            for (u, private, container, bg) in popup_urls {
+            // Popup windows (window.open / target=_blank / middle-click / Ctrl+Click) open in their originating window.
+            let popup_urls: Vec<(String, bool, u64, bool, PopupOrigin)> = popup_rx.borrow_mut().try_iter().collect();
+            for (u, private, container, bg, origin) in popup_urls {
+                let wid = match origin {
+                    PopupOrigin::Tab(tid) => pv_br.tab_window_id(tid).unwrap_or(0),
+                    PopupOrigin::Win(w) => if w == 0 || pv_br.extra_win(w).is_some() { w } else { 0 },
+                };
                 if let Some(site) = local_site_url(&u) {
-                    pv_br.open_url(&site, true);
+                    pv_br.open_url_in(wid, &site, true);
                     continue;
                 }
                 if let Some(local_path) = local_path_from_nav(&u) {
@@ -19091,11 +21791,16 @@ fn main() {
                     continue;
                 }
                 if bg {
-                    pv_br.add_tab_background(&u, private, container);
+                    pv_br.add_tab_kind_in_win(wid, &u, "web", private, false, if private { 0 } else { container });
+                    pv_br.push_state();
                 } else {
-                    let id = if private { pv_br.add_private_tab(&u) } else { pv_br.add_tab_in(&u, container) };
-                    pv_br.select(id);
-                    pv_br.show();
+                    let id = pv_br.add_tab_kind_in_win(wid, &u, "web", private, false, if private { 0 } else { container });
+                    if wid >= 1 {
+                        pv_br.select_in(wid, id);
+                    } else {
+                        pv_br.select(id);
+                        pv_br.show();
+                    }
                 }
             }
             while let Ok((req, reply)) = bridge_rx.borrow().try_recv() {
@@ -19648,6 +22353,12 @@ fn main() {
                         if let Some(u) = &*pv_tray_quit.undock.borrow() {
                             save_geometry_to(&u.win, &browser_geometry_path());
                             u.win.hide();
+                        }
+                        {
+                            let extras: Vec<Rc<DetachedWin>> = pv_tray_quit.extra_wins.borrow().clone();
+                            for dw in extras {
+                                dw.win.hide();
+                            }
                         }
                         if let Some(p) = &*pv_tray_quit.pip.borrow() {
                             p.win.hide();
@@ -21071,6 +23782,24 @@ Match host foo
     }
 
     #[test]
+    fn can_detach_tab_rules() {
+        assert!(can_detach_tab_from(0, false, 1));
+        assert!(can_detach_tab_from(0, false, 3));
+        assert!(!can_detach_tab_from(0, true, 1));
+        assert!(can_detach_tab_from(0, true, 2));
+        assert!(!can_detach_tab_from(1, true, 1));
+        assert!(can_detach_tab_from(1, true, 2));
+        assert!(!can_detach_tab_from(2, false, 0));
+    }
+
+    #[test]
+    fn new_window_shortcut_matches_ctrl_n() {
+        assert_eq!(pv_key_shortcut(0x4e, 57, HQ_MOD_CTRL), Some(PvShortcut::NewWindow));
+        assert_eq!(pv_key_shortcut(0x6e, 0, HQ_MOD_CTRL), Some(PvShortcut::NewWindow));
+        assert_eq!(pv_key_shortcut(0x4e, 57, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::NewPrivateTab));
+    }
+
+    #[test]
     fn statusbar_shortcut_matches_ctrl_shift_s() {
         assert_eq!(pv_key_shortcut(0x53, 39, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::StatusBar));
         assert_eq!(pv_key_shortcut(0x0633, 39, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::StatusBar));
@@ -21712,6 +24441,23 @@ Match host foo
             parse_internal_page_url("hermes://history/permissions/"),
             Some(("history", "hermes://history/permissions".to_string()))
         );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/certificates"),
+            Some(("settings", "hermes://settings/certificates".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://settings/certs"),
+            Some(("settings", "hermes://settings/certificates".to_string()))
+        );
+        assert_eq!(
+            parse_internal_page_url("hermes://certificates"),
+            Some(("settings", "hermes://settings/certificates".to_string()))
+        );
+        assert_eq!(parse_host_port("https://example.com:8443/path"), Some(("example.com".to_string(), 8443)));
+        assert_eq!(parse_host_port("example.com"), Some(("example.com".to_string(), 443)));
+        assert_eq!(parse_host_port("127.0.0.1:9000"), Some(("127.0.0.1".to_string(), 9000)));
+        assert_eq!(parse_host_port("[::1]:8443"), Some(("::1".to_string(), 8443)));
+        assert_eq!(parse_host_port(""), None);
         assert_eq!(parse_internal_page_url("hermes://files"), None);
         assert_eq!(parse_internal_page_url("hermes://about"), None);
         assert_eq!(parse_internal_page_url("https://example.com"), None);
