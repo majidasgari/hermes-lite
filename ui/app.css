@@ -4121,15 +4121,64 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
 }
 #pv-ctx[hidden] { display: none; }
 /* PWA / --app=<url> chromeless mode */
+body[data-app-mode="1"] #pv-chrome {
+  height: 46px !important;
+  min-height: 46px !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  padding: 0 8px !important;
+  gap: 4px !important;
+  border-radius: 0 !important;
+}
+body[data-app-mode="1"] #pv-head-row,
+body[data-app-mode="1"] #pv-tabs-row {
+  display: contents !important;
+}
+body[data-app-mode="1"] #pv-head-row > #pv-back,
+body[data-app-mode="1"] #pv-head-row > #pv-forward,
+body[data-app-mode="1"] #pv-head-row > #pv-reload {
+  order: 1;
+}
+body[data-app-mode="1"] #pv-tab-active {
+  display: flex !important;
+  order: 2;
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+body[data-app-mode="1"] #pv-head-row > #pv-media-btn,
+body[data-app-mode="1"] #pv-head-row > #pv-dl-btn,
+body[data-app-mode="1"] #pv-head-row > #pv-menu-btn {
+  order: 4;
+}
+body[data-app-mode="1"] #pv-winctl {
+  display: flex !important;
+  order: 5;
+}
 body[data-app-mode="1"] #pv-tabs,
 body[data-app-mode="1"] #pv-newtab,
 body[data-app-mode="1"] #pv-vertical-btn,
 body[data-app-mode="1"] #pv-all-btn,
 body[data-app-mode="1"] #pv-session-btn,
+body[data-app-mode="1"] #pv-fill,
+body[data-app-mode="1"] #pv-undock,
+body[data-app-mode="1"] #pv-tabcount,
 body[data-app-mode="1"] #pv-urlwrap,
 body[data-app-mode="1"] #pv-bmbar,
 body[data-app-mode="1"] #pv-vtabs,
-body[data-app-mode="1"] #pv-statusbar {
+body[data-app-mode="1"] #pv-statusbar,
+body[data-app-mode="1"] #pv-star,
+body[data-app-mode="1"] #pv-files-btn,
+body[data-app-mode="1"] #pv-hib-btn,
+body[data-app-mode="1"] #pv-pane-close,
+body[data-app-mode="1"] #pv-adblock-btn {
   display: none !important;
 }
 #pv-media-pop {

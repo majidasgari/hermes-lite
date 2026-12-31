@@ -316,11 +316,33 @@ void hq_popup_menu(
     void *ud
 );
 void hq_clipboard_set_text(const char *text);
+void hq_clipboard_set_image_png(const uint8_t *png_bytes, size_t len);
 int hq_clipboard_has_image(void);
 void hq_clipboard_read_image_png(HqBytesCb cb, void *ud);
 void hq_clipboard_read_uris(HqStrListCb cb, void *ud);
 void hq_clipboard_read_text(HqStrCb cb, void *ud);
 void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud);
+void hq_win_show_toast(
+    HqWin *win,
+    const char *text,
+    const char *action_label,
+    int rtl,
+    int dark,
+    int duration_ms,
+    HqVoidCb on_action,
+    HqVoidCb on_drop,
+    void *ud
+);
+void hq_prompt_dialog(
+    HqWin *parent,
+    const char *title,
+    const char *message,
+    const char *initial_text,
+    const char *ok_lbl,
+    const char *cancel_lbl,
+    HqStrCb cb,
+    void *ud
+);
 
 #ifdef __cplusplus
 }

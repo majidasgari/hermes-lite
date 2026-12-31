@@ -6419,6 +6419,7 @@ const PV_VTAB_DEFAULT: i32 = 240;
 const PV_VTAB_MIN: i32 = 180;
 const PV_VTAB_MAX: i32 = 380;
 /// Single toolbar row height in wide vertical mode (detached window & fill mode).
+const PV_APP_TOP: i32 = 46;
 const PV_VERT_WIDE_TOP: i32 = 46;
 /// Top of the WebKit host below the titlebar: 36 titlebar + chrome + 10 gap. The chrome is
 /// 108px, or 74px with vertical tabs (its button row folds next to the address row), plus
@@ -6743,6 +6744,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x5d | 0x7d => Some(PvShortcut::NextSession),
                 0x49 | 0x69 => Some(PvShortcut::DevTools),
                 0x41 | 0x61 => Some(PvShortcut::TabSearch),
+                0x58 | 0x78 => Some(PvShortcut::Screenshot),
                 _ => None,
             },
         };
@@ -6766,6 +6768,7 @@ struct UndockWin {
 /// An extra standalone browser window (`window_id >= 1`) with its own chrome, host, and overlays.
 struct DetachedWin {
     id: u64,
+    app_mode: bool,
     win: HqWin,
     chrome: HqWebView,
     host: HqHost,
@@ -11984,6 +11987,25 @@ impl PreviewCtl {
             u.chrome.eval(js);
         }
     }
+    fn is_app_window(&self, win_id: u64) -> bool {
+        if win_id == 0 {
+            return false;
+        }
+        self.extra_win(win_id).map(|dw| dw.app_mode).unwrap_or(false)
+    }
+    fn show_toast_in(
+        &self,
+        win_id: u64,
+        msg: &str,
+        action_label: Option<&str>,
+        on_action: Option<Box<dyn FnMut()>>,
+    ) {
+        let cfg = load_config();
+        let rtl = cfg["lang"].as_str() == Some("fa");
+        let dark = resolved_browser_theme(&cfg) == "dark";
+        let win = self.parent_window_for(win_id);
+        win.show_toast(msg, action_label, rtl, dark, 5000, on_action);
+    }
     fn eval_chrome(&self, js: &str) {
         if let Some(chat) = &*self.chat.borrow() {
             chat.eval(js);
@@ -12390,6 +12412,7 @@ impl PreviewCtl {
             return self.current_vtab_strip();
         }
         let Some(dw) = self.extra_win(win_id) else { return 0; };
+        if dw.app_mode { return 0; }
         let (vertical, collapsed, vtab_w) = {
             let s = self.st.borrow();
             (s.vertical, s.vtab_collapsed, s.vtab_width)
@@ -12577,6 +12600,7 @@ impl PreviewCtl {
             return self.chrome_extra_h();
         }
         let Some(dw) = self.extra_win(win_id) else { return 0; };
+        if dw.app_mode { return 0; }
         let (bmbar, cred) = {
             let s = self.st.borrow();
             (s.show_bmbar, s.pending_cred.is_some())
@@ -13283,45 +13307,76 @@ impl PreviewCtl {
                         None
                     }
                 }).flatten();
-                if let Some((url, title, fav)) = info {
-                    if url.starts_with("http://") || url.starts_with("https://") {
-                        let app_name = if title.trim().is_empty() { url_host(&url) } else { title.trim().to_string() };
-                        let slug: String = url_host(&url)
-                            .chars()
-                            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
-                            .collect();
-                        let icon_name = format!("hermes-pwa-{slug}");
-                        if let Some(b64) = fav.strip_prefix("data:image/png;base64,") {
-                            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
-                                let icon_path = home().join(format!(".local/share/icons/hicolor/128x128/apps/{icon_name}.png"));
-                                if let Some(d) = icon_path.parent() { let _ = std::fs::create_dir_all(d); }
-                                let _ = std::fs::write(&icon_path, bytes);
+                let Some((url, title, fav)) = info.filter(|(u, _, _)| u.starts_with("http://") || u.starts_with("https://")) else {
+                    let msg = if fa {
+                        "ابتدا یک وب‌سایت باز کنید تا به‌عنوان اپ نصب شود"
+                    } else {
+                        "Open a website first to install it as an app"
+                    };
+                    self.show_toast_in(win_id, msg, None, None);
+                    return true;
+                };
+                let default_name = {
+                    let cleaned = sanitize_desktop_value(&title);
+                    if cleaned.is_empty() { url_host(&url) } else { cleaned }
+                };
+                let parent = self.parent_window_for(win_id);
+                let dlg_title = if fa { "نصب سایت به‌عنوان اپ" } else { "Install site as app" };
+                let ok_lbl = if fa { "نصب" } else { "Install" };
+                let cancel_lbl = if fa { "انصراف" } else { "Cancel" };
+                let pv_pwa = self.clone();
+                let url_msg = url.clone();
+                qt_ffi::prompt_dialog(&parent, dlg_title, &url_msg, &default_name, ok_lbl, cancel_lbl, move |picked| {
+                    let Some(raw_name) = picked else { return; };
+                    let app_name = {
+                        let cleaned = sanitize_desktop_value(&raw_name);
+                        if cleaned.is_empty() { url_host(&url) } else { cleaned }
+                    };
+                    let slug = pwa_host_slug(&url);
+                    let mut icon_name = "hermes-lite-browser".to_string();
+                    let mut icon_path_str: Option<String> = None;
+                    if let Some(b64) = fav.strip_prefix("data:image/png;base64,") {
+                        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                            let candidate_name = format!("hermes-pwa-{slug}");
+                            let icon_path = home().join(format!(".local/share/icons/hicolor/128x128/apps/{candidate_name}.png"));
+                            if let Some(d) = icon_path.parent() { let _ = std::fs::create_dir_all(d); }
+                            if std::fs::write(&icon_path, bytes).is_ok() {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ = std::fs::set_permissions(&icon_path, std::fs::Permissions::from_mode(0o644));
+                                icon_name = candidate_name;
+                                icon_path_str = Some(icon_path.to_string_lossy().into_owned());
                             }
                         }
-                        let desktop_path = home().join(format!(".local/share/applications/ac.najm.hermes-pwa-{slug}.desktop"));
-                        if let Some(d) = desktop_path.parent() { let _ = std::fs::create_dir_all(d); }
-                        let body = format!(
-                            "[Desktop Entry]\nType=Application\nName={app_name}\nExec=hermes-lite --browser --app={url}\nIcon={icon_name}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass=ac.najm.hermes-lite-browser\n"
-                        );
-                        let ok = std::fs::write(&desktop_path, body).is_ok();
-                        if ok {
-                            let apps_dir = home().join(".local/share/applications");
+                    }
+                    let apps_dir = home().join(".local/share/applications");
+                    let _ = std::fs::create_dir_all(&apps_dir);
+                    let desktop_path = apps_dir.join(format!("ac.najm.hermes-pwa-{slug}.desktop"));
+                    let exe_path = resolve_hermes_exe();
+                    let body = build_pwa_desktop_entry(&app_name, &url, &exe_path, &icon_name);
+                    let ok = std::fs::write(&desktop_path, body).is_ok();
+                    if ok {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = std::fs::set_permissions(&desktop_path, std::fs::Permissions::from_mode(0o644));
+                        std::thread::spawn(move || {
                             let _ = Command::new("update-desktop-database").arg(&apps_dir).status();
                             let _ = Command::new("kbuildsycoca6").arg("--noincremental").status();
-                        }
-                        let toast = if ok {
-                            if fa { format!("اپ وب نصب شد: {app_name}") } else { format!("Installed app: {app_name}") }
-                        } else if fa {
-                            "نصب اپ وب ناموفق بود".to_string()
+                        });
+                        let new_wid = pv_pwa.new_app_window(&url, Some(&app_name), icon_path_str.as_deref());
+                        let msg = if fa {
+                            format!("اپ وب نصب شد: {app_name}")
                         } else {
-                            "Failed to install web app".to_string()
+                            format!("Installed app: {app_name}")
                         };
-                        self.eval_chrome(&format!(
-                            "window.__pvToast && window.__pvToast({})",
-                            serde_json::to_string(&toast).unwrap_or_else(|_| "\"\"".into())
-                        ));
+                        pv_pwa.show_toast_in(new_wid, &msg, None, None);
+                    } else {
+                        let msg = if fa {
+                            "نصب اپ وب ناموفق بود"
+                        } else {
+                            "Failed to install web app"
+                        };
+                        pv_pwa.show_toast_in(win_id, msg, None, None);
                     }
-                }
+                });
             }
             "pv_screenshot" => {
                 self.take_screenshot_in(win_id);
@@ -13355,20 +13410,21 @@ impl PreviewCtl {
                         } else {
                             PathBuf::from(format!("{full}.pdf"))
                         };
-                        let tx = self.js_tx.clone();
+                        let pv_pdf = self.clone();
                         let fname = out_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        let open_path = out_path.clone();
                         wv.print_to_pdf(&out_path, false, move |ok| {
-                            let msg = if ok {
-                                if fa { format!("PDF ذخیره شد: {fname}") } else { format!("Saved PDF: {fname}") }
-                            } else if fa {
-                                "ذخیره PDF ناموفق بود".to_string()
+                            if ok {
+                                let msg = if fa { format!("PDF ذخیره شد: {fname}") } else { format!("Saved PDF: {fname}") };
+                                let act = if fa { "باز کردن" } else { "Open" };
+                                let op = open_path.clone();
+                                pv_pdf.show_toast_in(win_id, &msg, Some(act), Some(Box::new(move || {
+                                    let _ = Command::new("xdg-open").arg(&op).spawn();
+                                })));
                             } else {
-                                "Failed to save PDF".to_string()
-                            };
-                            let _ = tx.send(format!(
-                                "window.__pvToast && window.__pvToast({})",
-                                serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
-                            ));
+                                let msg = if fa { "ذخیره PDF ناموفق بود" } else { "Failed to save PDF" };
+                                pv_pdf.show_toast_in(win_id, msg, None, None);
+                            }
                         });
                     }
                 }
@@ -15158,10 +15214,7 @@ impl PreviewCtl {
                 } else {
                     format!("Blocked dangerous download from {}", url_host(&url))
                 };
-                pv.eval_chrome(&format!(
-                    "window.__pvToast && window.__pvToast({})",
-                    serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
-                ));
+                pv.show_toast_in(0, &msg, None, None);
                 return;
             }
             let pending_pdf = pv.pending_pdf_tabs.borrow_mut().remove(&url);
@@ -15404,7 +15457,13 @@ impl PreviewCtl {
         }
         let extra = self.chrome_extra_h_in(win_id);
         let vertical = self.st.borrow().vertical;
-        let base = if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP };
+        let base = if dw.app_mode {
+            PV_APP_TOP
+        } else if vertical {
+            PV_VERT_WIDE_TOP
+        } else {
+            PV_WIDE_TOP
+        };
         dw.find_bar.set_pos(base + extra + 8, 14);
     }
     fn find_open_in(&self, win_id: u64) {
@@ -16996,6 +17055,22 @@ impl PreviewCtl {
         let fa = cfg["lang"].as_str() == Some("fa");
         let dark = resolved_browser_theme(&cfg) == "dark";
         let load_text = pv_status_text(&status, fa);
+        if dw.app_mode {
+            // App-mode windows never render the bottom status bar chrome; keep hover URL pill floating.
+            let (text, is_rtl) = if !load_text.is_empty() {
+                (load_text.to_string(), fa)
+            } else if !hover.is_empty() {
+                (hover, false)
+            } else {
+                (String::new(), false)
+            };
+            if text.is_empty() {
+                dw.status_pill.update("", false, 0, 0, false, dark);
+            } else {
+                dw.status_pill.update(&text, is_rtl, 12, 12, true, dark);
+            }
+            return;
+        }
         if show_sb {
             dw.status_pill.update("", false, 0, 0, false, dark);
             let payload = json!({
@@ -17828,8 +17903,8 @@ impl PreviewCtl {
         // Track saved tab index per session so each session remembers its active tab.
         let mut sess_saved_indices: HashMap<u64, Vec<u64>> = HashMap::new();
         for (i, t) in s.tabs.iter().enumerate() {
-            // Private tabs are never written to session.json (and never restored).
-            if t.private { continue; }
+            // Private tabs and transient PWA app windows are never written to session.json.
+            if t.private || self.is_app_window(t.window_id) { continue; }
             let url = t.url.borrow().clone();
             if t.kind == "web" && (url.is_empty() || url == "about:blank") {
                 continue;
@@ -18598,12 +18673,16 @@ impl PreviewCtl {
         let html_fs = dw.html_fullscreen.get();
         let extra = self.chrome_extra_h_in(win_id);
         let strip = self.current_vtab_strip_in(win_id);
-        let sb = pv_statusbar_height(show_sb, html_fs);
+        let sb = if dw.app_mode { 0 } else { pv_statusbar_height(show_sb, html_fs) };
         let (ww, hh) = dw.win.size();
         let (area, fullscreen_early) = if html_fs {
             (HqRect::new(0, 0, ww, hh), true)
         } else {
-            let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
+            let top = if dw.app_mode {
+                PV_APP_TOP
+            } else {
+                (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra
+            };
             (HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)), false)
         };
         let prev_area_rect = dw.area_rect.get();
@@ -18984,12 +19063,30 @@ impl PreviewCtl {
         true
     }
     fn create_detached_win(&self, size: Option<(i32, i32)>) -> Rc<DetachedWin> {
+        self.create_detached_win_opts(size, false, None, None)
+    }
+    fn create_detached_win_opts(
+        &self,
+        size: Option<(i32, i32)>,
+        app_mode: bool,
+        title_override: Option<&str>,
+        icon_override: Option<&str>,
+    ) -> Rc<DetachedWin> {
         let win_id = self.win_next.get();
         self.win_next.set(win_id.saturating_add(1));
         let cfg = load_config();
-        let title = if cfg["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
+        let default_title = if cfg["lang"].as_str() == Some("fa") { "مرورگر هرمس" } else { "Hermes Browser" };
+        let title = title_override.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default_title);
         let dark = resolved_browser_theme(&cfg) == "dark";
-        let icon = browser_icon_path();
+        let default_icon = browser_icon_path();
+        let icon_override_path: Option<PathBuf> = icon_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_file());
+        let icon_ref: Option<&Path> = icon_override_path
+            .as_deref()
+            .or_else(|| default_icon.as_deref());
         let work = qt_ffi::monitor_workarea();
         let (w, h) = match size {
             Some((sw, sh)) => (
@@ -19001,7 +19098,7 @@ impl PreviewCtl {
                 760.min(work.3.max(480)),
             ),
         };
-        let win = HqWin::new(title, w, h, true, false, "ac.najm.hermes-lite-browser", icon.as_deref(), false);
+        let win = HqWin::new(title, w, h, true, false, "ac.najm.hermes-lite-browser", icon_ref, false);
         let (br, bg, bb) = browser_backdrop_rgb(dark);
         win.set_backdrop(true, br, bg, bb);
         let offset = ((win_id % 6) as i32) * 28;
@@ -19070,7 +19167,7 @@ impl PreviewCtl {
             }));
             chrome.set_handlers(ch);
         }
-        chrome.load_url("hermes-ui://browser/");
+        chrome.load_url(if app_mode { "hermes-ui://app/" } else { "hermes-ui://browser/" });
         win.set_base_webview(&chrome);
         win.add_resize_handles();
         let host = HqHost::new(&win);
@@ -19158,6 +19255,7 @@ impl PreviewCtl {
         }
         let dw = Rc::new(DetachedWin {
             id: win_id,
+            app_mode,
             win,
             chrome,
             host,
@@ -19413,6 +19511,19 @@ impl PreviewCtl {
         self.sync_content_in(src_win);
         self.push_state();
         Some(dw.id)
+    }
+    fn new_app_window(&self, url: &str, title: Option<&str>, icon_path: Option<&str>) -> u64 {
+        let dw = self.create_detached_win_opts(Some((1120, 760)), true, title, icon_path);
+        let target_url = url.trim();
+        let tid = self.add_tab_kind_in_win(dw.id, target_url, "web", false, false, 0);
+        dw.active.set(tid);
+        dw.win.show();
+        dw.win.present();
+        self.select_in(dw.id, tid);
+        self.apply_geometry_in(dw.id);
+        self.sync_content_in(dw.id);
+        self.push_state();
+        dw.id
     }
     fn new_browser_window(&self, url: Option<&str>, private: bool) -> u64 {
         let dw = self.create_detached_win(None);
@@ -21203,6 +21314,7 @@ impl PreviewCtl {
                 }
                 items.push(json!({"sep": true}));
                 items.push(json!({"id": "save_page", "label": if fa { "ذخیرهٔ صفحه…" } else { "Save page as…" }}));
+                items.push(json!({"id": "screenshot", "label": if fa { "گرفتن اسکرین‌شات" } else { "Take screenshot" }}));
                 items.push(json!({"id": "print", "label": if fa { "چاپ…" } else { "Print…" }}));
                 items.push(json!({"id": "view_source", "label": if fa { "مشاهدهٔ کد صفحه" } else { "View page source" }}));
                 items.push(json!({"id": "devtools", "label": if fa { "بررسی عنصر (DevTools)" } else { "Inspect (DevTools)" }}));
@@ -21277,6 +21389,7 @@ impl PreviewCtl {
                         "paste_plain" => wv_a.std_action(11),
                         "select_all" => wv_a.std_action(6),
                         "save_page" => wv_a.std_action(7),
+                        "screenshot" => ctl_a.take_screenshot_in(cur_wid),
                         "print" => {
                             let parent = ctl_a.parent_window_for(cur_wid);
                             wv_a.print(&parent);
@@ -21304,7 +21417,7 @@ impl PreviewCtl {
                         "ask_sel" | "ask_page" => wv_a.eval_app(&ctx_action_js(&nonce_a, "ask")),
                         "tr_sel" => wv_a.eval_app(&ctx_action_js(&nonce_a, "translate")),
                         "sum_sel" | "sum_page" => wv_a.eval_app(&ctx_action_js(&nonce_a, "summarize")),
-                        "devtools" => wv_a.open_devtools(),
+                        "devtools" => wv_a.std_action(8),
                         _ => {}
                     }
                 });
@@ -21694,27 +21807,68 @@ impl PreviewCtl {
     fn take_screenshot_in(&self, win_id: u64) {
         let fa = load_config()["lang"].as_str() == Some("fa");
         let wv = self.with_tab(self.active_id_in(win_id), |t| {
-            if t.kind == "web" { Some(t.wv.clone()) } else { None }
+            let u = t.url.borrow();
+            if t.kind == "web" && !u.is_empty() && u.as_str() != "about:blank" {
+                Some(t.wv.clone())
+            } else {
+                None
+            }
         }).flatten();
-        let Some(wv) = wv else { return; };
-        let Some(png) = wv.snapshot_png(0) else { return; };
+        let Some(wv) = wv else {
+            let msg = if fa {
+                "ابتدا یک صفحه وب باز کنید"
+            } else {
+                "Open a webpage first to take a screenshot"
+            };
+            self.show_toast_in(win_id, msg, None, None);
+            return;
+        };
+        let Some(png) = wv.snapshot_png(0) else {
+            let msg = if fa {
+                "گرفتن اسکرین‌شات ناموفق بود"
+            } else {
+                "Failed to capture screenshot"
+            };
+            self.show_toast_in(win_id, msg, None, None);
+            return;
+        };
+        if png.is_empty() {
+            let msg = if fa {
+                "گرفتن اسکرین‌شات ناموفق بود"
+            } else {
+                "Failed to capture screenshot"
+            };
+            self.show_toast_in(win_id, msg, None, None);
+            return;
+        }
+        qt_ffi::clipboard_set_image_png(&png);
         let pics = home().join("Pictures");
         let dir = if pics.is_dir() { pics } else { downloads_default_dir() };
         let _ = std::fs::create_dir_all(&dir);
         let fname = format!("hermes-shot-{}.png", unix_secs_now());
         let path = dir.join(&fname);
         let ok = std::fs::write(&path, &png).is_ok();
-        let msg = if ok {
-            if fa { format!("اسکرین‌شات ذخیره شد: {}", path.display()) } else { format!("Screenshot saved: {}", path.display()) }
-        } else if fa {
-            "ذخیره اسکرین‌شات ناموفق بود".to_string()
+        if ok {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
+            let msg = if fa {
+                format!("اسکرین‌شات کپی و ذخیره شد: {fname}")
+            } else {
+                format!("Screenshot copied & saved: {fname}")
+            };
+            let act = if fa { "باز کردن" } else { "Open" };
+            let open_path = path.clone();
+            self.show_toast_in(win_id, &msg, Some(act), Some(Box::new(move || {
+                let _ = Command::new("xdg-open").arg(&open_path).spawn();
+            })));
         } else {
-            "Failed to save screenshot".to_string()
-        };
-        self.eval_chrome(&format!(
-            "window.__pvToast && window.__pvToast({})",
-            serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
-        ));
+            let msg = if fa {
+                "ذخیره اسکرین‌شات ناموفق بود"
+            } else {
+                "Failed to save screenshot"
+            };
+            self.show_toast_in(win_id, msg, None, None);
+        }
     }
     fn close_tab(&self, id: u64) {
         self.close_tab_inner(id, false);
@@ -22257,6 +22411,52 @@ fn cli_url(args: &[String]) -> Option<String> {
     })
 }
 
+fn sanitize_desktop_value(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn desktop_escape_exec_arg(url: &str) -> String {
+    url.replace('%', "%%").replace(' ', "%20")
+}
+
+fn resolve_hermes_exe() -> String {
+    let local_bin = home().join(".local/bin/hermes-lite");
+    if local_bin.is_file() {
+        return local_bin.to_string_lossy().into_owned();
+    }
+    if let Ok(cur) = std::env::current_exe() {
+        if cur.is_file() {
+            return cur.to_string_lossy().into_owned();
+        }
+    }
+    "hermes-lite".to_string()
+}
+
+fn build_pwa_desktop_entry(app_name: &str, url: &str, exe_path: &str, icon_name: &str) -> String {
+    let name = sanitize_desktop_value(app_name);
+    let name = if name.is_empty() { url_host(url) } else { name };
+    let safe_exe = if exe_path.contains(' ') {
+        format!("\"{}\"", exe_path.replace('"', "\\\""))
+    } else {
+        exe_path.to_string()
+    };
+    let safe_url = desktop_escape_exec_arg(url);
+    format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nExec={safe_exe} --browser --app={safe_url}\nIcon={icon_name}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass=ac.najm.hermes-lite-browser\n"
+    )
+}
+
+fn pwa_host_slug(url: &str) -> String {
+    url_host(url)
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect()
+}
+
 /// Hand a link to the already-running window over the preview bridge socket (the same path
 /// the agent's browser tool uses), so clicking a link never kills the live chat window.
 fn forward_url_to_running(url: &str) -> bool {
@@ -22264,6 +22464,17 @@ fn forward_url_to_running(url: &str) -> bool {
     let Ok(mut s) = UnixStream::connect(preview_sock_path()) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let req = json!({ "method": "open", "params": { "url": url, "new_tab": true, "undock": true } });
+    if writeln!(s, "{req}").is_err() { return false; }
+    let mut line = String::new();
+    if BufReader::new(&s).read_line(&mut line).is_err() { return false; }
+    serde_json::from_str::<Value>(&line).map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
+}
+
+fn forward_app_to_running(url: &str) -> bool {
+    use std::os::unix::net::UnixStream;
+    let Ok(mut s) = UnixStream::connect(preview_sock_path()) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let req = json!({ "method": "open_app", "params": { "url": url } });
     if writeln!(s, "{req}").is_err() { return false; }
     let mut line = String::new();
     if BufReader::new(&s).read_line(&mut line).is_err() { return false; }
@@ -22401,7 +22612,11 @@ fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let app_mode = parse_app_flag(&raw_args).is_some();
     let (browser_mode, replace_mode, url_arg) = parse_cli_flags(&raw_args);
-    if let Some(u) = &url_arg {
+    if let Some(app_u) = parse_app_flag(&raw_args) {
+        if forward_app_to_running(&app_u) {
+            return;
+        }
+    } else if let Some(u) = &url_arg {
         if forward_url_to_running(u) {
             return;
         }
@@ -22511,11 +22726,11 @@ fn main() {
         .replace("/*__APP__*/", APP_JS);
     let browser_html = html.replace(
         "<body data-theme=\"light\">",
-        if app_mode {
-            "<body data-theme=\"light\" data-window=\"browser\" data-app-mode=\"1\">"
-        } else {
-            "<body data-theme=\"light\" data-window=\"browser\">"
-        },
+        "<body data-theme=\"light\" data-window=\"browser\">",
+    );
+    let app_html = html.replace(
+        "<body data-theme=\"light\">",
+        "<body data-theme=\"light\" data-window=\"browser\" data-app-mode=\"1\">",
     );
 
     let js_tx_ui = js_tx.clone();
@@ -22534,6 +22749,7 @@ fn main() {
     qt_ffi::app_init("ac.najm.hermes-lite", &proxy_url, &proxy_bypass, disable_gpu);
     qt_ffi::register_ui_html("chat", &html);
     qt_ffi::register_ui_html("browser", &browser_html);
+    qt_ffi::register_ui_html("app", &app_html);
     apply_native_dark(init_bt == "dark");
 
     {
@@ -23682,6 +23898,17 @@ fn main() {
                         }
                         let _ = reply.send(ok(json!({ "ok": true })));
                     }
+                    "open_app" => {
+                        let url = params["url"].as_str().unwrap_or("").trim().to_string();
+                        if url.is_empty() {
+                            let _ = reply.send(err("url is required"));
+                            continue;
+                        }
+                        let title = params["title"].as_str().map(str::trim).filter(|s| !s.is_empty());
+                        let icon = params["icon"].as_str().map(str::trim).filter(|s| !s.is_empty());
+                        let wid = pv_br.new_app_window(&url, title, icon);
+                        let _ = reply.send(ok(json!({ "ok": true, "win": wid })));
+                    }
                     "open" => {
                         let url = params["url"].as_str().unwrap_or("").to_string();
                         if url.is_empty() {
@@ -24254,7 +24481,12 @@ fn main() {
         });
 
         window.show();
-        if let Some(u) = &url_arg {
+        if app_mode {
+            if let Some(u) = &url_arg {
+                pvctl.new_app_window(u, None, None);
+            }
+            window.hide();
+        } else if let Some(u) = &url_arg {
             // Launched for a link (default browser): show only the browser window, keep the
             // chat in the tray — it is still alive and the tray icon brings it back.
             pvctl.open_url(u, true);
@@ -27866,5 +28098,37 @@ Match host foo
         assert!(!f_doh.contains("webrtc"));
         assert!(f_doh.contains("--dns-over-https-mode=secure"));
         assert!(f_doh.contains("cloudflare-dns.com"));
+    }
+
+    #[test]
+    fn screenshot_shortcut_scancode_and_key_fallback() {
+        let ctrl_shift = HQ_MOD_CTRL | HQ_MOD_SHIFT;
+        assert_eq!(pv_key_shortcut(0, 53, ctrl_shift), Some(PvShortcut::Screenshot));
+        assert_eq!(pv_key_shortcut(0x58, 0, ctrl_shift), Some(PvShortcut::Screenshot));
+        assert_eq!(pv_key_shortcut(0x78, 0, ctrl_shift), Some(PvShortcut::Screenshot));
+    }
+
+    #[test]
+    fn pwa_desktop_entry_sanitizes_and_escapes() {
+        assert_eq!(sanitize_desktop_value("  My\nApp\r\tName  "), "MyAppName");
+        assert_eq!(desktop_escape_exec_arg("https://example.com/a b?q=%20"), "https://example.com/a%20b?q=%%20");
+        assert_eq!(pwa_host_slug("https://Gemini.Google.com/app"), "gemini-google-com");
+        let entry = build_pwa_desktop_entry(
+            "My\nApp",
+            "https://example.com/p?x=%2F",
+            "/home/u/.local/bin/hermes-lite",
+            "hermes-lite-browser",
+        );
+        assert!(entry.contains("Name=MyApp\n"));
+        assert!(entry.contains("Exec=/home/u/.local/bin/hermes-lite --browser --app=https://example.com/p?x=%%2F\n"));
+        assert!(entry.contains("Icon=hermes-lite-browser\n"));
+        let spaced = build_pwa_desktop_entry(
+            "",
+            "https://example.com/",
+            "/opt/My Apps/hermes-lite",
+            "hermes-pwa-example-com",
+        );
+        assert!(spaced.contains("Name=example.com\n"));
+        assert!(spaced.contains("Exec=\"/opt/My Apps/hermes-lite\" --browser --app=https://example.com/\n"));
     }
 }

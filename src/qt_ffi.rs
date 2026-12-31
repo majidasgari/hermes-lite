@@ -301,11 +301,33 @@ extern "C" {
         ud: *mut c_void,
     );
     fn hq_clipboard_set_text(text: *const c_char);
+    fn hq_clipboard_set_image_png(png_bytes: *const u8, len: usize);
     fn hq_clipboard_has_image() -> c_int;
     fn hq_clipboard_read_image_png(cb: HqBytesCb, ud: *mut c_void);
     fn hq_clipboard_read_uris(cb: HqStrListCb, ud: *mut c_void);
     fn hq_clipboard_read_text(cb: HqStrCb, ud: *mut c_void);
     fn hq_icon_theme_png(icon_name: *const c_char, size: c_int, cb: HqBytesCb, ud: *mut c_void);
+    fn hq_win_show_toast(
+        win: *mut HqWinRaw,
+        text: *const c_char,
+        action_label: *const c_char,
+        rtl: c_int,
+        dark: c_int,
+        duration_ms: c_int,
+        on_action: Option<HqVoidCb>,
+        on_drop: Option<HqVoidCb>,
+        ud: *mut c_void,
+    );
+    fn hq_prompt_dialog(
+        parent: *mut HqWinRaw,
+        title: *const c_char,
+        message: *const c_char,
+        initial_text: *const c_char,
+        ok_lbl: *const c_char,
+        cancel_lbl: *const c_char,
+        cb: HqStrCb,
+        ud: *mut c_void,
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -802,6 +824,51 @@ impl HqWin {
         let wp = wv.ptr();
         if !p.is_null() && !wp.is_null() {
             unsafe { hq_win_set_base_webview(p, wp) };
+        }
+    }
+    pub fn show_toast(
+        &self,
+        text: &str,
+        action_label: Option<&str>,
+        rtl: bool,
+        dark: bool,
+        duration_ms: i32,
+        on_action: Option<Box<dyn FnMut()>>,
+    ) {
+        let p = self.ptr();
+        if p.is_null() || text.is_empty() {
+            return;
+        }
+        struct ToastCtx {
+            on_action: Option<Box<dyn FnMut()>>,
+        }
+        extern "C" fn act_tramp(ud: *mut c_void) {
+            if ud.is_null() { return; }
+            let ctx = unsafe { &mut *(ud as *mut ToastCtx) };
+            if let Some(f) = ctx.on_action.as_mut() {
+                f();
+            }
+        }
+        extern "C" fn drop_tramp(ud: *mut c_void) {
+            if ud.is_null() { return; }
+            unsafe { drop(Box::from_raw(ud as *mut ToastCtx)); }
+        }
+        let t = cstr(text);
+        let a = action_label.filter(|s| !s.is_empty()).map(cstr);
+        let a_ptr = a.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
+        let ctx = Box::into_raw(Box::new(ToastCtx { on_action })) as *mut c_void;
+        unsafe {
+            hq_win_show_toast(
+                p,
+                t.as_ptr(),
+                a_ptr,
+                if rtl { 1 } else { 0 },
+                if dark { 1 } else { 0 },
+                duration_ms,
+                Some(act_tramp),
+                Some(drop_tramp),
+                ctx,
+            );
         }
     }
     pub fn raw(&self) -> *mut HqWinRaw { self.ptr() }
@@ -1533,9 +1600,52 @@ pub fn popup_menu<F: FnOnce(&str) + 'static>(
     }
 }
 
+pub fn prompt_dialog<F: FnOnce(Option<String>) + 'static>(
+    parent: &HqWin,
+    title: &str,
+    message: &str,
+    initial_text: &str,
+    ok_lbl: &str,
+    cancel_lbl: &str,
+    f: F,
+) {
+    extern "C" fn tramp(val: *const c_char, ud: *mut c_void) {
+        let f = unsafe { Box::from_raw(ud as *mut Box<dyn FnOnce(Option<String>)>) };
+        let res = if val.is_null() {
+            None
+        } else {
+            Some(unsafe { from_cstr(val) })
+        };
+        f(res);
+    }
+    let t = cstr(title);
+    let m = cstr(message);
+    let init = cstr(initial_text);
+    let ok = cstr(ok_lbl);
+    let cancel = cstr(cancel_lbl);
+    let b: Box<Box<dyn FnOnce(Option<String>)>> = Box::new(Box::new(f));
+    unsafe {
+        hq_prompt_dialog(
+            parent.ptr(),
+            t.as_ptr(),
+            m.as_ptr(),
+            init.as_ptr(),
+            ok.as_ptr(),
+            cancel.as_ptr(),
+            tramp,
+            Box::into_raw(b) as *mut c_void,
+        );
+    }
+}
+
 pub fn clipboard_set_text(text: &str) {
     let t = cstr(text);
     unsafe { hq_clipboard_set_text(t.as_ptr()) };
+}
+
+pub fn clipboard_set_image_png(png: &[u8]) {
+    if png.is_empty() { return; }
+    unsafe { hq_clipboard_set_image_png(png.as_ptr(), png.len()) };
 }
 
 pub fn clipboard_has_image() -> bool {

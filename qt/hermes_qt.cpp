@@ -20,6 +20,7 @@
 #include <QFileDialog>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -1434,6 +1435,7 @@ public:
 
     QString desktop_id;
     QPointer<QWidget> base_wv;
+    QPointer<QWidget> toast_box;
     QList<QWidget *> resize_handles;
     bool backdrop_enabled = false;
     QColor backdrop_color = QColor(245, 245, 245);
@@ -1508,10 +1510,27 @@ protected:
             base_wv->setGeometry(0, 0, width(), height());
         }
         update_resize_handles_geometry();
+        update_toast_geometry();
         if (resize_cb) {
             resize_cb(width(), height(), resize_ud);
         }
     }
+
+public:
+    void update_toast_geometry() {
+        if (!toast_box || !toast_box->isVisible()) return;
+        const int pw = width();
+        const int ph = height();
+        const QSize sz = toast_box->sizeHint();
+        const int bw = qMin(sz.width(), qMax(160, pw - 32));
+        const int bh = qMax(36, sz.height());
+        const int x = qMax(16, (pw - bw) / 2);
+        const int y = qMax(16, ph - bh - 24);
+        toast_box->setGeometry(x, y, bw, bh);
+        toast_box->raise();
+    }
+
+protected:
 
     void changeEvent(QEvent *ev) override {
         QWidget::changeEvent(ev);
@@ -2782,6 +2801,7 @@ void hq_win_raise_overlays(HqWin *win) {
     if (win->split_frame) win->split_frame->raise();
     if (win->split_chip) win->split_chip->raise();
     if (win->split_hint) win->split_hint->raise();
+    if (win->w && win->w->toast_box) win->w->toast_box->raise();
     win->w->update_resize_handles_geometry();
 }
 
@@ -4355,6 +4375,15 @@ void hq_clipboard_set_text(const char *text) {
     }
 }
 
+void hq_clipboard_set_image_png(const uint8_t *png_bytes, size_t len) {
+    if (!g_app || !png_bytes || len == 0) return;
+    QImage img;
+    if (!img.loadFromData(png_bytes, static_cast<int>(len), "PNG") || img.isNull()) return;
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setImage(img);
+    }
+}
+
 int hq_clipboard_has_image(void) {
     if (!g_app) return 0;
     auto *cb = QGuiApplication::clipboard();
@@ -4409,6 +4438,176 @@ void hq_icon_theme_png(const char *icon_name, int size, HqBytesCb cb, void *ud) 
     if (pm.isNull()) { cb(nullptr, 0, ud); return; }
     QByteArray png = image_to_png_bytes(pm.toImage());
     cb(reinterpret_cast<const uint8_t *>(png.constData()), static_cast<size_t>(png.size()), ud);
+}
+
+void hq_win_show_toast(
+    HqWin *win,
+    const char *text,
+    const char *action_label,
+    int rtl,
+    int dark,
+    int duration_ms,
+    HqVoidCb on_action,
+    HqVoidCb on_drop,
+    void *ud
+) {
+    if (!win || !win->w || !text || text[0] == '\0') {
+        if (on_drop) on_drop(ud);
+        return;
+    }
+    HqWindowWidget *host = win->w;
+    if (host->toast_box) {
+        QWidget *old = host->toast_box;
+        host->toast_box = nullptr;
+        old->hide();
+        old->deleteLater();
+    }
+    auto *box = new QFrame(host);
+    box->setObjectName(QStringLiteral("hqToast"));
+    box->setAttribute(Qt::WA_DeleteOnClose, true);
+    box->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    box->setStyleSheet(dark
+        ? QStringLiteral(
+            "QFrame#hqToast{background:rgba(32,34,40,242);border:1px solid rgba(255,255,255,48);border-radius:10px;}"
+            "QLabel#hqToastLabel{color:#f0f2f5;font-size:12.5px;border:none;background:transparent;}"
+            "QPushButton#hqToastAction{color:#7cb7ff;font-size:12px;font-weight:600;border:none;background:rgba(124,183,255,28);border-radius:6px;padding:4px 10px;}"
+            "QPushButton#hqToastAction:hover{background:rgba(124,183,255,50);}"
+            "QPushButton#hqToastClose{color:#b0b4bc;font-size:14px;border:none;background:transparent;padding:0 4px;border-radius:5px;}"
+            "QPushButton#hqToastClose:hover{color:#ffffff;background:rgba(255,255,255,28);}"
+        )
+        : QStringLiteral(
+            "QFrame#hqToast{background:rgba(255,255,255,248);border:1px solid rgba(0,0,0,34);border-radius:10px;}"
+            "QLabel#hqToastLabel{color:#1f2328;font-size:12.5px;border:none;background:transparent;}"
+            "QPushButton#hqToastAction{color:#0969da;font-size:12px;font-weight:600;border:none;background:rgba(9,105,218,22);border-radius:6px;padding:4px 10px;}"
+            "QPushButton#hqToastAction:hover{background:rgba(9,105,218,40);}"
+            "QPushButton#hqToastClose{color:#57606a;font-size:14px;border:none;background:transparent;padding:0 4px;border-radius:5px;}"
+            "QPushButton#hqToastClose:hover{color:#1f2328;background:rgba(0,0,0,18);}"
+        ));
+
+    auto *lay = new QHBoxLayout(box);
+    lay->setContentsMargins(14, 8, 10, 8);
+    lay->setSpacing(10);
+
+    const int max_label_w = qBound(160, qMin(540, host->width() - 120), 540);
+    auto *lbl = new QLabel(box);
+    lbl->setObjectName(QStringLiteral("hqToastLabel"));
+    lbl->setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+    const QString full_txt = QString::fromUtf8(text);
+    lbl->setMaximumWidth(max_label_w);
+    lbl->setText(QFontMetrics(lbl->font()).elidedText(full_txt, Qt::ElideMiddle, max_label_w));
+    lbl->setToolTip(full_txt);
+    lay->addWidget(lbl);
+
+    auto dropped = std::make_shared<bool>(false);
+    auto action_fired = std::make_shared<bool>(false);
+    QPointer<QFrame> box_ptr(box);
+    QPointer<HqWindowWidget> host_ptr(host);
+
+    if (on_drop) {
+        QObject::connect(box, &QObject::destroyed, [on_drop, ud, dropped]() {
+            if (!*dropped) {
+                *dropped = true;
+                on_drop(ud);
+            }
+        });
+    }
+
+    auto dismiss = [box_ptr, host_ptr]() {
+        if (!box_ptr) return;
+        if (host_ptr && host_ptr->toast_box == box_ptr) {
+            host_ptr->toast_box = nullptr;
+        }
+        box_ptr->hide();
+        box_ptr->deleteLater();
+    };
+
+    if (action_label && action_label[0] != '\0') {
+        auto *act = new QPushButton(QString::fromUtf8(action_label), box);
+        act->setObjectName(QStringLiteral("hqToastAction"));
+        act->setCursor(Qt::PointingHandCursor);
+        QObject::connect(act, &QPushButton::clicked, box, [on_action, ud, action_fired, dismiss]() {
+            if (!*action_fired && on_action) {
+                *action_fired = true;
+                on_action(ud);
+            }
+            dismiss();
+        });
+        lay->addWidget(act);
+    }
+
+    auto *cls = new QPushButton(QString::fromUtf8("\xC3\x97"), box);
+    cls->setObjectName(QStringLiteral("hqToastClose"));
+    cls->setCursor(Qt::PointingHandCursor);
+    cls->setFixedSize(22, 22);
+    QObject::connect(cls, &QPushButton::clicked, box, dismiss);
+    lay->addWidget(cls);
+
+    host->toast_box = box;
+    box->adjustSize();
+    box->show();
+    host->update_toast_geometry();
+
+    const int ms = duration_ms > 0 ? duration_ms : 4500;
+    QTimer::singleShot(ms, box, dismiss);
+}
+
+void hq_prompt_dialog(
+    HqWin *parent,
+    const char *title,
+    const char *message,
+    const char *initial_text,
+    const char *ok_lbl,
+    const char *cancel_lbl,
+    HqStrCb cb,
+    void *ud
+) {
+    auto *dlg = new QDialog(parent ? parent->w : nullptr);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QString::fromUtf8(title ? title : "Hermes"));
+    dlg->setMinimumWidth(380);
+
+    auto *lay = new QVBoxLayout(dlg);
+    lay->setContentsMargins(16, 14, 16, 14);
+    lay->setSpacing(10);
+
+    if (message && message[0] != '\0') {
+        auto *lbl = new QLabel(QString::fromUtf8(message), dlg);
+        lbl->setWordWrap(true);
+        lay->addWidget(lbl);
+    }
+
+    auto *edit = new QLineEdit(QString::fromUtf8(initial_text ? initial_text : ""), dlg);
+    edit->selectAll();
+    lay->addWidget(edit);
+
+    auto *btns = new QHBoxLayout();
+    btns->addStretch(1);
+    auto *cancelBtn = new QPushButton(QString::fromUtf8(cancel_lbl ? cancel_lbl : "Cancel"), dlg);
+    auto *okBtn = new QPushButton(QString::fromUtf8(ok_lbl ? ok_lbl : "OK"), dlg);
+    okBtn->setDefault(true);
+    btns->addWidget(cancelBtn);
+    btns->addWidget(okBtn);
+    lay->addLayout(btns);
+
+    QObject::connect(cancelBtn, &QPushButton::clicked, dlg, &QDialog::reject);
+    QObject::connect(okBtn, &QPushButton::clicked, dlg, &QDialog::accept);
+    QObject::connect(edit, &QLineEdit::returnPressed, dlg, &QDialog::accept);
+
+    auto called = std::make_shared<bool>(false);
+    QObject::connect(dlg, &QDialog::finished, dlg, [edit, cb, ud, called](int res) {
+        if (*called) return;
+        *called = true;
+        if (!cb) return;
+        if (res == QDialog::Accepted) {
+            QByteArray utf8 = edit->text().toUtf8();
+            cb(utf8.constData(), ud);
+        } else {
+            cb(nullptr, ud);
+        }
+    });
+
+    edit->setFocus();
+    dlg->open();
 }
 
 } // extern "C"
