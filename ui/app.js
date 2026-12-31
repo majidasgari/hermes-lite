@@ -192,6 +192,11 @@
       translateTargetNote: 'Used when clicking the translate button in the address bar.',
       translateAutoUi: 'Auto (UI language)',
       saveAsPdf: 'Save as PDF…',
+      installAsApp: 'Install site as app…',
+      takeScreenshot: 'Take screenshot',
+      mediaControlsTitle: 'Media controls',
+      migrationTitle: 'Import from Chrome / Firefox',
+      migrationScan: 'Find profiles',
       defaultBrowserTitle: 'Default browser',
       setDefaultBrowser: 'Set as default',
       isDefaultBrowser: 'Hermes Browser is your default browser.',
@@ -609,6 +614,11 @@
       translateTargetNote: 'هنگام کلیک روی دکمه ترجمه در نوار نشانی استفاده می‌شود.',
       translateAutoUi: 'خودکار (زبان برنامه)',
       saveAsPdf: 'ذخیره به‌عنوان PDF…',
+      installAsApp: 'نصب سایت به‌عنوان اپ…',
+      takeScreenshot: 'گرفتن اسکرین‌شات',
+      mediaControlsTitle: 'کنترل رسانه',
+      migrationTitle: 'درون‌ریزی از کروم / فایرفاکس',
+      migrationScan: 'یافتن پروفایل‌ها',
       defaultBrowserTitle: 'مرورگر پیش‌فرض',
       setDefaultBrowser: 'تنظیم به‌عنوان پیش‌فرض',
       isDefaultBrowser: 'مرورگر هرمس مرورگر پیش‌فرض سیستم شماست.',
@@ -9966,6 +9976,8 @@
       { label: t('translatePage') || 'Translate page', onClick: () => send({ cmd: 'pv_translate_page', lang: config.translateLang || (config.lang === 'fa' ? 'fa' : 'en') }) },
       { label: t('printPage'), kbd: 'Ctrl+P', onClick: () => send({ cmd: 'pv_print' }) },
       { label: t('saveAsPdf'), onClick: () => send({ cmd: 'pv_save_pdf' }) },
+      { label: t('takeScreenshot'), kbd: 'Ctrl+Shift+X', onClick: () => send({ cmd: 'pv_screenshot' }) },
+      { label: t('installAsApp'), onClick: () => send({ cmd: 'pv_install_pwa' }) },
     ];
     items.push({ label: t('filesTab'), onClick: () => { pvFiles.root = ''; send({ cmd: 'pv_files_tab' }); } });
     const active = (pvState.tabs || []).find((x) => x.active && x.kind === 'web' && x.url && x.url !== 'about:blank');
@@ -11641,6 +11653,85 @@
   if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
   const defBrBtn = $('#pbs-default-browser-btn');
   if (defBrBtn) defBrBtn.onclick = () => send({ cmd: 'pv_set_default_browser' });
+  const migLoadBtn = $('#pbs-mig-load');
+  if (migLoadBtn) migLoadBtn.onclick = () => send({ cmd: 'pv_bookmark_import_sources' });
+  const migRunBtn = $('#pbs-mig-run');
+  if (migRunBtn) migRunBtn.onclick = () => {
+    const sel = $('#pbs-mig-source');
+    if (!sel || !sel.value) return;
+    const st = $('#pbs-mig-status');
+    if (st) st.textContent = t('adblockUpdating') || 'Importing…';
+    send({
+      cmd: 'pv_migration_import',
+      sourceId: sel.value,
+      bookmarks: !!($('#pbs-mig-bm') && $('#pbs-mig-bm').checked),
+      history: !!($('#pbs-mig-hist') && $('#pbs-mig-hist').checked),
+    });
+  };
+  window.__pvMigrationDone = (res) => {
+    const st = $('#pbs-mig-status');
+    if (st && res) st.textContent = res.message || '';
+  };
+  const origImportSources = window.__pvBookmarkImportSources;
+  window.__pvBookmarkImportSources = (sources) => {
+    if (typeof origImportSources === 'function') origImportSources(sources);
+    const box = $('#pbs-mig-box');
+    const sel = $('#pbs-mig-source');
+    const list = Array.isArray(sources) ? sources : [];
+    if (sel) {
+      sel.innerHTML = '';
+      for (const s of list) {
+        const opt = document.createElement('option');
+        opt.value = s.id || '';
+        opt.textContent = s.label || s.id || '';
+        sel.appendChild(opt);
+      }
+    }
+    if (box) box.hidden = list.length === 0;
+    const st = $('#pbs-mig-status');
+    if (st && list.length === 0) st.textContent = 'No Chrome/Firefox profiles found.';
+  };
+  const mediaBtn = $('#pv-media-btn');
+  const mediaPop = $('#pv-media-pop');
+  function syncMediaHub() {
+    if (!mediaBtn) return;
+    const tabs = (pvState.tabs || []).filter((t) => t.kind === 'web' && (t.audio || t.muted));
+    mediaBtn.hidden = tabs.length === 0;
+    if (mediaPop && !mediaPop.hidden) {
+      mediaPop.innerHTML = '';
+      if (!tabs.length) { mediaPop.hidden = true; return; }
+      for (const tab of tabs) {
+        const row = el('div', 'pv-media-row');
+        const title = el('span', 'pv-media-title', tab.title || tab.url || 'Tab');
+        title.onclick = () => { send({ cmd: 'pv_select_tab', tab: tab.id }); mediaPop.hidden = true; };
+        const playBtn = el('button', 'pb-btn', '⏯');
+        playBtn.type = 'button';
+        playBtn.title = 'Play / Pause';
+        playBtn.onclick = () => send({ cmd: 'pv_media_toggle', tab: tab.id });
+        const muteBtn = el('button', 'pb-btn', tab.muted ? '🔇' : '🔊');
+        muteBtn.type = 'button';
+        muteBtn.title = tab.muted ? 'Unmute' : 'Mute';
+        muteBtn.onclick = () => send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted });
+        row.appendChild(title);
+        row.appendChild(playBtn);
+        row.appendChild(muteBtn);
+        mediaPop.appendChild(row);
+      }
+    }
+  }
+  if (mediaBtn && mediaPop) {
+    mediaBtn.onclick = (e) => {
+      e.stopPropagation();
+      mediaPop.hidden = !mediaPop.hidden;
+      syncMediaHub();
+    };
+    document.addEventListener('click', (e) => {
+      if (!mediaPop.hidden && !mediaPop.contains(e.target) && e.target !== mediaBtn) {
+        mediaPop.hidden = true;
+      }
+    });
+  }
+  setInterval(syncMediaHub, 600);
   window.__pvDefaultBrowser = (res) => {
     const st = $('#pbs-default-browser-status');
     const btn = $('#pbs-default-browser-btn');

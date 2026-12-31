@@ -6502,6 +6502,7 @@ enum PvShortcut {
     DevTools,
     TabSearch,
     ReaderMode,
+    Screenshot,
     Bookmark,
     Bookmarks,
     BookmarksBar,
@@ -6728,6 +6729,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             35 => Some(PvShortcut::NextSession),
             31 => Some(PvShortcut::DevTools),
             38 => Some(PvShortcut::TabSearch),
+            53 => Some(PvShortcut::Screenshot),
             _ => match key {
                 0x54 => Some(PvShortcut::ReopenTab),
                 0x4f | 0x6f => Some(PvShortcut::Bookmarks),
@@ -13225,6 +13227,105 @@ impl PreviewCtl {
                     wv.print(&parent);
                 }
             }
+            "pv_media_toggle" => {
+                let tid = msg["tab"].as_u64();
+                self.with_tab(tid, |t| {
+                    if t.kind == "web" {
+                        t.wv.eval_app(
+                            "(function(){var ms=document.querySelectorAll('video,audio');var paused=true;ms.forEach(function(m){if(!m.paused)paused=false;});ms.forEach(function(m){try{if(paused)m.play();else m.pause();}catch(_){}});})();"
+                        );
+                    }
+                });
+            }
+            "pv_migration_import" => {
+                let source_id = msg["sourceId"].as_str().unwrap_or("").to_string();
+                let do_bm = msg["bookmarks"].as_bool().unwrap_or(true);
+                let do_hist = msg["history"].as_bool().unwrap_or(true);
+                let tx = self.js_tx.clone();
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                std::thread::spawn(move || {
+                    let mut bm_n = 0usize;
+                    let mut hist_n = 0usize;
+                    let mut errs: Vec<String> = Vec::new();
+                    if do_bm {
+                        match browser_db::import_bookmarks_from_source(&source_id) {
+                            Ok(n) => bm_n = n,
+                            Err(e) => errs.push(e),
+                        }
+                    }
+                    if do_hist {
+                        match browser_db::import_history_from_source(&source_id) {
+                            Ok(n) => hist_n = n,
+                            Err(e) => errs.push(e),
+                        }
+                    }
+                    let msg_txt = if errs.is_empty() {
+                        if fa {
+                            format!("درون‌ریزی انجام شد: {bm_n} بوکمارک، {hist_n} تاریخچه")
+                        } else {
+                            format!("Imported {bm_n} bookmarks and {hist_n} history entries")
+                        }
+                    } else {
+                        format!("Imported {bm_n} bookmarks, {hist_n} history ({})", errs.join("; "))
+                    };
+                    let _ = tx.send(format!(
+                        "window.__pvMigrationDone && window.__pvMigrationDone({})",
+                        json!({ "ok": errs.is_empty(), "bookmarks": bm_n, "history": hist_n, "message": msg_txt })
+                    ));
+                });
+            }
+            "pv_install_pwa" => {
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let info = self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        Some((t.url.borrow().clone(), t.title.borrow().clone(), t.favicon.borrow().clone()))
+                    } else {
+                        None
+                    }
+                }).flatten();
+                if let Some((url, title, fav)) = info {
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        let app_name = if title.trim().is_empty() { url_host(&url) } else { title.trim().to_string() };
+                        let slug: String = url_host(&url)
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+                            .collect();
+                        let icon_name = format!("hermes-pwa-{slug}");
+                        if let Some(b64) = fav.strip_prefix("data:image/png;base64,") {
+                            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                                let icon_path = home().join(format!(".local/share/icons/hicolor/128x128/apps/{icon_name}.png"));
+                                if let Some(d) = icon_path.parent() { let _ = std::fs::create_dir_all(d); }
+                                let _ = std::fs::write(&icon_path, bytes);
+                            }
+                        }
+                        let desktop_path = home().join(format!(".local/share/applications/ac.najm.hermes-pwa-{slug}.desktop"));
+                        if let Some(d) = desktop_path.parent() { let _ = std::fs::create_dir_all(d); }
+                        let body = format!(
+                            "[Desktop Entry]\nType=Application\nName={app_name}\nExec=hermes-lite --browser --app={url}\nIcon={icon_name}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass=ac.najm.hermes-lite-browser\n"
+                        );
+                        let ok = std::fs::write(&desktop_path, body).is_ok();
+                        if ok {
+                            let apps_dir = home().join(".local/share/applications");
+                            let _ = Command::new("update-desktop-database").arg(&apps_dir).status();
+                            let _ = Command::new("kbuildsycoca6").arg("--noincremental").status();
+                        }
+                        let toast = if ok {
+                            if fa { format!("اپ وب نصب شد: {app_name}") } else { format!("Installed app: {app_name}") }
+                        } else if fa {
+                            "نصب اپ وب ناموفق بود".to_string()
+                        } else {
+                            "Failed to install web app".to_string()
+                        };
+                        self.eval_chrome(&format!(
+                            "window.__pvToast && window.__pvToast({})",
+                            serde_json::to_string(&toast).unwrap_or_else(|_| "\"\"".into())
+                        ));
+                    }
+                }
+            }
+            "pv_screenshot" => {
+                self.take_screenshot_in(win_id);
+            }
             "pv_save_pdf" => {
                 let p = self.parent_window_for(win_id);
                 let fa = load_config()["lang"].as_str() == Some("fa");
@@ -15715,6 +15816,10 @@ impl PreviewCtl {
                         t.wv.eval(READER_JS);
                     }
                 });
+                true
+            }
+            PvShortcut::Screenshot => {
+                self.take_screenshot_in(win_id);
                 true
             }
             PvShortcut::Bookmark => {
@@ -21586,6 +21691,31 @@ impl PreviewCtl {
             self.push_state();
         }
     }
+    fn take_screenshot_in(&self, win_id: u64) {
+        let fa = load_config()["lang"].as_str() == Some("fa");
+        let wv = self.with_tab(self.active_id_in(win_id), |t| {
+            if t.kind == "web" { Some(t.wv.clone()) } else { None }
+        }).flatten();
+        let Some(wv) = wv else { return; };
+        let Some(png) = wv.snapshot_png(0) else { return; };
+        let pics = home().join("Pictures");
+        let dir = if pics.is_dir() { pics } else { downloads_default_dir() };
+        let _ = std::fs::create_dir_all(&dir);
+        let fname = format!("hermes-shot-{}.png", unix_secs_now());
+        let path = dir.join(&fname);
+        let ok = std::fs::write(&path, &png).is_ok();
+        let msg = if ok {
+            if fa { format!("اسکرین‌شات ذخیره شد: {}", path.display()) } else { format!("Screenshot saved: {}", path.display()) }
+        } else if fa {
+            "ذخیره اسکرین‌شات ناموفق بود".to_string()
+        } else {
+            "Failed to save screenshot".to_string()
+        };
+        self.eval_chrome(&format!(
+            "window.__pvToast && window.__pvToast({})",
+            serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
+        ));
+    }
     fn close_tab(&self, id: u64) {
         self.close_tab_inner(id, false);
     }
@@ -22225,10 +22355,22 @@ fn kill_older_instances() {
 }
 
 fn parse_cli_flags(args: &[String]) -> (bool, bool, Option<String>) {
-    let browser = args.iter().any(|a| a == "--browser");
+    let browser = args.iter().any(|a| a == "--browser" || a.starts_with("--app="));
     let replace = args.iter().any(|a| a == "--replace");
-    let url = cli_url(args);
+    let url = parse_app_flag(args).or_else(|| cli_url(args));
     (browser, replace, url)
+}
+
+fn parse_app_flag(args: &[String]) -> Option<String> {
+    for a in args {
+        if let Some(u) = a.strip_prefix("--app=") {
+            let trimmed = u.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn resolve_startup_proxy(cfg: &Value, proxy_reachable: bool) -> (String, String) {
@@ -22257,6 +22399,7 @@ fn activate_running_instance(browser: bool) -> bool {
 
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let app_mode = parse_app_flag(&raw_args).is_some();
     let (browser_mode, replace_mode, url_arg) = parse_cli_flags(&raw_args);
     if let Some(u) = &url_arg {
         if forward_url_to_running(u) {
@@ -22368,7 +22511,11 @@ fn main() {
         .replace("/*__APP__*/", APP_JS);
     let browser_html = html.replace(
         "<body data-theme=\"light\">",
-        "<body data-theme=\"light\" data-window=\"browser\">",
+        if app_mode {
+            "<body data-theme=\"light\" data-window=\"browser\" data-app-mode=\"1\">"
+        } else {
+            "<body data-theme=\"light\" data-window=\"browser\">"
+        },
     );
 
     let js_tx_ui = js_tx.clone();
@@ -27689,6 +27836,9 @@ Match host foo
         assert!(pu_down.is_empty() && bp_down.is_empty());
         let (pu_on, bp_on) = resolve_startup_proxy(&json!({ "proxyOn": true }), true);
         assert!(pu_on.contains("127.0.0.1:") && !bp_on.is_empty());
+        assert_eq!(parse_app_flag(&["--app=https://app.example".into()]).as_deref(), Some("https://app.example"));
+        let (ba, _, ua) = parse_cli_flags(&["--app=https://app.example".into()]);
+        assert!(ba && ua.as_deref() == Some("https://app.example"));
     }
 
     #[test]

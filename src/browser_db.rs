@@ -1550,6 +1550,131 @@ pub fn import_bookmarks_from_source(source_id: &str) -> Result<usize, String> {
     .map_err(|e| e.to_string())
 }
 
+pub fn import_firefox_history_file(places_path: &Path) -> Result<usize, String> {
+    if !places_path.is_file() {
+        return Err("places.sqlite not found".into());
+    }
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "hl-ff-hist-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+    let dst = tmp_dir.join("places.sqlite");
+    std::fs::copy(places_path, &dst).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        e.to_string()
+    })?;
+    for ext in ["places.sqlite-wal", "places.sqlite-shm"] {
+        let src_side = places_path.with_file_name(ext);
+        if src_side.is_file() {
+            let _ = std::fs::copy(&src_side, tmp_dir.join(ext));
+        }
+    }
+    let res = (|| -> Result<Vec<(String, String, i64, i64)>, String> {
+        let conn = Connection::open_with_flags(&dst, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_date, 0) FROM moz_places WHERE url LIKE 'http%' AND hidden = 0 LIMIT 10000")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let u: String = r.get(0)?;
+                let t: String = r.get(1)?;
+                let vc: i64 = r.get(2)?;
+                let us: i64 = r.get(3)?;
+                let secs = if us > 0 { us / 1_000_000 } else { now_secs() };
+                Ok((u, t, vc.max(1), secs))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    })();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let items = res?;
+    with_db(|conn| import_history_rows_in(conn, &items)).map_err(|e| e.to_string())
+}
+
+pub fn import_chrome_history_file(history_path: &Path) -> Result<usize, String> {
+    if !history_path.is_file() {
+        return Err("History not found".into());
+    }
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "hl-cr-hist-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+    let dst = tmp_dir.join("History");
+    std::fs::copy(history_path, &dst).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        e.to_string()
+    })?;
+    for ext in ["History-wal", "History-shm", "History-journal"] {
+        let src_side = history_path.with_file_name(ext);
+        if src_side.is_file() {
+            let _ = std::fs::copy(&src_side, tmp_dir.join(ext));
+        }
+    }
+    let res = (|| -> Result<Vec<(String, String, i64, i64)>, String> {
+        let conn = Connection::open_with_flags(&dst, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_time, 0) FROM urls WHERE url LIKE 'http%' LIMIT 10000")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let u: String = r.get(0)?;
+                let t: String = r.get(1)?;
+                let vc: i64 = r.get(2)?;
+                let webkit_us: i64 = r.get(3)?;
+                let secs = if webkit_us > 11_644_473_600_000_000 {
+                    (webkit_us / 1_000_000) - 11_644_473_600
+                } else {
+                    now_secs()
+                };
+                Ok((u, t, vc.max(1), secs))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    })();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let items = res?;
+    with_db(|conn| import_history_rows_in(conn, &items)).map_err(|e| e.to_string())
+}
+
+fn import_history_rows_in(conn: &Connection, items: &[(String, String, i64, i64)]) -> usize {
+    let mut count = 0usize;
+    for (url, title, vc, ts) in items {
+        let host = crate::url_host(url);
+        if conn
+            .execute(
+                "INSERT INTO history (url, title, host, visit_count, last_visit)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(url) DO UPDATE SET
+                   title = CASE WHEN excluded.title != '' THEN excluded.title ELSE history.title END,
+                   visit_count = MAX(history.visit_count, excluded.visit_count),
+                   last_visit = MAX(history.last_visit, excluded.last_visit)",
+                params![url, title.trim(), host, vc, ts],
+            )
+            .is_ok()
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+pub fn import_history_from_source(source_id: &str) -> Result<usize, String> {
+    if let Some(p) = source_id.strip_prefix("firefox:") {
+        import_firefox_history_file(Path::new(p))
+    } else if let Some(p) = source_id.strip_prefix("chromium:") {
+        let hist = Path::new(p).with_file_name("History");
+        import_chrome_history_file(&hist)
+    } else {
+        Err("unknown import source".into())
+    }
+}
+
 pub fn import_bookmarks_from_items(items: Vec<(String, String, String, bool)>) -> usize {
     with_db(|conn| {
         let mut count = 0usize;
@@ -1927,5 +2052,25 @@ mod tests {
         assert_eq!(list2[0]["email"], json!("work@example.com"));
         assert!(autofill_delete_in(&c, id1));
         assert!(autofill_list_in(&c).is_empty());
+    }
+
+    #[test]
+    fn import_history_rows_converts_and_dedups() {
+        let c = mem_db();
+        let rows = vec![
+            ("https://example.com".to_string(), "Example".to_string(), 3, 1_700_000_000),
+            ("https://rust-lang.org".to_string(), "Rust".to_string(), 5, 1_700_000_100),
+        ];
+        assert_eq!(import_history_rows_in(&c, &rows), 2);
+        let page = history_page_in(&c, "", 0, 10);
+        assert_eq!(page["total"], json!(2));
+        // Updating with higher visit_count keeps MAX
+        let rows2 = vec![
+            ("https://example.com".to_string(), "Example Updated".to_string(), 7, 1_700_000_200),
+        ];
+        assert_eq!(import_history_rows_in(&c, &rows2), 1);
+        let page2 = history_page_in(&c, "example", 0, 10);
+        assert_eq!(page2["items"][0]["visits"], json!(7));
+        assert_eq!(page2["items"][0]["title"], json!("Example Updated"));
     }
 }

@@ -4120,6 +4120,51 @@ html[dir="ltr"] .pv-sheet-title { padding-left: 0; padding-right: 22px; }
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
 #pv-ctx[hidden] { display: none; }
+/* PWA / --app=<url> chromeless mode */
+body[data-app-mode="1"] #pv-tabs,
+body[data-app-mode="1"] #pv-newtab,
+body[data-app-mode="1"] #pv-vertical-btn,
+body[data-app-mode="1"] #pv-all-btn,
+body[data-app-mode="1"] #pv-session-btn,
+body[data-app-mode="1"] #pv-urlwrap,
+body[data-app-mode="1"] #pv-bmbar,
+body[data-app-mode="1"] #pv-vtabs,
+body[data-app-mode="1"] #pv-statusbar {
+  display: none !important;
+}
+#pv-media-pop {
+  position: fixed;
+  top: 40px;
+  right: 12px;
+  width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  z-index: 950;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--bg-panel, #fff);
+  border: 1px solid var(--border, #d0d7de);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.22);
+}
+.pv-media-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+.pv-media-row:hover {
+  background: var(--bg-hover, rgba(128,128,128,0.12));
+}
+.pv-media-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  cursor: pointer;
+}
 .pv-ctx-item {
   border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px;
   text-align: start; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
