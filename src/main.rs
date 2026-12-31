@@ -6100,6 +6100,7 @@ struct PvTab {
     split_ratio: f64,
     /// Browser window owning this tab (0 = main Hermes Browser window, >= 1 = extra detached window).
     window_id: u64,
+    ipc_nonce: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -7485,7 +7486,7 @@ fn normalize_cred_host(input: &str) -> String {
 
 /// Injected into each loaded page: installs the login-capture listener once, auto-fills when
 /// a single login matches, or shows an in-page account picker dropdown for multiple accounts.
-fn cred_script(creds: &[Value]) -> String {
+fn cred_script(creds: &[Value], nonce: &str) -> String {
     let list_js = serde_json::to_string(
         &creds
             .iter()
@@ -7493,8 +7494,10 @@ fn cred_script(creds: &[Value]) -> String {
             .collect::<Vec<_>>(),
     )
     .unwrap_or_else(|_| "[]".into());
+    let nonce_js = serde_json::to_string(nonce).unwrap_or_else(|_| "\"\"".into());
     format!(r#"(function(){{
   const list = {list};
+  const nonce = {nonce};
   const vis = (e) => e && e.offsetParent !== null;
   const pwField = () => [...document.querySelectorAll('input[type=password]')].find(vis) || null;
   const userField = (pw) => {{
@@ -7514,7 +7517,7 @@ fn cred_script(creds: &[Value]) -> String {
     const send = () => {{
       const pw = pwField(); if (!pw || !pw.value) return;
       const un = userField(pw);
-      window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'cred_found', host: location.hostname, username: un ? un.value : '', password: pw.value }}));
+      window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'cred_found', nonce: nonce, host: location.hostname, username: un ? un.value : '', password: pw.value }}));
     }};
     document.addEventListener('submit', send, true);
     document.addEventListener('keydown', (e) => {{ if (e.key === 'Enter' && e.target && e.target.type === 'password') send(); }}, true);
@@ -7529,17 +7532,9 @@ fn cred_script(creds: &[Value]) -> String {
     const link = [...document.querySelectorAll('link[rel]')].find(l => /(^| )icon( |$)/i.test(l.rel) && !/apple/i.test(l.rel) && l.href)
       || document.querySelector('link[rel="apple-touch-icon"]');
     const href = link && link.href ? link.href : location.origin + '/favicon.ico';
-    window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'icon', host: location.hostname, href: href }}));
+    window.ipc && window.ipc.postMessage(JSON.stringify({{ cmd: 'icon', nonce: nonce, host: location.hostname, href: href }}));
   }}
-  if (list.length === 1) {{
-    const c = list[0];
-    const pw = pwField();
-    if (pw && !pw.value) {{
-      const un = userField(pw);
-      if (un && !un.value) setVal(un, c.u);
-      setVal(pw, c.p);
-    }}
-  }} else if (list.length > 1) {{
+  if (list.length >= 1) {{
     const hidePicker = () => {{ const old = document.getElementById('__hl_acct_picker'); if (old) old.remove(); }};
     const showPicker = (anchor) => {{
       const pw = pwField();
@@ -7583,7 +7578,7 @@ fn cred_script(creds: &[Value]) -> String {
       }});
     }}
   }}
-}})();"#, list = list_js)
+}})();"#, list = list_js, nonce = nonce_js)
 }
 
 const FAVICON_MAX_PX: i32 = 32;
@@ -10064,7 +10059,7 @@ const VAULT_CORE_JS: &str = r##"
       }, 10000);
       svPending.set(id, { resolve: resolve, timer: timer });
       try {
-        window.ipc.postMessage(JSON.stringify({ cmd: "sv_call", host: location.hostname, id: id, method: method, args: args || {} }));
+        window.ipc.postMessage(JSON.stringify({ cmd: "sv_call", nonce: SV_NONCE, host: location.hostname, id: id, method: method, args: args || {} }));
       } catch (error) {
         clearTimeout(timer);
         svPending.delete(id);
@@ -10891,7 +10886,7 @@ const VAULT_NOTE_JS: &str = r##"
   document.addEventListener("keydown", function (event) { if (event.key === "Escape") hideNotePill(); }, true);
 "##;
 
-fn vault_script(vault_enabled: bool, vault_notes: bool) -> String {
+fn vault_script(vault_enabled: bool, vault_notes: bool, nonce: &str) -> String {
     let mut style = String::new();
     if vault_enabled { style.push_str(VAULT_CRED_STYLE); }
     if vault_notes {
@@ -10900,6 +10895,10 @@ fn vault_script(vault_enabled: bool, vault_notes: bool) -> String {
     }
     let mut js = String::new();
     js.push_str("(function(){\n  if (window.__svInit) return;\n  window.__svInit = true;\n");
+    js.push_str(&format!(
+        "  const SV_NONCE = {};\n",
+        serde_json::to_string(nonce).unwrap_or_else(|_| "\"\"".into())
+    ));
     js.push_str(&format!(
         "  const STYLE = {};\n",
         serde_json::to_string(&style).unwrap_or_else(|_| "\"\"".into())
@@ -11766,7 +11765,7 @@ impl PreviewCtl {
             id,
             serde_json::to_string(payload).unwrap_or_else(|_| "null".into())
         );
-        let _ = self.with_tab(Some(tab), |t| t.wv.eval(&js));
+        let _ = self.with_tab(Some(tab), |t| t.wv.eval_app(&js));
     }
     fn forward_note_open(&self, payload: &Value) {
         let js = format!(
@@ -12897,17 +12896,18 @@ impl PreviewCtl {
                 let cfg_lang = load_config()["lang"].as_str().unwrap_or("en").to_string();
                 let lang = if !target.is_empty() { target.to_string() } else if cfg_lang == "fa" { "fa".to_string() } else { "en".to_string() };
                 let lang_json = serde_json::to_string(&lang).unwrap_or_else(|_| "\"en\"".into());
-                let js = TRANSLATE_JS.replace("__HL_TARGET_LANG__", &lang_json);
                 self.with_tab(self.active_id_in(win_id), |t| {
                     if t.kind == "web" {
-                        t.wv.eval(&js);
+                        let nonce_json = serde_json::to_string(&t.ipc_nonce).unwrap_or_else(|_| "\"\"".into());
+                        let js = format!("window.__hlIpcNonce = {nonce_json};\n{}", TRANSLATE_JS.replace("__HL_TARGET_LANG__", &lang_json));
+                        t.wv.eval_app(&js);
                     }
                 });
             }
             "pv_translate_restore" => {
                 self.with_tab(self.active_id_in(win_id), |t| {
                     if t.kind == "web" {
-                        t.wv.eval("window.__hlTranslateRestore && window.__hlTranslateRestore()");
+                        t.wv.eval_app("window.__hlTranslateRestore && window.__hlTranslateRestore()");
                     }
                 });
             }
@@ -19228,7 +19228,7 @@ impl PreviewCtl {
                     "{PIP_JS}\n;window.__hlPipPageAttach && window.__hlPipPageAttach({});",
                     attach_cfg
                 );
-                wv.eval(&js);
+                wv.eval_app(&js);
             }
             PipSource::Files => {
                 let time_c = Rc::new(Cell::new(cfg["time"].as_f64().unwrap_or(0.0)));
@@ -19303,7 +19303,7 @@ impl PreviewCtl {
                     if let Some(w) = wid {
                         wv.return_to_host(&self.host_for(w));
                     }
-                    wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
+                    wv.eval_app("window.__hlPipPageDetach && window.__hlPipPageDetach()");
                     p.win.destroy();
                     if select_source {
                         if let Some(w) = wid { self.select_in(w, id); }
@@ -19315,7 +19315,7 @@ impl PreviewCtl {
                     self.push_state();
                     return;
                 }
-                wv.eval("window.__hlPipPageDetach && window.__hlPipPageDetach()");
+                wv.eval_app("window.__hlPipPageDetach && window.__hlPipPageDetach()");
                 p.win.destroy();
             }
             PipKind::Player { time, paused, src, wv } => {
@@ -20079,12 +20079,14 @@ impl PreviewCtl {
                     return;
                 }
                 if v["cmd"].as_str() == Some("pip_open") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     if let Some(cfg) = pip_cfg_from_msg(&v) {
                         ctl_ipc.open_pip(PipSource::Web(id), &cfg);
                     }
                     return;
                 }
                 if v["cmd"].as_str() == Some("page_translate_batch") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     let batch_id = v["id"].as_str().unwrap_or("").to_string();
                     let target_lang = v["targetLang"].as_str().unwrap_or("en").trim().to_string();
                     let texts: Vec<String> = v["texts"].as_array()
@@ -20139,7 +20141,7 @@ impl PreviewCtl {
                             qt_ffi::timeout_repeat(Duration::from_millis(40), move || {
                                 match rx.try_recv() {
                                     Ok(Some(js)) => {
-                                        wv_cb.eval(&js);
+                                        wv_cb.eval_app(&js);
                                         false
                                     }
                                     Ok(None) | Err(mpsc::TryRecvError::Disconnected) => false,
@@ -20154,6 +20156,7 @@ impl PreviewCtl {
                     v["cmd"].as_str(),
                     Some("pip_close") | Some("pip_back") | Some("pip_drag") | Some("pip_resize")
                 ) {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     ctl_ipc.handle_pip_chrome_ipc(&v);
                     return;
                 }
@@ -20162,6 +20165,7 @@ impl PreviewCtl {
                 let claimed = v["host"].as_str().unwrap_or("");
                 if !ipc_host_trusted(&tab_host, claimed) { return; }
                 if v["cmd"].as_str() == Some("sv_call") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     let tab_id = id;
                     let sv_id = v["id"].as_u64().unwrap_or(0);
                     let method = v["method"].as_str().unwrap_or("").to_string();
@@ -20263,12 +20267,14 @@ impl PreviewCtl {
                     return;
                 }
                 if v["cmd"].as_str() == Some("cred_found") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     ctl_ipc.cred_found(
                         claimed,
                         v["username"].as_str().unwrap_or(""),
                         v["password"].as_str().unwrap_or(""),
                     );
                 } else if v["cmd"].as_str() == Some("icon") {
+                    if v["nonce"].as_str() != Some(ctx_nonce_ipc.as_str()) { return; }
                     let href = v["href"].as_str().unwrap_or("");
                     if ipc_icon_ok(href) { ctl_ipc.tab_icon(claimed, href); }
                 }
@@ -20300,8 +20306,9 @@ impl PreviewCtl {
             wv.set_autoplay_blocked(block_ap);
             let fa = cfg["lang"].as_str() == Some("fa");
             let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
+            let nonce_js = serde_json::to_string(&ctx_nonce).unwrap_or_else(|_| "\"\"".into());
             let pip_src = format!(
-                "{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
+                "window.__hlIpcNonce = {nonce_js};\n{PIP_JS}\n;window.__hlPipInstall && window.__hlPipInstall({{label:{}}});",
                 json!(&label)
             );
             wv.set_pip_script(&pip_src);
@@ -20629,13 +20636,14 @@ impl PreviewCtl {
                         }
                         "pip" => {
                             let src_js = serde_json::to_string(&media_o).unwrap_or_else(|_| "\"\"".into());
-                            let js = format!("if (!window.__hlPipRequest) {{\n{PIP_JS}\n}}\nwindow.__hlPipRequest && window.__hlPipRequest({{src: {src_js}}});");
-                            wv_a.eval(&js);
+                            let nonce_js = serde_json::to_string(&nonce_a).unwrap_or_else(|_| "\"\"".into());
+                            let js = format!("window.__hlIpcNonce = {nonce_js};\nif (!window.__hlPipRequest) {{\n{PIP_JS}\n}}\nwindow.__hlPipRequest && window.__hlPipRequest({{src: {src_js}}});");
+                            wv_a.eval_app(&js);
                         }
-                        "search_sel" => wv_a.eval(&ctx_action_js(&nonce_a, "search")),
-                        "ask_sel" | "ask_page" => wv_a.eval(&ctx_action_js(&nonce_a, "ask")),
-                        "tr_sel" => wv_a.eval(&ctx_action_js(&nonce_a, "translate")),
-                        "sum_sel" | "sum_page" => wv_a.eval(&ctx_action_js(&nonce_a, "summarize")),
+                        "search_sel" => wv_a.eval_app(&ctx_action_js(&nonce_a, "search")),
+                        "ask_sel" | "ask_page" => wv_a.eval_app(&ctx_action_js(&nonce_a, "ask")),
+                        "tr_sel" => wv_a.eval_app(&ctx_action_js(&nonce_a, "translate")),
+                        "sum_sel" | "sum_page" => wv_a.eval_app(&ctx_action_js(&nonce_a, "summarize")),
                         "devtools" => wv_a.open_devtools(),
                         _ => {}
                     }
@@ -20689,6 +20697,7 @@ impl PreviewCtl {
         let ctl_l = self.clone();
         let wv_l = wv.clone();
         let cert_l = cert_issue_rc.clone();
+        let ctx_nonce_load = ctx_nonce.clone();
         h.on_load = Some(Box::new(move |phase, u| {
             // phase: 0 = started, 1 = committed/loading, 2 = finished, 3 = failed
             if phase == 0 {
@@ -20777,13 +20786,13 @@ impl PreviewCtl {
                     let vault_notes = cfg_p["vaultNotes"].as_bool().unwrap_or(false);
                     if !vault_enabled {
                         let creds = passwords_match_all(&passwords_load(), &url_host(u));
-                        wv_l.eval(&cred_script(&creds));
+                        wv_l.eval_app(&cred_script(&creds, &ctx_nonce_load));
                     }
                     if kind == "web"
                         && !u.starts_with("http://127.0.0.1:")
                         && (vault_enabled || vault_notes)
                     {
-                        wv_l.eval(&vault_script(vault_enabled, vault_notes));
+                        wv_l.eval_app(&vault_script(vault_enabled, vault_notes, &ctx_nonce_load));
                     }
                 }
             }
@@ -20795,7 +20804,7 @@ impl PreviewCtl {
                     let pip = ctl_l.pip.borrow();
                     pip.as_ref().and_then(|p| p.reattach_script(id))
                 };
-                if let Some(js) = script { wv_l.eval(&js); }
+                if let Some(js) = script { wv_l.eval_app(&js); }
             }
             {
                 let mut st = status_l.borrow_mut();
@@ -20912,6 +20921,7 @@ impl PreviewCtl {
                 split_axis: false,
                 split_ratio: 0.5,
                 window_id: win_id,
+                ipc_nonce: ctx_nonce,
             });
         }
         if kind == "web" && !lazy && !url.is_empty() && url != "about:blank" {
@@ -23356,7 +23366,7 @@ fn main() {
         let page_rx = Rc::new(RefCell::new(page_rx));
         qt_ffi::timeout_repeat(Duration::from_millis(16), move || {
             while let Ok((tid, js)) = page_rx.borrow().try_recv() {
-                let _ = page_pv.with_tab(Some(tid), |t| t.wv.eval(&js));
+                let _ = page_pv.with_tab(Some(tid), |t| t.wv.eval_app(&js));
             }
             true
         });
@@ -24448,15 +24458,17 @@ mod tests {
 
     #[test]
     fn cred_script_supports_single_and_multi_account() {
-        let single = cred_script(&[json!({ "username": "a\"b", "password": "p\\w" })]);
+        let single = cred_script(&[json!({ "username": "a\"b", "password": "p\\w" })], "n1");
         assert!(single.contains("window.__hlCredInit"));
         assert!(single.contains(r#""u":"a\"b""#));
         assert!(single.contains(r#""p":"p\\w""#));
-        assert!(cred_script(&[]).contains("const list = [];"));
+        assert!(single.contains(r#"const nonce = "n1";"#));
+        assert!(single.contains("__hl_acct_picker"));
+        assert!(cred_script(&[], "n2").contains("const list = [];"));
         let multi = cred_script(&[
             json!({ "username": "alice", "password": "p1" }),
             json!({ "username": "bob", "password": "p2" }),
-        ]);
+        ], "n3");
         assert!(multi.contains("__hl_acct_picker"));
     }
 
@@ -25935,7 +25947,7 @@ Match host foo
 
     #[test]
     fn vault_script_only_includes_enabled_sections() {
-        let both = vault_script(true, true);
+        let both = vault_script(true, true, "test-nonce");
         assert!(both.contains("findLoginForms"));
         assert!(both.contains("sv-pill"));
         assert!(both.contains("login_attempt"));
@@ -25943,12 +25955,13 @@ Match host foo
         assert!(both.contains("login_save"));
         assert!(both.contains("login_dismiss"));
         assert!(both.contains("NOTE_TEXT.locked"));
-        let notes_only = vault_script(false, true);
+        assert!(both.contains("test-nonce"));
+        let notes_only = vault_script(false, true, "n");
         assert!(!notes_only.contains("findLoginForms"));
         assert!(notes_only.contains("sv-pill"));
         assert!(notes_only.contains("note_folders"));
         assert!(notes_only.contains("NOTE_UNAVAILABLE"));
-        let cred_only = vault_script(true, false);
+        let cred_only = vault_script(true, false, "c");
         assert!(cred_only.contains("findLoginForms"));
         assert!(!cred_only.contains("sv-pill"));
         assert!(cred_only.contains("window.__svInit"));

@@ -242,6 +242,7 @@
       vw: v.videoWidth || 0,
       vh: v.videoHeight || 0,
       title: (document.title || '').slice(0, 200),
+      nonce: window.__hlIpcNonce || undefined,
     };
     // The live page itself moves into the PiP window, so the video must keep playing:
     // no pause and no source marker here.
@@ -300,6 +301,9 @@
     const post = (o) => {
       try {
         if (window.ipc && window.ipc.postMessage) {
+          if (o && typeof o === 'object' && window.__hlIpcNonce && !o.nonce) {
+            o = Object.assign({}, o, { nonce: window.__hlIpcNonce });
+          }
           window.ipc.postMessage(JSON.stringify(o));
         }
       } catch (e) {}

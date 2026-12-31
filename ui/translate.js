@@ -64,6 +64,7 @@
     try {
       window.ipc.postMessage(JSON.stringify({
         cmd: 'page_translate_batch',
+        nonce: window.__hlIpcNonce || '',
         id,
         targetLang: lang,
         texts,

@@ -224,6 +224,8 @@ void hq_wv_load_url(HqWebView *wv, const char *url);
 void hq_wv_load_html(HqWebView *wv, const char *html, const char *base_url);
 void hq_wv_eval(HqWebView *wv, const char *js);
 void hq_wv_eval_cb(HqWebView *wv, const char *js, HqStrCb cb, void *ud);
+void hq_wv_eval_world(HqWebView *wv, const char *js, uint32_t world_id);
+void hq_wv_eval_world_cb(HqWebView *wv, const char *js, uint32_t world_id, HqStrCb cb, void *ud);
 void hq_wv_back(HqWebView *wv);
 void hq_wv_forward(HqWebView *wv);
 void hq_wv_reload(HqWebView *wv);

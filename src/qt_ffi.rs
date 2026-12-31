@@ -81,6 +81,9 @@ pub const HQ_MOD_SHIFT: u32 = 1 << 1;
 pub const HQ_MOD_ALT: u32 = 1 << 2;
 pub const HQ_MOD_SUPER: u32 = 1 << 3;
 
+pub const HQ_WORLD_MAIN: u32 = 0;
+pub const HQ_WORLD_APP: u32 = 1;
+
 extern "C" {
     fn hq_app_init(app_id: *const c_char, proxy_url: *const c_char, proxy_bypass: *const c_char, disable_gpu: c_int);
     fn hq_register_ui_html(host: *const c_char, html_utf8: *const c_char, len: usize);
@@ -216,6 +219,8 @@ extern "C" {
     fn hq_wv_load_html(wv: *mut HqWebViewRaw, html: *const c_char, base_url: *const c_char);
     fn hq_wv_eval(wv: *mut HqWebViewRaw, js: *const c_char);
     fn hq_wv_eval_cb(wv: *mut HqWebViewRaw, js: *const c_char, cb: HqStrCb, ud: *mut c_void);
+    fn hq_wv_eval_world(wv: *mut HqWebViewRaw, js: *const c_char, world_id: u32);
+    fn hq_wv_eval_world_cb(wv: *mut HqWebViewRaw, js: *const c_char, world_id: u32, cb: HqStrCb, ud: *mut c_void);
     fn hq_wv_back(wv: *mut HqWebViewRaw);
     fn hq_wv_forward(wv: *mut HqWebViewRaw);
     fn hq_wv_reload(wv: *mut HqWebViewRaw);
@@ -1207,6 +1212,27 @@ impl HqWebView {
         if p.is_null() { return; }
         let j = cstr(js);
         unsafe { hq_wv_eval(p, j.as_ptr()) };
+    }
+    pub fn eval_app(&self, js: &str) {
+        self.eval_world(js, HQ_WORLD_APP);
+    }
+    pub fn eval_world(&self, js: &str, world_id: u32) {
+        let p = self.ptr();
+        if p.is_null() { return; }
+        let j = cstr(js);
+        unsafe { hq_wv_eval_world(p, j.as_ptr(), world_id) };
+    }
+    pub fn eval_world_cb<F: FnOnce(&str) + 'static>(&self, js: &str, world_id: u32, f: F) {
+        let p = self.ptr();
+        if p.is_null() { return; }
+        extern "C" fn tramp(s: *const c_char, ud: *mut c_void) {
+            let f = unsafe { Box::from_raw(ud as *mut Box<dyn FnOnce(&str)>) };
+            let txt = unsafe { from_cstr(s) };
+            f(&txt);
+        }
+        let j = cstr(js);
+        let b: Box<Box<dyn FnOnce(&str)>> = Box::new(Box::new(f));
+        unsafe { hq_wv_eval_world_cb(p, j.as_ptr(), world_id, tramp, Box::into_raw(b) as *mut c_void) };
     }
     pub fn eval_cb<F: FnOnce(&str) + 'static>(&self, js: &str, f: F) {
         let p = self.ptr();

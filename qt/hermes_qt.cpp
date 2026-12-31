@@ -4,6 +4,7 @@
 #include <QAuthenticator>
 #include <QBuffer>
 #include <QByteArray>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QColor>
 #include <QCryptographicHash>
@@ -708,24 +709,24 @@ static QString make_ipc_shim_script() {
 )JS");
 }
 
-static QString make_screen_share_fallback_script() {
-    // On Wayland with a QtWebEngine build that lacks the WebRTC PipeWire capturer,
-    // QWebEngineDesktopMediaRequest has no source models. Bridge getDisplayMedia to the
-    // QtMultimedia ScreenCast portal capture and feed frames through a canvas stream.
+static QString make_screen_share_main_script() {
+    // Runs in MainWorld with NO access to window.ipc. Wraps getDisplayMedia and relays
+    // start/stop requests via CustomEvents to the isolated ApplicationWorld relay script.
     return QStringLiteral(R"JS(
 ;(function(){
   if (window.__hlScreenShareInstalled) return;
   window.__hlScreenShareInstalled = true;
   var st = { pending: null, active: false, canvas: null, ctx: null, drawing: false, pendingFrame: null, timeout: 0, track: null };
-  function send(obj) { try { window.ipc && window.ipc.postMessage(JSON.stringify(obj)); } catch (e) {} }
+  function req(action) {
+    try { window.dispatchEvent(new CustomEvent('__hl_ss_req', { detail: { action: action } })); } catch (e) {}
+  }
   function fail(msg) {
     var p = st.pending;
     st.pending = null;
     if (st.timeout) { clearTimeout(st.timeout); st.timeout = 0; }
-    if (st.active) { st.active = false; send({ cmd: 'screen_share_stop' }); }
+    if (st.active) { st.active = false; req('stop'); }
     if (p) { p.reject(new DOMException(String(msg || 'Screen sharing failed'), 'NotAllowedError')); }
   }
-  window.__hlScreenShareFail = function(msg) { fail(msg); };
   function drawFrame(dataUrl) {
     if (!st.active || !st.ctx) return;
     if (st.drawing) { st.pendingFrame = dataUrl; return; }
@@ -742,10 +743,7 @@ static QString make_screen_share_fallback_script() {
     };
     img.src = dataUrl;
   }
-  window.__hlScreenShareFrame = function(dataUrl) {
-    if (typeof dataUrl === 'string') drawFrame(dataUrl);
-  };
-  window.__hlScreenShareReady = function(meta) {
+  function onReady(meta) {
     meta = meta || {};
     var sw = Math.max(1, Math.round(meta.width || 1280));
     var sh = Math.max(1, Math.round(meta.height || 720));
@@ -774,7 +772,7 @@ static QString make_screen_share_fallback_script() {
     function stopShare() {
       if (st.active) {
         st.active = false;
-        send({ cmd: 'screen_share_stop' });
+        req('stop');
       }
     }
     var origStop = track.stop ? track.stop.bind(track) : null;
@@ -795,19 +793,25 @@ static QString make_screen_share_fallback_script() {
       stopShare();
     }
     if (st.pendingFrame) { var f = st.pendingFrame; st.pendingFrame = null; drawFrame(f); }
-  };
+  }
+  window.addEventListener('__hl_ss_resp', function(ev) {
+    var d = ev && ev.detail;
+    if (!d) return;
+    if (d.type === 'ready') onReady(d.meta);
+    else if (d.type === 'frame' && typeof d.dataUrl === 'string') drawFrame(d.dataUrl);
+    else if (d.type === 'fail') fail(d.msg);
+  });
   if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
     navigator.mediaDevices.getDisplayMedia = function(constraints) {
       if (st.pending) return Promise.reject(new DOMException('A screen share request is already pending', 'InvalidStateError'));
-      if (!window.ipc) return Promise.reject(new DOMException('Screen sharing unavailable', 'NotSupportedError'));
       return new Promise(function(resolve, reject) {
         st.pending = { resolve: resolve, reject: reject };
-        send({ cmd: 'screen_share_start' });
+        req('start');
         st.timeout = setTimeout(function() {
           if (st.pending) {
             st.pending = null;
             st.timeout = 0;
-            send({ cmd: 'screen_share_stop' });
+            req('stop');
             reject(new DOMException('Screen sharing request timed out', 'AbortError'));
           }
         }, 45000);
@@ -815,9 +819,32 @@ static QString make_screen_share_fallback_script() {
     };
   }
   window.addEventListener('pagehide', function() {
-    if (st.active) { st.active = false; send({ cmd: 'screen_share_stop' }); }
+    if (st.active) { st.active = false; req('stop'); }
     if (st.pending) fail('Screen sharing cancelled');
   });
+})();
+)JS");
+}
+
+static QString make_screen_share_relay_script() {
+    // Runs in ApplicationWorld (isolated from page JS) where window.ipc lives.
+    return QStringLiteral(R"JS(
+;(function(){
+  if (window.__hlScreenShareRelay) return;
+  window.__hlScreenShareRelay = true;
+  function post(obj) { try { window.ipc && window.ipc.postMessage(JSON.stringify(obj)); } catch (e) {} }
+  function emit(detail) {
+    try { window.dispatchEvent(new CustomEvent('__hl_ss_resp', { detail: detail })); } catch (e) {}
+  }
+  window.addEventListener('__hl_ss_req', function(ev) {
+    var d = ev && ev.detail;
+    if (!d) return;
+    if (d.action === 'start') post({ cmd: 'screen_share_start' });
+    else if (d.action === 'stop') post({ cmd: 'screen_share_stop' });
+  });
+  window.__hlScreenShareReady = function(meta) { emit({ type: 'ready', meta: meta || {} }); };
+  window.__hlScreenShareFrame = function(dataUrl) { emit({ type: 'frame', dataUrl: dataUrl }); };
+  window.__hlScreenShareFail = function(msg) { emit({ type: 'fail', msg: msg }); };
 })();
 )JS");
 }
@@ -973,6 +1000,9 @@ struct HqWebViewImpl {
     QPointer<QVideoSink> screen_sink;
     qint64 screen_last_ms = 0;
     bool screen_ready = false;
+    int js_dialog_count = 0;
+    bool js_dialogs_suppressed = false;
+    QString last_dialog_origin;
 };
 
 struct HqWebView {
@@ -1167,22 +1197,75 @@ static QString js_dialog_title(const QUrl &origin) {
 }
 
 void HqWebPage::javaScriptAlert(const QUrl &securityOrigin, const QString &msg) {
+    const QString key = securityOrigin.host() + securityOrigin.path();
+    if (owner && owner->last_dialog_origin != key) {
+        owner->last_dialog_origin = key;
+        owner->js_dialog_count = 0;
+        owner->js_dialogs_suppressed = false;
+    }
+    if (owner && owner->js_dialogs_suppressed) return;
     QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
-    QMessageBox::information(parent, js_dialog_title(securityOrigin), msg);
+    QMessageBox mb(QMessageBox::Information, js_dialog_title(securityOrigin), msg, QMessageBox::Ok, parent);
+    QCheckBox *cb = nullptr;
+    if (owner && ++owner->js_dialog_count >= 2) {
+        cb = new QCheckBox(QStringLiteral("Prevent this page from creating additional dialogs"), &mb);
+        mb.setCheckBox(cb);
+    }
+    mb.exec();
+    if (owner && cb && cb->isChecked()) owner->js_dialogs_suppressed = true;
 }
 
 bool HqWebPage::javaScriptConfirm(const QUrl &securityOrigin, const QString &msg) {
+    const QString key = securityOrigin.host() + securityOrigin.path();
+    if (owner && owner->last_dialog_origin != key) {
+        owner->last_dialog_origin = key;
+        owner->js_dialog_count = 0;
+        owner->js_dialogs_suppressed = false;
+    }
+    if (owner && owner->js_dialogs_suppressed) return false;
     QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
-    return QMessageBox::question(parent, js_dialog_title(securityOrigin), msg,
-                                 QMessageBox::Ok | QMessageBox::Cancel,
-                                 QMessageBox::Cancel) == QMessageBox::Ok;
+    QMessageBox mb(QMessageBox::Question, js_dialog_title(securityOrigin), msg, QMessageBox::Ok | QMessageBox::Cancel, parent);
+    mb.setDefaultButton(QMessageBox::Cancel);
+    QCheckBox *cb = nullptr;
+    if (owner && ++owner->js_dialog_count >= 2) {
+        cb = new QCheckBox(QStringLiteral("Prevent this page from creating additional dialogs"), &mb);
+        mb.setCheckBox(cb);
+    }
+    int res = mb.exec();
+    if (owner && cb && cb->isChecked()) owner->js_dialogs_suppressed = true;
+    return res == QMessageBox::Ok;
 }
 
 bool HqWebPage::javaScriptPrompt(const QUrl &securityOrigin, const QString &msg, const QString &defaultValue, QString *result) {
+    const QString key = securityOrigin.host() + securityOrigin.path();
+    if (owner && owner->last_dialog_origin != key) {
+        owner->last_dialog_origin = key;
+        owner->js_dialog_count = 0;
+        owner->js_dialogs_suppressed = false;
+    }
+    if (owner && owner->js_dialogs_suppressed) return false;
     QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
-    bool ok = false;
-    QString val = QInputDialog::getText(parent, js_dialog_title(securityOrigin), msg, QLineEdit::Normal, defaultValue, &ok);
-    if (ok && result) *result = val;
+    QDialog dlg(parent);
+    dlg.setWindowTitle(js_dialog_title(securityOrigin));
+    dlg.setMinimumWidth(360);
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *lbl = new QLabel(msg, &dlg);
+    lbl->setWordWrap(true);
+    lay->addWidget(lbl);
+    auto *edit = new QLineEdit(defaultValue, &dlg);
+    lay->addWidget(edit);
+    QCheckBox *cb = nullptr;
+    if (owner && ++owner->js_dialog_count >= 2) {
+        cb = new QCheckBox(QStringLiteral("Prevent this page from creating additional dialogs"), &dlg);
+        lay->addWidget(cb);
+    }
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    lay->addWidget(bb);
+    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (owner && cb && cb->isChecked()) owner->js_dialogs_suppressed = true;
+    if (ok && result) *result = edit->text();
     return ok;
 }
 
@@ -3036,8 +3119,8 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
     auto *settings = wv->impl.page->settings();
     settings->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
     settings->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
-    settings->setAttribute(QWebEngineSettings::JavascriptCanAccessClipboard, true);
-    settings->setAttribute(QWebEngineSettings::JavascriptCanPaste, true);
+    settings->setAttribute(QWebEngineSettings::JavascriptCanAccessClipboard, !is_web_tab);
+    settings->setAttribute(QWebEngineSettings::JavascriptCanPaste, !is_web_tab);
     settings->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
     settings->setAttribute(QWebEngineSettings::WebGLEnabled, true);
     settings->setAttribute(QWebEngineSettings::Accelerated2dCanvasEnabled, true);
@@ -3049,20 +3132,23 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
     settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, is_web_tab != 0);
     settings->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
 
-    // Attach QWebChannel + window.ipc.postMessage shim
+    // Attach QWebChannel + window.ipc.postMessage shim.
+    // On untrusted web tabs, bind QWebChannel and window.ipc strictly to ApplicationWorld
+    // so website JS in MainWorld can never invoke privileged host IPC directly.
     if (on_ipc) {
+        const quint32 ipcWorld = is_web_tab ? QWebEngineScript::ApplicationWorld : QWebEngineScript::MainWorld;
         wv->impl.channel = new QWebChannel(wv->impl.page);
         wv->impl.bridge = new HqIpcBridge(wv->impl.channel);
         wv->impl.bridge->cb = on_ipc;
         wv->impl.bridge->ud = ipc_ud;
         wv->impl.channel->registerObject(QStringLiteral("hlBridge"), wv->impl.bridge);
-        wv->impl.page->setWebChannel(wv->impl.channel);
+        wv->impl.page->setWebChannel(wv->impl.channel, ipcWorld);
 
         QWebEngineScript shim;
         shim.setName(QStringLiteral("hl-ipc-shim"));
         shim.setSourceCode(make_ipc_shim_script());
         shim.setInjectionPoint(QWebEngineScript::DocumentCreation);
-        shim.setWorldId(QWebEngineScript::MainWorld);
+        shim.setWorldId(ipcWorld);
         shim.setRunsOnSubFrames(false);
         wv->impl.page->scripts().insert(shim);
     }
@@ -3083,16 +3169,25 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
 
     // On Wayland, QtWebEngine's built-in WebRTC desktop capturer may be unavailable
     // (no PipeWire support in the distro build). Use the ScreenCast portal via
-    // QtMultimedia in that case; the injected shim replaces getDisplayMedia.
+    // QtMultimedia in that case: MainWorld wraps getDisplayMedia without window.ipc,
+    // ApplicationWorld relays requests/frames between CustomEvents and window.ipc.
     if (is_web_tab && on_ipc
         && QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive)) {
-        QWebEngineScript s;
-        s.setName(QStringLiteral("hl-screen-share-fallback"));
-        s.setSourceCode(make_screen_share_fallback_script());
-        s.setInjectionPoint(QWebEngineScript::DocumentCreation);
-        s.setWorldId(QWebEngineScript::MainWorld);
-        s.setRunsOnSubFrames(false);
-        wv->impl.page->scripts().insert(s);
+        QWebEngineScript sMain;
+        sMain.setName(QStringLiteral("hl-screen-share-fallback"));
+        sMain.setSourceCode(make_screen_share_main_script());
+        sMain.setInjectionPoint(QWebEngineScript::DocumentCreation);
+        sMain.setWorldId(QWebEngineScript::MainWorld);
+        sMain.setRunsOnSubFrames(false);
+        wv->impl.page->scripts().insert(sMain);
+
+        QWebEngineScript sRelay;
+        sRelay.setName(QStringLiteral("hl-screen-share-relay"));
+        sRelay.setSourceCode(make_screen_share_relay_script());
+        sRelay.setInjectionPoint(QWebEngineScript::DocumentCreation);
+        sRelay.setWorldId(QWebEngineScript::ApplicationWorld);
+        sRelay.setRunsOnSubFrames(false);
+        wv->impl.page->scripts().insert(sRelay);
     }
 
     return wv;
@@ -3202,6 +3297,9 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     }
     if (cbs->on_load) {
         QObject::connect(view, &QWebEngineView::loadStarted, view, [impl, view]() {
+            impl->js_dialog_count = 0;
+            impl->js_dialogs_suppressed = false;
+            impl->last_dialog_origin.clear();
             if (is_chrome_error_url(view->url())) return;
             QByteArray u = view->url().toString().toUtf8();
             if (impl->cbs.on_load) impl->cbs.on_load(0, u.constData(), impl->cb_ud);
@@ -3378,7 +3476,8 @@ void hq_wv_screen_share_start(HqWebView *wv) {
             meta.insert(QStringLiteral("label"), QStringLiteral("screen"));
             const QByteArray obj = QJsonDocument(meta).toJson(QJsonDocument::Compact);
             page->runJavaScript(QStringLiteral("window.__hlScreenShareReady && window.__hlScreenShareReady(%1);")
-                                    .arg(QString::fromUtf8(obj)));
+                                    .arg(QString::fromUtf8(obj)),
+                                QWebEngineScript::ApplicationWorld);
         } else {
             if (now - impl->screen_last_ms < 100) return;
             impl->screen_last_ms = now;
@@ -3394,12 +3493,14 @@ void hq_wv_screen_share_start(HqWebView *wv) {
         buf.close();
         const QByteArray b64 = jpg.toBase64();
         page->runJavaScript(QStringLiteral("window.__hlScreenShareFrame && window.__hlScreenShareFrame('data:image/jpeg;base64,")
-                                + QString::fromLatin1(b64) + QStringLiteral("');"));
+                                + QString::fromLatin1(b64) + QStringLiteral("');"),
+                            QWebEngineScript::ApplicationWorld);
     });
     QObject::connect(cap, &QScreenCapture::errorOccurred, page, [page](QScreenCapture::Error, const QString &msg) {
         const QString text = msg.isEmpty() ? QStringLiteral("capture failed") : msg;
         page->runJavaScript(QStringLiteral("window.__hlScreenShareFail && window.__hlScreenShareFail(%1);")
-                                .arg(js_string_literal(text)));
+                                .arg(js_string_literal(text)),
+                            QWebEngineScript::ApplicationWorld);
     });
     cap->start();
 }
@@ -3461,6 +3562,41 @@ void hq_wv_load_html(HqWebView *wv, const char *html, const char *base_url) {
 void hq_wv_eval(HqWebView *wv, const char *js) {
     if (!wv || !wv->impl.page || !js) return;
     wv->impl.page->runJavaScript(QString::fromUtf8(js));
+}
+
+void hq_wv_eval_world(HqWebView *wv, const char *js, uint32_t world_id) {
+    if (!wv || !wv->impl.page || !js) return;
+    wv->impl.page->runJavaScript(QString::fromUtf8(js), world_id);
+}
+
+void hq_wv_eval_world_cb(HqWebView *wv, const char *js, uint32_t world_id, HqStrCb cb, void *ud) {
+    if (!wv || !wv->impl.page || !js) {
+        if (cb) cb("null", ud);
+        return;
+    }
+    QString code = QString::fromUtf8(js);
+    wv->impl.page->runJavaScript(code, world_id, [cb, ud](const QVariant &v) {
+        if (!cb) return;
+        QByteArray out;
+        if (v.isNull() || !v.isValid()) {
+            out = "null";
+        } else if (v.typeId() == QMetaType::QVariantMap || v.typeId() == QMetaType::QVariantList) {
+            out = QJsonDocument::fromVariant(v).toJson(QJsonDocument::Compact);
+        } else if (v.typeId() == QMetaType::QString) {
+            QJsonArray a;
+            a.append(v.toString());
+            QByteArray arr = QJsonDocument(a).toJson(QJsonDocument::Compact);
+            out = arr.mid(1, arr.size() - 2);
+        } else if (v.typeId() == QMetaType::Bool) {
+            out = v.toBool() ? "true" : "false";
+        } else if (v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Int || v.typeId() == QMetaType::LongLong) {
+            out = v.toString().toUtf8();
+        } else {
+            out = QJsonDocument::fromVariant(v).toJson(QJsonDocument::Compact);
+            if (out.isEmpty()) out = "null";
+        }
+        cb(out.constData(), ud);
+    });
 }
 
 void hq_wv_eval_cb(HqWebView *wv, const char *js, HqStrCb cb, void *ud) {
@@ -3748,7 +3884,7 @@ void hq_wv_set_pip_script(HqWebView *wv, const char *pip_js) {
     sc.setName(QStringLiteral("hl-pip"));
     sc.setSourceCode(guarded);
     sc.setInjectionPoint(QWebEngineScript::DocumentReady);
-    sc.setWorldId(QWebEngineScript::MainWorld);
+    sc.setWorldId(QWebEngineScript::ApplicationWorld);
     sc.setRunsOnSubFrames(false);
     scripts.insert(sc);
 }
