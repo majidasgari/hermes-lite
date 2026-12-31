@@ -297,13 +297,26 @@
       };
       WrappedDTF.prototype = NativeDTF.prototype;
       try {
-        if (NativeDTF.supportedValuesOf) {
-          Object.defineProperty(WrappedDTF, 'supportedValuesOf', {
-            value: NativeDTF.supportedValuesOf.bind(NativeDTF),
-            configurable: true,
-            writable: true
-          });
+        // Keep every native static (supportedLocalesOf, …) reachable on the wrapper.
+        // Pages call Intl.DateTimeFormat.supportedLocalesOf(...) while loading; a
+        // wrapper that drops it throws TypeError and blank-fails the whole app
+        // (Yahoo sign-in did exactly that) even when no spoofing is active.
+        var statics = Object.getOwnPropertyNames(NativeDTF);
+        for (var si = 0; si < statics.length; si++) {
+          var sp = statics[si];
+          if (sp === 'prototype' || sp === 'length' || sp === 'name' ||
+              sp === 'arguments' || sp === 'caller') continue;
+          try {
+            Object.defineProperty(WrappedDTF, sp, {
+              value: NativeDTF[sp],
+              configurable: true,
+              writable: true
+            });
+          } catch (e) {}
         }
+        try {
+          Object.defineProperty(WrappedDTF, 'name', { value: 'DateTimeFormat', configurable: true });
+        } catch (e) {}
       } catch (e) {}
       Intl.DateTimeFormat = WrappedDTF;
     } catch (e) {}

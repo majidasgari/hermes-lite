@@ -56,6 +56,13 @@ async function proxyTest() {
     out.localized = new Date('2026-01-15T00:00:00Z').toLocaleString('en-US', { hour12: false });
     out.localeDate = new Date('2026-01-15T00:00:00Z').toLocaleDateString('en-US');
     out.fmtResolved = new Intl.DateTimeFormat('en-US').resolvedOptions().timeZone;
+    out.dtfLocalesOf = (function () {
+      try {
+        return Intl.DateTimeFormat.supportedLocalesOf(['en-US', 'fa-IR']).join(',');
+      } catch (e) {
+        return String(e);
+      }
+    })();
     out.localeParts = (function () {
       try {
         const parts = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(new Date('2026-01-15T00:00:00Z'));
@@ -467,6 +474,7 @@ async function main() {
   assert.strictEqual(p.platform, 'Win32');
   assert.strictEqual(p.tz, 'America/New_York');
   assert.strictEqual(p.fmtResolved, 'America/New_York');
+  assert.strictEqual(p.dtfLocalesOf, 'en-US,fa-IR', 'Intl.DateTimeFormat.supportedLocalesOf survives the wrapper');
   assert.strictEqual(p.winter, 300);
   assert.strictEqual(p.summer, 240);
   assert.strictEqual(p.explicitTz, 'UTC');
