@@ -23,6 +23,7 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHoverEvent>
 #include <QIcon>
 #include <QImage>
 #include <QInputDialog>
@@ -1442,6 +1443,8 @@ public:
     bool frameless = false;
     bool last_max = false;
     bool last_fs = false;
+    bool resize_cursor_active = false;
+    Qt::CursorShape resize_cursor_shape = Qt::ArrowCursor;
 
     explicit HqWindowWidget(bool is_frameless, bool transparent, bool keep_above)
         : QWidget(nullptr), frameless(is_frameless) {
@@ -1452,6 +1455,58 @@ public:
         if (transparent) {
             setAttribute(Qt::WA_TranslucentBackground, true);
         }
+    }
+
+    ~HqWindowWidget() override {
+        clear_resize_cursor();
+    }
+
+    void clear_resize_cursor() {
+        if (resize_cursor_active) {
+            QGuiApplication::restoreOverrideCursor();
+            resize_cursor_active = false;
+        }
+    }
+
+    void set_resize_cursor(Qt::CursorShape shape) {
+        if (!resize_cursor_active) {
+            QGuiApplication::setOverrideCursor(QCursor(shape));
+            resize_cursor_active = true;
+            resize_cursor_shape = shape;
+        } else if (resize_cursor_shape != shape) {
+            QGuiApplication::changeOverrideCursor(QCursor(shape));
+            resize_cursor_shape = shape;
+        }
+    }
+
+    Qt::Edges resize_edges_at(const QPoint &pos) const {
+        if (!rect().contains(pos)) return {};
+        const int w = width();
+        const int h = height();
+        const int e = 6;
+        const int c = 12;
+        const bool on_l = pos.x() < e;
+        const bool on_r = pos.x() >= w - e;
+        const bool on_t = pos.y() < e;
+        const bool on_b = pos.y() >= h - e;
+        if (!on_l && !on_r && !on_t && !on_b) return {};
+        Qt::Edges edges;
+        if (on_l || ((on_t || on_b) && pos.x() < c)) edges |= Qt::LeftEdge;
+        if (on_r || ((on_t || on_b) && pos.x() >= w - c)) edges |= Qt::RightEdge;
+        if (on_t || ((on_l || on_r) && pos.y() < c)) edges |= Qt::TopEdge;
+        if (on_b || ((on_l || on_r) && pos.y() >= h - c)) edges |= Qt::BottomEdge;
+        return edges;
+    }
+
+    static Qt::CursorShape cursor_for_edges(Qt::Edges edges) {
+        const bool l = edges.testFlag(Qt::LeftEdge);
+        const bool r = edges.testFlag(Qt::RightEdge);
+        const bool t = edges.testFlag(Qt::TopEdge);
+        const bool b = edges.testFlag(Qt::BottomEdge);
+        if ((t && l) || (b && r)) return Qt::SizeFDiagCursor;
+        if ((t && r) || (b && l)) return Qt::SizeBDiagCursor;
+        if (l || r) return Qt::SizeHorCursor;
+        return Qt::SizeVerCursor;
     }
 
     void update_resize_handles_geometry() {
@@ -1484,6 +1539,52 @@ public:
                     return true;
                 }
             }
+        }
+        if (frameless && !isMaximized() && !isFullScreen() && !resize_handles.isEmpty()) {
+            const auto t = ev->type();
+            if (obj == this && (t == QEvent::Leave || t == QEvent::WindowDeactivate || t == QEvent::Hide)) {
+                clear_resize_cursor();
+            } else if (t == QEvent::MouseButtonPress) {
+                auto *w = qobject_cast<QWidget *>(obj);
+                if (w && w->window() == this) {
+                    auto *me = static_cast<QMouseEvent *>(ev);
+                    if (me->button() == Qt::LeftButton) {
+                        const QPoint pos = this->mapFromGlobal(me->globalPosition().toPoint());
+                        const Qt::Edges edges = resize_edges_at(pos);
+                        if (edges && this->windowHandle()) {
+                            clear_resize_cursor();
+                            this->windowHandle()->startSystemResize(edges);
+                            return true;
+                        }
+                    }
+                }
+            } else if (t == QEvent::MouseMove) {
+                auto *w = qobject_cast<QWidget *>(obj);
+                if (w && w->window() == this) {
+                    auto *me = static_cast<QMouseEvent *>(ev);
+                    if (me->buttons() == Qt::NoButton) {
+                        const QPoint pos = this->mapFromGlobal(me->globalPosition().toPoint());
+                        if (const Qt::Edges edges = resize_edges_at(pos)) {
+                            set_resize_cursor(cursor_for_edges(edges));
+                        } else {
+                            clear_resize_cursor();
+                        }
+                    }
+                }
+            } else if (t == QEvent::HoverMove) {
+                auto *w = qobject_cast<QWidget *>(obj);
+                if (w && w->window() == this) {
+                    auto *he = static_cast<QHoverEvent *>(ev);
+                    const QPoint pos = this->mapFromGlobal(w->mapToGlobal(he->position().toPoint()));
+                    if (const Qt::Edges edges = resize_edges_at(pos)) {
+                        set_resize_cursor(cursor_for_edges(edges));
+                    } else {
+                        clear_resize_cursor();
+                    }
+                }
+            }
+        } else if (resize_cursor_active) {
+            clear_resize_cursor();
         }
         return QWidget::eventFilter(obj, ev);
     }

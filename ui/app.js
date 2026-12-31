@@ -9068,6 +9068,7 @@
   let pvVtabsHover = false;
   /// HTML overlays cannot paint over the native WebKit preview view; ask Rust to hide it.
   function browserWin() { return document.body.dataset.window === 'browser'; }
+  function appWin() { return document.body.dataset.appMode === '1'; }
   /// Chrome-like zoom badge: shown while the active web page is not at 100%; click resets.
   function renderZoomBadge() {
     const b = $('#pv-zoom-btn');
@@ -13400,14 +13401,14 @@
     send({ cmd: 'drag' });
   });
   $('#pv-chrome').addEventListener('mousedown', (e) => {
-    if (!browserWin() || !config.pvVertical || e.button !== 0) return;
+    if (!browserWin() || (!config.pvVertical && !appWin()) || e.button !== 0) return;
     if (e.target.closest('button, input, a, .pv-tab, #pv-urlwrap, #pv-path, #pv-bmbar, #pv-credsave')) return;
     e.preventDefault();
     if (window.getSelection) window.getSelection().removeAllRanges();
     send({ cmd: 'drag' });
   });
   $('#pv-chrome').addEventListener('dblclick', (e) => {
-    if (!browserWin() || !config.pvVertical) return;
+    if (!browserWin() || (!config.pvVertical && !appWin())) return;
     if (e.target.closest('button, input, a, .pv-tab, #pv-urlwrap, #pv-path, #pv-bmbar, #pv-credsave')) return;
     send({ cmd: 'win', action: 'max' });
   });
