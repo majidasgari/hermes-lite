@@ -108,6 +108,8 @@ extern "C" {
     fn hq_profile_clear_data(p: *mut HqProfileRaw, clear_cookies: c_int, clear_cache: c_int);
     fn hq_profile_clear_site_cookies(p: *mut HqProfileRaw, host: *const c_char);
     fn hq_profile_set_permission(p: *mut HqProfileRaw, origin_url: *const c_char, kind: *const c_char, state: c_int);
+    fn hq_profile_set_spellcheck(p: *mut HqProfileRaw, enabled: c_int, langs_csv: *const c_char);
+    fn hq_spellcheck_available_langs(cb: HqStrCb, ud: *mut c_void);
     fn hq_profile_import_netscape_cookies(p: *mut HqProfileRaw, jar_path: *const c_char) -> c_int;
 
     fn hq_certs_set_custom_cas(pem_bundle_utf8: *const c_char, len: usize);
@@ -205,6 +207,7 @@ extern "C" {
     fn hq_findbar_set_count(b: *mut HqFindBarRaw, text: *const c_char);
     fn hq_findbar_set_dark(b: *mut HqFindBarRaw, dark: c_int);
     fn hq_findbar_text(b: *mut HqFindBarRaw, buf: *mut c_char, cap: usize);
+    fn hq_findbar_case_sensitive(b: *mut HqFindBarRaw) -> c_int;
 
     fn hq_wv_create(profile: *mut HqProfileRaw, transparent: c_int, is_web_tab: c_int, on_ipc: Option<HqIpcCb>, ipc_ud: *mut c_void) -> *mut HqWebViewRaw;
     fn hq_wv_set_callbacks(wv: *mut HqWebViewRaw, cbs: *const HqWebCallbacksRaw, ud: *mut c_void);
@@ -232,7 +235,12 @@ extern "C" {
     fn hq_wv_set_bg(wv: *mut HqWebViewRaw, r: c_int, g: c_int, b: c_int, a: c_int);
     fn hq_wv_focus(wv: *mut HqWebViewRaw);
     fn hq_wv_find(wv: *mut HqWebViewRaw, q: *const c_char, forward: c_int);
+    fn hq_wv_find_ex(wv: *mut HqWebViewRaw, q: *const c_char, forward: c_int, case_sensitive: c_int);
     fn hq_wv_find_stop(wv: *mut HqWebViewRaw);
+    fn hq_wv_replace_misspelled(wv: *mut HqWebViewRaw, word: *const c_char);
+    fn hq_wv_last_ctx_spell(wv: *mut HqWebViewRaw, cb: HqStrCb, ud: *mut c_void);
+    fn hq_wv_history_items(wv: *mut HqWebViewRaw, forward: c_int, cb: HqStrCb, ud: *mut c_void);
+    fn hq_wv_history_go(wv: *mut HqWebViewRaw, offset: c_int);
     fn hq_wv_print(wv: *mut HqWebViewRaw, parent: *mut HqWinRaw);
     fn hq_wv_open_devtools(wv: *mut HqWebViewRaw);
     fn hq_wv_snapshot_png(wv: *mut HqWebViewRaw, max_w: c_int, cb: HqBytesCb, ud: *mut c_void);
@@ -564,6 +572,10 @@ impl HqProfile {
         let o = cstr(origin_url);
         let k = cstr(kind);
         unsafe { hq_profile_set_permission(self.raw, o.as_ptr(), k.as_ptr(), state) };
+    }
+    pub fn set_spellcheck(&self, enabled: bool, langs_csv: &str) {
+        let l = cstr(langs_csv);
+        unsafe { hq_profile_set_spellcheck(self.raw, if enabled { 1 } else { 0 }, l.as_ptr()) };
     }
     pub fn import_netscape_cookies(&self, jar_path: &Path) -> i32 {
         let p = cstr(&jar_path.to_string_lossy());
@@ -947,6 +959,9 @@ impl HqFindBar {
         unsafe { hq_findbar_text(self.raw, buf.as_mut_ptr() as *mut c_char, buf.len()) };
         unsafe { from_cstr(buf.as_ptr() as *const c_char) }
     }
+    pub fn case_sensitive(&self) -> bool {
+        unsafe { hq_findbar_case_sensitive(self.raw) != 0 }
+    }
 }
 
 #[derive(Default)]
@@ -1239,12 +1254,49 @@ impl HqWebView {
     }
     pub fn focus(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_focus(p) }; } }
     pub fn find(&self, q: &str, forward: bool) {
+        self.find_ex(q, forward, false);
+    }
+    pub fn find_ex(&self, q: &str, forward: bool, case_sensitive: bool) {
         let p = self.ptr();
         if p.is_null() { return; }
         let qs = cstr(q);
-        unsafe { hq_wv_find(p, qs.as_ptr(), if forward { 1 } else { 0 }) };
+        unsafe { hq_wv_find_ex(p, qs.as_ptr(), if forward { 1 } else { 0 }, if case_sensitive { 1 } else { 0 }) };
     }
     pub fn find_stop(&self) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_find_stop(p) }; } }
+    pub fn replace_misspelled(&self, word: &str) {
+        let p = self.ptr();
+        if p.is_null() { return; }
+        let w = cstr(word);
+        unsafe { hq_wv_replace_misspelled(p, w.as_ptr()) };
+    }
+    pub fn last_ctx_spell(&self) -> String {
+        let p = self.ptr();
+        if p.is_null() { return "{}".into(); }
+        let mut out = String::new();
+        extern "C" fn tramp(s: *const c_char, ud: *mut c_void) {
+            let slot = unsafe { &mut *(ud as *mut String) };
+            *slot = unsafe { from_cstr(s) };
+        }
+        unsafe { hq_wv_last_ctx_spell(p, tramp, &mut out as *mut _ as *mut c_void) };
+        out
+    }
+    pub fn history_items(&self, forward: bool) -> String {
+        let p = self.ptr();
+        if p.is_null() { return "[]".into(); }
+        let mut out = String::new();
+        extern "C" fn tramp(s: *const c_char, ud: *mut c_void) {
+            let slot = unsafe { &mut *(ud as *mut String) };
+            *slot = unsafe { from_cstr(s) };
+        }
+        unsafe { hq_wv_history_items(p, if forward { 1 } else { 0 }, tramp, &mut out as *mut _ as *mut c_void) };
+        out
+    }
+    pub fn history_go(&self, offset: i32) {
+        let p = self.ptr();
+        if !p.is_null() {
+            unsafe { hq_wv_history_go(p, offset) };
+        }
+    }
     pub fn print(&self, parent: &HqWin) {
         let p = self.ptr();
         let wp = parent.ptr();

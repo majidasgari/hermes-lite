@@ -580,6 +580,10 @@
             <span data-i18n="downloadAskWhereSetting">Ask where to save each file before downloading</span>
             <input id="pbs-dl-ask" type="checkbox">
           </label>
+          <label class="pbs-row">
+            <span data-i18n="spellCheckSetting">Check spelling in text fields</span>
+            <input id="pbs-spellcheck" type="checkbox">
+          </label>
         </div>
       </div>
       <div class="pbs-pane" id="pbs-pane-appearance" hidden>
@@ -1056,6 +1060,7 @@
           <div class="pbs-krow"><span data-i18n="scSavePage">Save page</span><kbd>Ctrl+S</kbd></div>
           <div class="pbs-krow"><span data-i18n="scViewSource">View page source</span><kbd>Ctrl+U</kbd></div>
           <div class="pbs-krow"><span data-i18n="scDevTools">Developer Tools</span><kbd>F12 / Ctrl+Shift+I</kbd></div>
+          <div class="pbs-krow"><span data-i18n="scTabSearch">Search open tabs</span><kbd>Ctrl+Shift+A</kbd></div>
           <div class="pbs-krow"><span data-i18n="scSwitchTab">Switch tabs</span><kbd>Ctrl+Tab / 1–9</kbd></div>
           <div class="pbs-krow"><span data-i18n="scBackFwd">Back / Forward</span><kbd>Alt+← / →</kbd></div>
           <div class="pbs-krow"><span data-i18n="fullscreen">Fullscreen</span><kbd>F11</kbd></div>
@@ -1115,6 +1120,13 @@
     </div>
   </div>
   <div id="pv-ctx" hidden></div>
+  <div id="pv-tabsearch" class="pv-sp" hidden>
+    <div class="pv-sp-head">
+      <span class="pv-sp-title" data-i18n="scTabSearch">Search open tabs</span>
+      <input id="pv-ts-filter" class="pv-sp-filter" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="tabSearchPh" placeholder="Search open tabs…">
+    </div>
+    <div id="pv-ts-list" class="pv-sp-grid" role="listbox"></div>
+  </div>
   <div id="pv-split-picker" class="pv-sp" hidden>
     <div class="pv-sp-head">
       <span class="pv-sp-title" data-i18n="splitPickerTitle">یک زبانه برای تقسیم انتخاب کنید</span>

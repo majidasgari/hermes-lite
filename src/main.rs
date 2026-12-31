@@ -5896,7 +5896,15 @@ fn classify_external_scheme(url: &str) -> Option<String> {
     Some(scheme)
 }
 
+fn sync_profile_spellcheck(profile: &HqProfile) {
+    let cfg = load_config();
+    let enabled = cfg["spellCheck"].as_bool().unwrap_or(true);
+    let langs = cfg["spellCheckLangs"].as_str().unwrap_or("en_US");
+    profile.set_spellcheck(enabled, langs);
+}
+
 fn sync_profile_permissions(profile: &HqProfile) {
+    sync_profile_spellcheck(profile);
     for p in browser_db::perm_list() {
         let Some(host) = p["host"].as_str() else { continue };
         let Some(kind) = p["kind"].as_str() else { continue };
@@ -6162,6 +6170,7 @@ enum PvShortcut {
     SavePage,
     ViewSource,
     DevTools,
+    TabSearch,
     Bookmark,
     Bookmarks,
     BookmarksBar,
@@ -6383,6 +6392,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
             34 => Some(PvShortcut::PrevSession),
             35 => Some(PvShortcut::NextSession),
             31 => Some(PvShortcut::DevTools),
+            38 => Some(PvShortcut::TabSearch),
             _ => match key {
                 0x54 => Some(PvShortcut::ReopenTab),
                 0x4f | 0x6f => Some(PvShortcut::Bookmarks),
@@ -6395,6 +6405,7 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
                 0x5b | 0x7b => Some(PvShortcut::PrevSession),
                 0x5d | 0x7d => Some(PvShortcut::NextSession),
                 0x49 | 0x69 => Some(PvShortcut::DevTools),
+                0x41 | 0x61 => Some(PvShortcut::TabSearch),
                 _ => None,
             },
         };
@@ -12637,6 +12648,80 @@ impl PreviewCtl {
             }
             "pv_back" => { let _ = self.nav_tab(self.active_id_in(win_id), "back"); }
             "pv_forward" => { let _ = self.nav_tab(self.active_id_in(win_id), "forward"); }
+            "pv_history_menu" => {
+                let forward = msg["forward"].as_bool().unwrap_or(false);
+                let x = msg["x"].as_i64().unwrap_or(40) as i32;
+                let y = msg["y"].as_i64().unwrap_or(60) as i32;
+                let aid = self.active_id_in(win_id);
+                let wv = self.st.borrow().tabs.iter()
+                    .find(|t| aid == Some(t.id) && t.kind == "web")
+                    .map(|t| t.wv.clone());
+                if let Some(wv) = wv {
+                    let raw = wv.history_items(forward);
+                    let arr: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+                    if !arr.is_empty() {
+                        let items: Vec<Value> = arr.iter().map(|it| {
+                            let off = it["offset"].as_i64().unwrap_or(0);
+                            let t = it["title"].as_str().unwrap_or("");
+                            let u = it["url"].as_str().unwrap_or("");
+                            let lbl = if t.is_empty() { u } else { t };
+                            json!({ "id": format!("hist:{off}"), "label": lbl })
+                        }).collect();
+                        let ij = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                        let fa = load_config()["lang"].as_str() == Some("fa");
+                        let parent = self.parent_window_for(win_id);
+                        let wv_go = wv.clone();
+                        qt_ffi::popup_menu(&parent, &ij, x, y, fa, false, move |picked| {
+                            if let Some(s) = picked.strip_prefix("hist:") {
+                                if let Ok(off) = s.parse::<i32>() {
+                                    wv_go.history_go(off);
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            "pv_duplicate_tab" => {
+                if let Some(src_id) = msg["tab"].as_u64() {
+                    let info = self.st.borrow().tabs.iter().find(|t| t.id == src_id)
+                        .map(|t| (t.window_id, t.url.borrow().clone(), t.kind, t.private, t.container));
+                    if let Some((twid, url, kind, priv_f, ctx)) = info {
+                        let tid = self.add_tab_kind_in_win(twid, &url, kind, priv_f, false, if priv_f { 0 } else { ctx });
+                        self.select_in(twid, tid);
+                    }
+                }
+            }
+            "pv_close_tabs_right" => {
+                if let Some(src_id) = msg["tab"].as_u64() {
+                    let to_close: Vec<u64> = {
+                        let s = self.st.borrow();
+                        let Some(src) = s.tabs.iter().find(|t| t.id == src_id) else { return true; };
+                        let (twid, tsess) = (src.window_id, src.session);
+                        let order: Vec<u64> = s.tabs.iter()
+                            .filter(|t| t.window_id == twid && t.session == tsess)
+                            .map(|t| t.id).collect();
+                        if let Some(pos) = order.iter().position(|&id| id == src_id) {
+                            order[pos + 1..].iter().copied().filter(|&id| {
+                                s.tabs.iter().find(|t| t.id == id).map(|t| !t.pinned).unwrap_or(false)
+                            }).collect()
+                        } else { vec![] }
+                    };
+                    for cid in to_close { self.close_tab(cid); }
+                }
+            }
+            "pv_close_other_tabs" => {
+                if let Some(src_id) = msg["tab"].as_u64() {
+                    let to_close: Vec<u64> = {
+                        let s = self.st.borrow();
+                        let Some(src) = s.tabs.iter().find(|t| t.id == src_id) else { return true; };
+                        let (twid, tsess) = (src.window_id, src.session);
+                        s.tabs.iter()
+                            .filter(|t| t.window_id == twid && t.session == tsess && t.id != src_id && !t.pinned)
+                            .map(|t| t.id).collect()
+                    };
+                    for cid in to_close { self.close_tab(cid); }
+                }
+            }
             "pv_stop" => { self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.stop(); }); }
             "pv_reload" => { let _ = self.nav_tab(self.active_id_in(win_id), "reload"); }
             "pv_reload_hard" => {
@@ -12909,6 +12994,8 @@ impl PreviewCtl {
                         | "adblockCustomRules"
                         | "blockPopups"
                         | "blockAutoplay"
+                        | "spellCheck"
+                        | "spellCheckLangs"
                         | "downloadDir"
                         | "downloadAskWhere"
                         | "showBookmarksBar"
@@ -12966,6 +13053,11 @@ impl PreviewCtl {
                         }
                         "blockPopups" => self.sync_popups_all_tabs(),
                         "blockAutoplay" => self.sync_autoplay_all_tabs(),
+                        "spellCheck" | "spellCheckLangs" => {
+                            for p in self.distinct_profiles() {
+                                sync_profile_spellcheck(&p);
+                            }
+                        }
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
                         "showStatusBar" => self.set_statusbar(val.as_bool().unwrap_or(true), false),
                         "proxyOn" => {
@@ -14571,7 +14663,7 @@ impl PreviewCtl {
             self.update_find_count_in(win_id, 0, 0);
             return;
         }
-        wv.find(q, true);
+        wv.find_ex(q, true, dw.find_bar.case_sensitive());
     }
     fn find_step_in(&self, win_id: u64, next: bool) {
         if win_id == 0 {
@@ -14588,7 +14680,7 @@ impl PreviewCtl {
                 .map(|t| t.wv.clone())
         };
         if let Some(wv) = active {
-            wv.find(&q, next);
+            wv.find_ex(&q, next, dw.find_bar.case_sensitive());
         }
     }
     fn find_close_in(&self, win_id: u64) {
@@ -14708,7 +14800,7 @@ impl PreviewCtl {
             self.update_find_count(0, 0);
             return;
         }
-        wv.find(q, true);
+        wv.find_ex(q, true, self.find_bar.case_sensitive());
     }
     fn find_step(&self, next: bool) {
         let q = self.st.borrow().find_query.clone();
@@ -14719,7 +14811,7 @@ impl PreviewCtl {
                 .map(|t| t.wv.clone())
         };
         let Some(wv) = active else { return; };
-        wv.find(&q, next);
+        wv.find_ex(&q, next, self.find_bar.case_sensitive());
     }
     fn find_close(&self) {
         self.st.borrow_mut().find_open = false;
@@ -14920,6 +15012,10 @@ impl PreviewCtl {
             }
             PvShortcut::DevTools => {
                 self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.open_devtools(); });
+                true
+            }
+            PvShortcut::TabSearch => {
+                self.eval_window(win_id, "window.__pvOpenTabSearch && window.__pvOpenTabSearch()");
                 true
             }
             PvShortcut::Bookmark => {
@@ -19999,6 +20095,21 @@ impl PreviewCtl {
             h.on_context_menu = Some(Box::new(move |x, y, link, media, media_type, editable, has_sel| {
                 let fa = load_config()["lang"].as_str() == Some("fa");
                 let mut items: Vec<Value> = Vec::new();
+                if editable {
+                    let spell_raw = wv_cm.last_ctx_spell();
+                    if let Ok(sp) = serde_json::from_str::<Value>(&spell_raw) {
+                        if let Some(sugs) = sp["suggestions"].as_array() {
+                            if !sugs.is_empty() {
+                                for s in sugs.iter().take(5) {
+                                    if let Some(w) = s.as_str() {
+                                        items.push(json!({"id": format!("spell:{w}"), "label": w}));
+                                    }
+                                }
+                                items.push(json!({"sep": true}));
+                            }
+                        }
+                    }
+                }
                 if !link.is_empty() && (link.starts_with("http://") || link.starts_with("https://")) {
                     items.push(json!({"id": "open_new", "label": if fa { "باز کردن پیوند در تب جدید" } else { "Open link in new tab" }}));
                     items.push(json!({"id": "open_bg", "label": if fa { "باز کردن در تب پس‌زمینه" } else { "Open link in background tab" }}));
@@ -20074,6 +20185,10 @@ impl PreviewCtl {
                 let nonce_a = nonce_cm.clone();
                 qt_ffi::popup_menu(&parent, &ij, x, y, fa, false, move |picked| {
                     let cur_wid = ctl_a.tab_window_id(id).unwrap_or(0);
+                    if let Some(w) = picked.strip_prefix("spell:") {
+                        wv_a.replace_misspelled(w);
+                        return;
+                    }
                     if let Some(cid_s) = picked.strip_prefix("open_ctx:") {
                         if let Ok(cid) = cid_s.parse::<u64>() {
                             let tid = ctl_a.add_tab_kind_in_win(cur_wid, &link_o, "web", false, false, cid);
@@ -26465,6 +26580,7 @@ Match host foo
         assert_eq!(pv_key_shortcut(0x55, 30, HQ_MOD_CTRL), Some(PvShortcut::ViewSource));
         assert_eq!(pv_key_shortcut(0x0100003b, 0, 0), Some(PvShortcut::DevTools));
         assert_eq!(pv_key_shortcut(0x49, 31, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::DevTools));
+        assert_eq!(pv_key_shortcut(0x41, 38, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::TabSearch));
         assert_eq!(normalize_url("view-source:https://example.com"), "view-source:https://example.com");
     }
 

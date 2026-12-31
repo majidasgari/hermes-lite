@@ -112,6 +112,8 @@ void hq_profile_set_download_cb(HqProfile *p, HqDownloadCb cb, void *ud);
 void hq_profile_clear_data(HqProfile *p, int clear_cookies, int clear_cache);
 void hq_profile_clear_site_cookies(HqProfile *p, const char *host);
 void hq_profile_set_permission(HqProfile *p, const char *origin_url, const char *kind, int state); /* 1=grant, 0=deny, -1=reset */
+void hq_profile_set_spellcheck(HqProfile *p, int enabled, const char *langs_csv);
+void hq_spellcheck_available_langs(HqStrCb cb, void *ud);
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path);
 
 /* ---- Certificates ---- */
@@ -212,6 +214,7 @@ void hq_findbar_hide(HqFindBar *b);
 void hq_findbar_set_count(HqFindBar *b, const char *text);
 void hq_findbar_set_dark(HqFindBar *b, int dark);
 void hq_findbar_text(HqFindBar *b, char *buf, size_t cap);
+int hq_findbar_case_sensitive(HqFindBar *b);
 
 /* ---- WebView ---- */
 HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqIpcCb on_ipc, void *ipc_ud);
@@ -240,7 +243,12 @@ void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked);
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);
 void hq_wv_focus(HqWebView *wv);
 void hq_wv_find(HqWebView *wv, const char *q, int forward);
+void hq_wv_find_ex(HqWebView *wv, const char *q, int forward, int case_sensitive);
 void hq_wv_find_stop(HqWebView *wv);
+void hq_wv_replace_misspelled(HqWebView *wv, const char *word);
+void hq_wv_last_ctx_spell(HqWebView *wv, HqStrCb cb, void *ud);
+void hq_wv_history_items(HqWebView *wv, int forward, HqStrCb cb, void *ud);
+void hq_wv_history_go(HqWebView *wv, int offset);
 void hq_wv_print(HqWebView *wv, HqWin *parent);
 void hq_wv_open_devtools(HqWebView *wv);
 void hq_wv_snapshot_png(HqWebView *wv, int max_w, HqBytesCb cb, void *ud);

@@ -1512,6 +1512,7 @@ struct HqStatusPill {
 struct HqFindBar {
     QWidget *box = nullptr;
     QLineEdit *entry = nullptr;
+    QPushButton *case_btn = nullptr;
     QLabel *count = nullptr;
     QPushButton *prev = nullptr;
     QPushButton *next = nullptr;
@@ -1672,6 +1673,21 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
             flags << QStringLiteral("--widevine-path=%1").arg(g_widevine_path);
         }
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.join(' ').toUtf8());
+    }
+
+    if (qEnvironmentVariableIsEmpty("QTWEBENGINE_DICTIONARIES_PATH")) {
+        const QStringList dictDirs = {
+            QDir::homePath() + QStringLiteral("/.local/share/hermes-lite/dictionaries"),
+            QStringLiteral("/usr/share/hunspell-bdic"),
+            QStringLiteral("/usr/share/qt6/qtwebengine_dictionaries"),
+        };
+        for (const QString &dir : dictDirs) {
+            QDir d(dir);
+            if (d.exists() && !d.entryList(QStringList{QStringLiteral("*.bdic")}, QDir::Files).isEmpty()) {
+                qputenv("QTWEBENGINE_DICTIONARIES_PATH", dir.toUtf8());
+                break;
+            }
+        }
     }
 
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
@@ -2232,6 +2248,46 @@ void hq_cert_parse_data(const uint8_t *data, size_t len, HqStrCb cb, void *ud) {
     obj.insert(QStringLiteral("certs"), cert_chain_to_json(certs));
     QByteArray out = QJsonDocument(obj).toJson(QJsonDocument::Compact);
     cb(out.constData(), ud);
+}
+
+void hq_profile_set_spellcheck(HqProfile *p, int enabled, const char *langs_csv) {
+    if (!p || !p->profile) return;
+    p->profile->setSpellCheckEnabled(enabled != 0);
+    if (langs_csv && langs_csv[0] != '\0') {
+        QStringList langs;
+        for (const QString &part : QString::fromUtf8(langs_csv).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString t = part.trimmed();
+            if (!t.isEmpty()) langs << t;
+        }
+        if (!langs.isEmpty()) {
+            p->profile->setSpellCheckLanguages(langs);
+        }
+    }
+}
+
+void hq_spellcheck_available_langs(HqStrCb cb, void *ud) {
+    if (!cb) return;
+    QStringList out;
+    const QString env = QString::fromUtf8(qgetenv("QTWEBENGINE_DICTIONARIES_PATH"));
+    const QStringList dirs = env.isEmpty()
+        ? QStringList{
+            QDir::homePath() + QStringLiteral("/.local/share/hermes-lite/dictionaries"),
+            QStringLiteral("/usr/share/hunspell-bdic"),
+            QStringLiteral("/usr/share/qt6/qtwebengine_dictionaries"),
+        }
+        : QStringList{env};
+    for (const QString &dir : dirs) {
+        QDir d(dir);
+        if (!d.exists()) continue;
+        for (const QString &f : d.entryList(QStringList{QStringLiteral("*.bdic")}, QDir::Files)) {
+            const QString base = f.left(f.size() - 5);
+            if (!out.contains(base)) out << base;
+        }
+    }
+    QJsonArray arr;
+    for (const QString &l : out) arr.append(l);
+    const QByteArray json = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    cb(json.constData(), ud);
 }
 
 int hq_profile_import_netscape_cookies(HqProfile *p, const char *jar_path) {
@@ -2845,6 +2901,11 @@ HqFindBar *hq_findbar_create(
     lay->setSpacing(4);
     b->entry = new QLineEdit(b->box);
     b->entry->setFixedWidth(185);
+    b->case_btn = new QPushButton(QStringLiteral("Aa"), b->box);
+    b->case_btn->setCheckable(true);
+    b->case_btn->setFixedSize(26, 22);
+    b->case_btn->setFocusPolicy(Qt::NoFocus);
+    b->case_btn->setToolTip(QStringLiteral("Match case"));
     b->count = new QLabel(b->box);
     b->count->setObjectName(QStringLiteral("hqFindCount"));
     b->prev = new QPushButton(QStringLiteral("▲"), b->box);
@@ -2855,6 +2916,7 @@ HqFindBar *hq_findbar_create(
         btn->setFocusPolicy(Qt::NoFocus);
     }
     lay->addWidget(b->entry);
+    lay->addWidget(b->case_btn);
     lay->addWidget(b->count);
     lay->addWidget(b->prev);
     lay->addWidget(b->next);
@@ -2866,6 +2928,10 @@ HqFindBar *hq_findbar_create(
     if (on_changed) {
         QObject::connect(b->entry, &QLineEdit::textChanged, b->entry, [on_changed, ud](const QString &t) {
             QByteArray u = t.toUtf8();
+            on_changed(u.constData(), ud);
+        });
+        QObject::connect(b->case_btn, &QPushButton::toggled, b->entry, [b, on_changed, ud](bool) {
+            QByteArray u = b->entry->text().toUtf8();
             on_changed(u.constData(), ud);
         });
     }
@@ -2929,6 +2995,10 @@ void hq_findbar_set_dark(HqFindBar *b, int dark) {
 void hq_findbar_text(HqFindBar *b, char *buf, size_t cap) {
     if (!b || !b->entry) return;
     copy_str_to_buf(b->entry->text(), buf, cap);
+}
+
+int hq_findbar_case_sensitive(HqFindBar *b) {
+    return (b && b->case_btn && b->case_btn->isChecked()) ? 1 : 0;
 }
 
 HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqIpcCb on_ipc, void *ipc_ud) {
@@ -3460,14 +3530,71 @@ void hq_wv_focus(HqWebView *wv) {
     if (wv && wv->impl.view) wv->impl.view->setFocus();
 }
 void hq_wv_find(HqWebView *wv, const char *q, int forward) {
+    hq_wv_find_ex(wv, q, forward, 0);
+}
+void hq_wv_find_ex(HqWebView *wv, const char *q, int forward, int case_sensitive) {
     if (!wv || !wv->impl.view || !q) return;
     QWebEnginePage::FindFlags flags;
     if (!forward) flags |= QWebEnginePage::FindBackward;
+    if (case_sensitive) flags |= QWebEnginePage::FindCaseSensitively;
     wv->impl.view->findText(QString::fromUtf8(q), flags);
 }
 void hq_wv_find_stop(HqWebView *wv) {
     if (!wv || !wv->impl.view) return;
     wv->impl.view->findText(QString());
+}
+void hq_wv_replace_misspelled(HqWebView *wv, const char *word) {
+    if (!wv || !wv->impl.page || !word) return;
+    wv->impl.page->replaceMisspelledWord(QString::fromUtf8(word));
+}
+void hq_wv_last_ctx_spell(HqWebView *wv, HqStrCb cb, void *ud) {
+    if (!cb) return;
+    if (!wv || !wv->impl.view) { cb("{}", ud); return; }
+    QWebEngineContextMenuRequest *req = wv->impl.view->lastContextMenuRequest();
+    QJsonObject obj;
+    if (req && !req->misspelledWord().isEmpty()) {
+        obj.insert(QStringLiteral("word"), req->misspelledWord());
+        QJsonArray arr;
+        const QStringList sug = req->spellCheckerSuggestions();
+        for (int i = 0; i < qMin(sug.size(), 6); ++i) arr.append(sug[i]);
+        obj.insert(QStringLiteral("suggestions"), arr);
+    }
+    const QByteArray json = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    cb(json.constData(), ud);
+}
+void hq_wv_history_items(HqWebView *wv, int forward, HqStrCb cb, void *ud) {
+    if (!cb) return;
+    if (!wv || !wv->impl.page) { cb("[]", ud); return; }
+    QWebEngineHistory *hist = wv->impl.page->history();
+    QJsonArray arr;
+    const QList<QWebEngineHistoryItem> items = forward ? hist->forwardItems(12) : hist->backItems(12);
+    if (forward) {
+        for (int i = 0; i < items.size(); ++i) {
+            QJsonObject o;
+            o.insert(QStringLiteral("offset"), i + 1);
+            o.insert(QStringLiteral("title"), items[i].title());
+            o.insert(QStringLiteral("url"), items[i].url().toString());
+            arr.append(o);
+        }
+    } else {
+        for (int i = items.size() - 1; i >= 0; --i) {
+            QJsonObject o;
+            o.insert(QStringLiteral("offset"), -(items.size() - i));
+            o.insert(QStringLiteral("title"), items[i].title());
+            o.insert(QStringLiteral("url"), items[i].url().toString());
+            arr.append(o);
+        }
+    }
+    const QByteArray json = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    cb(json.constData(), ud);
+}
+void hq_wv_history_go(HqWebView *wv, int offset) {
+    if (!wv || !wv->impl.page || offset == 0) return;
+    QWebEngineHistory *hist = wv->impl.page->history();
+    const int target = hist->currentItemIndex() + offset;
+    if (target >= 0 && target < hist->count()) {
+        hist->goToItem(hist->itemAt(target));
+    }
 }
 void hq_wv_print(HqWebView *wv, HqWin *parent) {
     if (!wv || !wv->impl.view) return;

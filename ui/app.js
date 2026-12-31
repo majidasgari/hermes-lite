@@ -188,7 +188,9 @@
       blockAutoplaySetting: 'Block media autoplay',
       downloadDirSetting: 'Download folder', downloadAskWhereSetting: 'Ask where to save each file before downloading',
       chooseBtn: 'Choose…', dlPause: 'Pause', dlResume: 'Resume', dlRetry: 'Retry', dlPaused: 'Paused',
-      scSavePage: 'Save page', scViewSource: 'View page source', scDevTools: 'Developer Tools',
+      scSavePage: 'Save page', scViewSource: 'View page source', scDevTools: 'Developer Tools', scTabSearch: 'Search open tabs',
+      spellCheckSetting: 'Check spelling in text fields', tabSearchPh: 'Search open tabs…',
+      duplicateTab: 'Duplicate tab', closeTabsRight: 'Close tabs to the right', closeOtherTabs: 'Close other tabs',
       adblockListsTitle: 'Filter lists', adblockUpdateBtn: 'Update lists', adblockCustomRulesLabel: 'Custom filter rules (ABP / hosts)',
       adblockUpdating: 'Updating lists…', adblockUpdatedFmt: 'Updated {u} list(s), {f} failed',
       siAdblockSite: 'Ad blocker on this site', siAdblockPause: 'Pause', siAdblockResume: 'Resume',
@@ -562,7 +564,9 @@
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
       downloadDirSetting: 'پوشهٔ دانلودها', downloadAskWhereSetting: 'پیش از ذخیرهٔ هر فایل مکان آن را بپرس',
       chooseBtn: 'انتخاب…', dlPause: 'توقف موقت', dlResume: 'ادامه', dlRetry: 'تلاش دوباره', dlPaused: 'متوقف',
-      scSavePage: 'ذخیرهٔ صفحه', scViewSource: 'مشاهدهٔ کد صفحه', scDevTools: 'ابزار توسعه‌دهنده',
+      scSavePage: 'ذخیرهٔ صفحه', scViewSource: 'مشاهدهٔ کد صفحه', scDevTools: 'ابزار توسعه‌دهنده', scTabSearch: 'جستجو در زبانه‌های باز',
+      spellCheckSetting: 'غلط‌یابی املایی در فیلدهای متنی', tabSearchPh: 'جستجوی زبانه…',
+      duplicateTab: 'کپی گرفتن از زبانه', closeTabsRight: 'بستن زبانه‌های سمت راست', closeOtherTabs: 'بستن سایر زبانه‌ها',
       adblockListsTitle: 'فهرست‌های فیلتر', adblockUpdateBtn: 'به‌روزرسانی فهرست‌ها', adblockCustomRulesLabel: 'قواعد سفارشی (ABP / hosts)',
       adblockUpdating: 'در حال به‌روزرسانی…', adblockUpdatedFmt: '{u} فهرست به‌روزرسانی شد، {f} ناموفق',
       siAdblockSite: 'مسدودساز تبلیغ در این سایت', siAdblockPause: 'توقف', siAdblockResume: 'فعال‌سازی',
@@ -7711,6 +7715,9 @@
       items.push({ sep: true });
     }
     items.push({ label: t(tab.pinned ? 'unpinTab' : 'pinTab'), onClick: () => send({ cmd: 'pv_pin_tab', tab: tab.id, pinned: !tab.pinned }) });
+    items.push({ label: t('duplicateTab') || 'Duplicate tab', onClick: () => send({ cmd: 'pv_duplicate_tab', tab: tab.id }) });
+    items.push({ label: t('closeOtherTabs') || 'Close other tabs', onClick: () => send({ cmd: 'pv_close_other_tabs', tab: tab.id }) });
+    items.push({ label: t('closeTabsRight') || 'Close tabs to the right', onClick: () => send({ cmd: 'pv_close_tabs_right', tab: tab.id }) });
     if (tab.kind === 'web') {
       items.push({ label: t(tab.muted ? 'unmuteTab' : 'muteTab'), onClick: () => send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }) });
     }
@@ -10880,6 +10887,8 @@
     if (ba) ba.checked = config.blockAutoplay !== false;
     const dla = $('#pbs-dl-ask');
     if (dla) dla.checked = !!config.downloadAskWhere;
+    const spc = $('#pbs-spellcheck');
+    if (spc) spc.checked = config.spellCheck !== false;
     const dld = $('#pbs-dl-dir');
     if (dld) dld.textContent = config.downloadDir || '~/Downloads';
     const abc = $('#pbs-ab-custom');
@@ -11334,6 +11343,8 @@
   if (baEl) baEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockAutoplay', value: e.target.checked });
   const dlaEl = $('#pbs-dl-ask');
   if (dlaEl) dlaEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'downloadAskWhere', value: e.target.checked });
+  const spcEl = $('#pbs-spellcheck');
+  if (spcEl) spcEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'spellCheck', value: e.target.checked });
   const dlPickEl = $('#pbs-dl-pick');
   if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
   const abUpdEl = $('#pbs-ab-update');
@@ -13024,6 +13035,77 @@
   $('#pv-star').onclick = () => send({ cmd: 'pv_bookmark_toggle' });
   $('#pv-back').onclick = () => send({ cmd: 'pv_back' });
   $('#pv-forward').onclick = () => send({ cmd: 'pv_forward' });
+  function bindHistMenu(btn, forward) {
+    if (!btn) return;
+    const show = (e) => {
+      const r = btn.getBoundingClientRect();
+      send({ cmd: 'pv_history_menu', forward, x: Math.round(e ? e.clientX : r.left), y: Math.round(r.bottom + 2) });
+    };
+    btn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); show(e); };
+    let holdT = null;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      holdT = setTimeout(() => { holdT = null; show(null); }, 420);
+    });
+    const clr = () => { if (holdT) { clearTimeout(holdT); holdT = null; } };
+    btn.addEventListener('pointerup', clr);
+    btn.addEventListener('pointerleave', clr);
+  }
+  bindHistMenu($('#pv-back'), false);
+  bindHistMenu($('#pv-forward'), true);
+
+  function closeTabSearch() {
+    const pop = $('#pv-tabsearch');
+    if (pop && !pop.hidden) { pop.hidden = true; syncOverlay(); }
+  }
+  function renderTabSearch() {
+    const pop = $('#pv-tabsearch');
+    const list = $('#pv-ts-list');
+    const inp = $('#pv-ts-filter');
+    if (!pop || !list || pop.hidden) return;
+    const q = ((inp && inp.value) || '').trim().toLowerCase();
+    const tabs = (pvState.tabs || []).filter((tab) => {
+      if (!q) return true;
+      return String(tab.title || '').toLowerCase().includes(q) || String(tab.url || '').toLowerCase().includes(q);
+    });
+    list.textContent = '';
+    for (const tab of tabs) {
+      const row = el('button', 'pv-ctx-item');
+      row.type = 'button';
+      row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;width:100%;text-align:start;';
+      row.append(
+        el('span', '', tab.title || tab.url || 'New tab'),
+        el('span', 'muted', (tab.url || '').replace(/^https?:\/\//, '').slice(0, 40)),
+      );
+      row.onclick = () => {
+        closeTabSearch();
+        send({ cmd: 'pv_select_tab', tab: tab.id });
+      };
+      list.appendChild(row);
+    }
+  }
+  window.__pvOpenTabSearch = () => {
+    const pop = $('#pv-tabsearch');
+    const inp = $('#pv-ts-filter');
+    if (!pop) return;
+    pop.hidden = false;
+    if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 10); }
+    renderTabSearch();
+    syncOverlay();
+  };
+  {
+    const inp = $('#pv-ts-filter');
+    if (inp) {
+      inp.oninput = renderTabSearch;
+      inp.onkeydown = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); closeTabSearch(); }
+        else if (e.key === 'Enter') {
+          const first = $('#pv-ts-list .pv-ctx-item');
+          if (first) { e.preventDefault(); first.click(); }
+        }
+      };
+    }
+  }
   $('#pv-reload').onclick = (e) => {
     if ($('#pv-reload').dataset.loading) send({ cmd: 'pv_stop' });
     else if (e && e.shiftKey) send({ cmd: 'pv_reload_hard' });
