@@ -2046,17 +2046,33 @@ void hq_profile_clear_site_cookies(HqProfile *p, const char *host) {
     QString target = QString::fromUtf8(host).toLower();
     // QtWebEngine does not expose synchronous cookie enumeration by host in a simple call;
     // loadAllCookies is async and triggers cookieAdded for existing cookies.
+    // Debounce disconnect after 250 ms of silence with a 5 s hard cap.
     auto *store = p->profile->cookieStore();
     auto conn = std::make_shared<QMetaObject::Connection>();
+    auto idle = std::make_shared<QPointer<QTimer>>(new QTimer(store));
+    (*idle)->setSingleShot(true);
+    (*idle)->setInterval(250);
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    auto finish = [conn, idle, done]() {
+        if (done->exchange(true)) return;
+        QObject::disconnect(*conn);
+        if (*idle) {
+            (*idle)->stop();
+            (*idle)->deleteLater();
+        }
+    };
+    QObject::connect(idle->data(), &QTimer::timeout, store, finish);
+    QTimer::singleShot(5000, store, finish);
     *conn = QObject::connect(store, &QWebEngineCookieStore::cookieAdded, store,
-        [store, target](const QNetworkCookie &c) {
+        [store, target, idle](const QNetworkCookie &c) {
+            if (*idle) (*idle)->start();
             QString dom = c.domain().toLower();
             if (dom.startsWith(QLatin1Char('.'))) dom = dom.mid(1);
             if (dom == target || dom.endsWith(QLatin1Char('.') + target) || target.endsWith(QLatin1Char('.') + dom)) {
                 store->deleteCookie(c);
             }
         });
-    QTimer::singleShot(1500, store, [conn]() { QObject::disconnect(*conn); });
+    (*idle)->start();
     store->loadAllCookies();
 }
 

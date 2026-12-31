@@ -361,6 +361,10 @@
       customSearchTitle: 'Custom search engines & shortcuts',
       customSearchHint: 'Type a shortcut + space in the address bar (e.g. gh hermes or @wiki rust).',
       cseNamePh: 'Name', cseKwPh: 'Keyword', addBtn: 'Add',
+      readerModeTitle: 'Reader mode (Alt+R)',
+      translatePageTitle: 'Translate page',
+      readerMode: 'Reader mode',
+      translatePage: 'Translate page',
       effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', searchEngine: 'Default search engine', secColors: 'Colours',
       grpThemeType: 'Theme & typography', grpHeaderSide: 'Header & sidebar', grpBgEffects: 'Background & effects', grpAccents: 'Theme accents', grpChatColors: 'Chat topic colours', grpProjects: 'Projects', grpIndicators: 'Indicators & display', grpStartup: 'Startup & session', grpChatSearch: 'Chat & search', grpVoiceAudio: 'Voice & audio', grpFolders: 'Indexed folders', grpShortcuts: 'Global shortcuts', grpProxyRouting: 'Routing & proxy',
       turboSetting: 'Turbo mode (auto-approve without asking)',
@@ -746,6 +750,10 @@
       customSearchTitle: 'موتورهای جستجوی سفارشی و میان‌برها',
       customSearchHint: 'میان‌بر + فاصله را در نوار آدرس تایپ کنید (مثلاً gh hermes یا ‎@wiki rust).',
       cseNamePh: 'نام', cseKwPh: 'میان‌بر', addBtn: 'افزودن',
+      readerModeTitle: 'حالت مطالعه (Alt+R)',
+      translatePageTitle: 'ترجمهٔ صفحه',
+      readerMode: 'حالت مطالعه',
+      translatePage: 'ترجمهٔ صفحه',
       effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', searchEngine: 'موتور جستجوی پیش‌فرض', secColors: 'رنگ‌ها',
       grpThemeType: 'پوسته و تایپوگرافی', grpHeaderSide: 'هدر و سایدبار', grpBgEffects: 'پس‌زمینه و جلوه‌ها', grpAccents: 'رنگ‌های اصلی', grpChatColors: 'رنگ‌بندی موضوعی گفتگوها', grpProjects: 'پروژه‌ها', grpIndicators: 'نشانگرها و نمایش', grpStartup: 'شروع و نشست', grpChatSearch: 'گفتگو و جستجو', grpVoiceAudio: 'صدا و گفتار', grpFolders: 'پوشه‌های ایندکس‌شده', grpShortcuts: 'میان‌برهای سراسری', grpProxyRouting: 'مسیریابی و پروکسی',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
@@ -9874,7 +9882,6 @@
       { label: t('newPrivateTab'), kbd: 'Ctrl+Shift+N', onClick: () => send({ cmd: 'pv_new_private_tab' }) },
       { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
       { label: t('reopenClosedTab'), kbd: 'Ctrl+Shift+T', disabled: !pvState.canReopen, onClick: () => reopenLastTab() },
-      { label: t('newWindow'), kbd: browserWin() ? 'Ctrl+N' : '', onClick: () => send({ cmd: 'pv_new_window' }) },
       { label: t(config.pvVertical ? 'vtabTurnOff' : 'vtabTurnOn'), kbd: 'Ctrl+Shift+,', onClick: () => send({ cmd: 'pv_set_config_key', key: 'pvVertical', value: !config.pvVertical }) },
       { sep: true },
       { label: bmLabel, kbd: 'Ctrl+Shift+B', onClick: () => send({ cmd: 'pv_bmbar_toggle' }) },
@@ -9885,6 +9892,8 @@
       { label: t('passwordsTitle'), onClick: () => openCredsPanel() },
       { sep: true },
       { label: t('findInPage'), kbd: 'Ctrl+F', onClick: () => send({ cmd: 'pv_find_open' }) },
+      { label: t('readerMode') || 'Reader mode', kbd: 'Alt+R', onClick: () => send({ cmd: 'pv_reader_toggle' }) },
+      { label: t('translatePage') || 'Translate page', onClick: () => send({ cmd: 'pv_translate_page', lang: config.lang === 'fa' ? 'fa' : 'en' }) },
       { label: t('printPage'), kbd: 'Ctrl+P', onClick: () => send({ cmd: 'pv_print' }) },
     ];
     items.push({ label: t('filesTab'), onClick: () => { pvFiles.root = ''; send({ cmd: 'pv_files_tab' }); } });
@@ -10366,6 +10375,10 @@
   }
   const menuBtn = $('#pv-menu-btn');
   if (menuBtn) menuBtn.onclick = () => openPvMainMenu(menuBtn);
+  const readerBtn = $('#pv-reader-btn');
+  if (readerBtn) readerBtn.onclick = () => send({ cmd: 'pv_reader_toggle' });
+  const transBtn = $('#pv-translate-btn');
+  if (transBtn) transBtn.onclick = () => send({ cmd: 'pv_translate_page', lang: config.lang === 'fa' ? 'fa' : 'en' });
   $('#pc-close').onclick = () => closeCredsPanel();
   $('#pc-search').oninput = () => { pcQuery = $('#pc-search').value || ''; renderCredsPanel(); };
   $('#pc-add-btn').onclick = () => {

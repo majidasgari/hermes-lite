@@ -95,7 +95,8 @@ written in Rust. Linux only.
   them at launch. The address bar suggests like Chrome once you start typing: a first action row
   (open the URL as typed, or search with the default engine), live suggestions from that search
   engine, and one-line history / bookmark / open-tab rows with favicons and the typed part in
-  bold (↑/↓ + Enter; history is in `~/.local/share/hermes-lite/browser.db`, one entry per URL). It is also a side WebKitGTK view
+  bold (↑/↓ + Enter; history is in `~/.local/share/hermes-lite/browser.db`, one entry per URL). It runs on **Qt 6 WebEngine (Chromium)**
+  and is also a side browser view
   Hermes opens and drives with its preview tools — `desktop_preview` (open/close/read page text) and `drive_preview`
   (elements/click/hover/type/press/scroll/back/forward/reload, `screenshot` returning the
   pane image, `script` for arbitrary JS with DOM access and awaited promises). The tools
@@ -103,16 +104,23 @@ written in Rust. Linux only.
   ACP `session/new` / `session/load`, so they appear as
   `mcp__editor_preview_<tag>__desktop_preview` / `...__drive_preview` (no Hermes config
   change). The pane is closed with its × button or `desktop_preview action=close`.
-- **Hermes Browser — full browser controls**: the header has ad-blocker, downloads and
-  browser-menu buttons; the menu opens **Browser Settings** (`#pv-bsettings`: General —
-  default search engine, restore tabs, bookmarks bar, vertical tabs; Reading & Display —
-  Persian font on websites and forced dark on light sites; Privacy & Security — ad blocker,
-  clear browsing data by time range, site permissions, password manager; UserScripts &
-  Styles — custom CSS/JS rules matched by host or glob; Shortcuts), bookmarks/history
-  management with **import from Firefox / Chrome / HTML / CSV and export HTML** (SQLite in
-  `~/.local/share/hermes-lite/browser.db`: history, bookmarks + folders/bar, site
-  permissions). **Ad blocker** uses WebKit's content-filter API with the bundled
-  `assets/adblock-rules.json` list; **downloads** ask for a save location in a native
+- **Hermes Browser — full browser controls**: the header has Reader Mode (`Alt+R`), inline
+  full-page translation, ad-blocker, downloads and browser-menu buttons; the menu opens
+  **Browser Settings** (`#pv-bsettings`: General — default search engine, **custom search
+  engines & keyword shortcuts** like `gh hermes` or `@wiki rust`, **Memory Saver** idle tab
+  discarding with exclusion list, restore tabs, bookmarks bar, vertical tabs, download folder,
+  spellcheck; Reading & Display — Persian font on websites and forced dark on light sites;
+  Privacy & Security — popup/autoplay blockers, ABP/EasyList/hosts ad blocker with per-site
+  allowlist and custom rules, clear browsing data by time range, site permissions, password
+  manager; UserScripts & Styles — custom CSS/JS rules matched by host or glob; Shortcuts),
+  bookmarks/history management with **import from Firefox / Chrome / HTML / CSV and export HTML**
+  (SQLite in `~/.local/share/hermes-lite/browser.db`: history, bookmarks + folders/bar, site
+  permissions). Supports `window.open()`/OAuth popups, external protocol handlers with
+  confirmation, HTTP/proxy auth & JS dialogs, WebAuthn/Passkeys, Widevine DRM auto-detection,
+  Back/Forward history dropdowns, case-sensitive Find, Quick Tab Search (`Ctrl+Shift+A`), and
+  **downloads** with pause/resume, speed/ETA, retry, and dangerous-extension warnings
+  (`downloads.json`). **Ad blocker** intercepts requests in Qt WebEngine using bundled +
+  updatable EasyList/EasyPrivacy/Peter Lowe/Persian ABP filter lists;
   save dialog (default `~/Downloads`) and are listed with progress, their folder path and
   open / open-folder / cancel / remove actions in the downloads menu (`downloads.json`).
   **Private tabs** (`Ctrl+Shift+N`) skip history, password saving and

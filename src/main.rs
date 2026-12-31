@@ -44,6 +44,8 @@ const MAX_IMAGE_READ: u64 = 20 * 1024 * 1024;
 const PREVIEW_MCP: &str = include_str!("../scripts/preview_mcp.py");
 const PREVIEW_JS: &str = include_str!("../ui/preview.js");
 const PIP_JS: &str = include_str!("../ui/pip.js");
+const READER_JS: &str = include_str!("../ui/reader.js");
+const TRANSLATE_JS: &str = include_str!("../ui/translate.js");
 const PIP_PLAYER_HTML: &str = include_str!("../ui/pip-player.html");
 const ADBLOCK_RULES_JSON: &str = include_str!("../assets/adblock-rules.json");
 const IDENTITY_SPOOF_JS: &str = include_str!("../assets/identity-spoof.js");
@@ -2045,6 +2047,35 @@ fn identity_browser(browser: &str) -> &'static str {
     }
 }
 
+fn extract_chromium_major(ver: &str) -> String {
+    let major: String = ver
+        .trim()
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if major.len() >= 2 { major } else { "134".to_string() }
+}
+
+fn chromium_major_version() -> String {
+    let (_, cr) = qt_ffi::versions();
+    extract_chromium_major(&cr)
+}
+
+fn parse_google_translate_response(raw: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let parts = v.get(0)?.as_array()?;
+    let mut out = String::new();
+    for seg in parts {
+        if let Some(s) = seg.get(0).and_then(|x| x.as_str()) {
+            out.push_str(s);
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
 fn identity_ua(browser: &str, os: &str) -> String {
     let os_key = match os {
         "win11" | "win10" | "macos" | "linux" | "android" | "ios" => os,
@@ -2052,6 +2083,7 @@ fn identity_ua(browser: &str, os: &str) -> String {
     };
     let info = identity_os_info(os_key);
     let token = info.token;
+    let cr_major = chromium_major_version();
     match identity_browser(browser) {
         "firefox" => {
             if os_key == "android" {
@@ -2078,40 +2110,46 @@ fn identity_ua(browser: &str, os: &str) -> String {
         "edge" => {
             let base = identity_ua("chrome", os_key);
             match os_key {
-                "android" => format!("{base} EdgA/134.0.0.0"),
-                "ios" => format!("{base} EdgiOS/134.0.0.0"),
-                _ => format!("{base} Edg/134.0.0.0"),
+                "android" => format!("{base} EdgA/{cr_major}.0.0.0"),
+                "ios" => format!("{base} EdgiOS/{cr_major}.0.0.0"),
+                _ => format!("{base} Edg/{cr_major}.0.0.0"),
             }
         }
         _ => {
             if os_key == "android" {
                 format!(
-                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{cr_major}.0.0.0 Mobile Safari/537.36"
                 )
             } else if os_key == "ios" {
                 format!(
-                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/134.0.0.0 Mobile/15E148 Safari/604.1"
+                    "Mozilla/5.0 ({token}) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/{cr_major}.0.0.0 Mobile/15E148 Safari/604.1"
                 )
             } else {
                 format!(
-                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+                    "Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{cr_major}.0.0.0 Safari/537.36"
                 )
             }
         }
     }
 }
 
-fn identity_brand_rows(browser: &str, full: bool) -> Vec<Vec<&'static str>> {
+fn identity_brand_rows(browser: &str, full: bool) -> Vec<Vec<String>> {
+    let cr_major = chromium_major_version();
     let (third, v, fv) = ("Not_A Brand", "24", "24.0.0.0");
     let second = if browser == "edge" { "Microsoft Edge" } else { "Google Chrome" };
     if full {
+        let cr_full = format!("{cr_major}.0.0.0");
         vec![
-            vec!["Chromium", "134.0.0.0"],
-            vec![second, "134.0.0.0"],
-            vec![third, fv],
+            vec!["Chromium".to_string(), cr_full.clone()],
+            vec![second.to_string(), cr_full],
+            vec![third.to_string(), fv.to_string()],
         ]
     } else {
-        vec![vec!["Chromium", "134"], vec![second, "134"], vec![third, v]]
+        vec![
+            vec!["Chromium".to_string(), cr_major.clone()],
+            vec![second.to_string(), cr_major],
+            vec![third.to_string(), v.to_string()],
+        ]
     }
 }
 
@@ -6279,6 +6317,7 @@ enum PvShortcut {
     ViewSource,
     DevTools,
     TabSearch,
+    ReaderMode,
     Bookmark,
     Bookmarks,
     BookmarksBar,
@@ -6437,9 +6476,13 @@ fn pv_key_shortcut(key: u32, sc: u32, mods: u32) -> Option<PvShortcut> {
         return Some(PvShortcut::DevTools);
     }
     if alt && !ctrl && !shift {
+        if sc == 27 {
+            return Some(PvShortcut::ReaderMode);
+        }
         return match key {
             0x01000012 => Some(PvShortcut::Back),
             0x01000014 => Some(PvShortcut::Forward),
+            0x52 | 0x72 => Some(PvShortcut::ReaderMode),
             _ => None,
         };
     }
@@ -12842,6 +12885,32 @@ impl PreviewCtl {
                     self.discard_tab(tid);
                 }
             }
+            "pv_reader_toggle" => {
+                self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        t.wv.eval(READER_JS);
+                    }
+                });
+            }
+            "pv_translate_page" => {
+                let target = msg["lang"].as_str().unwrap_or("").trim();
+                let cfg_lang = load_config()["lang"].as_str().unwrap_or("en").to_string();
+                let lang = if !target.is_empty() { target.to_string() } else if cfg_lang == "fa" { "fa".to_string() } else { "en".to_string() };
+                let lang_json = serde_json::to_string(&lang).unwrap_or_else(|_| "\"en\"".into());
+                let js = TRANSLATE_JS.replace("__HL_TARGET_LANG__", &lang_json);
+                self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        t.wv.eval(&js);
+                    }
+                });
+            }
+            "pv_translate_restore" => {
+                self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        t.wv.eval("window.__hlTranslateRestore && window.__hlTranslateRestore()");
+                    }
+                });
+            }
             "pv_stop" => { self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.stop(); }); }
             "pv_reload" => { let _ = self.nav_tab(self.active_id_in(win_id), "reload"); }
             "pv_reload_hard" => {
@@ -15141,6 +15210,14 @@ impl PreviewCtl {
             }
             PvShortcut::TabSearch => {
                 self.eval_window(win_id, "window.__pvOpenTabSearch && window.__pvOpenTabSearch()");
+                true
+            }
+            PvShortcut::ReaderMode => {
+                self.with_tab(self.active_id_in(win_id), |t| {
+                    if t.kind == "web" {
+                        t.wv.eval(READER_JS);
+                    }
+                });
                 true
             }
             PvShortcut::Bookmark => {
@@ -20007,6 +20084,72 @@ impl PreviewCtl {
                     }
                     return;
                 }
+                if v["cmd"].as_str() == Some("page_translate_batch") {
+                    let batch_id = v["id"].as_str().unwrap_or("").to_string();
+                    let target_lang = v["targetLang"].as_str().unwrap_or("en").trim().to_string();
+                    let texts: Vec<String> = v["texts"].as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).take(30).collect())
+                        .unwrap_or_default();
+                    if !batch_id.is_empty() && !target_lang.is_empty() && !texts.is_empty() {
+                        let wv_cb = ctl_ipc.with_tab(Some(id), |t| t.wv.clone());
+                        if let Some(wv_cb) = wv_cb {
+                            let cfg = load_config();
+                            let proxy_url = if cfg["proxyOn"].as_bool().unwrap_or(true) && proxy_port_reachable() {
+                                Some(format!("http://127.0.0.1:{PROXY_PORT}"))
+                            } else {
+                                None
+                            };
+                            let (tx, rx) = mpsc::channel::<Option<String>>();
+                            std::thread::spawn(move || {
+                                let sep = "\n[[[HL_SEP]]]\n";
+                                let joined = texts.join(sep);
+                                let q = launcher::percent_encode(&joined);
+                                let tl = launcher::percent_encode(&target_lang);
+                                let url = format!(
+                                    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={tl}&dt=t&q={q}"
+                                );
+                                let fetch = |use_proxy: bool| -> Option<String> {
+                                    let mut b = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12)));
+                                    if use_proxy {
+                                        if let Some(ref pu) = proxy_url {
+                                            if let Ok(pr) = ureq::Proxy::new(pu) {
+                                                b = b.proxy(Some(pr));
+                                            }
+                                        }
+                                    } else {
+                                        b = b.proxy(None);
+                                    }
+                                    let mut resp = b.build().new_agent().get(&url).call().ok()?;
+                                    let body = resp.body_mut().read_to_string().ok()?;
+                                    parse_google_translate_response(&body)
+                                };
+                                let translated = fetch(proxy_url.is_some())
+                                    .or_else(|| if proxy_url.is_some() { fetch(false) } else { None });
+                                let msg = translated.map(|full| {
+                                    let out: Vec<String> = full
+                                        .split("[[[HL_SEP]]]")
+                                        .map(|s| s.trim().to_string())
+                                        .collect();
+                                    let id_j = serde_json::to_string(&batch_id).unwrap_or_else(|_| "\"\"".into());
+                                    let out_j = serde_json::to_string(&out).unwrap_or_else(|_| "[]".into());
+                                    format!("window.__hlTranslateApply && window.__hlTranslateApply({id_j}, {out_j})")
+                                });
+                                let _ = tx.send(msg);
+                            });
+                            qt_ffi::timeout_repeat(Duration::from_millis(40), move || {
+                                match rx.try_recv() {
+                                    Ok(Some(js)) => {
+                                        wv_cb.eval(&js);
+                                        false
+                                    }
+                                    Ok(None) | Err(mpsc::TryRecvError::Disconnected) => false,
+                                    Err(mpsc::TryRecvError::Empty) => true,
+                                }
+                            });
+                        }
+                    }
+                    return;
+                }
                 if matches!(
                     v["cmd"].as_str(),
                     Some("pip_close") | Some("pip_back") | Some("pip_drag") | Some("pip_resize")
@@ -23363,17 +23506,19 @@ mod tests {
 
     #[test]
     fn identity_ua_chrome_win11() {
+        let m = chromium_major_version();
         assert_eq!(
             identity_ua("chrome", "win11"),
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+            format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{m}.0.0.0 Safari/537.36")
         );
     }
 
     #[test]
     fn identity_ua_edge_win10() {
+        let m = chromium_major_version();
         assert_eq!(
             identity_ua("edge", "win10"),
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0"
+            format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{m}.0.0.0 Safari/537.36 Edg/{m}.0.0.0")
         );
     }
 
@@ -23395,9 +23540,10 @@ mod tests {
 
     #[test]
     fn identity_ua_chrome_android() {
+        let m = chromium_major_version();
         assert_eq!(
             identity_ua("chrome", "android"),
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+            format!("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{m}.0.0.0 Mobile Safari/537.36")
         );
     }
 
@@ -26863,6 +27009,17 @@ Match host foo
         assert_eq!(pv_key_shortcut(0x0100003b, 0, 0), Some(PvShortcut::DevTools));
         assert_eq!(pv_key_shortcut(0x49, 31, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::DevTools));
         assert_eq!(pv_key_shortcut(0x41, 38, HQ_MOD_CTRL | HQ_MOD_SHIFT), Some(PvShortcut::TabSearch));
+        assert_eq!(pv_key_shortcut(0x52, 27, HQ_MOD_ALT), Some(PvShortcut::ReaderMode));
+    }
+
+    #[test]
+    fn parse_google_translate_and_chromium_major() {
+        let sample = r#"[[["سلام دنیا","Hello world",null,null,1],["! ","! ",null,null,1]],null,"en"]"#;
+        assert_eq!(parse_google_translate_response(sample).as_deref(), Some("سلام دنیا! "));
+        assert_eq!(parse_google_translate_response("not json"), None);
+        assert_eq!(extract_chromium_major("136.0.7103.93"), "136");
+        assert_eq!(extract_chromium_major("140.1.0"), "140");
+        assert_eq!(extract_chromium_major(""), "134");
         assert_eq!(normalize_url("view-source:https://example.com"), "view-source:https://example.com");
     }
 
