@@ -79,6 +79,21 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             not_after TEXT NOT NULL DEFAULT '',
             pem TEXT NOT NULL,
             added_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS autofill_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            label TEXT NOT NULL DEFAULT '',
+            full_name TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            organization TEXT NOT NULL DEFAULT '',
+            street TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT '',
+            postal_code TEXT NOT NULL DEFAULT '',
+            country TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL
         );",
     )
 }
@@ -353,6 +368,89 @@ pub fn history_top_sites_in(conn: &Connection, limit: usize) -> Value {
 
 pub fn history_top_sites(limit: usize) -> Value {
     with_db(|conn| history_top_sites_in(conn, limit)).unwrap_or_else(|_| json!([]))
+}
+
+// ---------- General Form Autofill Profiles ----------
+
+pub fn autofill_list_in(conn: &Connection) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT id, label, full_name, email, phone, organization, street, city, state, postal_code, country, updated_at
+         FROM autofill_profiles ORDER BY updated_at DESC, id DESC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "label": r.get::<_, String>(1)?,
+                "fullName": r.get::<_, String>(2)?,
+                "email": r.get::<_, String>(3)?,
+                "phone": r.get::<_, String>(4)?,
+                "organization": r.get::<_, String>(5)?,
+                "street": r.get::<_, String>(6)?,
+                "city": r.get::<_, String>(7)?,
+                "state": r.get::<_, String>(8)?,
+                "postalCode": r.get::<_, String>(9)?,
+                "country": r.get::<_, String>(10)?,
+                "updatedAt": r.get::<_, i64>(11)?,
+            }))
+        }) {
+            for row in rows.flatten() {
+                out.push(row);
+            }
+        }
+    }
+    out
+}
+
+pub fn autofill_list() -> Vec<Value> {
+    with_db(|conn| autofill_list_in(conn)).unwrap_or_default()
+}
+
+pub fn autofill_upsert_in(conn: &Connection, item: &Value) -> i64 {
+    let id = item["id"].as_i64().unwrap_or(0);
+    let label = item["label"].as_str().unwrap_or("").trim();
+    let full_name = item["fullName"].as_str().unwrap_or("").trim();
+    let email = item["email"].as_str().unwrap_or("").trim();
+    let phone = item["phone"].as_str().unwrap_or("").trim();
+    let organization = item["organization"].as_str().unwrap_or("").trim();
+    let street = item["street"].as_str().unwrap_or("").trim();
+    let city = item["city"].as_str().unwrap_or("").trim();
+    let state = item["state"].as_str().unwrap_or("").trim();
+    let postal_code = item["postalCode"].as_str().unwrap_or("").trim();
+    let country = item["country"].as_str().unwrap_or("").trim();
+    let ts = now_secs();
+    if id > 0 {
+        let updated = conn
+            .execute(
+                "UPDATE autofill_profiles SET label=?1, full_name=?2, email=?3, phone=?4, organization=?5,
+                 street=?6, city=?7, state=?8, postal_code=?9, country=?10, updated_at=?11 WHERE id=?12",
+                params![label, full_name, email, phone, organization, street, city, state, postal_code, country, ts, id],
+            )
+            .unwrap_or(0);
+        if updated > 0 {
+            return id;
+        }
+    }
+    let _ = conn.execute(
+        "INSERT INTO autofill_profiles (label, full_name, email, phone, organization, street, city, state, postal_code, country, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![label, full_name, email, phone, organization, street, city, state, postal_code, country, ts],
+    );
+    conn.last_insert_rowid()
+}
+
+pub fn autofill_upsert(item: &Value) -> i64 {
+    with_db(|conn| autofill_upsert_in(conn, item)).unwrap_or(0)
+}
+
+pub fn autofill_delete_in(conn: &Connection, id: i64) -> bool {
+    conn.execute("DELETE FROM autofill_profiles WHERE id = ?1", params![id])
+        .map(|n| n > 0)
+        .unwrap_or(false)
+}
+
+pub fn autofill_delete(id: i64) -> bool {
+    with_db(|conn| autofill_delete_in(conn, id)).unwrap_or(false)
 }
 
 // ---------- Bookmarks ----------
@@ -1799,5 +1897,35 @@ mod tests {
         assert!(custom_ca_delete_in(&c, "11:22"));
         assert_eq!(custom_ca_list_in(&c).len(), 1);
         assert!(!custom_ca_delete_in(&c, "99:99"));
+    }
+
+    #[test]
+    fn autofill_profiles_crud() {
+        let c = mem_db();
+        let id1 = autofill_upsert_in(&c, &json!({
+            "label": "Home",
+            "fullName": "Max Example",
+            "email": "max@example.com",
+            "phone": "+989120000000",
+            "city": "Tehran",
+            "country": "Iran"
+        }));
+        assert!(id1 > 0);
+        let list = autofill_list_in(&c);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["fullName"], json!("Max Example"));
+        autofill_upsert_in(&c, &json!({
+            "id": id1,
+            "label": "Work",
+            "fullName": "Max Example",
+            "email": "work@example.com",
+            "organization": "Najm"
+        }));
+        let list2 = autofill_list_in(&c);
+        assert_eq!(list2.len(), 1);
+        assert_eq!(list2[0]["label"], json!("Work"));
+        assert_eq!(list2[0]["email"], json!("work@example.com"));
+        assert!(autofill_delete_in(&c, id1));
+        assert!(autofill_list_in(&c).is_empty());
     }
 }

@@ -875,6 +875,34 @@
             <span data-i18n="passwordsTitle">Password manager</span>
             <button class="pb-btn" id="pbs-open-creds" data-i18n="openBtn">Open</button>
           </div>
+          <label class="pbs-row">
+            <span data-i18n="formAutofillSetting">Form autofill (addresses &amp; contact profiles)</span>
+            <input id="pbs-form-autofill" type="checkbox">
+          </label>
+          <div class="pbs-row pbs-row-col">
+            <div style="display:flex;align-items:center;justify-content:space-between;width:100%">
+              <span class="pbs-note" data-i18n="autofillProfilesTitle">Saved profiles</span>
+              <button class="pb-btn" id="pbs-af-add" type="button" data-i18n="addBtn">Add</button>
+            </div>
+            <div id="pbs-af-form" hidden style="display:flex;flex-direction:column;gap:6px;width:100%;margin-top:6px">
+              <input id="pbs-af-label" type="text" placeholder="Label (Home / Work)">
+              <input id="pbs-af-name" type="text" placeholder="Full name">
+              <input id="pbs-af-email" type="email" dir="ltr" placeholder="Email">
+              <input id="pbs-af-phone" type="tel" dir="ltr" placeholder="Phone">
+              <input id="pbs-af-org" type="text" placeholder="Organization">
+              <input id="pbs-af-street" type="text" placeholder="Street address">
+              <div style="display:flex;gap:6px">
+                <input id="pbs-af-city" type="text" placeholder="City" style="flex:1">
+                <input id="pbs-af-postal" type="text" dir="ltr" placeholder="Postal code" style="width:120px">
+              </div>
+              <input id="pbs-af-country" type="text" placeholder="Country">
+              <div style="display:flex;gap:6px;justify-content:flex-end">
+                <button class="pb-btn" id="pbs-af-cancel" type="button" data-i18n="cancel">Cancel</button>
+                <button class="pb-btn pb-btn-primary" id="pbs-af-save" type="button" data-i18n="save">Save</button>
+              </div>
+            </div>
+            <div id="pbs-af-list" style="width:100%;margin-top:4px"></div>
+          </div>
           <div class="pbs-row">
             <span data-i18n="bookmarksTitle">Bookmarks</span>
             <button class="pb-btn" id="pbs-open-bm" data-i18n="openBtn">Open</button>

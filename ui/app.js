@@ -186,6 +186,8 @@
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
+      formAutofillSetting: 'Form autofill (addresses & contact profiles)',
+      autofillProfilesTitle: 'Saved profiles',
       translateTargetSetting: 'Default translation language',
       translateTargetNote: 'Used when clicking the translate button in the address bar.',
       translateAutoUi: 'Auto (UI language)',
@@ -601,6 +603,8 @@
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
+      formAutofillSetting: 'تکمیل خودکار فرم‌ها (نشانی و اطلاعات تماس)',
+      autofillProfilesTitle: 'پروفایل‌های ذخیره‌شده',
       translateTargetSetting: 'زبان پیش‌فرض ترجمه صفحات',
       translateTargetNote: 'هنگام کلیک روی دکمه ترجمه در نوار نشانی استفاده می‌شود.',
       translateAutoUi: 'خودکار (زبان برنامه)',
@@ -11033,6 +11037,9 @@
     if (pf) pf.checked = !!pvState.webPersianFont;
     const fd = $('#pbs-force-dark');
     if (fd) fd.checked = !!pvState.webForceDark;
+    const afChk = $('#pbs-form-autofill');
+    if (afChk) afChk.checked = config.formAutofill !== false;
+    send({ cmd: 'pv_autofill_list' });
     const tl = $('#pbs-translate-lang');
     if (tl) tl.value = config.translateLang || '';
     const ab = $('#pbs-adblock');
@@ -11509,6 +11516,66 @@
   $('#pbs-force-dark').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'webForceDark', value: e.target.checked });
   const tlEl = $('#pbs-translate-lang');
   if (tlEl) tlEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'translateLang', value: e.target.value });
+  const afChkEl = $('#pbs-form-autofill');
+  if (afChkEl) afChkEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'formAutofill', value: e.target.checked });
+  let afEditId = 0;
+  const renderAutofillProfiles = (items) => {
+    const box = $('#pbs-af-list');
+    if (!box) return;
+    box.innerHTML = '';
+    for (const p of (items || [])) {
+      const row = el('div', 'pbs-row');
+      row.style.cssText = 'padding:4px 0;gap:8px;';
+      const lbl = el('span', 'pbs-note', `${p.label || p.fullName || p.email || 'Profile'} — ${[p.fullName, p.email, p.city].filter(Boolean).join(' · ')}`);
+      const acts = el('div', '');
+      acts.style.cssText = 'display:flex;gap:4px;';
+      const ed = el('button', 'pb-btn', t('edit') || 'Edit');
+      ed.type = 'button';
+      ed.onclick = () => {
+        afEditId = p.id || 0;
+        const f = $('#pbs-af-form'); if (f) f.hidden = false;
+        const set = (s, v) => { const x = $(s); if (x) x.value = v || ''; };
+        set('#pbs-af-label', p.label); set('#pbs-af-name', p.fullName); set('#pbs-af-email', p.email);
+        set('#pbs-af-phone', p.phone); set('#pbs-af-org', p.organization); set('#pbs-af-street', p.street);
+        set('#pbs-af-city', p.city); set('#pbs-af-postal', p.postalCode); set('#pbs-af-country', p.country);
+      };
+      const del = el('button', 'pb-btn', '×');
+      del.type = 'button';
+      del.onclick = () => send({ cmd: 'pv_autofill_delete', id: p.id });
+      acts.appendChild(ed); acts.appendChild(del);
+      row.appendChild(lbl); row.appendChild(acts);
+      box.appendChild(row);
+    }
+  };
+  window.__pvAutofillData = renderAutofillProfiles;
+  const afAddBtn = $('#pbs-af-add');
+  if (afAddBtn) afAddBtn.onclick = () => {
+    afEditId = 0;
+    ['#pbs-af-label','#pbs-af-name','#pbs-af-email','#pbs-af-phone','#pbs-af-org','#pbs-af-street','#pbs-af-city','#pbs-af-postal','#pbs-af-country'].forEach((s) => { const x = $(s); if (x) x.value = ''; });
+    const f = $('#pbs-af-form'); if (f) f.hidden = false;
+  };
+  const afCancelBtn = $('#pbs-af-cancel');
+  if (afCancelBtn) afCancelBtn.onclick = () => { const f = $('#pbs-af-form'); if (f) f.hidden = true; };
+  const afSaveBtn = $('#pbs-af-save');
+  if (afSaveBtn) afSaveBtn.onclick = () => {
+    const val = (s) => (($(s) && $(s).value) || '').trim();
+    send({
+      cmd: 'pv_autofill_save',
+      profile: {
+        id: afEditId,
+        label: val('#pbs-af-label'),
+        fullName: val('#pbs-af-name'),
+        email: val('#pbs-af-email'),
+        phone: val('#pbs-af-phone'),
+        organization: val('#pbs-af-org'),
+        street: val('#pbs-af-street'),
+        city: val('#pbs-af-city'),
+        postalCode: val('#pbs-af-postal'),
+        country: val('#pbs-af-country'),
+      },
+    });
+    const f = $('#pbs-af-form'); if (f) f.hidden = true;
+  };
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
   const bpEl = $('#pbs-block-popups');
   if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });

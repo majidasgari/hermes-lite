@@ -7669,6 +7669,81 @@ fn normalize_cred_host(input: &str) -> String {
 
 /// Injected into each loaded page: installs the login-capture listener once, auto-fills when
 /// a single login matches, or shows an in-page account picker dropdown for multiple accounts.
+fn form_autofill_script(profiles: &[Value]) -> String {
+    let list_js = serde_json::to_string(profiles).unwrap_or_else(|_| "[]".into());
+    format!(r#"(function(){{
+  const profiles = {list};
+  if (!Array.isArray(profiles) || !profiles.length) return;
+  const setVal = (el, v) => {{
+    if (!el || !v) return;
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }};
+  const kindOf = (el) => {{
+    if (!el || el.readOnly || el.disabled) return '';
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return '';
+    const t = (el.type || '').toLowerCase();
+    if (/^(password|hidden|submit|button|checkbox|radio|file|date|time|color|range)$/.test(t)) return '';
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    const nm = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '')).toLowerCase();
+    if (t === 'email' || ac.includes('email') || /\be-?mail\b/.test(nm)) return 'email';
+    if (t === 'tel' || ac.includes('tel') || /\b(phone|mobile|tel)\b/.test(nm)) return 'phone';
+    if (ac.includes('postal-code') || /\b(zip|postal|postcode)\b/.test(nm)) return 'postalCode';
+    if (ac.includes('street-address') || ac.includes('address-line') || /\b(street|address)\b/.test(nm)) return 'street';
+    if (ac.includes('address-level2') || /\bcity\b/.test(nm)) return 'city';
+    if (ac.includes('address-level1') || /\b(state|province|region)\b/.test(nm)) return 'state';
+    if (ac.includes('country') || /\bcountry\b/.test(nm)) return 'country';
+    if (ac.includes('organization') || /\b(company|organization|org)\b/.test(nm)) return 'organization';
+    if (ac === 'name' || ac.includes('given-name') || ac.includes('family-name') || /\b(full.?name|your.?name|first.?name|last.?name)\b/.test(nm)) return 'fullName';
+    return '';
+  }};
+  const hide = () => {{ const old = document.getElementById('__hl_form_autofill'); if (old) old.remove(); }};
+  const show = (anchor) => {{
+    const k = kindOf(anchor);
+    if (!k) return;
+    hide();
+    const r = anchor.getBoundingClientRect();
+    const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const box = document.createElement('div');
+    box.id = '__hl_form_autofill';
+    box.style.cssText = 'position:fixed;z-index:2147483647;min-width:' + Math.max(190, Math.round(r.width)) + 'px;'
+      + 'left:' + Math.max(4, Math.round(r.left)) + 'px;top:' + Math.round(r.bottom + 4) + 'px;'
+      + 'border-radius:8px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.22);font:12.5px/1.35 system-ui,sans-serif;'
+      + 'background:' + (dark ? '#2b2d30' : '#fff') + ';color:' + (dark ? '#e8eaed' : '#1f1f1f') + ';'
+      + 'border:1px solid ' + (dark ? '#444' : '#dadce0') + ';';
+    for (const p of profiles) {{
+      if (!p[k]) continue;
+      const row = document.createElement('div');
+      const title = p.label || p.fullName || p.email || 'Profile';
+      row.textContent = title + ' — ' + p[k];
+      row.style.cssText = 'padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      row.onmouseenter = () => {{ row.style.background = dark ? '#3c4043' : '#f1f3f4'; }};
+      row.onmouseleave = () => {{ row.style.background = 'transparent'; }};
+      row.onmousedown = (ev) => {{
+        ev.preventDefault();
+        const scope = anchor.form || anchor.closest('form') || document;
+        scope.querySelectorAll('input,textarea').forEach((el) => {{
+          const ek = kindOf(el);
+          if (ek && p[ek] && (!el.value || el === anchor)) setVal(el, p[ek]);
+        }});
+        hide();
+      }};
+      box.appendChild(row);
+    }}
+    if (box.children.length) document.documentElement.appendChild(box);
+  }};
+  if (!window.__hlFormAfBound) {{
+    window.__hlFormAfBound = true;
+    document.addEventListener('focusin', (e) => {{ if (kindOf(e.target)) show(e.target); }}, true);
+    document.addEventListener('focusout', () => setTimeout(hide, 160), true);
+  }}
+}})();"#, list = list_js)
+}
+
 fn cred_script(creds: &[Value], nonce: &str) -> String {
     let list_js = serde_json::to_string(
         &creds
@@ -14240,6 +14315,31 @@ impl PreviewCtl {
                 eval(&format!(
                     "window.__pvCredCopied && window.__pvCredCopied({id}, {})",
                     serde_json::to_string(field).unwrap()
+                ));
+            }
+            "pv_autofill_list" => {
+                let items = browser_db::autofill_list();
+                eval(&format!(
+                    "window.__pvAutofillData && window.__pvAutofillData({})",
+                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_autofill_save" => {
+                browser_db::autofill_upsert(&msg["profile"]);
+                let items = browser_db::autofill_list();
+                eval(&format!(
+                    "window.__pvAutofillData && window.__pvAutofillData({})",
+                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+                ));
+            }
+            "pv_autofill_delete" => {
+                if let Some(id) = msg["id"].as_i64() {
+                    browser_db::autofill_delete(id);
+                }
+                let items = browser_db::autofill_list();
+                eval(&format!(
+                    "window.__pvAutofillData && window.__pvAutofillData({})",
+                    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
                 ));
             }
             "pv_cred_add" => {
@@ -21242,6 +21342,12 @@ impl PreviewCtl {
                     if !vault_enabled {
                         let creds = passwords_match_all(&passwords_load(), &url_host(u));
                         wv_l.eval_app(&cred_script(&creds, &ctx_nonce_load));
+                    }
+                    if kind == "web" && cfg_p["formAutofill"].as_bool().unwrap_or(true) {
+                        let profs = browser_db::autofill_list();
+                        if !profs.is_empty() {
+                            wv_l.eval_app(&form_autofill_script(&profs));
+                        }
                     }
                     if kind == "web"
                         && !u.starts_with("http://127.0.0.1:")
