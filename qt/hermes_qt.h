@@ -243,6 +243,10 @@ void hq_wv_url(HqWebView *wv, char *buf, size_t cap);
 void hq_wv_title(HqWebView *wv, char *buf, size_t cap);
 double hq_wv_zoom(HqWebView *wv);
 void hq_wv_set_zoom(HqWebView *wv, double zoom);
+// Dispatch a trusted mouse click at CSS-pixel coordinates of the page viewport.
+// kind: 0 = left, 1 = right, 2 = middle. Returns 1 when dispatched, 0 when the
+// view is hidden or coordinates are invalid.
+int hq_wv_mouse_click(HqWebView *wv, double css_x, double css_y, int kind);
 int hq_wv_is_playing_audio(HqWebView *wv);
 int hq_wv_is_muted(HqWebView *wv);
 void hq_wv_set_muted(HqWebView *wv, int muted);

@@ -137,12 +137,23 @@ function (o) {
       if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' });
       glow(el, 'click');
       if (el.focus) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
-      fire(el, 'pointerdown', PointerEvent);
-      fire(el, 'mousedown', MouseEvent);
-      fire(el, 'pointerup', PointerEvent);
-      fire(el, 'mouseup', MouseEvent);
-      el.click();
-      out = Object.assign({ success: true, acted: el.tagName.toLowerCase() + ' ' + labelOf(el) }, pos());
+      if (o.dry) {
+        // Dry run: only scroll + glow + focus. No synthetic event is dispatched —
+        // the trusted QTest click is driven by the bridge instead.
+        out = Object.assign({ success: true, acted: el.tagName.toLowerCase() + ' ' + labelOf(el) }, pos());
+      } else {
+        fire(el, 'pointerdown', PointerEvent);
+        fire(el, 'mousedown', MouseEvent);
+        fire(el, 'pointerup', PointerEvent);
+        fire(el, 'mouseup', MouseEvent);
+        el.click();
+        out = Object.assign({ success: true, acted: el.tagName.toLowerCase() + ' ' + labelOf(el) }, pos());
+      }
+    } else if (action === 'locate') {
+      const el = resolve(o);
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      out = Object.assign({ success: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }, pos());
     } else if (action === 'hover') {
       const el = resolve(o);
       glow(el, 'hover');

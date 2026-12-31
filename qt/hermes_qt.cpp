@@ -57,6 +57,7 @@
 #include <QShowEvent>
 #include <QSslCertificate>
 #include <QSslCertificateExtension>
+#include <QTest>
 #include <QSslCipher>
 #include <QSslConfiguration>
 #include <QSslError>
@@ -3982,6 +3983,21 @@ double hq_wv_zoom(HqWebView *wv) {
 }
 void hq_wv_set_zoom(HqWebView *wv, double zoom) {
     if (wv && wv->impl.view) wv->impl.view->setZoomFactor(qBound(0.25, zoom, 5.0));
+}
+int hq_wv_mouse_click(HqWebView *wv, double css_x, double css_y, int kind) {
+    if (!wv || !wv->impl.view) return 0;
+    if (!wv->impl.view->isVisible()) return 0;
+    if (!(css_x >= 0.0) || !(css_y >= 0.0)) return 0; // NaN / negative are invalid
+    QWidget *fp = wv->impl.view->focusProxy() ? wv->impl.view->focusProxy() : (QWidget *)wv->impl.view;
+    if (!fp) return 0;
+    // CSS px -> widget px: page zoom scales content, devicePixelRatio maps to physical pixels.
+    const double px = css_x * wv->impl.view->zoomFactor() * fp->devicePixelRatioF();
+    const double py = css_y * wv->impl.view->zoomFactor() * fp->devicePixelRatioF();
+    const QPoint pt(qRound(px), qRound(py));
+    const Qt::MouseButton btn = kind == 2 ? Qt::MiddleButton : (kind == 1 ? Qt::RightButton : Qt::LeftButton);
+    QTest::mouseMove(fp, pt);
+    QTest::mouseClick(fp, btn, Qt::NoModifier, pt);
+    return 1;
 }
 int hq_wv_is_playing_audio(HqWebView *wv) {
     return (wv && wv->impl.page && wv->impl.page->recentlyAudible()) ? 1 : 0;

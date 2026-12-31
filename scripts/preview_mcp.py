@@ -81,7 +81,18 @@ PREVIEW_TOOL = {
         "close: hide the pane (tabs and sessions stay alive and reopen with the same content). "
         "read: what a tab (default: active) currently shows — {kind,url,title,text,start,end,total_chars}; "
         "text is the rendered page's visible text, paged with start/count (char offsets). "
-        "Use drive_preview to click/type/scroll/take screenshots; pass tab to target any tab."
+        "Use drive_preview to click/type/scroll/take screenshots; pass tab to target any tab. "
+        "read: what a tab currently shows; pass tab to target any tab. "
+        "html: the page's HTML (or an element's outerHTML with selector), truncated to max. "
+        "links: visible <a href> links ({text, href}). "
+        "eval: run js in the page and return its JSON-serialized result. "
+        "wait: poll until a selector is visible or text appears (timeoutMs). "
+        "zoom: set the tab zoom (value 0.25..5 or dir 1/-1/0). "
+        "find: search in page (query, next, or close). "
+        "reader: toggle reader mode. translate: translate the page (lang) or restore (off=true). "
+        "bookmarks: op=list|add|remove. history: search browsing history (query, limit). "
+        "downloads: list download entries. tab_action: op=pin|unpin|mute|unmute|duplicate. "
+        "Every action marks the target page as 'in the agent's hands' (a badge in the address bar)."
     ),
     "inputSchema": {
         "type": "object",
@@ -92,6 +103,8 @@ PREVIEW_TOOL = {
                     "open", "close", "read", "tabs", "containers",
                     "new_tab", "switch_tab", "close_tab",
                     "sessions", "new_session", "switch_session", "rename_session", "delete_session", "move_tab",
+                    "html", "links", "eval", "wait", "zoom", "find", "reader", "translate",
+                    "bookmarks", "history", "downloads", "tab_action",
                 ],
             },
             "url": {"type": "string", "description": "open/new_tab/new_session: the target URL or file path."},
@@ -112,6 +125,21 @@ PREVIEW_TOOL = {
             "tab": {"type": "integer", "description": "read/switch_tab/close_tab/move_tab: tab id from action='tabs' (default: active tab)."},
             "start": {"type": "integer", "description": "read: 0-indexed char offset."},
             "count": {"type": "integer", "description": "read: chars to return."},
+            "selector": {"type": "string", "description": "html: CSS selector to return one element's outerHTML instead of the whole page. wait: element to wait for."},
+            "max": {"type": "integer", "description": "html: max characters of HTML (default 200000). links: max links (default 200)."},
+            "js": {"type": "string", "description": "eval: JavaScript to evaluate in the page."},
+            "value": {"type": "number", "description": "zoom: zoom factor (0.25..5)."},
+            "dir": {"type": "integer", "description": "zoom: 1 zoom in, -1 zoom out, 0 reset."},
+            "query": {"type": "string", "description": "find: search text. history: search query."},
+            "next": {"type": "boolean", "description": "find: step to the next/previous match."},
+            "close": {"type": "boolean", "description": "find: close the search."},
+            "lang": {"type": "string", "description": "translate: target language (default: app language)."},
+            "off": {"type": "boolean", "description": "translate: restore the original page."},
+            "op": {"type": "string", "description": "bookmarks: list|add|remove. tab_action: pin|unpin|mute|unmute|duplicate."},
+            "url": {"type": "string", "description": "bookmarks add/remove: the URL to bookmark (default: the target tab's URL)."},
+            "text": {"type": "string", "description": "wait: wait until this text appears in the page body."},
+            "timeoutMs": {"type": "integer", "description": "wait: how long to poll before failing (default 10000)."},
+            "limit": {"type": "integer", "description": "history: max entries (default 20)."},
         },
         "required": ["action"],
     },
@@ -126,9 +154,11 @@ DRIVE_TOOL = {
         "('btn-3') with role/label/value; act by ref, not guessed selectors. Refs die on "
         "navigation (you'll be told they're stale — call elements again). "
         "Actions: elements, click, hover, type (submit=true also presses Enter), press, scroll, "
-        "back, forward, reload, screenshot (returns the pane image). "
-        "DOM only — there is no script/eval action, so a page's cookies and sessions are not "
-        "reachable through this tool. Page text only: desktop_preview action=read."
+        "back, forward, reload, screenshot (returns the pane image), locate (element center in "
+        "CSS px, {x,y}), wait (poll until selector/text appears). "
+        "Click is a real (trusted) mouse click; pages that ignore synthetic clicks (e.g. WhatsApp "
+        "Web) still respond. DOM only — there is no script/eval action here; use "
+        "desktop_preview action=eval for JavaScript. Page text only: desktop_preview action=read."
     ),
     "inputSchema": {
         "type": "object",
@@ -136,7 +166,7 @@ DRIVE_TOOL = {
             "action": {
                 "type": "string",
                 "enum": ["elements", "click", "hover", "type", "press", "scroll",
-                         "back", "forward", "reload", "screenshot"],
+                         "back", "forward", "reload", "screenshot", "locate", "wait"],
                 "description": "Start with 'elements'.",
             },
             "ref": {"type": "string", "description": "Element ref from an earlier elements call."},
@@ -148,6 +178,7 @@ DRIVE_TOOL = {
             "to": {"type": "string", "enum": ["top", "bottom"], "description": "scroll: jump to top/bottom."},
             "max": {"type": "integer", "description": "elements: cap the inventory."},
             "full": {"type": "boolean", "description": "screenshot: capture the full document."},
+            "timeoutMs": {"type": "integer", "description": "wait: how long to poll before failing (default 10000)."},
             "tab": {"type": "integer", "description": "Which preview tab to act on (id from desktop_preview action='tabs'); default: the active tab."},
         },
         "required": ["action"],
@@ -255,12 +286,81 @@ def call_tool(name, args):
             r = bridge("close_tab", {"tab": tab})
         elif action == "read":
             r = bridge("read", {"start": args.get("start"), "count": args.get("count"), "tab": tab})
+        elif action == "html":
+            params = {"tab": tab}
+            if args.get("selector"):
+                params["selector"] = str(args["selector"])
+            if args.get("max") is not None:
+                params["max"] = int(args["max"])
+            r = bridge("html", params)
+        elif action == "links":
+            params = {"tab": tab}
+            if args.get("max") is not None:
+                params["max"] = int(args["max"])
+            r = bridge("links", params)
+        elif action == "eval":
+            if not (args.get("js") or "").strip():
+                return text_content({"success": False, "error": "eval needs a 'js' string"}), True
+            r = bridge("eval", {"js": str(args["js"]), "tab": tab})
+        elif action == "wait":
+            params = {"tab": tab}
+            if args.get("selector"):
+                params["selector"] = str(args["selector"])
+            if args.get("text") is not None:
+                params["text"] = str(args["text"])
+            if args.get("timeoutMs") is not None:
+                params["timeoutMs"] = int(args["timeoutMs"])
+            r = bridge("wait", params)
+        elif action == "zoom":
+            params = {"tab": tab}
+            if args.get("value") is not None:
+                params["value"] = float(args["value"])
+            elif args.get("dir") is not None:
+                params["dir"] = int(args["dir"])
+            r = bridge("zoom", params)
+        elif action == "find":
+            params = {"tab": tab}
+            if args.get("query") is not None:
+                params["query"] = str(args["query"])
+            if args.get("next") is not None:
+                params["next"] = bool(args["next"])
+            if args.get("close") is not None:
+                params["close"] = bool(args["close"])
+            r = bridge("find", params)
+        elif action == "reader":
+            r = bridge("reader", {"tab": tab})
+        elif action == "translate":
+            params = {"tab": tab}
+            if args.get("lang"):
+                params["lang"] = str(args["lang"])
+            if args.get("off") is not None:
+                params["off"] = bool(args["off"])
+            r = bridge("translate", params)
+        elif action == "bookmarks":
+            params = {"op": str(args.get("op") or "list"), "tab": tab}
+            if args.get("url"):
+                params["url"] = str(args["url"])
+            r = bridge("bookmarks", params)
+        elif action == "history":
+            params = {}
+            if args.get("query"):
+                params["query"] = str(args["query"])
+            if args.get("limit") is not None:
+                params["limit"] = int(args["limit"])
+            r = bridge("history", params)
+        elif action == "downloads":
+            r = bridge("downloads", {})
+        elif action == "tab_action":
+            op = str(args.get("op") or "")
+            if not op:
+                return text_content({"success": False, "error": "tab_action needs op=pin|unpin|mute|unmute|duplicate"}), True
+            r = bridge("tab_action", {"op": op, "tab": tab})
         else:
-            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, containers, new_tab, switch_tab, close_tab, sessions, new_session, switch_session, rename_session, delete_session, move_tab"}), True
+            return text_content({"success": False, "error": "action must be one of: open, close, read, tabs, containers, new_tab, switch_tab, close_tab, sessions, new_session, switch_session, rename_session, delete_session, move_tab, html, links, eval, wait, zoom, find, reader, translate, bookmarks, history, downloads, tab_action"}), True
     elif name == "drive_preview":
         action = (args.get("action") or "").strip().lower()
         tab = args.get("tab")
-        if action in ("click", "hover", "type", "press") and not (args.get("ref") or args.get("selector")):
+        if action in ("click", "hover", "type", "press", "locate") and not (args.get("ref") or args.get("selector")):
             return text_content({"success": False,
                                  "error": "%s needs a ref from action='elements' or a CSS selector" % action}), True
         if action == "type" and args.get("text") is None:
@@ -277,7 +377,16 @@ def call_tool(name, args):
             blocks = [{"type": "image", "data": res.get("png", ""), "mimeType": "image/png"},
                       {"type": "text", "text": json.dumps(meta, ensure_ascii=False)}]
             return blocks, False
-        if action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload"):
+        if action == "wait":
+            params = {"tab": tab}
+            if args.get("selector"):
+                params["selector"] = str(args["selector"])
+            if args.get("text") is not None:
+                params["text"] = str(args["text"])
+            if args.get("timeoutMs") is not None:
+                params["timeoutMs"] = int(args["timeoutMs"])
+            r = bridge("wait", params)
+        elif action in ("elements", "click", "hover", "type", "press", "scroll", "back", "forward", "reload", "locate"):
             payload = {"action": action}
             for key in ("ref", "selector", "text", "submit", "key", "amount", "to", "max"):
                 if args.get(key) is not None:

@@ -5789,6 +5789,35 @@ fn wrap_js_result(out: &str) -> String {
     }
 }
 
+/// Wrap the `{success, value}` object returned by the eval page shim into a bridge reply.
+/// `value` arrives as a JSON string (the shim stringifies the user's expression); re-parse it
+/// so numbers/objects/arrays come back typed, falling back to the raw string.
+fn wrap_eval_result(out: &str) -> String {
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(v) if v["success"] == json!(true) => {
+            let raw = v["value"].as_str().unwrap_or("");
+            let value = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!(raw));
+            json!({ "ok": true, "result": { "success": true, "value": value } }).to_string()
+        }
+        Ok(v) => json!({ "ok": true, "result": { "success": false, "error": v["error"].as_str().unwrap_or("eval failed") } }).to_string(),
+        Err(_) => json!({ "ok": false, "error": "the preview page did not answer (no page loaded?)" }).to_string(),
+    }
+}
+
+/// Encode a tab screenshot into a bridge reply (or a `snapshot failed` error).
+fn screenshot_result(wv: &HqWebView) -> String {
+    match wv.snapshot_png(0) {
+        Some(png) => {
+            let (w, h) = png_size(&png);
+            json!({ "ok": true, "result": {
+                "success": true, "width": w, "height": h,
+                "png": base64::engine::general_purpose::STANDARD.encode(&png),
+            }}).to_string()
+        }
+        None => json!({ "ok": false, "error": "snapshot failed" }).to_string(),
+    }
+}
+
 fn read_result_json(out: &str, start: usize, count: usize) -> String {
     let Ok(v) = serde_json::from_str::<Value>(out.trim()) else {
         return json!({ "ok": false, "error": "the preview page did not answer (no page loaded?)" }).to_string();
@@ -7097,6 +7126,10 @@ struct PreviewCtl {
     find_bar: HqFindBar,
     /// Pending web PDF response URLs mapped to the tab id that should open them in viewer.html.
     pending_pdf_tabs: Rc<RefCell<HashMap<String, u64>>>,
+    /// Per-tab epoch-ms until which the page is marked "in the agent's hands" (see `mark_agent`).
+    agent_until: Rc<RefCell<std::collections::HashMap<u64, i64>>>,
+    /// Last MCP find query per tab id, so `find next` can step without re-supplying the query.
+    mcp_find_query: Rc<RefCell<std::collections::HashMap<u64, String>>>,
     /// The single floating Picture-in-Picture window (live mirror or player fallback).
     pip: Rc<RefCell<Option<PipWin>>>,
     /// Pending `createWindow()` target while a web tab is opening its PiP mirror popup.
@@ -7120,6 +7153,9 @@ fn tab_caption(url: &str) -> String {
 }
 
 const HISTORY_MAX: usize = 500;
+
+/// How long the "page is in the agent's hands" marker stays lit (epoch ms).
+const AGENT_TTL_MS: i64 = 12_000;
 
 fn preview_history_path() -> PathBuf {
     home().join(".local/share/hermes-lite/history.json")
@@ -12457,6 +12493,28 @@ fn unix_secs_now() -> u64 {
         .unwrap_or(0)
 }
 
+fn unix_ms_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Resolve the tab a bridge call should act on (`tab` wins, otherwise the active tab)
+/// and — for actions that need the view mapped (click / screenshot) — whether a
+/// temporary switch away from the active tab must be undone afterwards.
+///
+/// Returns `(target, restore)`: `restore` is `Some(active)` only when `target` is a
+/// *different* tab that must be switched back to at the end.
+fn resolve_agent_target(active: Option<u64>, tab: Option<u64>) -> (Option<u64>, Option<u64>) {
+    let target = tab.or(active);
+    let restore = match (target, active) {
+        (Some(t), Some(a)) if t != a => Some(a),
+        _ => None,
+    };
+    (target, restore)
+}
+
 /// One saved hibernation tab entry. Web tabs (including blank ones) and the built-in
 /// panels are saved; `kind == "private"` (a private tab, which is never saved) is None.
 fn hib_tab_entry(kind: &str, url: &str, title: &str, favicon: &str, container: u64) -> Option<Value> {
@@ -17487,6 +17545,7 @@ impl PreviewCtl {
                     "splitAxis": if t.split_axis { "v" } else { "h" },
                     "splitRatio": split_ratio_clamp(t.split_ratio),
                     "session": t.session,
+                    "agentUntil": self.agent_until_for(t.id),
                 })
             };
             let all_tabs: Vec<Value> = s.tabs.iter().filter(|t| t.window_id == 0).map(&tab_json).collect();
@@ -19329,6 +19388,18 @@ impl PreviewCtl {
         } else {
             None
         }
+    }
+    /// Mark a tab (default: the active tab) as "in the agent's hands" until
+    /// `now_ms + AGENT_TTL_MS`. The chrome highlights the tab pill and address bar while
+    /// the marker is live; it clears itself after the TTL with no further Rust push.
+    fn mark_agent(&self, tab: Option<u64>) {
+        let Some(id) = tab.or_else(|| self.active_id()) else { return; };
+        self.agent_until.borrow_mut().insert(id, unix_ms_now() + AGENT_TTL_MS);
+    }
+    /// Live `agentUntil` for a tab id (0 when unset or already expired).
+    fn agent_until_for(&self, id: u64) -> i64 {
+        let now = unix_ms_now();
+        self.agent_until.borrow().get(&id).copied().filter(|&v| v > now).unwrap_or(0)
     }
     fn set_width(&self, w: i32) {
         let w = w.max(280);
@@ -23094,6 +23165,225 @@ impl PreviewCtl {
         let want = tab.unwrap_or(s.active);
         s.tabs.iter().find(|t| t.id == want).map(f)
     }
+    /// Drive a *trusted* (QTest) click on the target tab (or the active tab).
+    ///
+    /// Web tabs: dry-run scroll+glow, locate the element center in CSS px, then dispatch a
+    /// real mouse click — temporarily selecting the tab when it is not active and restoring
+    /// the previous selection afterwards. Non-web tabs keep the synthetic JS click path.
+    /// Returns `true` when a tab was found (the reply is always sent by this method).
+    fn bridge_click(&self, tab: Option<u64>, params: &Value, reply: mpsc::Sender<String>) -> bool {
+        let (target, restore) = resolve_agent_target(self.active_id(), tab);
+        let Some(tid) = target else {
+            let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+            return false;
+        };
+        let mut o = serde_json::Map::new();
+        o.insert("action".into(), json!("click"));
+        for key in ["ref", "selector"] {
+            if !params[key].is_null() { o.insert(key.to_string(), params[key].clone()); }
+        }
+        let wv = {
+            let s = self.st.borrow();
+            match s.tabs.iter().find(|t| t.id == tid) {
+                Some(t) => t.wv.clone(),
+                None => {
+                    let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+                    return false;
+                }
+            }
+        };
+        let kind = self.st.borrow().tabs.iter().find(|t| t.id == tid).map(|t| t.kind);
+        if kind != Some("web") {
+            // Fallback: the old synthetic click path for built-in panels.
+            let js = format!("({})({});", PREVIEW_JS, Value::Object(o));
+            let r = reply.clone();
+            wv.eval_cb(&js, move |out| { let _ = r.send(wrap_js_result(out)); });
+            return true;
+        }
+        self.mark_agent(Some(tid));
+        self.push_state_soon();
+        // 1) dry-run scroll + glow (no synthetic event); capture its `acted` label.
+        let mut dry = o.clone();
+        dry.insert("dry".into(), json!(true));
+        let js_dry = format!("({})({});", PREVIEW_JS, Value::Object(dry));
+        // 2) locate the element center (CSS px after scrollIntoView).
+        let mut loc = serde_json::Map::new();
+        loc.insert("action".into(), json!("locate"));
+        for key in ["ref", "selector"] {
+            if !params[key].is_null() { loc.insert(key.to_string(), params[key].clone()); }
+        }
+        let js_locate = format!("({})({});", PREVIEW_JS, Value::Object(loc));
+
+        let ctl = self.clone();
+        let need_switch = restore.is_some();
+        let wv_dry = wv.clone();
+        wv_dry.clone().eval_cb(&js_dry, move |dry_out| {
+            let acted = serde_json::from_str::<Value>(dry_out.trim())
+                .ok()
+                .and_then(|v| v["acted"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            let ctl2 = ctl.clone();
+            let wv2 = wv_dry.clone();
+            let reply2 = reply.clone();
+            let loc_js = js_locate;
+            wv_dry.eval_cb(&loc_js, move |loc_out| {
+                let coords = serde_json::from_str::<Value>(loc_out.trim())
+                    .ok()
+                    .and_then(|v| v["x"].as_f64().zip(v["y"].as_f64()));
+                let Some((x, y)) = coords else {
+                    let _ = reply2.send(json!({ "ok": false, "error": "could not locate element for click" }).to_string());
+                    return;
+                };
+                if need_switch {
+                    ctl2.select(tid);
+                    let ctl3 = ctl2.clone();
+                    let wv3 = wv2.clone();
+                    let reply3 = reply2.clone();
+                    qt_ffi::timeout_once(Duration::from_millis(150), move || {
+                        let ok_click = wv3.mouse_click(x, y, 0);
+                        if let Some(prev) = restore { ctl3.select(prev); }
+                        if ok_click {
+                            let _ = reply3.send(json!({ "ok": true, "result": { "success": true, "acted": acted, "trusted": true } }).to_string());
+                        } else {
+                            let _ = reply3.send(json!({ "ok": false, "error": "could not dispatch trusted click" }).to_string());
+                        }
+                    });
+                } else {
+                    let ok_click = wv2.mouse_click(x, y, 0);
+                    if ok_click {
+                        let _ = reply2.send(json!({ "ok": true, "result": { "success": true, "acted": acted, "trusted": true } }).to_string());
+                    } else {
+                        let _ = reply2.send(json!({ "ok": false, "error": "could not dispatch trusted click" }).to_string());
+                    }
+                }
+            });
+        });
+        true
+    }
+    /// Screenshot the target tab (or the active tab). A background tab's view is unmapped,
+    /// so we temporarily select it, wait for it to paint, grab the PNG, then restore the
+    /// previous selection on both success and error paths.
+    fn bridge_screenshot(&self, tab: Option<u64>, reply: mpsc::Sender<String>) -> bool {
+        let (target, restore) = resolve_agent_target(self.active_id(), tab);
+        let Some(tid) = target else {
+            let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+            return false;
+        };
+        let wv = {
+            let s = self.st.borrow();
+            match s.tabs.iter().find(|t| t.id == tid) {
+                Some(t) => t.wv.clone(),
+                None => {
+                    let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+                    return false;
+                }
+            }
+        };
+        self.mark_agent(Some(tid));
+        self.push_state_soon();
+        if restore.is_some() {
+            let ctl = self.clone();
+            ctl.select(tid);
+            qt_ffi::timeout_once(Duration::from_millis(200), move || {
+                let out = screenshot_result(&wv);
+                if let Some(prev) = restore { ctl.select(prev); }
+                let _ = reply.send(out);
+            });
+        } else {
+            let _ = reply.send(screenshot_result(&wv));
+        }
+        true
+    }
+    /// Evaluate arbitrary JS in the target tab and return its JSON-serialized result
+    /// (stringified when not serializable). A 10s watchdog guards against a page that never
+    /// answers. Returns `true` when a tab was found (the reply is always sent).
+    fn bridge_eval(&self, tab: Option<u64>, js: &str, reply: mpsc::Sender<String>) -> bool {
+        let Some(tid) = tab.or_else(|| self.active_id()) else {
+            let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+            return false;
+        };
+        let wv = {
+            let s = self.st.borrow();
+            match s.tabs.iter().find(|t| t.id == tid) {
+                Some(t) => t.wv.clone(),
+                None => {
+                    let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+                    return false;
+                }
+            }
+        };
+        self.mark_agent(Some(tid));
+        self.push_state_soon();
+        let wrapped = "(function(){try{var v=(function(){".to_string()
+            + js.trim()
+            + "})(); var s; try{s=JSON.stringify(v);}catch(e){s=String(v);} if(s===undefined)s='undefined'; return {success:true,value:s};}catch(e){return {success:false,error:String(e&&e.message||e)};}})()";
+        let done = Rc::new(Cell::new(false));
+        let done_cb = done.clone();
+        let reply_cb = reply.clone();
+        wv.eval_cb(&wrapped, move |out| {
+            if done_cb.replace(true) { return; }
+            let _ = reply_cb.send(wrap_eval_result(out));
+        });
+        let done_watch = done.clone();
+        let reply_watch = reply.clone();
+        qt_ffi::timeout_once(Duration::from_secs(10), move || {
+            if done_watch.get() { return; }
+            done_watch.set(true);
+            let _ = reply_watch.send(json!({ "ok": false, "error": "eval timed out" }).to_string());
+        });
+        true
+    }
+    /// Poll the target tab (every 250ms) until `selector` is visible or `text` appears in the
+    /// body text, or `timeout_ms` elapses. Returns `true` when a tab was found.
+    fn bridge_wait(&self, tab: Option<u64>, selector: &str, text: &str, timeout_ms: u64, reply: mpsc::Sender<String>) -> bool {
+        let Some(tid) = tab.or_else(|| self.active_id()) else {
+            let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+            return false;
+        };
+        let wv = {
+            let s = self.st.borrow();
+            match s.tabs.iter().find(|t| t.id == tid) {
+                Some(t) => t.wv.clone(),
+                None => {
+                    let _ = reply.send(json!({ "ok": false, "error": "no such preview tab (see desktop_preview action=tabs)" }).to_string());
+                    return false;
+                }
+            }
+        };
+        self.mark_agent(Some(tid));
+        self.push_state_soon();
+        let sel_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".into());
+        let txt_json = serde_json::to_string(text).unwrap_or_else(|_| "null".into());
+        let js = "(function(){var sel=".to_string() + &sel_json + "; var txt=" + &txt_json
+            + "; if(sel){var e=document.querySelector(sel); if(!e)return {found:false}; var r=e.getBoundingClientRect(); if(r.width<=0||r.height<=0)return {found:false}; var cs=getComputedStyle(e); if(cs.visibility==='hidden'||cs.display==='none')return {found:false}; return {found:true};}"
+            + " if(txt){var b=(document.body&&document.body.innerText)||''; return {found:b.indexOf(txt)>=0};}"
+            + " return {found:true};})()";
+        let start = std::time::Instant::now();
+        let done = Rc::new(Cell::new(false));
+        qt_ffi::timeout_repeat(Duration::from_millis(250), move || {
+            if done.get() { return false; }
+            let elapsed = start.elapsed().as_millis() as u64;
+            if elapsed >= timeout_ms {
+                done.set(true);
+                let _ = reply.send(json!({ "ok": false, "error": "timeout" }).to_string());
+                return false;
+            }
+            let d = done.clone();
+            let r = reply.clone();
+            let j = js.clone();
+            wv.eval_cb(&j, move |out| {
+                let found = serde_json::from_str::<Value>(out.trim())
+                    .ok()
+                    .and_then(|v| v["found"].as_bool())
+                    .unwrap_or(false);
+                if found && !d.replace(true) {
+                    let _ = r.send(json!({ "ok": true, "result": { "success": true, "found": true, "waited": elapsed } }).to_string());
+                }
+            });
+            true
+        });
+        true
+    }
 }
 
 static DS_BUSY: AtomicBool = AtomicBool::new(false);
@@ -23848,6 +24138,8 @@ fn main() {
             downloads: Rc::new(RefCell::new(DlState::load())),
             find_bar,
             pending_pdf_tabs: Rc::new(RefCell::new(HashMap::new())),
+            agent_until: Rc::new(RefCell::new(HashMap::new())),
+            mcp_find_query: Rc::new(RefCell::new(HashMap::new())),
             pip: Rc::new(RefCell::new(None)),
             pending_pip: Rc::new(RefCell::new(None)),
             vault: VaultShared::new(),
@@ -24877,6 +25169,8 @@ fn main() {
                         }
                         if let Some(site) = local_site_url(&url) {
                             let id = pv_br.open_url(&site, params["new_tab"].as_bool().unwrap_or(false));
+                            pv_br.mark_agent(Some(id));
+                            pv_br.push_state_soon();
                             if params["undock"].as_bool().unwrap_or(false) {
                                 if pv_br.undock.borrow().is_none() {
                                     pv_br.undock();
@@ -24889,6 +25183,8 @@ fn main() {
                         }
                         if let Some(local_path) = local_path_from_nav(&url) {
                             let id = pv_br.open_local_path(&local_path);
+                            pv_br.mark_agent(Some(id));
+                            pv_br.push_state_soon();
                             if params["undock"].as_bool().unwrap_or(false) {
                                 if pv_br.undock.borrow().is_none() {
                                     pv_br.undock();
@@ -24953,6 +25249,8 @@ fn main() {
                         } else {
                             pv_br.open_url(&url, new_tab)
                         };
+                        pv_br.mark_agent(Some(id));
+                        pv_br.push_state_soon();
                         if params["undock"].as_bool().unwrap_or(false) {
                             if pv_br.undock.borrow().is_none() {
                                 pv_br.undock();
@@ -24991,11 +25289,15 @@ fn main() {
                         }
                         if let Some(site) = local_site_url(raw) {
                             let id = pv_br.open_url(&site, true);
+                            pv_br.mark_agent(Some(id));
+                            pv_br.push_state_soon();
                             let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": normalize_url(raw) })));
                             continue;
                         }
                         if let Some(local_path) = local_path_from_nav(raw) {
                             let id = pv_br.open_local_path(&local_path);
+                            pv_br.mark_agent(Some(id));
+                            pv_br.push_state_soon();
                             let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": normalize_url(raw) })));
                             continue;
                         }
@@ -25027,6 +25329,8 @@ fn main() {
                         };
                         pv_br.select(id);
                         pv_br.show();
+                        pv_br.mark_agent(Some(id));
+                        pv_br.push_state_soon();
                         let cur_sid = pv_br.st.borrow().active_session;
                         let _ = reply.send(ok(json!({ "success": true, "tab": id, "url": u, "session": cur_sid })));
                     }
@@ -25213,6 +25517,8 @@ fn main() {
                     "read" => {
                         let start = params["start"].as_i64().unwrap_or(0).max(0) as usize;
                         let count = params["count"].as_i64().unwrap_or(20000).clamp(1, 200_000) as usize;
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
                         let res = pv_br.with_tab(tab, |t| {
                             // Visual cue like Hermes desktop: frame the page while the agent reads it.
                             t.wv.eval(
@@ -25242,6 +25548,13 @@ fn main() {
                             let _ = reply.send(done.unwrap_or_else(|| err("no such preview tab (see desktop_preview action=tabs)")));
                             continue;
                         }
+                        if action == "click" {
+                            pv_br.bridge_click(tab, params, reply.clone());
+                            continue;
+                        }
+                        // Every DOM action marks the page as in the agent's hands.
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
                         let res = pv_br.with_tab(tab, |t| {
                             let mut o = serde_json::Map::new();
                             o.insert("action".into(), Value::String(action.clone()));
@@ -25261,22 +25574,217 @@ fn main() {
                         }
                     }
                     "screenshot" => {
+                        pv_br.bridge_screenshot(tab, reply.clone());
+                    }
+                    "html" => {
+                        let max = params["max"].as_i64().unwrap_or(200000).clamp(1, 5_000_000) as usize;
+                        let sel_json = params["selector"].as_str().filter(|s| !s.is_empty())
+                            .map(|s| serde_json::to_string(s).unwrap_or_else(|_| "null".into()))
+                            .unwrap_or_else(|| "null".into());
+                        let js = "(function(){var sel=".to_string() + &sel_json
+                            + "; var max=" + &max.to_string()
+                            + "; try{var el=sel?document.querySelector(sel):document.documentElement; var h=el?el.outerHTML:''; return {success:true,url:location.href,title:document.title,html:h.slice(0,max)};}catch(e){return {success:false,error:String(e&&e.message||e)};}})()";
                         let res = pv_br.with_tab(tab, |t| {
-                            let out = match t.wv.snapshot_png(0) {
-                                Some(png) => {
-                                    let (w, h) = png_size(&png);
-                                    json!({ "ok": true, "result": {
-                                        "success": true, "width": w, "height": h,
-                                        "png": base64::engine::general_purpose::STANDARD.encode(&png),
-                                    }}).to_string()
-                                }
-                                None => json!({ "ok": false, "error": "snapshot failed" }).to_string(),
-                            };
-                            let _ = reply.send(out);
+                            let r = reply.clone();
+                            t.wv.eval_cb(&js, move |out| { let _ = r.send(wrap_js_result(out)); });
                         });
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
                         if res.is_none() {
                             let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
                         }
+                    }
+                    "links" => {
+                        let max = params["max"].as_i64().unwrap_or(200).clamp(1, 5000) as usize;
+                        let js = "(function(){var max=".to_string() + &max.to_string()
+                            + "; try{var out=[]; var seen={}; var as=document.querySelectorAll('a[href]'); for(var i=0;i<as.length;i++){var a=as[i]; var r=a.getBoundingClientRect(); if(r.width<=0||r.height<=0)continue; var cs=getComputedStyle(a); if(cs.visibility==='hidden'||cs.display==='none')continue; var href=a.href||''; if(seen[href])continue; seen[href]=1; out.push({text:(a.innerText||a.textContent||'').replace(/\\s+/g,' ').trim().slice(0,120),href:href}); if(out.length>=max)break;} return {success:true,url:location.href,title:document.title,links:out};}catch(e){return {success:false,error:String(e&&e.message||e)};}})()";
+                        let res = pv_br.with_tab(tab, |t| {
+                            let r = reply.clone();
+                            t.wv.eval_cb(&js, move |out| { let _ = r.send(wrap_js_result(out)); });
+                        });
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
+                        if res.is_none() {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                        }
+                    }
+                    "eval" => {
+                        let Some(js) = params["js"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                            let _ = reply.send(err("eval needs a 'js' string"));
+                            continue;
+                        };
+                        pv_br.bridge_eval(tab, js, reply.clone());
+                    }
+                    "wait" => {
+                        let selector = params["selector"].as_str().unwrap_or("");
+                        let text = params["text"].as_str().unwrap_or("");
+                        let timeout_ms = params["timeoutMs"].as_u64().unwrap_or(10000).clamp(0, 120_000);
+                        pv_br.bridge_wait(tab, selector, text, timeout_ms, reply.clone());
+                    }
+                    "zoom" => {
+                        let Some(target) = tab.or_else(|| pv_br.active_id()) else {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                            continue;
+                        };
+                        if let Some(v) = params["value"].as_f64() {
+                            pv_br.set_zoom_factor(Some(target), v);
+                        } else if let Some(d) = params["dir"].as_i64() {
+                            pv_br.zoom_tab(Some(target), d.clamp(-1, 1) as i32);
+                        }
+                        let zoom = pv_br.with_tab(Some(target), |t| t.wv.zoom()).unwrap_or(1.0);
+                        pv_br.mark_agent(Some(target));
+                        pv_br.push_state_soon();
+                        let _ = reply.send(ok(json!({ "success": true, "zoom": zoom })));
+                    }
+                    "find" => {
+                        let Some(target) = tab.or_else(|| pv_br.active_id()) else {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                            continue;
+                        };
+                        let (wv, fidx, ftotal) = {
+                            let s = pv_br.st.borrow();
+                            match s.tabs.iter().find(|t| t.id == target && t.kind == "web") {
+                                Some(t) => (t.wv.clone(), t.find_idx.clone(), t.find_total.clone()),
+                                None => {
+                                    let _ = reply.send(err("find needs a web tab (see desktop_preview action=tabs)"));
+                                    continue;
+                                }
+                            }
+                        };
+                        pv_br.mark_agent(Some(target));
+                        pv_br.push_state_soon();
+                        if params["close"].as_bool().unwrap_or(false) {
+                            wv.find_stop();
+                            fidx.set(0);
+                            ftotal.set(0);
+                            pv_br.mcp_find_query.borrow_mut().remove(&target);
+                            let _ = reply.send(ok(json!({ "success": true, "matches": 0, "index": 0 })));
+                        } else if let Some(q) = params["query"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                            let q = q.to_string();
+                            pv_br.mcp_find_query.borrow_mut().insert(target, q.clone());
+                            wv.find_ex(&q, true, false);
+                            let fidx2 = fidx.clone();
+                            let ftotal2 = ftotal.clone();
+                            let r = reply.clone();
+                            qt_ffi::timeout_once(Duration::from_millis(160), move || {
+                                let _ = r.send(ok(json!({ "success": true, "matches": ftotal2.get(), "index": fidx2.get() })));
+                            });
+                        } else {
+                            let q = pv_br.mcp_find_query.borrow().get(&target).cloned().unwrap_or_default();
+                            if q.is_empty() {
+                                let _ = reply.send(err("find next needs a prior query"));
+                                continue;
+                            }
+                            let next = params["next"].as_bool().unwrap_or(true);
+                            wv.find_ex(&q, next, false);
+                            let fidx2 = fidx.clone();
+                            let ftotal2 = ftotal.clone();
+                            let r = reply.clone();
+                            qt_ffi::timeout_once(Duration::from_millis(160), move || {
+                                let _ = r.send(ok(json!({ "success": true, "matches": ftotal2.get(), "index": fidx2.get() })));
+                            });
+                        }
+                    }
+                    "reader" => {
+                        pv_br.with_tab(tab, |t| { if t.kind == "web" { t.wv.eval(READER_JS); } });
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
+                        let _ = reply.send(ok(json!({ "success": true })));
+                    }
+                    "translate" => {
+                        let off = params["off"].as_bool().unwrap_or(false);
+                        let target_lang = params["lang"].as_str().unwrap_or("").trim().to_string();
+                        let cfg_lang = load_config()["lang"].as_str().unwrap_or("en").to_string();
+                        let lang = if !target_lang.is_empty() { target_lang } else if cfg_lang == "fa" { "fa".to_string() } else { "en".to_string() };
+                        pv_br.with_tab(tab, |t| {
+                            if t.kind == "web" {
+                                if off {
+                                    t.wv.eval_app("window.__hlTranslateRestore && window.__hlTranslateRestore()");
+                                } else {
+                                    let lang_json = serde_json::to_string(&lang).unwrap_or_else(|_| "\"en\"".into());
+                                    let nonce_json = serde_json::to_string(&t.ipc_nonce).unwrap_or_else(|_| "\"\"".into());
+                                    let js = format!("window.__hlIpcNonce = {nonce_json};\n{}", TRANSLATE_JS.replace("__HL_TARGET_LANG__", &lang_json));
+                                    t.wv.eval_app(&js);
+                                }
+                            }
+                        });
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
+                        let _ = reply.send(ok(json!({ "success": true })));
+                    }
+                    "bookmarks" => {
+                        let op = params["op"].as_str().unwrap_or("list");
+                        if op == "list" {
+                            let _ = reply.send(ok(json!({ "success": true, "bookmarks": browser_db::bookmarks_list()["items"] })));
+                            continue;
+                        }
+                        let url = params["url"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+                            .or_else(|| pv_br.with_tab(tab, |t| Some(t.url.borrow().clone())).flatten())
+                            .unwrap_or_default();
+                        if url.is_empty() || url == "about:blank" {
+                            let _ = reply.send(err("bookmarks add/remove needs a url"));
+                            continue;
+                        }
+                        let title = pv_br.with_tab(tab, |t| {
+                            let u = t.url.borrow();
+                            if u.as_str() == url { Some(t.title.borrow().clone()) } else { None }
+                        }).flatten().unwrap_or_default();
+                        let bookmarked = if op == "add" {
+                            if browser_db::bookmarks_contains(&url) { true } else { browser_db::bookmarks_toggle(&url, &title) }
+                        } else if op == "remove" {
+                            if browser_db::bookmarks_contains(&url) { browser_db::bookmarks_toggle(&url, &title); false } else { false }
+                        } else {
+                            let _ = reply.send(err("bookmarks op must be list|add|remove"));
+                            continue;
+                        };
+                        pv_br.mark_agent(tab);
+                        pv_br.push_state_soon();
+                        let _ = reply.send(ok(json!({ "success": true, "bookmarked": bookmarked })));
+                    }
+                    "history" => {
+                        let query = params["query"].as_str().unwrap_or("");
+                        let limit = params["limit"].as_u64().unwrap_or(20).clamp(1, 200) as usize;
+                        let mut h = browser_db::history_page(query, 0, limit);
+                        if let Some(obj) = h.as_object_mut() { obj.insert("success".into(), json!(true)); }
+                        let _ = reply.send(ok(h));
+                    }
+                    "downloads" => {
+                        let items: Vec<Value> = pv_br.downloads.borrow().entries.iter().map(|e| json!({
+                            "name": e["filename"].as_str().unwrap_or(""),
+                            "url": e["url"].as_str().unwrap_or(""),
+                            "state": e["state"].as_str().unwrap_or(""),
+                            "received": e["received"].as_u64().unwrap_or(0),
+                            "total": e["total"].as_u64().unwrap_or(0),
+                        })).collect();
+                        let _ = reply.send(ok(json!({ "success": true, "downloads": items })));
+                    }
+                    "tab_action" => {
+                        let Some(target) = tab.or_else(|| pv_br.active_id()) else {
+                            let _ = reply.send(err("no such preview tab (see desktop_preview action=tabs)"));
+                            continue;
+                        };
+                        let op = params["op"].as_str().unwrap_or("");
+                        match op {
+                            "pin" => pv_br.set_pinned(target, true),
+                            "unpin" => pv_br.set_pinned(target, false),
+                            "mute" => pv_br.mute_tab(target, Some(true)),
+                            "unmute" => pv_br.mute_tab(target, Some(false)),
+                            "duplicate" => {
+                                let info = pv_br.st.borrow().tabs.iter().find(|t| t.id == target)
+                                    .map(|t| (t.window_id, t.url.borrow().clone(), t.kind, t.private, t.container));
+                                if let Some((twid, url, kind, priv_f, ctx)) = info {
+                                    let tid2 = pv_br.add_tab_kind_in_win(twid, &url, kind, priv_f, false, if priv_f { 0 } else { ctx });
+                                    pv_br.select_in(twid, tid2);
+                                }
+                            }
+                            _ => {
+                                let _ = reply.send(err("tab_action op must be pin|unpin|mute|unmute|duplicate"));
+                                continue;
+                            }
+                        }
+                        pv_br.mark_agent(Some(target));
+                        pv_br.push_state_soon();
+                        let _ = reply.send(ok(json!({ "success": true })));
                     }
                     _ => {
                         let _ = reply.send(err("unknown preview bridge method"));
@@ -25478,6 +25986,19 @@ fn main() {
 mod tests {
     use super::*;
     use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn resolve_agent_target_plan() {
+        // No active tab: the explicit tab wins, nothing to restore.
+        assert_eq!(resolve_agent_target(None, None), (None, None));
+        assert_eq!(resolve_agent_target(None, Some(7)), (Some(7), None));
+        // Explicit tab that is the active tab: no restore needed.
+        assert_eq!(resolve_agent_target(Some(3), Some(3)), (Some(3), None));
+        // Explicit background tab: switch to it and restore the previous active afterwards.
+        assert_eq!(resolve_agent_target(Some(3), Some(9)), (Some(9), Some(3)));
+        // No explicit tab: act on the active tab, nothing to restore.
+        assert_eq!(resolve_agent_target(Some(3), None), (Some(3), None));
+    }
 
     #[test]
     fn identity_ua_chrome_win11() {

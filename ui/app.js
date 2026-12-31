@@ -472,6 +472,7 @@
       hibBtnTitle: 'Hibernated groups', hibGroups: 'Hibernated groups', hibSummary: '{g} groups · {t} tabs', hibEmpty: 'No hibernated groups',
       hibRestore: 'Restore', hibDelete: 'Delete hibernated group', hibHibernateAll: 'Hibernate all open groups',
       grpTabsCount: '{n} tabs', timeNow: 'just now', timeMin: '{n} min ago', timeHour: '{n} h ago', timeYesterday: 'yesterday',
+      agentOnPage: 'Agent',
     },
     fa: {
       appTitle: 'هرمس لایت',
@@ -697,6 +698,7 @@
       pwEncrypted: 'رمزها با GPG و keyring رمزنگاری شده‌اند', importCsv: 'وارد کردن CSV', pwGenerate: 'تولید رمز', editPassword: 'ویرایش',
       switchToTab: 'رفتن به زبانه', openLink: 'باز کردن نشانی', searchSuffix: 'جستجو با {engine}', editBookmark: 'ویرایش',
       zoomReset: 'بازنشانی زوم',
+      agentOnPage: 'ایجنت',
       savePasswordPrompt: 'رمز {host} ذخیره شود؟', save: 'ذخیره', neverSave: 'هرگز',
       savedPasswordsEmpty: 'هنوز رمزی ذخیره نشده — در سایتی وارد شو تا مرورگر هرمس پیشنهاد ذخیره بدهد.',
       passwordsTitle: 'مدیریت رمزها', searchPasswords: 'جستجو در رمزها', addPassword: 'افزودن رمز',
@@ -8142,8 +8144,24 @@
   }
   const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
   const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+  function tabAgent(tab) { return !!(tab && Date.now() < (tab.agentUntil || 0)); }
+  let pvAgentTimer = 0;
+  // Reschedule a single timeout to the nearest live `agentUntil` so the agent marker
+  // clears on time even when Rust sends no further state push after it expires.
+  function scheduleAgentExpiry() {
+    if (pvAgentTimer) { clearTimeout(pvAgentTimer); pvAgentTimer = 0; }
+    const now = Date.now();
+    let nearest = 0;
+    for (const t of (pvState.tabs || [])) {
+      const u = t.agentUntil || 0;
+      if (u > now && (nearest === 0 || u < nearest)) nearest = u;
+    }
+    if (nearest > 0) {
+      pvAgentTimer = setTimeout(() => { pvAgentTimer = 0; renderPvChrome(false); }, nearest - now + 20);
+    }
+  }
   function pvTabItem(tab, inSplit) {
-    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (tab.discarded ? ' discarded' : '') + (inSplit ? ' in-split' : ''));
+    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (tab.discarded ? ' discarded' : '') + (tabAgent(tab) ? ' agent' : '') + (inSplit ? ' in-split' : ''));
     item.dataset.tabId = String(tab.id);
     item.title = pvTabLabel(tab);
     const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
@@ -8246,6 +8264,14 @@
     $('#pv-chrome').classList.toggle('flat', filesMode || gitMode || newTabMode || internalPageMode);
     $('#pv-urlwrap').hidden = filesMode || gitMode;
     $('#pv-urlwrap').classList.toggle('private', !!(active && active.private));
+    const activeAgent = tabAgent(active);
+    $('#pv-urlwrap').classList.toggle('agent', activeAgent);
+    const agentTag = $('#pv-agent-tag');
+    if (agentTag) {
+      agentTag.hidden = !activeAgent;
+      if (activeAgent) agentTag.textContent = t('agentOnPage');
+    }
+    scheduleAgentExpiry();
     const splitBtn = $('#pv-split-btn');
     if (splitBtn) {
       const hasSplit = !!(active && active.split);
@@ -9627,9 +9653,11 @@
       lbl.textContent = '';
       pill.title = t('tabsSheet');
       pill.classList.remove('has-ctx');
+      pill.classList.remove('agent');
       pill.style.removeProperty('--ctx-color');
       return;
     }
+    pill.classList.toggle('agent', tabAgent(active));
     const label = pvTabLabel(active);
     lbl.textContent = label;
     favBox.textContent = '';

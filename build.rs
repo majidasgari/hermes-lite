@@ -55,6 +55,7 @@ fn build_qt() {
         "Qt6WaylandClient",
         "Qt6Network",
         "Qt6Core",
+        "Qt6Test",
         "stdc++",
     ] {
         println!("cargo:rustc-link-lib={lib}");

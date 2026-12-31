@@ -238,6 +238,7 @@ extern "C" {
     fn hq_wv_title(wv: *mut HqWebViewRaw, buf: *mut c_char, cap: usize);
     fn hq_wv_zoom(wv: *mut HqWebViewRaw) -> c_double;
     fn hq_wv_set_zoom(wv: *mut HqWebViewRaw, zoom: c_double);
+    fn hq_wv_mouse_click(wv: *mut HqWebViewRaw, css_x: c_double, css_y: c_double, kind: c_int) -> c_int;
     fn hq_wv_is_playing_audio(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_is_muted(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_set_muted(wv: *mut HqWebViewRaw, muted: c_int);
@@ -1389,6 +1390,10 @@ impl HqWebView {
     }
     pub fn zoom(&self) -> f64 { let p = self.ptr(); if p.is_null() { 1.0 } else { unsafe { hq_wv_zoom(p) } } }
     pub fn set_zoom(&self, z: f64) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_zoom(p, z) }; } }
+    pub fn mouse_click(&self, x: f64, y: f64, kind: i32) -> bool {
+        let p = self.ptr();
+        !p.is_null() && unsafe { hq_wv_mouse_click(p, x, y, kind) != 0 }
+    }
     pub fn is_playing_audio(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_playing_audio(p) != 0 } }
     pub fn is_muted(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_muted(p) != 0 } }
     pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }

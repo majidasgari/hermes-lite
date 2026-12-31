@@ -2461,7 +2461,7 @@ html[dir="rtl"] .md :not(pre) > code.ic { direction: ltr; unicode-bidi: isolate;
 html[dir="rtl"] .approval .what { direction: ltr; text-align: left; unicode-bidi: isolate; }
 
 /* ---------- preview pane browser chrome (HTML; pages are GTK WebKit behind it) ---------- */
-body { --pv-extra: 0px; --pv-sb: 0px; }
+body { --pv-extra: 0px; --pv-sb: 0px; --pv-agent: #3b82f6; }
 #pv-chrome {
   position: fixed;
   top: 46px;
@@ -2579,6 +2579,19 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-urlwrap.viewing #pv-address { opacity: 0; pointer-events: none; }
 #pv-urlwrap:not(.viewing) #pv-urlview { display: none; }
 #pv-urlwrap.private { border-style: dashed; }
+#pv-urlwrap.agent #pv-address {
+  border-color: var(--pv-agent);
+  box-shadow: 0 0 0 1px var(--pv-agent) inset;
+}
+#pv-urlwrap.agent:has(#pv-url-actions) #pv-address { padding-right: calc(84px + 48px); }
+#pv-agent-tag {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  inset-inline-end: 84px;
+  z-index: 3; font-size: 10px; line-height: 16px; padding: 0 6px;
+  border-radius: 8px; background: var(--pv-agent); color: #fff;
+  pointer-events: none; white-space: nowrap;
+}
+#pv-agent-tag[hidden] { display: none; }
 #pv-split-btn { position: relative; z-index: 2; margin-right: 2px; }
 #pv-urlwrap:has(#pv-split-btn:not([hidden])) #pv-address { padding-left: calc(10px + var(--url-lead-w, 54px)); }
 #pv-address {
@@ -2677,6 +2690,10 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 #pv-chrome.narrow #pv-tab-active.on {
   box-shadow: inset 0 -2px 0 var(--pv-accent-use, var(--accent, #1a73e8));
 }
+#pv-chrome.narrow #pv-tab-active.agent {
+  box-shadow: inset 0 -2px 0 var(--pv-agent);
+  background: color-mix(in srgb, var(--pv-agent) 18%, var(--pv-tab-active, var(--card)));
+}
 #pv-chrome.narrow #pv-tab-active.has-ctx::before {
   content: ''; position: absolute; top: 0; left: 7px; right: 7px; height: 3px;
   border-radius: 0 0 3px 3px; background: var(--ctx-color);
@@ -2694,6 +2711,19 @@ html[dir="rtl"] #pv-chrome { left: 10px; }
 }
 .pv-tab:hover { background: var(--pv-tabhover, color-mix(in srgb, var(--card) 72%, transparent)); }
 .pv-tab.active { background: var(--pv-tab-active, var(--card)); color: var(--pv-ink, var(--text)); }
+.pv-tab.agent {
+  box-shadow: inset 0 -2px 0 var(--pv-agent);
+  background: color-mix(in srgb, var(--pv-agent) 16%, var(--pv-tab-active, var(--card)));
+}
+.pv-tab.agent.active {
+  background: color-mix(in srgb, var(--pv-agent) 20%, var(--pv-tab-active, var(--card)));
+}
+body[data-theme="dark"] .pv-tab.agent {
+  background: color-mix(in srgb, var(--pv-agent) 22%, var(--pv-tab-active, var(--card)));
+}
+body[data-theme="dark"] .pv-tab.agent.active {
+  background: color-mix(in srgb, var(--pv-agent) 26%, var(--pv-tab-active, var(--card)));
+}
 .pv-split { display: inline-flex; align-items: center; gap: 2px; padding: 1px; height: 36px; box-sizing: border-box;
   border-radius: 9px; box-shadow: inset 0 0 0 1px var(--border); flex: 0 1 auto; min-width: 0; }
 .pv-split > .pv-tab { min-width: 0; }
@@ -2704,14 +2734,14 @@ body[data-theme="dark"] .pv-tab:hover { background: var(--pv-tabhover, color-mix
 body[data-palette="light"] #pv-chrome {
   --pv-frame: #d3e3fa; --pv-toolbar: #fff; --pv-tab: transparent; --pv-tabhover: #ecf3fd;
   --pv-tab-active: #fff; --pv-ink: #1f1f1f; --pv-ico: #5f6368; --pv-hover: #f1f3f4;
-  --pv-pill: #eef2fa; --pv-pill-line: transparent;
+  --pv-pill: #eef2fa; --pv-pill-line: transparent; --pv-agent: #3b82f6;
 }
 body[data-palette="light"] #pv-urlwrap:hover { background: #fff; border-color: transparent; }
 body[data-palette="light"] #pv-urlwrap:focus-within { background: #fff; border-color: #1a73e8; box-shadow: 0 0 0 2px #a8c7fa; }
 body[data-palette="dark"] #pv-chrome {
   --pv-frame: #202124; --pv-toolbar: #35363a; --pv-tab: transparent; --pv-tabhover: #2c2d31;
   --pv-tab-active: #35363a; --pv-ink: #e8eaed; --pv-ico: #e8eaed; --pv-hover: #47484d;
-  --pv-pill: #202124; --pv-pill-line: #3c4043;
+  --pv-pill: #202124; --pv-pill-line: #3c4043; --pv-agent: #3b82f6;
 }
 body[data-palette="dark"] #pv-urlwrap:hover { background: #292a2d; border-color: #5f6368; }
 body[data-palette="dark"] #pv-urlwrap:focus-within { background: #292a2d; border-color: #8ab4f8; box-shadow: 0 0 0 2px #3c4043; }
