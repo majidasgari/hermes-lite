@@ -147,6 +147,9 @@ const en = runPage('data-theme="light" data-window="browser"', '1280,820', `
     setErr({ url: 'https://openai.com', host: 'openai.com', category: 'proxy', code: -130, domain: 2, rawError: 'ERR_PROXY_CONNECTION_FAILED', isLocal: false });
     out.proxy = snap();
 
+    setErr({ url: 'http://127.0.0.1:8788/missing', host: '127.0.0.1', category: 'not_found', code: 404, domain: 7, rawError: 'HTTP 404 Not Found', isLocal: true });
+    out.notFound = snap();
+
     setErr({ url: 'http://127.0.0.1:8080/api', host: '127.0.0.1', category: 'refused', code: -102, domain: 2, rawError: 'ERR_CONNECTION_REFUSED', isLocal: true });
     out.refusedLocal = snap();
 
@@ -197,6 +200,15 @@ assert.strictEqual(en.refusedLocal.proxyHidden, true, 'localhost hides proxy tog
 assert.strictEqual(en.ssl.title, 'Connection is not secure');
 assert.strictEqual(en.blocked.title, 'This page was blocked');
 assert.strictEqual(en.blocked.adblockHidden, false);
+
+// 404: the server answered, only the address is missing — its own page, no proxy hints.
+assert.strictEqual(en.notFound.cat, 'not_found');
+assert.strictEqual(en.notFound.title, 'Page not found (404)');
+assert(en.notFound.desc.includes('127.0.0.1'));
+assert(en.notFound.desc.includes('up'), '404 copy says the server itself is up');
+assert.strictEqual(en.notFound.proxyHidden, true, '404 hides the proxy toggle');
+assert(en.notFound.tech.includes('HTTP 404 Not Found'), '404 details carry a clean HTTP status line');
+assert(!/<strong>|\$1/.test(en.notFound.tech), 'no raw HTML template in the technical details');
 
 // 2) Persian RTL docked narrow pane (360px): no overflow + Persian copy.
 const fa = runPage('data-theme="dark"', '900,720', `

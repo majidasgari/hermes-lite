@@ -5940,6 +5940,52 @@ struct PvLoadError {
     fallback_http_url: String,
 }
 
+/// Return one plain line of technical text from the raw error Qt/Chromium reported.
+///
+/// An HTTP-status failure (`domain == 7`) arrives as a localized template that still holds
+/// HTML tags and a `$1` slot for the address; printing it verbatim put
+/// `Error: No webpage was found for the web address: <strong>$1</strong>` into the details
+/// panel. Those answers get a clean `HTTP 404 Not Found` line instead (the URL is already
+/// shown on the card), and every other error loses any stray markup or placeholder too.
+fn clean_raw_error(domain: i32, code: i32, raw: &str) -> String {
+    if domain == 7 {
+        let reason = match code {
+            400 => "Bad Request",
+            401 => "Unauthorized",
+            403 => "Forbidden",
+            404 => "Not Found",
+            410 => "Gone",
+            429 => "Too Many Requests",
+            500 => "Internal Server Error",
+            502 => "Bad Gateway",
+            503 => "Service Unavailable",
+            504 => "Gateway Timeout",
+            _ => "",
+        };
+        return if reason.is_empty() {
+            format!("HTTP {code}")
+        } else {
+            format!("HTTP {code} {reason}")
+        };
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let cleaned: String = out
+        .replace("$1", "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.is_empty() { raw.trim().to_string() } else { cleaned }
+}
+
 fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Option<PvLoadError> {
     let raw_upper = raw_error.to_ascii_uppercase();
     if code == -3 || raw_upper.contains("ERR_ABORTED") {
@@ -5996,6 +6042,8 @@ fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Op
         || raw_upper.contains("ERR_SSL_")
     {
         "ssl"
+    } else if domain == 7 && matches!(code, 404 | 410) {
+        "not_found"
     } else if domain == 7
         || domain == 4
         || matches!(code, -310 | -321)
@@ -6020,7 +6068,7 @@ fn classify_load_error(url: &str, domain: i32, code: i32, raw_error: &str) -> Op
         category,
         code,
         domain,
-        raw_error: raw_error.to_string(),
+        raw_error: clean_raw_error(domain, code, raw_error),
         is_local,
         fallback_http_url: String::new(),
     })
@@ -8294,6 +8342,11 @@ impl VaultShared {
                     if e.code == "VAULT_NOT_RUNNING" {
                         self.clear_client();
                     }
+                    if e.code == "VAULT_LOCKED" {
+                        // Remember the lock so the status card flips to «قفل است» right away
+                        // instead of waiting for the next claim.
+                        self.set_unlocked(client.port, Some(false));
+                    }
                     return Err(e);
                 }
             }
@@ -10204,7 +10257,25 @@ fn vault_sync_status_payload(shared: &VaultShared, cfg: &Value) -> Value {
     } else {
         match shared.ensure_client() {
             Ok(client) => {
-                if client.unlocked == Some(false) {
+                // The cached flag came from the last claim: a claim made while the vault was
+                // locked stays `Some(false)` after the user types the password in the desktop
+                // app, and the card then says «گاوصندوق قفل است» forever. While it says locked,
+                // ask one cheap bridge route and clear the flag as soon as the vault answers.
+                let mut locked = client.unlocked == Some(false);
+                if locked {
+                    match shared.vault_call("GET", "/api/notes/folders", None) {
+                        Ok(_) => {
+                            locked = false;
+                            shared.set_unlocked(client.port, Some(true));
+                        }
+                        Err(e) if e.code == "NOTE_UNAVAILABLE" => {
+                            locked = false;
+                            shared.set_unlocked(client.port, Some(true));
+                        }
+                        Err(_) => {}
+                    }
+                }
+                if locked {
                     "locked".to_string()
                 } else if error == "BRIDGE_MISSING" {
                     "bridge_missing".to_string()
@@ -26898,6 +26969,23 @@ Match host foo
 
         let http = classify_load_error("https://example.com", 7, 502, "Bad Gateway").unwrap();
         assert_eq!(http.category, "http");
+        assert_eq!(http.raw_error, "HTTP 502 Bad Gateway");
+
+        // A 404 is its own page: the server answered, only the address is missing.
+        let not_found = classify_load_error(
+            "http://127.0.0.1:8788/",
+            7,
+            404,
+            "No webpage was found for the web address: <strong>$1</strong>",
+        )
+        .unwrap();
+        assert_eq!(not_found.category, "not_found");
+        assert_eq!(not_found.raw_error, "HTTP 404 Not Found");
+        assert!(not_found.is_local);
+        assert_eq!(
+            classify_load_error("https://example.com/gone", 7, 410, "").unwrap().category,
+            "not_found"
+        );
 
         let blocked = classify_load_error("https://ads.example.com", 1, -20, "ERR_BLOCKED_BY_CLIENT").unwrap();
         assert_eq!(blocked.category, "blocked");
