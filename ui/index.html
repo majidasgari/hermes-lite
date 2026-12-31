@@ -585,6 +585,36 @@
             <input id="pbs-spellcheck" type="checkbox">
           </label>
         </div>
+        <div class="pbs-card">
+          <label class="pbs-row">
+            <span data-i18n="memorySaverSetting">Memory Saver (sleep inactive tabs)</span>
+            <input id="pbs-mem-saver" type="checkbox">
+          </label>
+          <label class="pbs-row">
+            <span data-i18n="memorySaverMinutes">Sleep tabs after inactivity</span>
+            <select id="pbs-mem-minutes">
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="60">60 min</option>
+              <option value="120">2 hours</option>
+            </select>
+          </label>
+          <label class="pbs-row pbs-row-col">
+            <span data-i18n="memorySaverExclude">Keep these sites active (comma-separated domains)</span>
+            <input id="pbs-mem-exclude" type="text" dir="ltr" placeholder="mail.google.com, localhost">
+          </label>
+        </div>
+        <div class="pbs-card">
+          <div class="pbs-app-head" data-i18n="customSearchTitle">Custom search engines &amp; shortcuts</div>
+          <div class="pbs-note" data-i18n="customSearchHint">Type a shortcut + space in the address bar (e.g. gh hermes or @wiki rust).</div>
+          <div id="pbs-cse-list"></div>
+          <div class="pbs-cse-add">
+            <input id="pbs-cse-name" type="text" placeholder="Name" data-i18n-ph="cseNamePh">
+            <input id="pbs-cse-kw" type="text" dir="ltr" placeholder="Keyword" data-i18n-ph="cseKwPh">
+            <input id="pbs-cse-url" type="text" dir="ltr" placeholder="https://example.com/search?q=%s">
+            <button class="pb-btn" id="pbs-cse-add" type="button" data-i18n="addBtn">Add</button>
+          </div>
+        </div>
       </div>
       <div class="pbs-pane" id="pbs-pane-appearance" hidden>
         <div class="pbs-card pbs-app-card">

@@ -240,6 +240,8 @@ int hq_wv_is_muted(HqWebView *wv);
 void hq_wv_set_muted(HqWebView *wv, int muted);
 void hq_wv_set_js_popups(HqWebView *wv, int allow);
 void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked);
+void hq_wv_set_lifecycle(HqWebView *wv, int state); /* 0=Active, 1=Frozen, 2=Discarded */
+int hq_wv_lifecycle(HqWebView *wv);
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);
 void hq_wv_focus(HqWebView *wv);
 void hq_wv_find(HqWebView *wv, const char *q, int forward);

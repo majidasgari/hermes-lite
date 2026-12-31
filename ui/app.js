@@ -352,6 +352,15 @@
       widthLabel: 'Text width', widthComfortable: 'Comfortable', widthWide: 'Wide', widthFull: 'Full',
       autoCollapse: 'Auto-collapse thinking', steerSetting: 'Send immediately while replying (steer)',
       dotRingSetting: 'Ring around chat dots', showProviderSetting: 'Show provider name next to the model', hoverTimesSetting: 'Show chat times only on hover', dotModeSetting: 'Chat dots', dotModeColor: 'Coloured', dotModeMono: 'One colour', dotModeWorkColor: 'Coloured, working only', dotModeWorkMono: 'One colour, working only', dotModeOff: 'Off', resumeLastSetting: 'Reopen the last chat on launch', savedSessionSetting: 'Restore Hermes Browser tabs from the last session',
+      spellCheckSetting: 'Check spelling in text fields',
+      memorySaverSetting: 'Memory Saver (sleep inactive tabs)',
+      memorySaverMinutes: 'Sleep tabs after inactivity',
+      memorySaverExclude: 'Keep these sites active (comma-separated domains)',
+      sleepTab: 'Sleep tab',
+      sleepingTabTitle: 'Sleeping — click to wake',
+      customSearchTitle: 'Custom search engines & shortcuts',
+      customSearchHint: 'Type a shortcut + space in the address bar (e.g. gh hermes or @wiki rust).',
+      cseNamePh: 'Name', cseKwPh: 'Keyword', addBtn: 'Add',
       effect: 'Background effect', effectNone: 'Off', effectSnow: 'Snow', effectGalaxy: 'Galaxy', effectRain: 'Rain', effectFireflies: 'Fireflies', effectAquarium: 'Aquarium', effectMusic: 'Music waves', effectMusicWater: 'Music waves on water', effectTide: 'Tide', effectPour: 'Pouring water', effectWater: 'Full water', waterColor: 'Water colour', waterReset: 'Default', sideTex: 'Sidebar material', sideTexNone: 'Plain', sideTexMetal: 'Brushed metal', sideTexPaper: 'Paper', sideTexFabric: 'Fabric', sideTexStone: 'Marble', sideTexWood: 'Wood', sideTexLeather: 'Leather', sideTexGlass: 'Glass', sideTexVelvet: 'Velvet', titlePos: 'Header title', titlePosStart: 'Beside the icon', titlePosCenter: 'Centered', titlePosOff: 'None', titleLogo: 'Logo in the header', titleText: 'Title text', titleTextPh: 'Default', bgTitle: 'Background image', bgPick: 'Choose image…', bgClear: 'Remove', bgOpacity: 'Image opacity', bgScope: 'Image coverage', bgScopeChat: 'Chat only', bgScopeSide: 'Chat and chat list', bgScopeWindow: 'Whole window (with header)', accentColor: 'Accent color', accentReset: 'Theme default', accentCustom: 'Custom colour', secAppearance: 'Appearance', secLanguage: 'Language & greeting', secChatList: 'Chat list', secBehaviour: 'Behaviour', searchEngine: 'Default search engine', secColors: 'Colours',
       grpThemeType: 'Theme & typography', grpHeaderSide: 'Header & sidebar', grpBgEffects: 'Background & effects', grpAccents: 'Theme accents', grpChatColors: 'Chat topic colours', grpProjects: 'Projects', grpIndicators: 'Indicators & display', grpStartup: 'Startup & session', grpChatSearch: 'Chat & search', grpVoiceAudio: 'Voice & audio', grpFolders: 'Indexed folders', grpShortcuts: 'Global shortcuts', grpProxyRouting: 'Routing & proxy',
       turboSetting: 'Turbo mode (auto-approve without asking)',
@@ -728,6 +737,15 @@
       widthLabel: 'عرض متن', widthComfortable: 'راحت', widthWide: 'پهن', widthFull: 'تمام‌عرض',
       autoCollapse: 'جمع‌کردن خودکار تفکر', steerSetting: 'ارسال فوری حین پاسخ (راهنمایی)',
       dotRingSetting: 'حلقه دور دایره‌های گفتگو', showProviderSetting: 'نمایش نام پروایدر کنار مدل', hoverTimesSetting: 'نمایش ساعت گفتگوها فقط با هاور', dotModeSetting: 'دایره‌ی گفتگوها', dotModeColor: 'رنگی', dotModeMono: 'تک‌رنگ', dotModeWorkColor: 'رنگی، فقط برای در حال کار', dotModeWorkMono: 'تک‌رنگ، فقط برای در حال کار', dotModeOff: 'غیرفعال', resumeLastSetting: 'باز کردن آخرین گفتگو هنگام باز شدن پنجره', savedSessionSetting: 'بازگردانی تب‌های مرورگر هرمس از سشن قبل',
+      spellCheckSetting: 'بررسی املا در فیلدهای متنی',
+      memorySaverSetting: 'ذخیره‌ساز حافظه (خواباندن تب‌های غیرفعال)',
+      memorySaverMinutes: 'زمان بیکاری برای خواباندن تب',
+      memorySaverExclude: 'سایت‌هایی که همیشه بیدار بمانند (جداشده با ویرگول)',
+      sleepTab: 'خواباندن تب',
+      sleepingTabTitle: 'در خواب — برای بیدار کردن کلیک کنید',
+      customSearchTitle: 'موتورهای جستجوی سفارشی و میان‌برها',
+      customSearchHint: 'میان‌بر + فاصله را در نوار آدرس تایپ کنید (مثلاً gh hermes یا ‎@wiki rust).',
+      cseNamePh: 'نام', cseKwPh: 'میان‌بر', addBtn: 'افزودن',
       effect: 'جلوهٔ پس‌زمینه', effectNone: 'خاموش', effectSnow: 'برف', effectGalaxy: 'کهکشان', effectRain: 'باران', effectFireflies: 'شب‌تاب', effectAquarium: 'تنگ آب', effectMusic: 'موج موسیقی', effectMusicWater: 'موج موسیقی روی آب', effectTide: 'جزر و مد', effectPour: 'پارچ آب', effectWater: 'آب کامل', waterColor: 'رنگ آب', waterReset: 'پیش‌فرض', sideTex: 'جنس پس‌زمینهٔ سایدبار', sideTexNone: 'ساده', sideTexMetal: 'فلز صیقل‌خورده', sideTexPaper: 'کاغذ', sideTexFabric: 'پارچه', sideTexStone: 'سنگ مرمر', sideTexWood: 'چوب', sideTexLeather: 'چرم', sideTexGlass: 'شیشه', sideTexVelvet: 'مخمل', titlePos: 'عنوان در هدر', titlePosStart: 'کنار آیکون', titlePosCenter: 'وسط', titlePosOff: 'بدون عنوان', titleLogo: 'نمایش لوگو در هدر', titleText: 'متن عنوان', titleTextPh: 'پیش‌فرض', bgTitle: 'تصویر پس‌زمینه', bgPick: 'انتخاب تصویر…', bgClear: 'حذف', bgOpacity: 'شفافیت تصویر', bgScope: 'جاهای تصویر', bgScopeChat: 'فقط بخش چت', bgScopeSide: 'بخش چت و لیست گفتگوها', bgScopeWindow: 'کل پنجره (با هدر)', accentColor: 'رنگ اکسنت', accentReset: 'پیش‌فرض تم', accentCustom: 'رنگ دلخواه', secAppearance: 'ظاهر', secLanguage: 'زبان و نام', secChatList: 'لیست گفتگوها', secBehaviour: 'رفتار', searchEngine: 'موتور جستجوی پیش‌فرض', secColors: 'رنگ‌ها',
       grpThemeType: 'پوسته و تایپوگرافی', grpHeaderSide: 'هدر و سایدبار', grpBgEffects: 'پس‌زمینه و جلوه‌ها', grpAccents: 'رنگ‌های اصلی', grpChatColors: 'رنگ‌بندی موضوعی گفتگوها', grpProjects: 'پروژه‌ها', grpIndicators: 'نشانگرها و نمایش', grpStartup: 'شروع و نشست', grpChatSearch: 'گفتگو و جستجو', grpVoiceAudio: 'صدا و گفتار', grpFolders: 'پوشه‌های ایندکس‌شده', grpShortcuts: 'میان‌برهای سراسری', grpProxyRouting: 'مسیریابی و پروکسی',
       turboSetting: 'حالت توربو (تأیید خودکار بدون پرسش)',
@@ -7720,6 +7738,9 @@
     items.push({ label: t('closeTabsRight') || 'Close tabs to the right', onClick: () => send({ cmd: 'pv_close_tabs_right', tab: tab.id }) });
     if (tab.kind === 'web') {
       items.push({ label: t(tab.muted ? 'unmuteTab' : 'muteTab'), onClick: () => send({ cmd: 'pv_mute_tab', tab: tab.id, muted: !tab.muted }) });
+      if (!tab.active && !tab.discarded && !tab.unloaded) {
+        items.push({ label: t('sleepTab') || 'Sleep tab', onClick: () => send({ cmd: 'pv_discard_tab', tab: tab.id }) });
+      }
     }
     const otherWins = (pvState.windows || []).filter((w) => w.id !== pvWindowId && (w.open || w.main));
     const canDetach = pvCanDetachTab();
@@ -7924,7 +7945,7 @@
       (collapsed ? 'M3.6 2 6.4 5 3.6 8' : 'M2 3.6 5 6.4 8 3.6') + '"/></svg>';
   }
   function pvVtabItem(tab, inSplit) {
-    const item = el('div', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (inSplit ? ' in-split' : ''));
+    const item = el('div', 'pv-vtab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (tab.discarded ? ' discarded' : '') + (inSplit ? ' in-split' : ''));
     item.setAttribute('role', 'button');
     item.tabIndex = 0;
     item.dataset.tabId = String(tab.id);
@@ -8038,7 +8059,7 @@
   const RELOAD_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.6v2.8h-2.8"/></svg>';
   const STOP_LOAD_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
   function pvTabItem(tab, inSplit) {
-    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (inSplit ? ' in-split' : ''));
+    const item = el('div', 'pv-tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.private ? ' private' : '') + (tab.unloaded ? ' unloaded' : '') + (tab.discarded ? ' discarded' : '') + (inSplit ? ' in-split' : ''));
     item.dataset.tabId = String(tab.id);
     item.title = pvTabLabel(tab);
     const tc = !tab.private && tab.kind === 'web' && tab.container > 0 ? pvContainer(tab.container) : null;
@@ -10858,9 +10879,62 @@
   window.__vaultSyncStatus = (st) => {
     renderVaultSyncStatus(st);
   };
+  const DEFAULT_CUSTOM_SEARCH_ENGINES = [
+    { name: 'GitHub', keyword: 'gh', url: 'https://github.com/search?q=%s' },
+    { name: 'YouTube', keyword: 'yt', url: 'https://www.youtube.com/results?search_query=%s' },
+    { name: 'Wikipedia', keyword: 'wiki', url: 'https://en.wikipedia.org/wiki/Special:Search?search=%s' },
+  ];
+  function getCustomSearchEngines() {
+    return Array.isArray(config.customSearchEngines) ? config.customSearchEngines : DEFAULT_CUSTOM_SEARCH_ENGINES.slice();
+  }
+  function renderCustomSearchEngines() {
+    const list = $('#pbs-cse-list');
+    const sel = $('#pbs-search');
+    const engines = getCustomSearchEngines();
+    if (sel) {
+      [...sel.querySelectorAll('option[data-custom]')].forEach((o) => o.remove());
+      for (const eng of engines) {
+        if (!eng || !eng.keyword || !eng.url) continue;
+        const opt = document.createElement('option');
+        opt.value = 'custom:' + eng.keyword;
+        opt.textContent = (eng.name || eng.keyword) + ' (' + eng.keyword + ')';
+        opt.dataset.custom = '1';
+        sel.appendChild(opt);
+      }
+      sel.value = config.searchEngine || 'google';
+    }
+    if (!list) return;
+    list.innerHTML = '';
+    engines.forEach((eng, idx) => {
+      const row = el('div', 'pbs-cse-row');
+      const nameEl = el('span', '', eng.name || eng.keyword);
+      const kwEl = el('span', 'pbs-cse-kw', eng.keyword);
+      const urlEl = el('span', 'pbs-cse-url', eng.url);
+      const del = el('button', 'pb-btn', '×');
+      del.type = 'button';
+      del.onclick = () => {
+        const next = getCustomSearchEngines().filter((_, i) => i !== idx);
+        config.customSearchEngines = next;
+        send({ cmd: 'pv_set_config_key', key: 'customSearchEngines', value: next });
+        renderCustomSearchEngines();
+      };
+      row.appendChild(nameEl);
+      row.appendChild(kwEl);
+      row.appendChild(urlEl);
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
   function syncBrowserSettingsControls() {
     const s = $('#pbs-search');
     if (s) s.value = config.searchEngine || 'google';
+    const ms = $('#pbs-mem-saver');
+    if (ms) ms.checked = config.memorySaver !== false;
+    const mm = $('#pbs-mem-minutes');
+    if (mm) mm.value = String(config.memorySaverMinutes || 30);
+    const me = $('#pbs-mem-exclude');
+    if (me) me.value = config.memorySaverExclude || '';
+    renderCustomSearchEngines();
     const ss = $('#pbs-session');
     if (ss) ss.checked = config.savedSession !== false;
     const bm = $('#pbs-bmbar');
@@ -11345,6 +11419,27 @@
   if (dlaEl) dlaEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'downloadAskWhere', value: e.target.checked });
   const spcEl = $('#pbs-spellcheck');
   if (spcEl) spcEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'spellCheck', value: e.target.checked });
+  const msEl = $('#pbs-mem-saver');
+  if (msEl) msEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'memorySaver', value: e.target.checked });
+  const mmEl = $('#pbs-mem-minutes');
+  if (mmEl) mmEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'memorySaverMinutes', value: Number(e.target.value) || 30 });
+  const meEl = $('#pbs-mem-exclude');
+  if (meEl) meEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'memorySaverExclude', value: e.target.value });
+  const cseAddEl = $('#pbs-cse-add');
+  if (cseAddEl) cseAddEl.onclick = () => {
+    const name = ($('#pbs-cse-name')?.value || '').trim();
+    const kw = ($('#pbs-cse-kw')?.value || '').trim().toLowerCase().replace(/^@+/, '');
+    const url = ($('#pbs-cse-url')?.value || '').trim();
+    if (!kw || !url || !/^https?:\/\//i.test(url)) return;
+    const next = getCustomSearchEngines().filter((x) => (x.keyword || '').toLowerCase() !== kw);
+    next.push({ name: name || kw, keyword: kw, url });
+    config.customSearchEngines = next;
+    send({ cmd: 'pv_set_config_key', key: 'customSearchEngines', value: next });
+    if ($('#pbs-cse-name')) $('#pbs-cse-name').value = '';
+    if ($('#pbs-cse-kw')) $('#pbs-cse-kw').value = '';
+    if ($('#pbs-cse-url')) $('#pbs-cse-url').value = '';
+    renderCustomSearchEngines();
+  };
   const dlPickEl = $('#pbs-dl-pick');
   if (dlPickEl) dlPickEl.onclick = () => send({ cmd: 'pv_download_pick_dir' });
   const abUpdEl = $('#pbs-ab-update');

@@ -3523,6 +3523,21 @@ void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked) {
         wv->impl.page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, blocked != 0);
     }
 }
+void hq_wv_set_lifecycle(HqWebView *wv, int state) {
+    if (!wv || !wv->impl.page) return;
+    QWebEnginePage::LifecycleState st = QWebEnginePage::LifecycleState::Active;
+    if (state == 1) st = QWebEnginePage::LifecycleState::Frozen;
+    else if (state == 2) st = QWebEnginePage::LifecycleState::Discarded;
+    wv->impl.page->setLifecycleState(st);
+}
+int hq_wv_lifecycle(HqWebView *wv) {
+    if (!wv || !wv->impl.page) return 0;
+    switch (wv->impl.page->lifecycleState()) {
+        case QWebEnginePage::LifecycleState::Frozen: return 1;
+        case QWebEnginePage::LifecycleState::Discarded: return 2;
+        default: return 0;
+    }
+}
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a) {
     if (wv && wv->impl.page) wv->impl.page->setBackgroundColor(QColor(r, g, b, a));
 }

@@ -3955,6 +3955,109 @@ fn search_url(query: &str, engine: &str) -> String {
     format!("{base}{}", launcher::percent_encode(query))
 }
 
+fn default_custom_search_engines() -> Vec<Value> {
+    vec![
+        json!({ "name": "GitHub", "keyword": "gh", "url": "https://github.com/search?q=%s" }),
+        json!({ "name": "YouTube", "keyword": "yt", "url": "https://www.youtube.com/results?search_query=%s" }),
+        json!({ "name": "Wikipedia", "keyword": "wiki", "url": "https://en.wikipedia.org/wiki/Special:Search?search=%s" }),
+    ]
+}
+
+fn custom_search_engines_from_cfg(cfg: &Value) -> Vec<Value> {
+    match cfg["customSearchEngines"].as_array() {
+        Some(arr) => arr.clone(),
+        None => default_custom_search_engines(),
+    }
+}
+
+fn format_search_template(template: &str, query: &str) -> String {
+    let enc = launcher::percent_encode(query);
+    if template.contains("%s") {
+        template.replace("%s", &enc)
+    } else {
+        format!("{template}{enc}")
+    }
+}
+
+fn search_url_with_cfg(query: &str, engine: &str, cfg: &Value) -> String {
+    if let Some(kw) = engine.strip_prefix("custom:") {
+        let kw_low = kw.trim().to_ascii_lowercase();
+        for entry in custom_search_engines_from_cfg(cfg) {
+            let e_kw = entry["keyword"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+            let e_url = entry["url"].as_str().unwrap_or("").trim();
+            if !e_kw.is_empty() && !e_url.is_empty() && e_kw == kw_low {
+                return format_search_template(e_url, query);
+            }
+        }
+    }
+    search_url(query, engine)
+}
+
+fn resolve_keyword_search(input: &str, cfg: &Value) -> Option<(String, String)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (first, rest) = trimmed.split_once(char::is_whitespace)?;
+    let query = rest.trim();
+    if query.is_empty() {
+        return None;
+    }
+    let kw = first.strip_prefix('@').unwrap_or(first).to_ascii_lowercase();
+    if kw.is_empty() {
+        return None;
+    }
+    for entry in custom_search_engines_from_cfg(cfg) {
+        let e_kw = entry["keyword"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+        let e_url = entry["url"].as_str().unwrap_or("").trim();
+        let e_name = entry["name"].as_str().unwrap_or(&e_kw).trim();
+        if !e_kw.is_empty() && !e_url.is_empty() && e_kw == kw {
+            return Some((e_name.to_string(), format_search_template(e_url, query)));
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tab_should_auto_discard(
+    kind: &str,
+    active: bool,
+    in_split: bool,
+    pinned: bool,
+    unloaded: bool,
+    discarded: bool,
+    playing_audio: bool,
+    in_pip: bool,
+    url: &str,
+    exclude_csv: &str,
+    last_active_at: i64,
+    now: i64,
+    threshold_secs: i64,
+) -> bool {
+    if kind != "web" || active || in_split || pinned || unloaded || discarded || playing_audio || in_pip {
+        return false;
+    }
+    if url.is_empty() || url == "about:blank" || url.starts_with("hermes://") {
+        return false;
+    }
+    if threshold_secs <= 0 || now - last_active_at < threshold_secs {
+        return false;
+    }
+    let host = url_host(url).to_ascii_lowercase();
+    if !host.is_empty() && !exclude_csv.trim().is_empty() {
+        for raw in exclude_csv.split(|c: char| c == ',' || c == '\n' || c == '\r' || c == ';') {
+            let pat = raw.trim().trim_start_matches("*.").to_ascii_lowercase();
+            if pat.is_empty() {
+                continue;
+            }
+            if host == pat || host.ends_with(&format!(".{pat}")) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn is_local_or_private_host(host: &str) -> bool {
     let low = host.to_ascii_lowercase();
     if low == "localhost" || low == "0.0.0.0" || low == "[::1]" {
@@ -4076,8 +4179,9 @@ fn normalize_url(raw: &str) -> String {
             return format!("http://{v}");
         }
     }
-    let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
-    search_url(v, &engine)
+    let cfg = load_config();
+    let engine = cfg["searchEngine"].as_str().unwrap_or("google").to_string();
+    search_url_with_cfg(v, &engine, &cfg)
 }
 
 fn percent_decode_path(s: &str) -> String {
@@ -5940,6 +6044,10 @@ struct PvTab {
     find_idx: Rc<Cell<u32>>,
     /// True for lazily restored tabs that have not yet loaded their URL.
     unloaded: Cell<bool>,
+    /// True when Memory Saver (or manual Sleep tab) has discarded this tab's renderer page.
+    discarded: Cell<bool>,
+    /// Epoch seconds when this tab was last selected/active.
+    last_active_at: Cell<i64>,
     /// Browser container id (0 = no container; always 0 for private and built-in panels).
     container: u64,
     /// Tab group id (0 = no group; always 0 for private and pinned tabs).
@@ -12639,7 +12747,14 @@ impl PreviewCtl {
                     let _ = self.open_local_path(&local_path);
                     return true;
                 }
-                let url = normalize_url(raw);
+                let url = {
+                    let cfg = load_config();
+                    if let Some((_name, kw_url)) = resolve_keyword_search(raw, &cfg) {
+                        kw_url
+                    } else {
+                        normalize_url(raw)
+                    }
+                };
                 if !url.is_empty() {
                     if msg["new_tab"].as_bool().unwrap_or(false) { self.open_url_in(win_id, &url, true); }
                     else if let Some(id) = self.active_id_in(win_id) { self.load_tab(id, &url); if win_id == 0 { self.show(); } }
@@ -12722,6 +12837,11 @@ impl PreviewCtl {
                     for cid in to_close { self.close_tab(cid); }
                 }
             }
+            "pv_discard_tab" => {
+                if let Some(tid) = msg["tab"].as_u64() {
+                    self.discard_tab(tid);
+                }
+            }
             "pv_stop" => { self.with_tab(self.active_id_in(win_id), |t| if t.kind == "web" { t.wv.stop(); }); }
             "pv_reload" => { let _ = self.nav_tab(self.active_id_in(win_id), "reload"); }
             "pv_reload_hard" => {
@@ -12746,8 +12866,9 @@ impl PreviewCtl {
             "pv_error_search" => {
                 let q = msg["query"].as_str().unwrap_or("").trim();
                 if !q.is_empty() {
-                    let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
-                    let url = search_url(q, &engine);
+                let cfg = load_config();
+                let engine = cfg["searchEngine"].as_str().unwrap_or("google").to_string();
+                let url = search_url_with_cfg(q, &engine, &cfg);
                     if let Some(id) = self.active_id_in(win_id) {
                         self.load_tab(id, &url);
                         if win_id == 0 { self.show(); }
@@ -12983,6 +13104,10 @@ impl PreviewCtl {
                 let allowed = matches!(
                     key,
                     "searchEngine"
+                        | "customSearchEngines"
+                        | "memorySaver"
+                        | "memorySaverMinutes"
+                        | "memorySaverExclude"
                         | "savedSession"
                         | "pvVertical"
                         | "pvVtabCollapsed"
@@ -15792,6 +15917,7 @@ impl PreviewCtl {
                     "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
                     "pinned": t.pinned,
                     "unloaded": t.unloaded.get(),
+                    "discarded": t.discarded.get(),
                     "playingAudio": t.kind == "web" && t.wv.is_playing_audio(),
                     "muted": t.kind == "web" && t.wv.is_muted(),
                     "favicon": fav,
@@ -16044,6 +16170,7 @@ impl PreviewCtl {
                             "bookmarked": t.kind == "web" && bm_urls.contains(tab_url.as_str()),
                             "pinned": t.pinned,
                             "unloaded": t.unloaded.get(),
+                            "discarded": t.discarded.get(),
                             "playingAudio": t.kind == "web" && t.wv.is_playing_audio(),
                             "muted": t.kind == "web" && t.wv.is_muted(),
                             "favicon": fav,
@@ -18445,10 +18572,15 @@ impl PreviewCtl {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == id && t.window_id == win_id).map(|t| {
                 let was_unloaded = t.unloaded.replace(false);
-                (t.wv.clone(), t.kind, was_unloaded, t.url.borrow().clone())
+                let was_discarded = t.discarded.replace(false);
+                t.last_active_at.set(unix_secs_now() as i64);
+                (t.wv.clone(), t.kind, was_unloaded, was_discarded, t.url.borrow().clone())
             })
         };
-        let Some((wv, kind, was_unloaded, url)) = info else { return; };
+        let Some((wv, kind, was_unloaded, was_discarded, url)) = info else { return; };
+        if was_discarded {
+            wv.set_lifecycle(0);
+        }
         dw.host.set_active_webview(&wv);
         if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
             if let Some(site) = local_site_url(&url) {
@@ -19369,6 +19501,90 @@ impl PreviewCtl {
             t.wv.set_bg(r, g, b, a);
         }
     }
+    fn discard_tab(&self, id: u64) {
+        let wv = {
+            let s = self.st.borrow();
+            let active_in_win = |win_id: u64| {
+                if win_id == 0 {
+                    s.active
+                } else {
+                    self.extra_wins.borrow().iter().find(|w| w.id == win_id).map(|w| w.active.get()).unwrap_or(0)
+                }
+            };
+            s.tabs.iter().find(|t| t.id == id && t.kind == "web").and_then(|t| {
+                if t.id == active_in_win(t.window_id) || t.unloaded.get() || t.discarded.get() {
+                    return None;
+                }
+                let u = t.url.borrow().clone();
+                if u.is_empty() || u == "about:blank" || u.starts_with("hermes://") {
+                    return None;
+                }
+                t.discarded.set(true);
+                Some(t.wv.clone())
+            })
+        };
+        if let Some(wv) = wv {
+            wv.set_lifecycle(2);
+            self.push_state();
+        }
+    }
+    fn run_memory_saver_tick(&self) {
+        let cfg = load_config();
+        if !cfg["memorySaver"].as_bool().unwrap_or(true) {
+            return;
+        }
+        let minutes = cfg["memorySaverMinutes"].as_i64().unwrap_or(30).max(1);
+        let threshold = minutes * 60;
+        let exclude_csv = cfg["memorySaverExclude"].as_str().unwrap_or("");
+        let now = unix_secs_now() as i64;
+        let pip_tab_id = match self.pip.borrow().as_ref() {
+            Some(w) => match w.source {
+                PipSource::Web(pid) => Some(pid),
+                _ => None,
+            },
+            None => None,
+        };
+        let to_discard: Vec<HqWebView> = {
+            let s = self.st.borrow();
+            let active_in_win = |win_id: u64| {
+                if win_id == 0 {
+                    s.active
+                } else {
+                    self.extra_wins.borrow().iter().find(|w| w.id == win_id).map(|w| w.active.get()).unwrap_or(0)
+                }
+            };
+            s.tabs.iter().filter_map(|t| {
+                let u = t.url.borrow();
+                let should = tab_should_auto_discard(
+                    t.kind,
+                    t.id == active_in_win(t.window_id),
+                    t.split != 0,
+                    t.pinned,
+                    t.unloaded.get(),
+                    t.discarded.get(),
+                    t.wv.is_playing_audio(),
+                    pip_tab_id == Some(t.id),
+                    &u,
+                    exclude_csv,
+                    t.last_active_at.get(),
+                    now,
+                    threshold,
+                );
+                if should {
+                    t.discarded.set(true);
+                    Some(t.wv.clone())
+                } else {
+                    None
+                }
+            }).collect()
+        };
+        if !to_discard.is_empty() {
+            for wv in to_discard {
+                wv.set_lifecycle(2);
+            }
+            self.push_state();
+        }
+    }
     fn select(&self, id: u64) {
         if let Some(wid) = self.tab_window_id(id) {
             if wid >= 1 {
@@ -19392,10 +19608,15 @@ impl PreviewCtl {
             let s = self.st.borrow();
             s.tabs.iter().find(|t| t.id == id).map(|t| {
                 let was_unloaded = t.unloaded.replace(false);
-                (t.wv.clone(), t.kind, was_unloaded, t.url.borrow().clone(), t.session)
+                let was_discarded = t.discarded.replace(false);
+                t.last_active_at.set(unix_secs_now() as i64);
+                (t.wv.clone(), t.kind, was_unloaded, was_discarded, t.url.borrow().clone(), t.session)
             })
         };
-        let Some((wv, kind, was_unloaded, url, tab_session)) = info else { return };
+        let Some((wv, kind, was_unloaded, was_discarded, url, tab_session)) = info else { return };
+        if was_discarded {
+            wv.set_lifecycle(0);
+        }
         self.host.set_active_webview(&wv);
         if was_unloaded && kind == "web" && !url.is_empty() && url != "about:blank" {
             if let Some(site) = local_site_url(&url) {
@@ -19762,9 +19983,10 @@ impl PreviewCtl {
                     if action == "search" {
                         let q = text.trim();
                         if !q.is_empty() {
-                            let engine = load_config()["searchEngine"].as_str().unwrap_or("google").to_string();
+                            let cfg = load_config();
+                            let engine = cfg["searchEngine"].as_str().unwrap_or("google").to_string();
                             let wid = ctl_ipc.tab_window_id(id).unwrap_or(0);
-                            let tid = ctl_ipc.add_tab_kind_in_win(wid, &search_url(q, &engine), "web", false, false, container);
+                            let tid = ctl_ipc.add_tab_kind_in_win(wid, &search_url_with_cfg(q, &engine, &cfg), "web", false, false, container);
                             ctl_ipc.select_in(wid, tid);
                             if wid == 0 { ctl_ipc.show(); }
                         }
@@ -20538,6 +20760,8 @@ impl PreviewCtl {
                 find_total: find_total_rc,
                 find_idx: find_idx_rc,
                 unloaded: Cell::new(lazy),
+                discarded: Cell::new(false),
+                last_active_at: Cell::new(unix_secs_now() as i64),
                 container,
                 group: 0,
                 session: sid,
@@ -23054,6 +23278,12 @@ fn main() {
             false
         });
 
+        let pv_ms = pvctl.clone();
+        qt_ffi::timeout_repeat(Duration::from_secs(60), move || {
+            pv_ms.run_memory_saver_tick();
+            true
+        });
+
         let tray_win = window.clone();
         let pv_tray_quit = pvctl.clone();
         let quitting_tray = quitting.clone();
@@ -24218,6 +24448,58 @@ Match host foo
         assert_eq!(normalize_url("localhost:3000"), "http://localhost:3000");
         assert_eq!(normalize_url("192.168.1.1:8080"), "http://192.168.1.1:8080");
         assert_eq!(normalize_url("[::1]:8080"), "http://[::1]:8080");
+    }
+
+    #[test]
+    fn keyword_search_and_custom_engines_resolve() {
+        let cfg = json!({
+            "customSearchEngines": [
+                { "name": "GitHub", "keyword": "gh", "url": "https://github.com/search?q=%s" },
+                { "name": "MDN", "keyword": "mdn", "url": "https://developer.mozilla.org/en-US/search?q=%s" }
+            ]
+        });
+        assert_eq!(
+            resolve_keyword_search("gh hermes lite", &cfg),
+            Some(("GitHub".into(), "https://github.com/search?q=hermes+lite".into()))
+        );
+        assert_eq!(
+            resolve_keyword_search("@mdn css grid", &cfg),
+            Some(("MDN".into(), "https://developer.mozilla.org/en-US/search?q=css+grid".into()))
+        );
+        assert_eq!(resolve_keyword_search("gh", &cfg), None);
+        assert_eq!(resolve_keyword_search("plain query", &cfg), None);
+        assert_eq!(
+            search_url_with_cfg("rust", "custom:mdn", &cfg),
+            "https://developer.mozilla.org/en-US/search?q=rust"
+        );
+    }
+
+    #[test]
+    fn memory_saver_auto_discard_guards() {
+        let base_ok = tab_should_auto_discard(
+            "web", false, false, false, false, false, false, false,
+            "https://example.com/page", "localhost,docs.internal", 1000, 2900, 1800,
+        );
+        assert!(base_ok);
+        // Too recent
+        assert!(!tab_should_auto_discard(
+            "web", false, false, false, false, false, false, false,
+            "https://example.com/page", "", 2000, 2900, 1800,
+        ));
+        // Active, pinned, split, audio, pip, unloaded, already discarded
+        assert!(!tab_should_auto_discard("web", true, false, false, false, false, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, true, false, false, false, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, true, false, false, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, true, false, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, false, true, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, false, false, true, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, false, false, false, true, "https://example.com", "", 0, 5000, 60));
+        // Excluded host (exact and subdomain)
+        assert!(!tab_should_auto_discard("web", false, false, false, false, false, false, false, "https://mail.google.com/mail", "google.com", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, false, false, false, false, "https://localhost:3000", "localhost", 0, 5000, 60));
+        // Non-web or blank
+        assert!(!tab_should_auto_discard("files", false, false, false, false, false, false, false, "https://example.com", "", 0, 5000, 60));
+        assert!(!tab_should_auto_discard("web", false, false, false, false, false, false, false, "about:blank", "", 0, 5000, 60));
     }
 
     #[test]

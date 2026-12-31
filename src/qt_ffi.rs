@@ -232,6 +232,8 @@ extern "C" {
     fn hq_wv_set_muted(wv: *mut HqWebViewRaw, muted: c_int);
     fn hq_wv_set_js_popups(wv: *mut HqWebViewRaw, allow: c_int);
     fn hq_wv_set_autoplay_blocked(wv: *mut HqWebViewRaw, blocked: c_int);
+    fn hq_wv_set_lifecycle(wv: *mut HqWebViewRaw, state: c_int);
+    fn hq_wv_lifecycle(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_set_bg(wv: *mut HqWebViewRaw, r: c_int, g: c_int, b: c_int, a: c_int);
     fn hq_wv_focus(wv: *mut HqWebViewRaw);
     fn hq_wv_find(wv: *mut HqWebViewRaw, q: *const c_char, forward: c_int);
@@ -1246,6 +1248,8 @@ impl HqWebView {
     pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }
     pub fn set_js_popups(&self, allow: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_js_popups(p, if allow { 1 } else { 0 }) }; } }
     pub fn set_autoplay_blocked(&self, blocked: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_autoplay_blocked(p, if blocked { 1 } else { 0 }) }; } }
+    pub fn set_lifecycle(&self, state: i32) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_lifecycle(p, state) }; } }
+    pub fn lifecycle(&self) -> i32 { let p = self.ptr(); if p.is_null() { 0 } else { unsafe { hq_wv_lifecycle(p) } } }
     pub fn set_bg(&self, r: u8, g: u8, b: u8, a: u8) {
         let p = self.ptr();
         if !p.is_null() {
