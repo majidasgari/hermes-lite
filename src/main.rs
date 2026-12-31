@@ -18679,12 +18679,11 @@ impl PreviewCtl {
         let (ww, hh) = dw.win.size();
         let (area, fullscreen_early) = if html_fs {
             (HqRect::new(0, 0, ww, hh), true)
+        } else if dw.app_mode {
+            let b = if dw.win.is_maximized() || is_fullscreen(&dw.win) { 0 } else { 2 };
+            (HqRect::new(b, PV_APP_TOP, (ww - 2 * b).max(160), (hh - PV_APP_TOP - b).max(80)), false)
         } else {
-            let top = if dw.app_mode {
-                PV_APP_TOP
-            } else {
-                (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra
-            };
+            let top = (if vertical { PV_VERT_WIDE_TOP } else { PV_WIDE_TOP }) + extra;
             (HqRect::new(strip, top, (ww - strip).max(160), (hh - top - sb).max(80)), false)
         };
         let prev_area_rect = dw.area_rect.get();

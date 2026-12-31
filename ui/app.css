@@ -4130,6 +4130,19 @@ body[data-app-mode="1"] #pv-chrome {
   padding: 0 8px !important;
   gap: 4px !important;
   border-radius: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+body[data-app-mode="1"] #pv-chrome::after {
+  display: none !important;
+}
+body[data-app-mode="1"]:not(.maximized)::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  border: 2px solid var(--rim, #c2c4c8);
+  box-sizing: border-box;
 }
 body[data-app-mode="1"] #pv-head-row,
 body[data-app-mode="1"] #pv-tabs-row {
