@@ -5774,6 +5774,48 @@ fn js_popups_allowed(block_popups: bool, site_perm: Option<bool>) -> bool {
     }
 }
 
+fn classify_external_scheme(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let colon = trimmed.find(':')?;
+    if colon == 0 {
+        return None;
+    }
+    let scheme_raw = &trimmed[..colon];
+    let mut chars = scheme_raw.chars();
+    let first = chars.next()?;
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+        return None;
+    }
+    let scheme = scheme_raw.to_ascii_lowercase();
+    if matches!(
+        scheme.as_str(),
+        "http"
+            | "https"
+            | "file"
+            | "about"
+            | "blob"
+            | "data"
+            | "javascript"
+            | "vbscript"
+            | "view-source"
+            | "chrome"
+            | "chrome-error"
+            | "devtools"
+            | "hermes"
+            | "hermes-ui"
+            | "ws"
+            | "wss"
+            | "ftp"
+            | "filesystem"
+    ) {
+        return None;
+    }
+    Some(scheme)
+}
+
 fn sync_profile_permissions(profile: &HqProfile) {
     for p in browser_db::perm_list() {
         let Some(host) = p["host"].as_str() else { continue };
@@ -19470,6 +19512,7 @@ impl PreviewCtl {
             }));
 
             let ctl_nav = self.clone();
+            let url_nav = url_rc.clone();
             h.on_nav_request = Some(Box::new(move |uri, _is_main| {
                 if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
                     if let Some(site) = local_site_url(uri) {
@@ -19480,6 +19523,51 @@ impl PreviewCtl {
                     if let Some(local_path) = local_path_from_nav(uri) {
                         let _ = ctl_nav.open_local_path(&local_path);
                         return false;
+                    }
+                }
+                if let Some(scheme) = classify_external_scheme(uri) {
+                    let cur_host = origin_host(&url_nav.borrow());
+                    let host_key = if cur_host.is_empty() { "*".to_string() } else { cur_host.clone() };
+                    let perm_key = format!("scheme:{scheme}");
+                    match browser_db::perm_get(&host_key, &perm_key) {
+                        Some(true) => {
+                            let _ = Command::new("xdg-open").arg(uri).spawn();
+                            return false;
+                        }
+                        Some(false) => {
+                            return false;
+                        }
+                        None => {
+                            let fa = load_config()["lang"].as_str() == Some("fa");
+                            let uri_owned = uri.to_string();
+                            let wid = ctl_nav.tab_window_id(id).unwrap_or(0);
+                            let parent = ctl_nav.parent_window_for(wid);
+                            let title = if fa { "باز کردن برنامهٔ بیرونی" } else { "Open external app" };
+                            let msg = if fa {
+                                if cur_host.is_empty() {
+                                    format!("آیا می‌خواهید پیوند {scheme}: در برنامهٔ بیرونی باز شود؟")
+                                } else {
+                                    format!("سایت {cur_host} می‌خواهد پیوند {scheme}: را در برنامهٔ بیرونی باز کند. اجازه می‌دهید؟")
+                                }
+                            } else if cur_host.is_empty() {
+                                format!("Open this {scheme}: link in an external application?")
+                            } else {
+                                format!("{cur_host} wants to open a {scheme}: link in an external application. Allow?")
+                            };
+                            let yes = if fa { "باز کردن" } else { "Open" };
+                            let no = if fa { "انصراف" } else { "Cancel" };
+                            let host_save = host_key.clone();
+                            let pk_save = perm_key.clone();
+                            qt_ffi::confirm_dialog(&parent, title, &msg, yes, no, move |allow| {
+                                if allow {
+                                    if !private && !host_save.is_empty() && host_save != "*" {
+                                        browser_db::perm_set(&host_save, &pk_save, true);
+                                    }
+                                    let _ = Command::new("xdg-open").arg(&uri_owned).spawn();
+                                }
+                            });
+                            return false;
+                        }
                     }
                 }
                 true
@@ -25896,5 +25984,24 @@ Match host foo
         assert!(js_popups_allowed(false, None));
         assert!(js_popups_allowed(true, Some(true)));
         assert!(!js_popups_allowed(false, Some(false)));
+    }
+
+    #[test]
+    fn classify_external_scheme_filters_web_and_dangerous_schemes() {
+        assert_eq!(classify_external_scheme("mailto:user@example.com"), Some("mailto".into()));
+        assert_eq!(classify_external_scheme("tg://resolve?domain=hermes"), Some("tg".into()));
+        assert_eq!(classify_external_scheme("MAGNET:?xt=urn:btih:abc"), Some("magnet".into()));
+        assert_eq!(classify_external_scheme("vscode://file/tmp/a.rs"), Some("vscode".into()));
+        assert_eq!(classify_external_scheme("zoommtg://zoom.us/join"), Some("zoommtg".into()));
+
+        assert_eq!(classify_external_scheme("http://example.com"), None);
+        assert_eq!(classify_external_scheme("https://example.com"), None);
+        assert_eq!(classify_external_scheme("file:///tmp/a.html"), None);
+        assert_eq!(classify_external_scheme("about:blank"), None);
+        assert_eq!(classify_external_scheme("javascript:alert(1)"), None);
+        assert_eq!(classify_external_scheme("data:text/html,hi"), None);
+        assert_eq!(classify_external_scheme("view-source:https://example.com"), None);
+        assert_eq!(classify_external_scheme("hermes://settings"), None);
+        assert_eq!(classify_external_scheme("not-a-scheme"), None);
     }
 }

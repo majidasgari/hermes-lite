@@ -83,6 +83,7 @@
 #include <QWebEngineLoadingInfo>
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
+#include <QWebEngineRegisterProtocolHandlerRequest>
 #include <QWebEngineProfile>
 #include <QWebEngineProfileBuilder>
 #include <QWebEngineScript>
@@ -2696,6 +2697,27 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
                 impl->cbs.on_window_close_requested(impl->cb_ud);
             }
         });
+    }
+
+    if (impl->is_web_tab) {
+        QObject::connect(page, &QWebEnginePage::registerProtocolHandlerRequested, view,
+            [view](QWebEngineRegisterProtocolHandlerRequest req) {
+                const QString host = req.origin().host();
+                const QString scheme = req.scheme();
+                const QString msg = QStringLiteral("Allow %1 to open all %2: links?").arg(host, scheme);
+                auto *mb = new QMessageBox(view->window());
+                mb->setAttribute(Qt::WA_DeleteOnClose);
+                mb->setWindowTitle(QStringLiteral("Hermes Browser"));
+                mb->setText(msg);
+                mb->setIcon(QMessageBox::Question);
+                auto *yesBtn = mb->addButton(QMessageBox::Yes);
+                mb->addButton(QMessageBox::No);
+                QObject::connect(mb, &QMessageBox::finished, mb, [mb, yesBtn, req]() mutable {
+                    if (mb->clickedButton() == yesBtn) req.accept();
+                    else req.reject();
+                });
+                mb->open();
+            });
     }
 
     if (cbs->on_load || cbs->on_load_error) {

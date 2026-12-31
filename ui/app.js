@@ -183,6 +183,7 @@
       perm_mic: 'Microphone', perm_camera: 'Camera', perm_screen: 'Screen sharing', perm_media_av: 'Microphone & camera', perm_media: 'Media device',
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
       perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts', perm_popups: 'Pop-ups & redirects',
+      perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
       siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
@@ -549,6 +550,7 @@
       perm_mic: 'میکروفون', perm_camera: 'دوربین', perm_screen: 'اشتراک صفحه', perm_media_av: 'میکروفون و دوربین', perm_media: 'دستگاه رسانه‌ای',
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
       perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی', perm_popups: 'پنجره‌های بازشو',
+      perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
       siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
@@ -10125,7 +10127,7 @@
     const groups = new Map();
     for (const p of list) {
       const host = String(p.host || '');
-      const kLabel = (t('perm_' + p.kind) || p.kind || '').toLowerCase();
+      const kLabel = (permLabel(p.kind) || '').toLowerCase();
       if (q && !host.toLowerCase().includes(q) && !String(p.kind || '').toLowerCase().includes(q) && !kLabel.includes(q)) continue;
       if (!groups.has(host)) groups.set(host, []);
       groups.get(host).push(p);
@@ -10147,7 +10149,7 @@
       for (const p of items) {
         const row = el('div', 'perm-row');
         const info = el('div', 'perm-info');
-        info.appendChild(el('div', 'perm-kind', t('perm_' + p.kind) || p.kind));
+        info.appendChild(el('div', 'perm-kind', permLabel(p.kind)));
         const sel = document.createElement('select');
         sel.className = 'perm-sel';
         for (const [val, lblKey] of [['allow', 'permAllow'], ['block', 'permDeny'], ['ask', 'permAsk']]) {
@@ -14447,6 +14449,13 @@
   const SI_WARN_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 13H2L8 2.2z"/><path d="M8 6.4v3.2M8 11.4h.01"/></svg>';
   const SI_INFO_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v3.6M8 5.2h.01"/></svg>';
   const SI_PERM_ORDER = ['camera', 'mic', 'geolocation', 'notifications', 'screen', 'clipboard', 'pointer_lock', 'local_fonts', 'popups'];
+  function permLabel(kind) {
+    const k = String(kind || '');
+    if (k.startsWith('scheme:')) {
+      return (t('perm_scheme_fmt') || 'External app ({scheme}:)').replace('{scheme}', k.slice(7));
+    }
+    return t('perm_' + k) || k;
+  }
 
   function pvActiveWebTab() {
     return (pvState.tabs || []).find((x) => x.active) || null;
@@ -14680,7 +14689,7 @@
         }
         for (const k of kinds) {
           const row = el('div', 'pv-si-perm-row');
-          row.appendChild(el('span', 'pv-si-perm-lbl', t('perm_' + k) || k));
+          row.appendChild(el('span', 'pv-si-perm-lbl', permLabel(k)));
           const sel = document.createElement('select');
           sel.className = 'pv-si-perm-sel';
           sel.dataset.permKind = k;
