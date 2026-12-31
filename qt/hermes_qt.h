@@ -94,6 +94,7 @@ void hq_post_idle(HqVoidCb cb, void *ud);
 uint64_t hq_post_timer(uint32_t ms, int repeat, HqTimerCb cb, void *ud);
 void hq_cancel_timer(uint64_t id);
 void hq_get_versions(char *qt_buf, size_t qt_cap, char *chromium_buf, size_t ch_cap);
+void hq_get_widevine_path(char *buf, size_t cap);
 void hq_monitor_workarea(int *x, int *y, int *w, int *h);
 
 /* ---- Adblock ---- */
@@ -228,6 +229,7 @@ int hq_wv_is_playing_audio(HqWebView *wv);
 int hq_wv_is_muted(HqWebView *wv);
 void hq_wv_set_muted(HqWebView *wv, int muted);
 void hq_wv_set_js_popups(HqWebView *wv, int allow);
+void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked);
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a);
 void hq_wv_focus(HqWebView *wv);
 void hq_wv_find(HqWebView *wv, const char *q, int forward);

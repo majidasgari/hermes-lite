@@ -91,6 +91,7 @@ extern "C" {
     fn hq_post_timer(ms: u32, repeat: c_int, cb: HqTimerCb, ud: *mut c_void) -> u64;
     fn hq_cancel_timer(id: u64);
     fn hq_get_versions(qt_buf: *mut c_char, qt_cap: usize, chromium_buf: *mut c_char, ch_cap: usize);
+    fn hq_get_widevine_path(buf: *mut c_char, cap: usize);
     fn hq_monitor_workarea(x: *mut c_int, y: *mut c_int, w: *mut c_int, h: *mut c_int);
 
     fn hq_adblock_set_rules(json_utf8: *const c_char, len: usize);
@@ -220,6 +221,7 @@ extern "C" {
     fn hq_wv_is_muted(wv: *mut HqWebViewRaw) -> c_int;
     fn hq_wv_set_muted(wv: *mut HqWebViewRaw, muted: c_int);
     fn hq_wv_set_js_popups(wv: *mut HqWebViewRaw, allow: c_int);
+    fn hq_wv_set_autoplay_blocked(wv: *mut HqWebViewRaw, blocked: c_int);
     fn hq_wv_set_bg(wv: *mut HqWebViewRaw, r: c_int, g: c_int, b: c_int, a: c_int);
     fn hq_wv_focus(wv: *mut HqWebViewRaw);
     fn hq_wv_find(wv: *mut HqWebViewRaw, q: *const c_char, forward: c_int);
@@ -342,6 +344,12 @@ pub fn versions() -> (String, String) {
     let qt_s = unsafe { from_cstr(qt.as_ptr() as *const c_char) };
     let ch_s = unsafe { from_cstr(ch.as_ptr() as *const c_char) };
     (qt_s, ch_s)
+}
+
+pub fn widevine_path() -> String {
+    let mut buf = vec![0u8; 1024];
+    unsafe { hq_get_widevine_path(buf.as_mut_ptr() as *mut c_char, buf.len()) };
+    unsafe { from_cstr(buf.as_ptr() as *const c_char) }
 }
 
 pub fn monitor_workarea() -> (i32, i32, i32, i32) {
@@ -1188,6 +1196,7 @@ impl HqWebView {
     pub fn is_muted(&self) -> bool { let p = self.ptr(); !p.is_null() && unsafe { hq_wv_is_muted(p) != 0 } }
     pub fn set_muted(&self, m: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_muted(p, if m { 1 } else { 0 }) }; } }
     pub fn set_js_popups(&self, allow: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_js_popups(p, if allow { 1 } else { 0 }) }; } }
+    pub fn set_autoplay_blocked(&self, blocked: bool) { let p = self.ptr(); if !p.is_null() { unsafe { hq_wv_set_autoplay_blocked(p, if blocked { 1 } else { 0 }) }; } }
     pub fn set_bg(&self, r: u8, g: u8, b: u8, a: u8) {
         let p = self.ptr();
         if !p.is_null() {

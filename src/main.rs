@@ -12218,6 +12218,20 @@ impl PreviewCtl {
             wv.set_js_popups(js_popups_allowed(block, perm));
         }
     }
+    fn sync_autoplay_all_tabs(&self) {
+        let block = load_config()["blockAutoplay"].as_bool().unwrap_or(true);
+        let tabs: Vec<HqWebView> = self
+            .st
+            .borrow()
+            .tabs
+            .iter()
+            .filter(|t| t.kind == "web")
+            .map(|t| t.wv.clone())
+            .collect();
+        for wv in tabs {
+            wv.set_autoplay_blocked(block);
+        }
+    }
     fn create_linked_tab_in_win(&self, win_id: u64, private: bool, container: u64, win_type: i32) -> Option<HqWebView> {
         let target_win = if win_type == 2 && win_id >= 1 {
             win_id
@@ -12712,6 +12726,7 @@ impl PreviewCtl {
                         | "pvVtabAutoExpand"
                         | "adBlock"
                         | "blockPopups"
+                        | "blockAutoplay"
                         | "showBookmarksBar"
                         | "showStatusBar"
                         | "proxyOn"
@@ -12762,6 +12777,7 @@ impl PreviewCtl {
                         "pvVtabWidth" => self.set_vtab_width(val.as_i64().unwrap_or(PV_VTAB_DEFAULT as i64) as i32),
                         "adBlock" => self.set_adblock(val.as_bool().unwrap_or(true), false),
                         "blockPopups" => self.sync_popups_all_tabs(),
+                        "blockAutoplay" => self.sync_autoplay_all_tabs(),
                         "showBookmarksBar" => self.set_bmbar(val.as_bool().unwrap_or(false), false),
                         "showStatusBar" => self.set_statusbar(val.as_bool().unwrap_or(true), false),
                         "proxyOn" => {
@@ -12931,6 +12947,7 @@ impl PreviewCtl {
                     "version": env!("CARGO_PKG_VERSION"),
                     "webkit": format!("QtWebEngine (Chromium {chromium_ver})"),
                     "gtk": format!("Qt {qt_ver}"),
+                    "widevine": qt_ffi::widevine_path(),
                     "adblock": self.st.borrow().adblock,
                     "adblockRules": rules_count,
                     "passwordsEncrypted": passwords_is_encrypted(),
@@ -19480,6 +19497,8 @@ impl PreviewCtl {
             apply_user_content_to_view(&wv, pf, fd, font, &userscripts_load());
         }
         {
+            let block_ap = cfg["blockAutoplay"].as_bool().unwrap_or(true);
+            wv.set_autoplay_blocked(block_ap);
             let fa = cfg["lang"].as_str() == Some("fa");
             let label = pip_labels(fa)["pip"].as_str().unwrap_or("Picture in picture").to_string();
             let pip_src = format!(

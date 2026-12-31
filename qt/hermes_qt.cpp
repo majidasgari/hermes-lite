@@ -1,6 +1,7 @@
 #include "hermes_qt.h"
 
 #include <QApplication>
+#include <QAuthenticator>
 #include <QBuffer>
 #include <QByteArray>
 #include <QClipboard>
@@ -17,10 +18,12 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFontMetrics>
+#include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QImage>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -84,6 +87,7 @@
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineRegisterProtocolHandlerRequest>
+#include <QWebEngineWebAuthUxRequest>
 #include <QWebEngineProfile>
 #include <QWebEngineProfileBuilder>
 #include <QWebEngineScript>
@@ -125,6 +129,27 @@ QString g_adblock_cosmetic_css;
 
 static std::shared_mutex g_identity_mutex;
 static QJsonObject g_identity_cfg;
+static QString g_widevine_path;
+
+static QString detect_widevine_path() {
+    const QByteArray env = qgetenv("HERMES_WIDEVINE_PATH");
+    if (!env.isEmpty()) {
+        const QString p = QString::fromUtf8(env);
+        if (QFile::exists(p)) return p;
+    }
+    const QString home = QDir::homePath();
+    const QStringList candidates = {
+        home + QStringLiteral("/.local/share/hermes-lite/WidevineCdm/libwidevinecdm.so"),
+        QStringLiteral("/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+        QStringLiteral("/opt/microsoft/msedge/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+        QStringLiteral("/usr/lib/chromium/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+        QStringLiteral("/usr/lib/qt6/plugins/ppapi/libwidevinecdm.so"),
+    };
+    for (const QString &p : candidates) {
+        if (QFile::exists(p)) return p;
+    }
+    return QString();
+}
 
 static std::mutex g_custom_ca_mutex;
 static QList<QSslCertificate> g_custom_cas;
@@ -902,6 +927,9 @@ public:
 protected:
     QWebEnginePage *createWindow(WebWindowType type) override;
     bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool isMainFrame) override;
+    void javaScriptAlert(const QUrl &securityOrigin, const QString &msg) override;
+    bool javaScriptConfirm(const QUrl &securityOrigin, const QString &msg) override;
+    bool javaScriptPrompt(const QUrl &securityOrigin, const QString &msg, const QString &defaultValue, QString *result) override;
 };
 
 struct HqWebViewImpl {
@@ -1108,6 +1136,156 @@ bool HqWebPage::acceptNavigationRequest(const QUrl &url, NavigationType type, bo
         }
     }
     return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
+}
+
+static QString js_dialog_title(const QUrl &origin) {
+    const QString host = origin.host();
+    if (!host.isEmpty()) return host;
+    return QStringLiteral("Hermes Browser");
+}
+
+void HqWebPage::javaScriptAlert(const QUrl &securityOrigin, const QString &msg) {
+    QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
+    QMessageBox::information(parent, js_dialog_title(securityOrigin), msg);
+}
+
+bool HqWebPage::javaScriptConfirm(const QUrl &securityOrigin, const QString &msg) {
+    QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
+    return QMessageBox::question(parent, js_dialog_title(securityOrigin), msg,
+                                 QMessageBox::Ok | QMessageBox::Cancel,
+                                 QMessageBox::Cancel) == QMessageBox::Ok;
+}
+
+bool HqWebPage::javaScriptPrompt(const QUrl &securityOrigin, const QString &msg, const QString &defaultValue, QString *result) {
+    QWidget *parent = (owner && owner->view) ? owner->view->window() : nullptr;
+    bool ok = false;
+    QString val = QInputDialog::getText(parent, js_dialog_title(securityOrigin), msg, QLineEdit::Normal, defaultValue, &ok);
+    if (ok && result) *result = val;
+    return ok;
+}
+
+static bool prompt_http_auth(QWidget *parent, const QString &title, const QString &heading, QAuthenticator *auth) {
+    if (!auth) return false;
+    QDialog dlg(parent);
+    dlg.setWindowTitle(title);
+    dlg.setMinimumWidth(360);
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *lbl = new QLabel(heading, &dlg);
+    lbl->setWordWrap(true);
+    lay->addWidget(lbl);
+    auto *form = new QFormLayout();
+    auto *userEdit = new QLineEdit(&dlg);
+    userEdit->setText(auth->user());
+    auto *passEdit = new QLineEdit(&dlg);
+    passEdit->setEchoMode(QLineEdit::Password);
+    form->addRow(QStringLiteral("Username:"), userEdit);
+    form->addRow(QStringLiteral("Password:"), passEdit);
+    lay->addLayout(form);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    lay->addWidget(bb);
+    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() == QDialog::Accepted) {
+        auth->setUser(userEdit->text());
+        auth->setPassword(passEdit->text());
+        return true;
+    }
+    return false;
+}
+
+static void show_webauth_dialog(QWidget *parent, QWebEngineWebAuthUxRequest *req) {
+    if (!req) return;
+    auto *dlg = new QDialog(parent);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("Passkey / Security Key — %1").arg(req->relyingPartyId()));
+    dlg->setMinimumWidth(380);
+    auto *lay = new QVBoxLayout(dlg);
+    auto *statusLbl = new QLabel(dlg);
+    statusLbl->setWordWrap(true);
+    lay->addWidget(statusLbl);
+
+    auto *acctList = new QListWidget(dlg);
+    acctList->hide();
+    lay->addWidget(acctList);
+
+    auto *pinEdit = new QLineEdit(dlg);
+    pinEdit->setEchoMode(QLineEdit::Password);
+    pinEdit->setPlaceholderText(QStringLiteral("Enter PIN"));
+    pinEdit->hide();
+    lay->addWidget(pinEdit);
+
+    auto *bb = new QDialogButtonBox(dlg);
+    auto *okBtn = bb->addButton(QDialogButtonBox::Ok);
+    auto *retryBtn = bb->addButton(QStringLiteral("Retry"), QDialogButtonBox::ActionRole);
+    auto *cancelBtn = bb->addButton(QDialogButtonBox::Cancel);
+    retryBtn->hide();
+    okBtn->hide();
+    lay->addWidget(bb);
+
+    auto updateUi = [=]() {
+        const auto st = req->state();
+        acctList->hide();
+        pinEdit->hide();
+        okBtn->hide();
+        retryBtn->hide();
+        switch (st) {
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::SelectAccount:
+                statusLbl->setText(QStringLiteral("Choose an account for %1:").arg(req->relyingPartyId()));
+                acctList->clear();
+                for (const QString &name : req->userNames()) acctList->addItem(name);
+                if (acctList->count() > 0) acctList->setCurrentRow(0);
+                acctList->show();
+                okBtn->setText(QStringLiteral("Continue"));
+                okBtn->show();
+                break;
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::CollectPin: {
+                const auto p = req->pinRequest();
+                QString msg = QStringLiteral("Enter PIN for your security key (%1).").arg(req->relyingPartyId());
+                if (p.error == QWebEngineWebAuthUxRequest::PinEntryError::WrongPin) {
+                    msg = QStringLiteral("Wrong PIN. %1 attempt(s) remaining.").arg(p.remainingAttempts);
+                } else if (p.error == QWebEngineWebAuthUxRequest::PinEntryError::TooShort) {
+                    msg = QStringLiteral("PIN too short (minimum %1 characters).").arg(p.minPinLength);
+                }
+                statusLbl->setText(msg);
+                pinEdit->clear();
+                pinEdit->show();
+                pinEdit->setFocus();
+                okBtn->setText(QStringLiteral("Submit"));
+                okBtn->show();
+                break;
+            }
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::FinishTokenCollection:
+                statusLbl->setText(QStringLiteral("Touch or verify your security key / passkey for %1…").arg(req->relyingPartyId()));
+                break;
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::RequestFailed:
+                statusLbl->setText(QStringLiteral("Passkey / security key verification failed for %1.").arg(req->relyingPartyId()));
+                retryBtn->show();
+                break;
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::Completed:
+            case QWebEngineWebAuthUxRequest::WebAuthUxState::Cancelled:
+                dlg->close();
+                return;
+            default:
+                statusLbl->setText(QStringLiteral("Waiting for passkey / security key…"));
+                break;
+        }
+    };
+
+    QObject::connect(okBtn, &QPushButton::clicked, dlg, [req, acctList, pinEdit]() {
+        if (req->state() == QWebEngineWebAuthUxRequest::WebAuthUxState::SelectAccount) {
+            if (auto *it = acctList->currentItem()) req->setSelectedAccount(it->text());
+        } else if (req->state() == QWebEngineWebAuthUxRequest::WebAuthUxState::CollectPin) {
+            req->setPin(pinEdit->text());
+        }
+    });
+    QObject::connect(retryBtn, &QPushButton::clicked, dlg, [req]() { req->retry(); });
+    QObject::connect(cancelBtn, &QPushButton::clicked, dlg, [req, dlg]() {
+        req->cancel();
+        dlg->close();
+    });
+    QObject::connect(req, &QWebEngineWebAuthUxRequest::stateChanged, dlg, [updateUi](auto) { updateUi(); });
+    updateUi();
+    dlg->open();
 }
 
 struct ScopedDesktopId {
@@ -1451,6 +1629,7 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
     );
     QWebEngineUrlScheme::registerScheme(uiScheme);
 
+    g_widevine_path = detect_widevine_path();
     if (qEnvironmentVariableIsEmpty("QTWEBENGINE_CHROMIUM_FLAGS")) {
         QStringList flags;
         if (proxy_url && proxy_url[0] != '\0') {
@@ -1466,6 +1645,9 @@ void hq_app_init(const char *app_id, const char *proxy_url, const char *proxy_by
         } else {
             flags << QStringLiteral("--enable-gpu-rasterization");
             flags << QStringLiteral("--ignore-gpu-blocklist");
+        }
+        if (!g_widevine_path.isEmpty()) {
+            flags << QStringLiteral("--widevine-path=%1").arg(g_widevine_path);
         }
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.join(' ').toUtf8());
     }
@@ -1558,6 +1740,10 @@ void hq_cancel_timer(uint64_t id) {
 void hq_get_versions(char *qt_buf, size_t qt_cap, char *chromium_buf, size_t ch_cap) {
     copy_str_to_buf(QString::fromLatin1(qVersion()), qt_buf, qt_cap);
     copy_str_to_buf(QString::fromLatin1(qWebEngineChromiumVersion()), chromium_buf, ch_cap);
+}
+
+void hq_get_widevine_path(char *buf, size_t cap) {
+    copy_str_to_buf(g_widevine_path, buf, cap);
 }
 
 void hq_monitor_workarea(int *x, int *y, int *w, int *h) {
@@ -2619,8 +2805,8 @@ HqWebView *hq_wv_create(HqProfile *profile, int transparent, int is_web_tab, HqI
     settings->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, true);
     settings->setAttribute(QWebEngineSettings::PluginsEnabled, true);
     settings->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
-    settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
-    settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+    settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, !is_web_tab);
+    settings->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, is_web_tab != 0);
     settings->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
 
     // Attach QWebChannel + window.ipc.postMessage shim
@@ -2700,6 +2886,24 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
     }
 
     if (impl->is_web_tab) {
+        QObject::connect(page, &QWebEnginePage::authenticationRequired, view,
+            [view](const QUrl &requestUrl, QAuthenticator *auth) {
+                const QString host = requestUrl.host();
+                const QString realm = auth ? auth->realm() : QString();
+                const QString heading = realm.isEmpty()
+                    ? QStringLiteral("Sign in to %1").arg(host)
+                    : QStringLiteral("Sign in to %1 (%2)").arg(host, realm);
+                prompt_http_auth(view->window(), QStringLiteral("Authentication Required"), heading, auth);
+            });
+        QObject::connect(page, &QWebEnginePage::proxyAuthenticationRequired, view,
+            [view](const QUrl &, QAuthenticator *auth, const QString &proxyHost) {
+                const QString heading = QStringLiteral("Proxy %1 requires a username and password.").arg(proxyHost);
+                prompt_http_auth(view->window(), QStringLiteral("Proxy Authentication"), heading, auth);
+            });
+        QObject::connect(page, &QWebEnginePage::webAuthUxRequested, view,
+            [view](QWebEngineWebAuthUxRequest *req) {
+                show_webauth_dialog(view->window(), req);
+            });
         QObject::connect(page, &QWebEnginePage::registerProtocolHandlerRequested, view,
             [view](QWebEngineRegisterProtocolHandlerRequest req) {
                 const QString host = req.origin().host();
@@ -3088,6 +3292,11 @@ void hq_wv_set_muted(HqWebView *wv, int muted) {
 void hq_wv_set_js_popups(HqWebView *wv, int allow) {
     if (wv && wv->impl.page) {
         wv->impl.page->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, allow != 0);
+    }
+}
+void hq_wv_set_autoplay_blocked(HqWebView *wv, int blocked) {
+    if (wv && wv->impl.page) {
+        wv->impl.page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, blocked != 0);
     }
 }
 void hq_wv_set_bg(HqWebView *wv, int r, int g, int b, int a) {

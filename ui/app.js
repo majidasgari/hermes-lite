@@ -69,7 +69,7 @@
       findPlaceholder: 'Find in page…', findPrev: 'Previous match', findNext: 'Next match', findNoMatches: 'No matches',
       findInPage: 'Find in page', browserMenu: 'Browser menu',
       browserSettings: 'Browser Settings', aboutBrowser: 'About Hermes Browser',
-      aboutTagline: 'Fast, private, AI-integrated desktop browser built on WebKitGTK.',
+      aboutTagline: 'Fast, private, AI-integrated desktop browser built on Qt WebEngine (Chromium).',
       containers: 'Containers', containerNew: 'New container', containerAdd: '+ New container',
       containerNamePh: 'Container name', containerColor: 'Color',
       containerNote: 'Each container keeps its own cookies, logins and site storage — handy for staying signed in to several accounts of one site at once.',
@@ -185,6 +185,7 @@
       perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts', perm_popups: 'Pop-ups & redirects',
       perm_scheme_fmt: 'External app ({scheme}:)',
       blockPopupsSetting: 'Block unrequested pop-up windows',
+      blockAutoplaySetting: 'Block media autoplay',
       bsCertificates: 'Certificates', certManagerTitle: 'Certificates', manageBtn: 'Manage',
       siteInfoTitle: 'View site information', siNotSecureLbl: 'Not secure', siCertErrLbl: 'Not secure',
       siSecureTitle: 'Connection is secure', siSecureSub: 'Your information is private when sent to this site.',
@@ -436,7 +437,7 @@
       findPlaceholder: 'جستجو در صفحه…', findPrev: 'مورد قبلی', findNext: 'مورد بعدی', findNoMatches: 'موردی نیست',
       findInPage: 'جستجو در صفحه', browserMenu: 'منوی مرورگر',
       browserSettings: 'تنظیمات مرورگر', aboutBrowser: 'دربارهٔ مرورگر هرمس',
-      aboutTagline: 'مرورگر دسکتاپ سریع، خصوصی و یکپارچه با هوش مصنوعی هرمس بر پایهٔ WebKitGTK.',
+      aboutTagline: 'مرورگر دسکتاپ سریع، خصوصی و یکپارچه با هوش مصنوعی هرمس بر پایهٔ Qt WebEngine (Chromium).',
       containers: 'کانتینرها', containerNew: 'کانتینر جدید', containerAdd: '+ کانتینر جدید',
       containerNamePh: 'نام کانتینر', containerColor: 'رنگ',
       containerNote: 'هر کانتینر کوکی‌ها، ورودها و حافظهٔ سایت‌های خودش را جدا نگه می‌دارد؛ برای چند حساب هم‌زمان در یک سایت.',
@@ -552,6 +553,7 @@
       perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی', perm_popups: 'پنجره‌های بازشو',
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
+      blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
       bsCertificates: 'گواهی‌ها', certManagerTitle: 'مدیریت گواهی‌ها', manageBtn: 'مدیریت',
       siteInfoTitle: 'اطلاعات و امنیت سایت', siNotSecureLbl: 'ناامن', siCertErrLbl: 'گواهی نامعتبر',
       siSecureTitle: 'اتصال امن است', siSecureSub: 'اطلاعات شما هنگام ارسال به این سایت رمزنگاری می‌شود.',
@@ -10862,6 +10864,8 @@
     if (ab) ab.checked = pvState.adblock !== false;
     const bp = $('#pbs-block-popups');
     if (bp) bp.checked = config.blockPopups !== false;
+    const ba = $('#pbs-block-autoplay');
+    if (ba) ba.checked = config.blockAutoplay !== false;
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.checked = !!config.vaultEnabled;
     const vn = $('#pbs-vault-notes');
@@ -11308,6 +11312,8 @@
   $('#pbs-adblock').onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'adBlock', value: e.target.checked });
   const bpEl = $('#pbs-block-popups');
   if (bpEl) bpEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockPopups', value: e.target.checked });
+  const baEl = $('#pbs-block-autoplay');
+  if (baEl) baEl.onchange = (e) => send({ cmd: 'pv_set_config_key', key: 'blockAutoplay', value: e.target.checked });
   {
     const ve = $('#pbs-vault-enabled');
     if (ve) ve.onchange = (e) => {
@@ -11444,8 +11450,9 @@
     grid.textContent = '';
     const db = info.db || {};
     const rows = [
-      [t('aboutEngine'), 'WebKitGTK ' + (info.webkit || '—')],
-      [t('aboutToolkit'), 'GTK ' + (info.gtk || '—')],
+      [t('aboutEngine'), info.webkit || '—'],
+      [t('aboutToolkit'), info.gtk || '—'],
+      ['Widevine DRM', info.widevine ? t('aboutOn') : t('aboutOff')],
       [t('aboutAdblock'), (info.adblock ? t('aboutOn') : t('aboutOff')) + ' (' + (info.adblockRules || 0) + ')'],
       [t('aboutVault'), t(info.passwordsEncrypted ? 'aboutEncrypted' : 'aboutPlain')],
       [t('aboutDb'), (db.bookmarks || 0) + ' · ' + (db.history || 0) + ' · ' + (db.permissions || 0)],
