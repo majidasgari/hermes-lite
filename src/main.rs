@@ -21139,10 +21139,46 @@ fn kill_older_instances() {
     }
 }
 
+fn parse_cli_flags(args: &[String]) -> (bool, bool, Option<String>) {
+    let browser = args.iter().any(|a| a == "--browser");
+    let replace = args.iter().any(|a| a == "--replace");
+    let url = cli_url(args);
+    (browser, replace, url)
+}
+
+fn resolve_startup_proxy(cfg: &Value, proxy_reachable: bool) -> (String, String) {
+    if cfg["proxyOn"].as_bool().unwrap_or(true) && proxy_reachable {
+        (format!("http://127.0.0.1:{PROXY_PORT}"), proxy_bypass_hosts().join(";"))
+    } else {
+        (String::new(), String::new())
+    }
+}
+
+fn proxy_port_reachable() -> bool {
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{PROXY_PORT}").parse().unwrap();
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
+}
+
+fn activate_running_instance(browser: bool) -> bool {
+    use std::os::unix::net::UnixStream;
+    let Ok(mut s) = UnixStream::connect(preview_sock_path()) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    let req = json!({ "method": "present", "params": { "browser": browser } });
+    if writeln!(s, "{req}").is_err() { return false; }
+    let mut line = String::new();
+    if BufReader::new(&s).read_line(&mut line).is_err() { return false; }
+    serde_json::from_str::<Value>(&line).map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
+}
+
 fn main() {
-    let url_arg = cli_url(&std::env::args().skip(1).collect::<Vec<_>>());
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let (browser_mode, replace_mode, url_arg) = parse_cli_flags(&raw_args);
     if let Some(u) = &url_arg {
         if forward_url_to_running(u) {
+            return;
+        }
+    } else if !replace_mode && std::env::var("HERMES_LITE_REPLACE").as_deref() != Ok("1") {
+        if activate_running_instance(browser_mode) {
             return;
         }
     }
@@ -21233,8 +21269,7 @@ fn main() {
 
     let init_cfg = load_config();
     let init_bt = resolved_browser_theme(&init_cfg);
-    let proxy_url = format!("http://127.0.0.1:{PROXY_PORT}");
-    let proxy_bypass = proxy_bypass_hosts().join(";");
+    let (proxy_url, proxy_bypass) = resolve_startup_proxy(&init_cfg, proxy_port_reachable());
     let disable_gpu = preview_no_accel(&init_cfg, std::env::var_os("HERMES_LITE_PV_NO_ACCEL").is_some());
     qt_ffi::app_init("ac.najm.hermes-lite", &proxy_url, &proxy_bypass, disable_gpu);
     qt_ffi::register_ui_html("chat", &html);
@@ -22370,6 +22405,18 @@ fn main() {
                 let err = |msg: &str| json!({ "ok": false, "error": msg }).to_string();
                 let tab = params["tab"].as_u64();
                 match method {
+                    "present" => {
+                        if params["browser"].as_bool().unwrap_or(false) {
+                            if pv_br.undock.borrow().is_none() {
+                                pv_br.undock();
+                            } else if let Some(u) = &*pv_br.undock.borrow() {
+                                u.win.present();
+                            }
+                        } else {
+                            pv_br.window.present();
+                        }
+                        let _ = reply.send(ok(json!({ "ok": true })));
+                    }
                     "open" => {
                         let url = params["url"].as_str().unwrap_or("").to_string();
                         if url.is_empty() {
@@ -22940,6 +22987,9 @@ fn main() {
             // Launched for a link (default browser): show only the browser window, keep the
             // chat in the tray — it is still alive and the tray icon brings it back.
             pvctl.open_url(u, true);
+            pvctl.undock();
+            window.hide();
+        } else if browser_mode {
             pvctl.undock();
             window.hide();
         } else {
@@ -26427,5 +26477,20 @@ Match host foo
         assert!(!adblock_host_in_allowlist("other.com", &list));
         let list2 = adblock_toggle_allowlist("example.com", list);
         assert!(list2.is_empty());
+    }
+
+    #[test]
+    fn startup_proxy_and_cli_flags() {
+        let (b, r, u) = parse_cli_flags(&["--browser".into(), "https://example.com".into()]);
+        assert!(b && !r && u.as_deref() == Some("https://example.com"));
+        let (b2, r2, u2) = parse_cli_flags(&["--replace".into()]);
+        assert!(!b2 && r2 && u2.is_none());
+
+        let (pu_off, bp_off) = resolve_startup_proxy(&json!({ "proxyOn": false }), true);
+        assert!(pu_off.is_empty() && bp_off.is_empty());
+        let (pu_down, bp_down) = resolve_startup_proxy(&json!({ "proxyOn": true }), false);
+        assert!(pu_down.is_empty() && bp_down.is_empty());
+        let (pu_on, bp_on) = resolve_startup_proxy(&json!({ "proxyOn": true }), true);
+        assert!(pu_on.contains("127.0.0.1:") && !bp_on.is_empty());
     }
 }
