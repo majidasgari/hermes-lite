@@ -14408,6 +14408,9 @@
     } else if (name === 'show') {
       send({ cmd: 'win', action: 'show' });
       input.focus();
+    } else if (name === 'newchat') {
+      newChat();
+      input.focus();
     }
   };
   launcherInput.addEventListener('input', () => {

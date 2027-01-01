@@ -24223,6 +24223,7 @@ fn main() {
         {
             let pv = pvctl.clone();
             let w_k = window.clone();
+            let js_tx_n = js_tx_ui.clone();
             window.set_key_cb(move |key, sc, mods| {
                 // Qt::Key_F11 = 0x0100003A, Qt::Key_Escape = 0x01000000
                 if key == 0x0100003A {
@@ -24238,6 +24239,12 @@ fn main() {
                     return true;
                 }
                 if let Some(shortcut) = pv_key_shortcut(key, sc, mods) {
+                    if matches!(shortcut, PvShortcut::NewWindow) {
+                        let _ = js_tx_n.send(
+                            "window.__shortcut && window.__shortcut(\"newchat\")".into(),
+                        );
+                        return true;
+                    }
                     if pv.handle_shortcut(shortcut) {
                         return true;
                     }
