@@ -939,6 +939,14 @@ struct HqPermReq {
     explicit HqPermReq(const QWebEnginePermission &p) : perm(p) {}
 };
 
+struct HqProtoReq {
+    QWebEngineRegisterProtocolHandlerRequest request;
+    QPointer<QWebEnginePage> page;
+    bool done = false;
+    HqProtoReq(const QWebEngineRegisterProtocolHandlerRequest &r, QWebEnginePage *p)
+        : request(r), page(p) {}
+};
+
 struct HqDeskReq {
     QWebEngineDesktopMediaRequest request;  // copyable (QExplicitlySharedDataPointer)
     QPointer<QWidget> parent;
@@ -3484,22 +3492,12 @@ void hq_wv_set_callbacks(HqWebView *wv, const HqWebCallbacks *cbs, void *ud) {
                 show_webauth_dialog(view->window(), req);
             });
         QObject::connect(page, &QWebEnginePage::registerProtocolHandlerRequested, view,
-            [view](QWebEngineRegisterProtocolHandlerRequest req) {
-                const QString host = req.origin().host();
-                const QString scheme = req.scheme();
-                const QString msg = QStringLiteral("Allow %1 to open all %2: links?").arg(host, scheme);
-                auto *mb = new QMessageBox(view->window());
-                mb->setAttribute(Qt::WA_DeleteOnClose);
-                mb->setWindowTitle(QStringLiteral("Hermes Browser"));
-                mb->setText(msg);
-                mb->setIcon(QMessageBox::Question);
-                auto *yesBtn = mb->addButton(QMessageBox::Yes);
-                mb->addButton(QMessageBox::No);
-                QObject::connect(mb, &QMessageBox::finished, mb, [mb, yesBtn, req]() mutable {
-                    if (mb->clickedButton() == yesBtn) req.accept();
-                    else req.reject();
-                });
-                mb->open();
+            [impl, view](QWebEngineRegisterProtocolHandlerRequest req) {
+                if (!impl->cbs.on_protocol_handler) { req.reject(); return; }
+                auto *r = new HqProtoReq(req, view->page());
+                const QByteArray host = req.origin().host().toLower().toUtf8();
+                const QByteArray scheme = req.scheme().toLower().toUtf8();
+                impl->cbs.on_protocol_handler(host.constData(), scheme.constData(), r, impl->cb_ud);
             });
     }
 
@@ -4322,6 +4320,18 @@ void hq_perm_reply(HqPermReq *req, int allow) {
     if (!req) return;
     if (allow) req->perm.grant();
     else req->perm.deny();
+    delete req;
+}
+
+void hq_protoreq_reply(HqProtoReq *req, int accept) {
+    if (!req) return;
+    if (!req->done) {
+        req->done = true;
+        if (req->page) {
+            if (accept) req->request.accept();
+            else req->request.reject();
+        }
+    }
     delete req;
 }
 

@@ -32,6 +32,8 @@ pub struct HqDownloadRaw { _p: [u8; 0] }
 #[repr(C)]
 pub struct HqPermReqRaw { _p: [u8; 0] }
 #[repr(C)]
+pub struct HqProtoReqRaw { _p: [u8; 0] }
+#[repr(C)]
 pub struct HqDeskReqRaw { _p: [u8; 0] }
 
 pub type HqVoidCb = extern "C" fn(*mut c_void);
@@ -75,6 +77,7 @@ pub struct HqWebCallbacksRaw {
     pub on_pointer_down: Option<extern "C" fn(*mut c_void)>,
     pub on_desktop_media: Option<extern "C" fn(*const c_char, *mut HqDeskReqRaw, *mut c_void)>,
     pub on_cert_error: Option<extern "C" fn(*const c_char, c_int, *const c_char, c_int, c_int, *const c_char, *mut c_void) -> c_int>,
+    pub on_protocol_handler: Option<extern "C" fn(*const c_char, *const c_char, *mut HqProtoReqRaw, *mut c_void)>,
 }
 
 pub const HQ_MOD_CTRL: u32 = 1 << 0;
@@ -268,6 +271,7 @@ extern "C" {
     fn hq_wv_request_close(wv: *mut HqWebViewRaw);
 
     fn hq_perm_reply(req: *mut HqPermReqRaw, allow: c_int);
+    fn hq_protoreq_reply(req: *mut HqProtoReqRaw, accept: c_int);
     fn hq_deskreq_pick(req: *mut HqDeskReqRaw, title: *const c_char, screens_label: *const c_char, windows_label: *const c_char, share_label: *const c_char, cancel_label: *const c_char, rtl: c_int);
     fn hq_deskreq_cancel(req: *mut HqDeskReqRaw);
     fn hq_wv_screen_share_start(wv: *mut HqWebViewRaw);
@@ -503,6 +507,17 @@ impl HqPermReq {
     pub fn reply(self, allow: bool) {
         if !self.0.is_null() {
             unsafe { hq_perm_reply(self.0, if allow { 1 } else { 0 }) };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct HqProtoReq(pub *mut HqProtoReqRaw);
+
+impl HqProtoReq {
+    pub fn reply(self, accept: bool) {
+        if !self.0.is_null() {
+            unsafe { hq_protoreq_reply(self.0, if accept { 1 } else { 0 }) };
         }
     }
 }
@@ -1108,6 +1123,7 @@ pub struct HqWebHandlers {
     pub on_window_close_requested: Option<Box<dyn Fn()>>,
     pub on_nav_request: Option<Box<dyn Fn(&str, bool) -> bool>>,
     pub on_permission: Option<Box<dyn Fn(&str, &str, HqPermReq)>>,
+    pub on_protocol_handler: Option<Box<dyn Fn(&str, &str, HqProtoReq)>>,
     pub on_desktop_media: Option<Box<dyn Fn(&str, HqDeskReq)>>,
     pub on_context_menu: Option<Box<dyn Fn(i32, i32, &str, &str, i32, bool, bool)>>,
     pub on_wheel_zoom: Option<Box<dyn Fn(i32)>>,
@@ -1221,6 +1237,14 @@ impl HqWebView {
                 HqPermReq(req).reply(false);
             }
         }
+        extern "C" fn proto_t(host: *const c_char, scheme: *const c_char, req: *mut HqProtoReqRaw, ud: *mut c_void) {
+            let h = unsafe { &*(ud as *const HqWebHandlers) };
+            if let Some(f) = &h.on_protocol_handler {
+                f(unsafe { &from_cstr(host) }, unsafe { &from_cstr(scheme) }, HqProtoReq(req));
+            } else {
+                HqProtoReq(req).reply(false);
+            }
+        }
         extern "C" fn dm_t(host: *const c_char, req: *mut HqDeskReqRaw, ud: *mut c_void) {
             let h = unsafe { &*(ud as *const HqWebHandlers) };
             if let Some(f) = &h.on_desktop_media {
@@ -1292,6 +1316,7 @@ impl HqWebView {
             on_destroy: Some(destroy_t),
             on_pointer_down: h.on_pointer_down.as_ref().map(|_| pointer_down_t as _),
             on_cert_error: h.on_cert_error.as_ref().map(|_| cert_err_t as _),
+            on_protocol_handler: h.on_protocol_handler.as_ref().map(|_| proto_t as _),
         };
         let ud = Box::into_raw(Box::new(h)) as *mut c_void;
         unsafe { hq_wv_set_callbacks(p, &raw_cbs, ud) };

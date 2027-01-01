@@ -186,6 +186,7 @@
       perm_geolocation: 'Location', perm_notifications: 'Notifications', perm_pointer_lock: 'Pointer lock',
       perm_clipboard: 'Clipboard', perm_local_fonts: 'Local fonts', perm_popups: 'Pop-ups & redirects',
       perm_scheme_fmt: 'External app ({scheme}:)',
+      perm_proto_fmt: '{scheme}: link handler',
       blockPopupsSetting: 'Block unrequested pop-up windows',
       blockAutoplaySetting: 'Block media autoplay',
       formAutofillSetting: 'Form autofill (addresses & contact profiles)',
@@ -614,6 +615,7 @@
       perm_geolocation: 'موقعیت مکانی', perm_notifications: 'اعلان‌ها', perm_pointer_lock: 'قفل نشانگر ماوس',
       perm_clipboard: 'کلیپ‌بورد', perm_local_fonts: 'فونت‌های محلی', perm_popups: 'پنجره‌های بازشو',
       perm_scheme_fmt: 'برنامهٔ بیرونی ({scheme}:)',
+      perm_proto_fmt: 'بازکنندهٔ پیوند {scheme}:',
       blockPopupsSetting: 'مسدودسازی پنجره‌های بازشوی ناخواسته',
       blockAutoplaySetting: 'مسدودسازی پخش خودکار صدا و ویدیو',
       formAutofillSetting: 'تکمیل خودکار فرم‌ها (نشانی و اطلاعات تماس)',
@@ -15003,6 +15005,9 @@
     const k = String(kind || '');
     if (k.startsWith('scheme:')) {
       return (t('perm_scheme_fmt') || 'External app ({scheme}:)').replace('{scheme}', k.slice(7));
+    }
+    if (k.startsWith('proto:')) {
+      return (t('perm_proto_fmt') || '{scheme}: link handler').replace('{scheme}', k.slice(6));
     }
     return t('perm_' + k) || k;
   }

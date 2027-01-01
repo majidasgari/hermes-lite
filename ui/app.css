@@ -14,6 +14,7 @@ body[data-theme="light"] {
   --text: #000000;
   --side-text: #000000;
   --muted: #000000;
+  --think: #646464;
   --header: #000000;
   --hover: #e7e7e7;
   --active: #e4e4e4;
@@ -53,6 +54,7 @@ body[data-theme="dark"] {
   --diff-del: #e58080;
   --side-text: #e8e8e6;
   --muted: #c9c9c7;
+  --think: #949493;
   --header: #c9c9c7;
   --hover: #292929;
   --active: #2c2c2c;
@@ -90,6 +92,7 @@ body[data-palette="paper"] {
   --text: #3b3226;
   --side-text: #5b5040;
   --muted: #8a7d68;
+  --think: #6a5f4e;
   --header: #9c8f79;
   --hover: #ece3d0;
   --active: #e5dbc5;
@@ -127,6 +130,7 @@ body[data-palette="rose"] {
   --text: #4a3038;
   --side-text: #6b4a54;
   --muted: #a0858e;
+  --think: #775c65;
   --header: #ab9099;
   --hover: #f1e2e6;
   --active: #ebd8dd;
@@ -164,6 +168,7 @@ body[data-palette="ocean"] {
   --text: #1f3540;
   --side-text: #42596a;
   --muted: #7b94a3;
+  --think: #506774;
   --header: #84a0ae;
   --hover: #dceaf0;
   --active: #d5e5ec;
@@ -201,6 +206,7 @@ body[data-palette="midnight"] {
   --text: #e6ecf7;
   --side-text: #b3c0d9;
   --muted: #7f8ca6;
+  --think: #7f8ca6;
   --header: #8694ad;
   --hover: #1d2940;
   --active: #22304a;
@@ -238,6 +244,7 @@ body[data-palette="forest"] {
   --text: #e3efe4;
   --side-text: #b0c9b5;
   --muted: #7f9b85;
+  --think: #7f9b85;
   --header: #88a390;
   --hover: #1a2c21;
   --active: #1e3226;
@@ -275,6 +282,7 @@ body[data-palette="nord"] {
   --text: #eceff4;
   --side-text: #d8dee9;
   --muted: #9aa5b8;
+  --think: #9aa5b8;
   --header: #9aa5b8;
   --hover: #3b4252;
   --active: #434c5e;
@@ -312,6 +320,7 @@ body[data-palette="amethyst"] {
   --text: #f0ecf9;
   --side-text: #c9c0dc;
   --muted: #948aa8;
+  --think: #948aa8;
   --header: #9c92b0;
   --hover: #2c2640;
   --active: #342d4c;
@@ -349,6 +358,7 @@ body[data-palette="sunset"] {
   --text: #3a261e;
   --side-text: #664538;
   --muted: #987566;
+  --think: #7e5f52;
   --header: #a27e6f;
   --hover: #f3e2d3;
   --active: #ebd6c3;
@@ -386,6 +396,7 @@ body[data-palette="solarized-light"] {
   --text: #073642;
   --side-text: #586e75;
   --muted: #657b83;
+  --think: #4c6871;
   --header: #657b83;
   --hover: #e5dec9;
   --active: #ddd5be;
@@ -423,6 +434,7 @@ body[data-palette="solarized-dark"] {
   --text: #d6e2e4;
   --side-text: #93a1a1;
   --muted: #839496;
+  --think: #9dacae;
   --header: #839496;
   --hover: #0d404e;
   --active: #134a59;
@@ -460,6 +472,7 @@ body[data-palette="gruvbox-light"] {
   --text: #282828;
   --side-text: #504945;
   --muted: #7c6f64;
+  --think: #685e56;
   --header: #7c6f64;
   --hover: #e5d5ad;
   --active: #d9c89e;
@@ -497,6 +510,7 @@ body[data-palette="gruvbox-dark"] {
   --text: #ebdbb2;
   --side-text: #d5c4a1;
   --muted: #a89984;
+  --think: #a89984;
   --header: #a89984;
   --hover: #3c3836;
   --active: #47413e;
@@ -534,6 +548,7 @@ body[data-palette="catppuccin-latte"] {
   --text: #4c4f69;
   --side-text: #5c5f77;
   --muted: #6c6f85;
+  --think: #5c5f77;
   --header: #6c6f85;
   --hover: #dce0e8;
   --active: #d1d6e0;
@@ -571,6 +586,7 @@ body[data-palette="catppuccin-mocha"] {
   --text: #cdd6f4;
   --side-text: #bac2de;
   --muted: #a6adc8;
+  --think: #a6adc8;
   --header: #a6adc8;
   --hover: #313244;
   --active: #3b3d52;
@@ -608,6 +624,7 @@ body[data-palette="dracula"] {
   --text: #f8f8f2;
   --side-text: #d6d7e4;
   --muted: #9ea4c7;
+  --think: #9ea4c7;
   --header: #9ea4c7;
   --hover: #3b3e50;
   --active: #44475a;
@@ -645,6 +662,7 @@ body[data-palette="tokyo-night"] {
   --text: #c0caf5;
   --side-text: #a9b1d6;
   --muted: #7882ab;
+  --think: #949ec8;
   --header: #7882ab;
   --hover: #292e42;
   --active: #313750;
@@ -682,6 +700,7 @@ body[data-palette="one-dark"] {
   --text: #dce1ea;
   --side-text: #abb2bf;
   --muted: #828997;
+  --think: #a2a9b5;
   --header: #828997;
   --hover: #353b47;
   --active: #3e4451;
@@ -719,6 +738,7 @@ body[data-palette="everforest"] {
   --text: #d3c6aa;
   --side-text: #b8b09c;
   --muted: #859289;
+  --think: #beb8a1;
   --header: #859289;
   --hover: #3d484d;
   --active: #475258;
@@ -1216,7 +1236,7 @@ body[data-msg-width="full"] .msgs-root { max-width: none; }
 .md[dir="rtl"] { text-align: right; }
 .md[dir="ltr"] { text-align: left; }
 
-.thought { margin: 6px 28px; color: var(--muted); font-size: 13px; }
+.thought { margin: 6px 28px; color: var(--think); font-size: 13px; }
 .thought summary { cursor: pointer; list-style: none; user-select: none; }
 .thought summary::-webkit-details-marker { display: none; }
 .thought summary::before { content: "▸ "; }
@@ -1242,7 +1262,7 @@ body[data-msg-width="full"] .msgs-root { max-width: none; }
   margin-inline-end: 5px;
 }
 body[data-theme="light"] .tool .tname,
-body[data-theme="light"] .tool .glyph { color: #000; }
+body[data-theme="light"] .tool .glyph { color: var(--think); }
 .tool .tcmd {
   display: inline-block;
   vertical-align: bottom;

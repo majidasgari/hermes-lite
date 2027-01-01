@@ -17,6 +17,7 @@ typedef struct HqSplitFrame HqSplitFrame;
 typedef struct HqSplitHint HqSplitHint;
 typedef struct HqDownload HqDownload;
 typedef struct HqPermReq HqPermReq;
+typedef struct HqProtoReq HqProtoReq;
 typedef struct HqDeskReq HqDeskReq;
 
 /* ---- Callbacks ---- */
@@ -77,6 +78,7 @@ typedef struct HqWebCallbacks {
         const char *chain_json,
         void *ud
     );
+    void (*on_protocol_handler)(const char *host, const char *scheme, HqProtoReq *req, void *ud);
 } HqWebCallbacks;
 
 /* Key modifier bitmask shared between C++ and Rust */
@@ -277,6 +279,7 @@ void hq_wv_std_action(HqWebView *wv, int action); /* 0=back,1=fwd,2=reload,3=cop
 void hq_wv_request_close(HqWebView *wv);
 
 void hq_perm_reply(HqPermReq *req, int allow);
+void hq_protoreq_reply(HqProtoReq *req, int accept);
 void hq_deskreq_pick(
     HqDeskReq *req,
     const char *title,

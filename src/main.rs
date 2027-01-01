@@ -6257,6 +6257,18 @@ fn classify_external_scheme(url: &str) -> Option<String> {
     Some(scheme)
 }
 
+/// Normalised (host, kind) key for a web protocol-handler registration decision:
+/// kind is `proto:<scheme>` (lowercase), host is the origin host lowercased.
+/// None when host or scheme is missing/invalid (nothing persistable).
+fn proto_handler_perm_key(host: &str, scheme: &str) -> Option<(String, String)> {
+    let h = host.trim().to_ascii_lowercase();
+    let s = scheme.trim().to_ascii_lowercase();
+    if h.is_empty() || s.is_empty() { return None; }
+    if !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) { return None; }
+    if h.chars().any(|c| c.is_whitespace() || c == '/') { return None; }
+    Some((h, format!("proto:{s}")))
+}
+
 fn sync_profile_spellcheck(profile: &HqProfile) {
     let cfg = load_config();
     let enabled = cfg["spellCheck"].as_bool().unwrap_or(true);
@@ -22199,6 +22211,44 @@ impl PreviewCtl {
                 let parent = ctl_perm.parent_window_for(wid);
                 ask_permission(&parent, req, kind_key, host);
             }));
+            let ctl_proto = self.clone();
+            h.on_protocol_handler = Some(Box::new(move |host, scheme, req| {
+                let Some((host_key, kind_key)) = proto_handler_perm_key(host, scheme) else {
+                    req.reply(false);
+                    return;
+                };
+                if let Some(allow) = browser_db::perm_get(&host_key, &kind_key) {
+                    req.reply(allow);
+                    return;
+                }
+                let fa = load_config()["lang"].as_str() == Some("fa");
+                let wid = ctl_proto.tab_window_id(id).unwrap_or(0);
+                let parent = ctl_proto.parent_window_for(wid);
+                let (title, msg, yes, no) = if fa {
+                    (
+                        format!("باز کردن پیوندهای {scheme}:"),
+                        format!("سایت {host_key} می‌خواهد پیوندهای {scheme}: را در همین مرورگر باز کند. اجازه می‌دهید؟"),
+                        "اجازه".to_string(),
+                        "رد کردن".to_string(),
+                    )
+                } else {
+                    (
+                        format!("Open {scheme}: links"),
+                        format!("{host_key} wants to open {scheme}: links in this browser. Allow?"),
+                        "Allow".to_string(),
+                        "Block".to_string(),
+                    )
+                };
+                let save = !private;
+                let h_save = host_key.clone();
+                let k_save = kind_key.clone();
+                qt_ffi::confirm_dialog(&parent, &title, &msg, &yes, &no, move |allow| {
+                    if save {
+                        browser_db::perm_set(&h_save, &k_save, allow);
+                    }
+                    req.reply(allow);
+                });
+            }));
             h.on_desktop_media = Some(Box::new(move |host, req| {
                 let fa = load_config()["lang"].as_str() == Some("fa");
                 if browser_db::perm_get(host, "screen") == Some(false) {
@@ -29635,6 +29685,21 @@ Match host foo
         assert_eq!(classify_external_scheme("view-source:https://example.com"), None);
         assert_eq!(classify_external_scheme("hermes://settings"), None);
         assert_eq!(classify_external_scheme("not-a-scheme"), None);
+    }
+
+    #[test]
+    fn proto_handler_perm_key_normalises_and_rejects_invalid() {
+        assert_eq!(
+            proto_handler_perm_key("mail.google.com", "MAILTO"),
+            Some(("mail.google.com".to_string(), "proto:mailto".to_string()))
+        );
+        assert_eq!(
+            proto_handler_perm_key(" Mail.Google.com ", "mailto"),
+            Some(("mail.google.com".to_string(), "proto:mailto".to_string()))
+        );
+        assert_eq!(proto_handler_perm_key("", "mailto"), None);
+        assert_eq!(proto_handler_perm_key("mail.google.com", ""), None);
+        assert_eq!(proto_handler_perm_key("mail.google.com", "m:ailto"), None);
     }
 
     #[test]
