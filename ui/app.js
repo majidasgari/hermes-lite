@@ -3459,12 +3459,27 @@
     snapshotComposer();
   }
 
+  async function previewAttachment(a) {
+    if (!a || !a.path) return;
+    let src = imgCache.get(a.path);
+    if (!src) {
+      const r = await readImageFile(a.path);
+      if (!r || !r.data) return; // فایل تصویر نیست یا خوانده نشد → بی‌صدا هیچ کاری نکن
+      src = 'data:' + (r.mime || 'image/png') + ';base64,' + r.data;
+      imgCache.set(a.path, src);
+    }
+    openImageViewer(src, a.name || '');
+  }
+
   function renderAttachments() {
     attachBox.textContent = '';
     attachBox.hidden = attachments.length === 0;
     attachments.forEach((a, i) => {
       const chip = el('span', 'att');
-      chip.appendChild(el('span', '', '🖼 ' + a.name));
+      const nm = el('span', 'att-name', '🖼 ' + a.name);
+      nm.title = a.path;
+      nm.onclick = (e) => { e.stopPropagation(); previewAttachment(a); };
+      chip.appendChild(nm);
       const x = el('button', '', '×');
       x.title = t('remove');
       x.onclick = () => {
