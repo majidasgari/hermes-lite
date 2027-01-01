@@ -880,7 +880,7 @@ html[dir="ltr"] #win-controls { direction: rtl; }
   background: var(--side);
   display: flex;
   flex-direction: column;
-  padding: 2px 10px 10px;
+  padding: 5px 10px 10px;
   min-height: 0;
 }
 /* sidebar material textures: gradients only, so they work on any theme colour */
@@ -1073,7 +1073,7 @@ body.no-dot-ring .dot::after { display: none; }
 #settings-btn:hover { background: var(--hover); }
 
 /* ---------- main card ---------- */
-#main { flex: 1; min-width: 0; padding: 2px; display: flex; }
+#main { flex: 1; min-width: 0; padding: 5px; display: flex; }
 #card {
   flex: 1;
   min-width: 0;
@@ -1855,7 +1855,7 @@ body.sidebar-floating #sidebar {
   left: 0;
   z-index: 30;
   width: var(--side-rail, 46px);
-  padding: 2px 6px;
+  padding: 5px 6px;
   overflow: hidden;
   transition: width 0.18s ease;
   background: var(--side);
@@ -1863,7 +1863,7 @@ body.sidebar-floating #sidebar {
 }
 body.sidebar-floating.sidebar-open #sidebar {
   width: var(--sidebar-w, 272px);
-  padding: 2px 10px 10px;
+  padding: 5px 10px 10px;
   box-shadow: 0 0 34px rgba(0, 0, 0, 0.22);
   background: var(--bg);
   border-inline-end: 0;
@@ -1887,7 +1887,7 @@ body.sidebar-floating.sidebar-open #backdrop {
 /* Edge peek: hovering the collapsed floating rail slides the sidebar full width open. */
 @media (max-width: 760px) {
   #tb-title { display: none; }
-  #main { padding-left: 2px; }
+  #main { padding-left: 5px; }
   .msg { padding: 0 14px; }
   .thought, .tool, .approval, .err, .waiting { margin-left: 14px; margin-right: 14px; }
 }
@@ -2461,14 +2461,14 @@ body.pv-open #proc-menu { inset-inline-end: calc(var(--pv-w) * var(--pv-inv) + 1
 /* ---------- RTL (Persian) ---------- */
 html[dir="rtl"] body { font-family: var(--font), "Vazirmatn", "Noto Sans Arabic", "Noto Naskh Arabic", Tahoma, sans-serif; }
 html[dir="rtl"] #titlebar { padding-left: 16px; padding-right: 0; }
-html[dir="rtl"] #main { padding: 2px; }
+html[dir="rtl"] #main { padding: 5px; }
 html[dir="rtl"] #model-menu, html[dir="rtl"] #effort-menu, html[dir="rtl"] #branch-menu { left: auto; right: 0; }
 html[dir="rtl"] pre, html[dir="rtl"] code { direction: ltr; text-align: left; unicode-bidi: isolate; }
 html[dir="rtl"] .msg.assistant .msg-copy { right: auto; left: 2px; }
 html[dir="rtl"] .msg.user .msg-copy { left: auto; right: 2px; }
 html[dir="rtl"] body.sidebar-floating #sidebar { left: auto; right: 0; }
 @media (max-width: 760px) {
-  html[dir="rtl"] #main { padding-left: 2px; padding-right: 2px; }
+  html[dir="rtl"] #main { padding-left: 5px; padding-right: 5px; }
 }
 
 /* code + terminal commands stay LTR and left-aligned in the Persian RTL UI */
