@@ -388,6 +388,63 @@ static bool host_matches_adblock(const QString &host_in) {
     return host_in_set(g_adblock_domains, host_in);
 }
 
+static QString adblock_normalize_host(QString h) {
+    h = h.trimmed().toLower();
+    if (h.startsWith(QLatin1Char('['))) {
+        const int end = h.indexOf(QLatin1Char(']'));
+        if (end > 1) h = h.mid(1, end - 1);
+    } else {
+        const int first = h.indexOf(QLatin1Char(':'));
+        if (first >= 0 && h.indexOf(QLatin1Char(':'), first + 1) < 0) {
+            h = h.left(first);
+        }
+    }
+    return h;
+}
+
+static bool adblock_is_loopback_host(const QString &host) {
+    if (host == QLatin1String("localhost") || host.endsWith(QLatin1String(".localhost"))) return true;
+    if (host == QLatin1String("::1") || host == QLatin1String("[::1]")) return true;
+    if (host == QLatin1String("0.0.0.0")) return true;
+    const QStringList parts = host.split(QLatin1Char('.'));
+    if (parts.size() == 4 && parts[0] == QLatin1String("127")) {
+        bool all_numeric = true;
+        for (int i = 1; i < 4; ++i) {
+            if (parts[i].isEmpty()) {
+                all_numeric = false;
+                break;
+            }
+            for (const QChar c : parts[i]) {
+                if (!c.isDigit()) {
+                    all_numeric = false;
+                    break;
+                }
+            }
+            if (!all_numeric) break;
+        }
+        if (all_numeric) return true;
+    }
+    return false;
+}
+
+// No internal locking: callers hold g_adblock_mutex (or are single-threaded tests).
+static bool adblock_request_would_block(const QString &reqUrlStr, const QString &reqHostIn, const QString &fpHostIn) {
+    const QString reqHost = adblock_normalize_host(reqHostIn);
+    const QString fpHost = adblock_normalize_host(fpHostIn);
+    if (adblock_is_loopback_host(reqHost)) return false;
+    if (!fpHost.isEmpty()) {
+        if (reqHost == fpHost || reqHost.endsWith(QLatin1Char('.') + fpHost) || fpHost.endsWith(QLatin1Char('.') + reqHost)) {
+            return false;
+        }
+    }
+    if (host_in_set(g_adblock_exceptions, reqHost)) return false;
+    if (host_matches_adblock(reqHost)) return true;
+    for (const auto &re : g_adblock_regexes) {
+        if (re.match(reqUrlStr).hasMatch()) return true;
+    }
+    return false;
+}
+
 static QByteArray image_to_png_bytes(const QImage &img) {
     QByteArray bytes;
     QBuffer buf(&bytes);
@@ -622,15 +679,9 @@ public:
         identity_rewrite_headers(info);
         if (!g_adblock_enabled.load(std::memory_order_relaxed)) return;
 
-        // Only block third-party requests
         const QUrl firstParty = info.firstPartyUrl();
         const QString reqHost = reqUrl.host().toLower();
         const QString fpHost = firstParty.host().toLower();
-        if (!fpHost.isEmpty()) {
-            if (reqHost == fpHost || reqHost.endsWith(QLatin1Char('.') + fpHost) || fpHost.endsWith(QLatin1Char('.') + reqHost)) {
-                return;
-            }
-        }
 
         bool blocked = false;
         {
@@ -638,20 +689,7 @@ public:
             if (!fpHost.isEmpty() && host_in_set(g_adblock_allowlist, fpHost)) {
                 return;
             }
-            if (host_in_set(g_adblock_exceptions, reqHost)) {
-                return;
-            }
-            if (host_matches_adblock(reqHost)) {
-                blocked = true;
-            } else if (!g_adblock_regexes.empty()) {
-                const QString urlStr = reqUrl.toString();
-                for (const auto &re : g_adblock_regexes) {
-                    if (re.match(urlStr).hasMatch()) {
-                        blocked = true;
-                        break;
-                    }
-                }
-            }
+            blocked = adblock_request_would_block(reqUrl.toString(), reqHost, fpHost);
         }
         if (blocked) {
             g_adblock_blocked.fetch_add(1, std::memory_order_relaxed);
@@ -2093,6 +2131,7 @@ void hq_adblock_set_rules(const char *json_utf8, size_t len) {
 
     std::unique_lock<std::shared_mutex> lk(g_adblock_mutex);
     g_adblock_domains = std::move(domains);
+    g_adblock_exceptions.clear();
     g_adblock_regexes = std::move(regexes);
     g_adblock_cosmetic_css = css;
     g_adblock_rule_count.store(
@@ -2154,9 +2193,33 @@ void hq_adblock_set_filter_text(const char *text_utf8, size_t len) {
         if (!line.startsWith(QLatin1String("||"))) continue;
         line = line.mid(2);
         const int dollar = line.indexOf(QLatin1Char('$'));
+        QString opts;
         if (dollar >= 0) {
+            opts = line.mid(dollar + 1);
             line = line.left(dollar);
         }
+        bool opts_allowed = true;
+        if (!opts.isEmpty()) {
+            const QStringList tokens = opts.split(QLatin1Char(','), Qt::SkipEmptyParts);
+            for (const QString &rawToken : tokens) {
+                const QString tok = rawToken.trimmed().toLower();
+                if (tok.isEmpty()) continue;
+                if (tok == QLatin1String("third-party") || tok == QLatin1String("3p")) continue;
+                if (!is_exc &&
+                    (tok == QLatin1String("script") || tok == QLatin1String("image") ||
+                     tok == QLatin1String("stylesheet") || tok == QLatin1String("css") ||
+                     tok == QLatin1String("xmlhttprequest") || tok == QLatin1String("xhr") ||
+                     tok == QLatin1String("subdocument") || tok == QLatin1String("frame") ||
+                     tok == QLatin1String("media") || tok == QLatin1String("font") ||
+                     tok == QLatin1String("object") || tok == QLatin1String("other") ||
+                     tok == QLatin1String("ping") || tok == QLatin1String("websocket"))) {
+                    continue;
+                }
+                opts_allowed = false;
+                break;
+            }
+        }
+        if (!opts_allowed) continue;
         if (line.endsWith(QLatin1Char('^'))) {
             line.chop(1);
         }
@@ -2218,6 +2281,13 @@ uint64_t hq_adblock_host_blocked_count(const char *host) {
 
 uint64_t hq_adblock_rule_count(void) {
     return g_adblock_rule_count.load(std::memory_order_relaxed);
+}
+
+int hq_adblock_would_block(const char *req_host, const char *first_party_host) {
+    const QString req = QString::fromUtf8(req_host ? req_host : "");
+    const QString fp = QString::fromUtf8(first_party_host ? first_party_host : "");
+    std::shared_lock<std::shared_mutex> lk(g_adblock_mutex);
+    return adblock_request_would_block(req, req, fp) ? 1 : 0;
 }
 
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral) {

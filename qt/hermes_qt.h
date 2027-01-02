@@ -110,6 +110,7 @@ void hq_adblock_set_enabled(int enabled);
 uint64_t hq_adblock_blocked_count(void);
 uint64_t hq_adblock_host_blocked_count(const char *host);
 uint64_t hq_adblock_rule_count(void);
+int hq_adblock_would_block(const char *req_host, const char *first_party_host);
 
 /* ---- Profiles & Downloads ---- */
 HqProfile *hq_profile_create(const char *storage_name, const char *data_dir, const char *cache_dir, int ephemeral);
